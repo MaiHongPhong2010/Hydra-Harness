@@ -33,20 +33,20 @@ let installedEntry: string | undefined
 async function dispatch(invocation: RunnableInvocation): Promise<void> {
   switch (invocation.mode) {
     case 'desktop': {
-      if (fromNpx && process.platform === 'win32' && !process.env.CI) {
+      const { runDesktop } = await import('./desktop.ts')
+      const shortcut = invocation.args.length === 1 && invocation.args[0] === '--install-shortcut'
+      if (fromNpx && process.platform === 'win32' && !process.env.CI && (invocation.args.length === 0 || shortcut)) {
         try {
           const { installNpxCommand } = await import('./install-command.ts')
-          const { createDesktopShortcut } = await import('./desktop-shortcut.ts')
           installedEntry ??= await installNpxCommand(readVersion())
-          const shortcut = await createDesktopShortcut(installedEntry)
-          process.stdout.write(`Desktop shortcut: ${shortcut}\n`)
         } catch (error) {
           process.stderr.write(`hydra: could not set up Desktop: ${error instanceof Error ? error.message : String(error)}\n`)
           process.exitCode = 1
           break
         }
+        process.exitCode = runDesktop(['--install-shortcut'], installedEntry)
+        if (shortcut || process.exitCode !== 0) break
       }
-      const { runDesktop } = await import('./desktop.ts')
       process.exitCode = runDesktop(invocation.args, installedEntry)
       break
     }

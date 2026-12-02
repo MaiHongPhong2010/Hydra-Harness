@@ -18,9 +18,9 @@
  * including creating a new directory to hand back. That occupant-owned
  * creation is why adding a workspace has a single route: an unoccupied hole
  * leaves the surface with no add affordance at all.
- * Two holes exist because the two menu surfaces are independent slot entries
+ * The two workspace holes exist because the menu surfaces are independent slot entries
  * and a hole has exactly one declaring entry — they carry the same owner
- * contract and the same occupant.
+ * contract and the same occupant. A third hole reuses that interaction for task-folder settings.
  */
 import type { HostDescriptionSource } from '@hydraharness/harness-client-connection/client'
 import type { HostObservable, PropsHooks, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@hydraharness/harness-client-ui-slots'
@@ -57,13 +57,16 @@ declare module '@hydraharness/harness-client-ui-slots' {
     'conversation.hero.workspace.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
     /** Directory-flow hole under the sidebar browsing region (declared by the WorkspaceBrowser entry). */
     'sidebar.workspaces.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
+    /** Directory chooser under the task-folder setting. */
+    'settings.general.taskRoot.directoryFlow': { kind: 'single'; scope: 'root'; owner: DirectoryFlowOwnerProps }
   }
 }
 
-/** The two directory-flow holes; a flow package's client half registers its one component into both. */
+/** Directory-flow holes filled by the composed picker. */
 export type DirectoryFlowSlotName =
   | 'conversation.hero.workspace.directoryFlow'
   | 'sidebar.workspaces.directoryFlow'
+  | 'settings.general.taskRoot.directoryFlow'
 
 /**
  * Directory-picking share both trigger surfaces consume. Occupancy rides the

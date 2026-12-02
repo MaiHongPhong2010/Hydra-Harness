@@ -75,32 +75,10 @@ it('reports failed installation and does not open the menu', async () => {
   expect({ code: result.exitCode, output: result.stdout.replaceAll(version, '{{version}}'), stderr: result.stderr }).toMatchSnapshot()
 })
 
-it('prints Desktop command help without installing globally or opening Electron', async () => {
+it('prints Desktop command help without installing globally or opening a native window', async () => {
   const root = fixture()
   const result = await run(root, ['desktop', '--help'])
   expect({ code: result.exitCode, output: result.stdout, stderr: result.stderr, calls: calls(root) }).toMatchSnapshot()
-})
-
-it('installs Windows npx Desktop persistently and reuses one shortcut on the next launch', async () => {
-  const root = fixture()
-  const options = { HYDRA_INSTALL_TEST_DESKTOP: '1', PATH: `${root}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}` }
-  const first = await run(root, ['desktop'], options)
-  const second = await run(root, ['desktop'], options)
-  const shortcut = JSON.parse(readFileSync(join(root, 'Desktop/Hydra Harness.lnk'), 'utf8')) as { target: string; entry: string }
-  expect(shortcut.target).toBe(process.execPath)
-  expect(shortcut.entry).toBe(join(root, 'node_modules/@hydraharness/harness-desktop/main.cjs'))
-  const output = (text: string) => text.replaceAll(version, '{{version}}').replaceAll(root, '{{prefix}}').replaceAll('\\', '/')
-  expect({ firstCode: first.exitCode, firstOutput: output(first.stdout), secondCode: second.exitCode,
-    secondOutput: output(second.stdout), stderr: first.stderr + second.stderr,
-    calls: calls(root).map(args => args.map(output)),
-  }).toMatchSnapshot()
-})
-
-it('reports Windows shortcut failure before opening Desktop', async () => {
-  const root = fixture()
-  const result = await run(root, ['desktop'], { HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_INSTALL_TEST_SHORTCUT_FAILURE: '1',
-    PATH: `${root}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}` })
-  expect({ code: result.exitCode, output: result.stdout.replaceAll(version, '{{version}}'), stderr: result.stderr }).toMatchSnapshot()
 })
 
 it.each([
@@ -115,4 +93,34 @@ it.each([
   const result = await run(root, args, env)
   expect(calls(root)).toEqual([])
   expect(result.stdout).not.toContain('Installing hydra')
+})
+
+it.each([
+  { shortcut: false, fail: false, args: [['--install-shortcut'], []] },
+  { shortcut: false, fail: true, args: [['--install-shortcut']] },
+  { shortcut: true, fail: false, args: [['--install-shortcut']] },
+])('uses the persistent Windows CLI for Desktop setup ($shortcut, $fail)', async ({ shortcut, fail, args }) => {
+  const root = fixture()
+  const binary = join(root, 'hydra-desktop-rust.exe')
+  const options = {
+    HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_DESKTOP_RUST_BIN: binary,
+    HYDRA_INSTALL_TEST_SHORTCUT_FAILURE: fail ? '1' : '',
+    PATH: `${root}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
+  }
+  const command = shortcut ? ['desktop', '--install-shortcut'] : ['desktop']
+  const first = await run(root, command, options)
+  const second = await run(root, command, options)
+  const desktopCalls = readFileSync(join(root, 'desktop-calls'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as unknown)
+  expect(desktopCalls).toEqual([...args, ...args].map(action => ({
+    file: binary,
+    args: action,
+    cli: join(root, 'node_modules/@hydraharness/harness/lib/bin.js'),
+    node: process.execPath,
+  })))
+  const normalize = (value: string) => value.replaceAll(version, '{{version}}').replaceAll(root, '{{prefix}}').replaceAll('\\', '/')
+  expect({
+    first: { code: first.exitCode, stdout: normalize(first.stdout), stderr: first.stderr },
+    second: { code: second.exitCode, stdout: normalize(second.stdout), stderr: second.stderr },
+    npm: calls(root).map(call => call.map(normalize)),
+  }).toMatchSnapshot()
 })

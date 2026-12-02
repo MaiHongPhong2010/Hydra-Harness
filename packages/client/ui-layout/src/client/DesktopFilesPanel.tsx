@@ -305,7 +305,7 @@ export function DesktopFilesPanel(props: {
   destination?: 'editor' | 'terminal' | 'system' | undefined
   onOpenTerminal?: ((cwd: string) => void) | undefined
 }) {
-  const api = window.hydraDesktop?.files
+  const api = window.hydraDesktop?.files ?? window.hydraFiles
   const { workspaceId } = props
   const searchRef = useRef<HTMLInputElement | null>(null)
   const createRef = useRef<HTMLInputElement | null>(null)

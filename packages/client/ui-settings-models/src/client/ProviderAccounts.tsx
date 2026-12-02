@@ -220,7 +220,8 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
     hydraDesktop?: {
       openExternal?: (url: string) => Promise<void>
     }
-  }).hydraDesktop
+    hydraOpenExternal?: (url: string) => Promise<void>
+  })
   const [entry, setEntry] = useState<AuthorizationEntryView>()
   const [selectedMethod, setSelectedMethod] = useState<string>()
   const [attempt, setAttempt] = useState<AuthorizationAttemptView>()
@@ -482,7 +483,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
   const notice = attempt?.notice
   const snippet = notice?.snippet
   const safeUrl = notice?.url !== undefined && /^https?:\/\//i.test(notice.url) ? notice.url : undefined
-  const openExternal = desktop?.openExternal
+  const openExternal = desktop.hydraDesktop?.openExternal ?? desktop.hydraOpenExternal
   const unavailable = entry === undefined || entry.methods.length === 0
   const provider = usageProvider(flowKey)
   return (

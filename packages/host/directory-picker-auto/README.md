@@ -6,6 +6,8 @@ Resolution is one pure boot-time sample (`resolveDirectoryPickerBackend`), expor
 
 The selected backend and browser surface declare `pluginGroup: directory-picker`, sharing the chooser's Settings control and lifecycle.
 
+When Windows Rust Desktop launches its Host in WSL, the chooser uses the in-app browser and returns Linux paths. The Linux display and chooser commands may belong to a WSLg session, while the Windows Desktop window owns the workspace controls.
+
 ## Model Experience
 
 None, as the chooser only composes the GUI host's directory selection; nothing here reaches a model request.

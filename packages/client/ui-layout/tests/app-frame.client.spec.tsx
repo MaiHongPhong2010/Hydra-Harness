@@ -163,11 +163,63 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   delete window.hydraDesktop
+  delete window.hydraTerminal
+  delete window.hydraNativeSettings
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('AppFrame', () => {
+  it('shows the conversation when a browser inherits a desktop Full view preference', () => {
+    const view = mountFrame({}, { fullView: true })
+    expect(view.getByTestId('center-content')).toBeTruthy()
+    expect(view.queryByRole('tablist', { name: 'Right panel tabs' })).toBeNull()
+  })
+
+  it('offers terminals in a Rust Full view popout without a Files or Browser bridge', async () => {
+    vi.stubGlobal('hydraNativeSettings', {})
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1))
+    const start = vi.fn(async () => ({ running: true }))
+    window.hydraTerminal = { start, stop: vi.fn(async () => {}), write: vi.fn(), resize: vi.fn(), onEvent: () => () => {} }
+    const view = mountFrame({}, { fullView: true })
+    const right = within(view.getByLabelText('Right panel'))
+    expect(right.getByRole('tab', { name: 'Test' })).toBeTruthy()
+    expect(right.getByTestId('center-content')).toBeTruthy()
+    for (const name of ['Browser', 'Files']) {
+      expect(right.queryByRole('button', { name })).toBeNull()
+    }
+    expect(right.getByRole('button', { name: 'Terminal' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Toggle bottom terminal' }))
+    await act(async () => {})
+    expect(start).toHaveBeenCalledWith('bottom-1-1', { cols: 80, rows: 24 }, undefined, undefined)
+  })
+
+  it.each(['bottom', 'right'] as const)('opens independent bottom and right terminals in Rust with the %s shortcut target', async (location) => {
+    const start = vi.fn(async () => ({ running: true }))
+    window.hydraTerminal = {
+      start, stop: vi.fn(async () => {}), write: vi.fn(), resize: vi.fn(), onEvent: () => () => {},
+    }
+    const view = mountFrame({}, { terminalLocation: location })
+    fireEvent.click(view.getByRole('button', { name: 'Toggle bottom terminal' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+    expect(start).toHaveBeenCalledWith('bottom-1-1', { cols: 80, rows: 24 }, undefined, undefined)
+    expect(view.getByRole('tablist', { name: 'Bottom terminal tabs' })).toBeDefined()
+    fireEvent.click(view.getByRole('button', { name: 'Toggle right panel' }))
+    const right = within(view.getByLabelText('Right panel'))
+    expect(right.queryByRole('button', { name: 'Browser' })).toBeNull()
+    fireEvent.click(right.getByRole('button', { name: 'Terminal' }))
+    await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+    expect(start).toHaveBeenLastCalledWith('right', { cols: 80, rows: 24 }, undefined, undefined)
+    expect(view.getByLabelText('Right terminal').hasAttribute('hidden')).toBe(false)
+    expect(view.getByLabelText('Terminal', { selector: 'section' }).hasAttribute('hidden')).toBe(false)
+    fireEvent.keyDown(window, { key: 't', ctrlKey: true })
+    expect(view.getByLabelText('Right panel').hasAttribute('hidden')).toBe(true)
+    fireEvent.keyDown(window, { key: '`', code: 'Backquote', ctrlKey: true })
+    await act(async () => { await vi.advanceTimersByTimeAsync(20) })
+    expect(start).toHaveBeenLastCalledWith(location === 'right' ? 'right-2' : 'bottom-1-2',
+      { cols: 80, rows: 24 }, undefined, undefined)
+  })
+
   it('adds bottom terminal tabs with the plus button and splits only with Split Terminal', async () => {
     const start = vi.fn(async () => ({ running: true }))
     const stop = vi.fn(async () => {})

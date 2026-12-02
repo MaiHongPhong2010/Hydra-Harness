@@ -1,81 +1,56 @@
 # Use the desktop app
 
-Hydra Desktop is a Windows-first Electron shell around the same Hydra Host and Web renderer. Launch it from npm or a source checkout during the developer preview.
-
-## Prerequisites
-
-Install Node.js **22.19 or later in the 22.x line, or 24 and newer**. Source builds also require Git and pnpm. npm installs Electron and the native terminal dependency, so keep optional dependencies and install scripts enabled. Desktop needs a graphical session.
-
-## Launch from npm
-
-From your workspace directory, run:
-
-```sh
-npx @hydraharness/harness@latest desktop
-```
-
-On Windows this installs the persistent command and adds a **Hydra Harness** shortcut to your Desktop. Open that shortcut for later launches; it also retains the Hydra icon when pinned to the taskbar. Replace an existing Electron pin by unpinning it, then pinning the updated Hydra shortcut. You can also run bare `npx @hydraharness/harness` and choose **3) Desktop**, or use `hydra desktop` after installation. The [installation reference](../../../apps/cli/reference/README.md#persistent-command) covers updates, PATH, and removal.
+Hydra Desktop opens the conversation and workspace Web UI in a native Rust/Tauri window. It uses the same Node.js Host and Hydra home as the Web UI.
 
 ## Build and launch
 
-From the repository root, run:
+Install Node.js **22.19 or later in the 22.x line, or 24 and newer**, stable Rust, Git, pnpm, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux, Windows or macOS. Before installing, run `export ELECTRON_SKIP_BINARY_DOWNLOAD=1` in a POSIX shell or `$env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1'` in PowerShell. Run in a graphical session:
 
 ```sh
-git clone https://github.com/MaiHongPhong2010/Hydra-Harness.git
-cd Hydra-Harness
-pnpm install
+pnpm install --frozen-lockfile
 pnpm run build
+pnpm run desktop:build
 pnpm run desktop
 ```
 
-The desktop process starts the Web profile internally on a local loopback port and loads it in one Electron window. Run `pnpm run build` again after source changes before launching the desktop app.
+The Rust executable is distributed separately from the npm CLI. The [Rust Desktop workflow](../../../.github/workflows/desktop-rust.yml) builds archives for Linux, Windows and macOS on x64 and ARM64. Extract the archive for your OS and CPU. Put `hydra-desktop-rust` (`hydra-desktop-rust.exe` on Windows) on PATH or set `HYDRA_DESKTOP_RUST_BIN` to its absolute path. Start it with `hydra desktop`. See the [Rust Desktop reference](../../../apps/desktop-rust/README.md) for runtime requirements.
 
-To verify workspace Settings in the native renderer after building, run the focused smoke with a private `HYDRA_HOME` from the repository root:
+On Windows, run `hydra desktop --install-shortcut` to add **Hydra Harness (Rust)** to your Desktop and Start Menu and enable Windows notifications for the app.
 
-```powershell
-$env:HYDRA_HOME = Join-Path $env:TEMP ('hydra-workspace-settings-' + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $env:HYDRA_HOME | Out-Null
-pnpm --filter @hydraharness/harness-desktop exec electron . --smoke-workspace-settings
-```
+Run `hydra desktop --wsl "Ubuntu-24.04"` on Windows to open Desktop with the Host in a named WSL distro. Select workspaces by their Linux paths. Terminal starts the distro user's shell. The WSL session uses `~/.hydra/desktop-host` inside the distro. See the [desktop requirements](../../../apps/desktop-rust/README.md#build-and-run).
 
-The smoke checks global Settings without a workspace selector, global instruction saves that preserve project files, and global provider credential controls. It reports `desktop-workspace-settings-smoke` with `ok: true` on success and saves `desktop-workspace-settings.png` under `HYDRA_HOME`.
-
-In **Settings → Models**, **Open sign-in page** opens your default browser. Google connects Antigravity through OAuth. For Gemini API, choose **API keys → Add a custom provider → Provider template → Gemini API** and enter an API key.
+To keep an environment as the default on Windows, select it in **Settings → General → Agent environment**, then close and reopen Hydra. Use `hydra desktop --native` for one Windows-native launch if a saved WSL distro is unavailable.
 
 ## Start a task
 
-Open **Settings → Models** and configure a provider, then choose a workspace and start a session. The model and workspace setup is the same as the [Web UI quickstart](./index.md), and the [model guide](./providers.md) covers DeepSeek, catalog providers, and custom endpoints.
+Open **Settings → Models** and configure a provider. Use **File → Open Folder…** or **Ctrl+O** (**Cmd+O** on macOS) to open a workspace folder and start a session. See the [Web UI quickstart](./index.md) and the [model guide](./providers.md). The **View** menu provides reload, zoom and actual size.
 
-The desktop window includes the conversation UI, the controlled browser, terminal sessions, and workspace files. These panels share the selected session and workspace while the Host keeps their permissions and approvals.
+On Linux, use **Ctrl+N** to start a chat, **Ctrl+B** to toggle the sidebar, and **Ctrl+J** to toggle the bottom panel. Press **F11** to enter or leave fullscreen. **Edit → Settings…** also opens with **Ctrl+,**. **View** opens Files, Browser or Terminal. Terminal follows your configured panel location.
 
-Right-click a session to rename, pin, mark unread, organize it into a Section or display Project, fork, copy, archive or permanently delete it. Share displays Coming soon. Open in new window opens the selected session in another Electron window using the Web interface; the native Files, Terminal and embedded Browser panels remain in the main window. Moving a session to a display Project retains its original working directory.
+The main window offers bottom and right terminal panels. **Open in new window** opens a session in its own window. The host uses `$HYDRA_HOME` (or `~/.hydra`) for existing sessions. See the [migration status](../../../apps/desktop-rust/README.md#migration-status) for native integrations.
 
-Use **Ctrl++** (or **Ctrl+=**) to zoom in, **Ctrl+-** to zoom out, and **Ctrl+0** to restore 100% size while focus is in the application UI. The same actions are available in **View**. The embedded Browser keeps its own page shortcuts.
+On Linux, **File → Quit Hydra** and **Ctrl+Q** request close in every Hydra window. With **Confirm before closing a window** set to **Always**, each window asks for confirmation. **Shortcut only** asks when you use the keyboard. Choose **Cancel** to keep that window and its terminals open.
 
-## Data location
+The sign-in link in **Settings → Accounts** opens in your system browser. On Windows and macOS, external web links in Hydra also open there.
 
-Desktop-specific Electron data is stored below `$HYDRA_HOME/desktop-electron`. When `HYDRA_HOME` is not set, Hydra uses `~/.hydra` as the home directory.
+On Linux, **Ctrl+Shift+B** opens the embedded Browser. In **Settings → Browser**, choose where to open web links and local development links. Both default to a new tab in Hydra. Entering an address in the Browser address bar uses the selected tab. Hydra stores embedded browser site data in its own WebKit profile.
+
+In **Settings → Browser → Downloads**, set whether downloads are allowed, require approval, or are blocked. Use **Location** to set the default folder or turn on **Ask where to save downloads** to choose a location each time. Use **Download history → Manage** to search entries, open completed files or remove history entries. This includes download records imported from the Electron desktop during your first use of download history on Linux.
+
+In **Settings → Browser → General**, use **Uploads** to allow websites to open the local file picker, require approval each time, or block the picker.
+
+In **Settings → Browser → General**, use **Browsing history → Manage** to find, reopen, or remove saved visits, including visits imported from Electron. **Clear saved browsing history** clears the shared list. Open tabs keep their Back and Forward entries.
+
+Under **Data to clear**, choose cached files, site data, either history, or all saved browsing data. Select **Clear browsing data** and confirm the choice. Clearing site data can sign you out of sites. Downloaded files stay on disk.
+
+Use the star in the Browser toolbar or press **Ctrl+D** to save or remove the active page. The bookmarks bar opens saved pages in the active tab, including bookmarks imported from Electron. Bookmarks remain available when you clear browsing data.
+
+Press **Ctrl+F** in the Browser to find text in the active page. Use **Enter** and **Shift+Enter** to move between results, and **Esc** to close the search.
+
+Use **Ctrl+=**, **Ctrl+-** or **Ctrl+0** in the Browser to zoom in, zoom out or reset page zoom. The address bar provides the same controls. Hydra remembers your page zoom for each site. Use the speaker button on a tab to mute or unmute it.
 
 ## Troubleshooting
 
-- **`Desktop Host is not built`** — run `pnpm run build` from the repository root, then run `pnpm run desktop` again.
-- **`could not start Desktop`** — reinstall with `npm install -g @hydraharness/harness@latest`, including optional dependencies and allowing install scripts. Electron must finish downloading before it can launch.
-- **BrowserAgent package errors during a source install** — confirm the tracked `packages/browser/browser-electron/third-party/browseragent` source is present, then run `pnpm install` again.
-- **You want a downloadable installer** — the developer preview uses npm or a source checkout; signing and auto-update remain part of the installer roadmap.
-
-## Continue
-
-- [Use the Web UI](./index.md)
-- [Configure models](./providers.md)
-- [Reuse page workflows](./page-memory.md)
-- [Use the Python SDK](./python-sdk.md)
-
-## General Settings
-
-Open Settings → General to search preference names and sections. Individual controls save automatically and report errors and when they apply. Models and Plugins editors retain Save/Discard. Full access asks for acknowledgement and reports chats that could not accept the change.
-
-Agent environment lists Native and checked WSL distributions. A distro needs Node 22.19 or 24+ and a Hydra installation supporting Desktop bridge version 1; Hydra does not install these automatically. The entire Host runs in the selected distro with separate data after a clean shutdown and restart. New terminals can still use a detected Windows shell. Changing the task folder affects new chats outside projects, each with its own directory.
-
-Full view puts a new chat and its content in one workspace tab strip. Shell and terminal placement changes apply to new terminals; hiding a panel keeps processes alive. Popout windows share the Host and settings; closing the final window shuts it down. Launch at login opens the operating system settings and refreshes its status when Hydra regains focus.
-
-Completion notifications default to Background. Display permission is separate from agent approval. Questions open their addressed chat when clicked. Suggested prompts are Off by default and only fill a draft when chosen. Speed shows requested and reported tiers where the adapter supports them; Priority may have a different cost. Compression changes affect new sessions after restart; existing logs keep their encoding. Enable Confetti cannon and type /confetti for a live effect; reduced motion suppresses it.
+- **Could not start Rust Desktop:** build the native executable or put it on PATH. Reinstalling the npm CLI by itself does not install the native executable.
+- **Hydra CLI not built:** run `pnpm run build` before starting the native app from source.
+- **No display:** run the desktop app from your graphical session, or use the [Web UI](./index.md) as a separate mode.

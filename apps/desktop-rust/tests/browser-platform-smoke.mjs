@@ -1,0 +1,62 @@
+// Drive a native website WebView with a local fixture and disposable profiles.
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+assert.ok(['darwin', 'win32'].includes(process.platform), 'Use browser-smoke.py on Linux')
+const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
+const visited = new Set()
+const server = createServer((req, res) => {
+  const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.pathname !== '/first' && url.pathname !== '/second') {
+    res.writeHead(404).end()
+    return
+  }
+  visited.add(url.pathname)
+  const hostPort = Number(url.searchParams.get('attemptHostPort'))
+  const probe = Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535
+  const page = probe ? 'probe' : url.pathname.slice(1)
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`
+    <!doctype html><title>Hydra Browser fixture</title>
+    <p>Native Browser fixture</p>
+    <script>
+      const hasBridge = ['__TAURI__', '__TAURI_INTERNALS__', 'ipc', 'hydraTerminal', 'hydraFiles', 'hydraBrowser']
+        .some(name => name in window)
+      document.title = hasBridge ? 'Hydra fixture detected a desktop bridge' : 'Hydra fixture ${page}'
+      if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
+    </script>`)
+})
+
+try {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const { stdout, stderr } = await promisify(execFile)(
+    process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
+      cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+      env: {
+        ...process.env,
+        HYDRA_HOME: profile,
+        HYDRA_TELEMETRY_DISABLED: '1',
+        HYDRA_DESKTOP_BROWSER_FIXTURE: `http://127.0.0.1:${server.address().port}/`,
+      },
+      timeout: 90_000,
+    },
+  )
+  process.stdout.write(stdout)
+  process.stderr.write(stderr)
+  assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+  assert.deepEqual(visited, new Set(['/first', '/second']))
+} catch (error) {
+  if (error.stderr) process.stderr.write(error.stderr)
+  throw error
+} finally {
+  server.close()
+  server.closeAllConnections()
+  rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+}

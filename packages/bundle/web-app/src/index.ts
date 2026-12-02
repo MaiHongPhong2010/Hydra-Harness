@@ -79,6 +79,8 @@ const HYDRA_WEB_URL = 'HYDRA_WEB_URL' as const
 // Display-only mirror of the webserver schema's loopback host: the address the
 // local URL always prints. Not a source of truth — the schema is.
 const LOOPBACK_HOST = '127.0.0.1'
+/** Protocol revision checked by the Rust Windows Desktop before launching a WSL Host. */
+export const DESKTOP_LOOPBACK_PROTOCOL = 1
 /** The webserver schema's all-interfaces bind literal. */
 const ALL_INTERFACES_HOST = '0.0.0.0'
 
@@ -250,6 +252,21 @@ export const internals: {
  */
 export function apply(ctx: Context, config: Config): void {
   const runtime = resolveLanTrust(ctx.webServer.host, config.trustedHosts)
+  const instance = process.env.HYDRA_RUST_DESKTOP_INSTANCE
+  delete process.env.HYDRA_RUST_DESKTOP_INSTANCE
+  if (process.env.HYDRA_RUST_DESKTOP_HOST === '1'
+    && ctx.webServer.host === LOOPBACK_HOST && instance !== undefined && /^[0-9a-f]{32}$/u.test(instance)) {
+    ctx.effect(() => ctx.webServer.register({
+      kind: 'exact', path: '/_hydra/desktop-instance',
+      handler(request, response) {
+        if (request.method !== 'GET' || request.headers.host !== `127.0.0.1:${ctx.webServer.port}`) {
+          response.writeHead(404).end()
+          return
+        }
+        response.writeHead(204, { 'Cache-Control': 'no-store', 'X-Hydra-Desktop-Instance': instance }).end()
+      },
+    }), 'web-app: Rust Desktop loopback instance')
+  }
   // The loopback URL belongs to this host. Under SSH, the operator reaches it
   // through a local forwarding address that this process cannot derive.
   const handoffBrowser = config.openBrowser && !launchedThroughSsh(ctx)

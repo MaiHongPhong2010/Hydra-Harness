@@ -28,6 +28,47 @@ describe('native preference acceptance', () => {
     expect(settings.set).not.toHaveBeenCalled()
   })
 
+  it('applies only the native fields advertised by the window owner', async () => {
+    const settings = stubSettingsScope<DesktopPreferences>()
+    settings.publish({ value: { ...defaults, popoutHotkey: 'Control+Alt+H' }, writable: true, status: 'ready' })
+    settings.set.mockImplementation(async (field, value) => {
+      settings.publish({ value: { ...defaults, popoutHotkey: 'Control+Alt+H', [field]: value }, writable: true, status: 'ready' })
+    })
+    const configure = vi.fn(async () => ({ terminalShell: '' }))
+    const controller = new DesktopPreferencesController(settings.scope, {
+      fields: ['terminalShell'], configure, status: async () => ({
+        shells: [], startup: { available: false, enabled: false }, notifications: false, preferences: {},
+      }),
+    })
+    const stop = controller.start()
+    try {
+      await controller.save('fullView', true)
+      expect(configure.mock.calls).toEqual([[{ terminalShell: '' }]])
+      expect(settings.scope.getSnapshot().value?.fullView).toBe(true)
+    } finally { stop() }
+  })
+
+  it('lets a secondary window save without replaying its Host snapshot', async () => {
+    const settings = stubSettingsScope<DesktopPreferences>()
+    settings.publish({ value: defaults, writable: true, status: 'ready' })
+    settings.set.mockImplementation(async (field, value) => {
+      settings.publish({ value: { ...defaults, [field]: value }, writable: true, status: 'ready' })
+    })
+    const configure = vi.fn(async () => ({ popoutStandalone: true }))
+    const controller = new DesktopPreferencesController(settings.scope, {
+      applySavedPreferences: false,
+      fields: ['popoutStandalone'],
+      configure,
+      status: async () => ({ shells: [], startup: { available: false, enabled: false }, notifications: false, preferences: {} }),
+    })
+    const stop = controller.start()
+    try {
+      await controller.save('popoutStandalone', true)
+      expect(configure.mock.calls).toEqual([[{ popoutStandalone: true }]])
+      expect(settings.scope.getSnapshot().value?.popoutStandalone).toBe(true)
+    } finally { stop() }
+  })
+
   it('restores another window\'s accepted value after a revision conflict', async () => {
     const settings = stubSettingsScope<DesktopPreferences>()
     settings.publish({ value: defaults, writable: true, status: 'ready' })

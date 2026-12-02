@@ -319,7 +319,7 @@ export abstract class ReleaseFamily {
 /** Release packages and apps: one shared version across the whole family. */
 class HydraFamily extends ReleaseFamily {
   readonly id = 'hydra'
-  readonly patterns = ['packages/!(experimental)/*/package.json', 'apps/*/package.json'] as const
+  readonly patterns = ['packages/!(experimental)/*/package.json', 'apps/!(desktop)/package.json'] as const
   readonly tagPrefix = 'hydra-v'
 
   /** Require current artifacts from a complete official client build. */

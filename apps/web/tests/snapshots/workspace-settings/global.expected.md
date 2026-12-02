@@ -64,7 +64,7 @@
       - img
       - text: System
     - text: Projectless task folder Each standalone chat gets its own directory. Changing this root affects only new chats.
-    - textbox "Projectless task folder": {{cwd}}\projectless-tasks
+    - textbox "Projectless task folder": {{cwd}}/projectless-tasks
     - button "Choose folder"
     - text: Compress local chat history Use Zstandard for new sessions after restart. Existing sessions keep their format.
     - switch "Compress local chat history" [checked]

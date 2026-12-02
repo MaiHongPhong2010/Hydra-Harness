@@ -70,11 +70,41 @@ function stubVisualViewport(): EventTarget {
 afterEach(() => {
   cleanup()
   delete window.hydraDesktop
+  delete window.hydraBrowser
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
 })
 
 describe('DesktopBrowserPanel', () => {
+  it('opens the native Browser in navigation mode and submits the address through its owned tab', async () => {
+    stubPanelObservers()
+    const tab = {
+      id: 9, url: '', title: '', canGoBack: false, canGoForward: false, loading: false, loadFailed: false,
+      zoomPercent: 100, muted: false, playingAudio: false, document: 0, find: null,
+    }
+    let created = false
+    const request = vi.fn<NonNullable<typeof window.hydraBrowser>['request']>(async (action) => {
+      if (action.kind === 'new') created = true
+      if (action.kind === 'navigate') tab.url = action.url
+      return created ? { active: tab.id, tabs: [{ ...tab }] } : { active: null, tabs: [] }
+    })
+    window.hydraBrowser = {
+      basicNavigation: true, request, openLink: async () => false, setBounds: vi.fn(),
+      setControlsFocus: async () => {},
+    }
+    vi.stubGlobal('hydraTerminal', {})
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    act(() => { window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' })) })
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'new' }) })
+    const address = await view.findByRole('textbox', { name: 'Browser address' })
+    expect(view.queryByRole('button', { name: 'Bookmark this page' })).toBeNull()
+    expect(view.queryByRole('button', { name: 'Find in page' })).toBeNull()
+    const url = 'https://example.com/'
+    fireEvent.change(address, { target: { value: url } })
+    fireEvent.click(view.getByRole('button', { name: 'Open browser address' }))
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'navigate', tab: tab.id, url }) })
+  })
+
   it('closes bottom tabs with the trash button and reuses the smallest free label with a fresh PTY id', async () => {
     stubPanelObservers()
     const start = vi.fn<DesktopTerminalApi['start']>(async () => ({ running: true }))

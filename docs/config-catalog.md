@@ -499,6 +499,20 @@ export interface Config {
 
 Source: [`packages/client/hmr/src/index.ts:31`](../packages/client/hmr/src/index.ts)
 
+<a id="hydraharness-client-ui-layout"></a>
+
+## `@hydraharness/harness-client-ui-layout`
+
+```ts config-catalog
+/** Host-side layout composition. */
+export interface Config {
+  /** Register the existing Browser link and file transfer settings for the native Rust desktop. */
+  nativeBrowserDestinations?: boolean
+}
+```
+
+Source: [`packages/client/ui-layout/src/index.ts:9`](../packages/client/ui-layout/src/index.ts)
+
 <a id="hydraharness-code-runtime-worker-thread"></a>
 
 ## `@hydraharness/harness-code-runtime-worker-thread`
@@ -3913,7 +3927,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@hydraharness/harness-client-ui-input-trigger` ([`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts))
 - `@hydraharness/harness-client-ui-jev` ([`packages/client/ui-jev/src/index.ts`](../packages/client/ui-jev/src/index.ts))
 - `@hydraharness/harness-client-ui-jobs` ([`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts))
-- `@hydraharness/harness-client-ui-layout` ([`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts))
 - `@hydraharness/harness-client-ui-message-feedback` ([`packages/client/ui-message-feedback/src/index.ts`](../packages/client/ui-message-feedback/src/index.ts))
 - `@hydraharness/harness-client-ui-model-selection` ([`packages/client/ui-model-selection/src/index.ts`](../packages/client/ui-model-selection/src/index.ts))
 - `@hydraharness/harness-client-ui-permission-presets` ([`packages/client/ui-permission-presets/src/index.ts`](../packages/client/ui-permission-presets/src/index.ts))

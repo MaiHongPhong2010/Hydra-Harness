@@ -12,6 +12,8 @@ The Settings panel addresses the global document. Programmatic callers can reque
 
 The `settings.section` owner supplies `close` and `openSection(id)`. The latter selects a registered page, clears sidebar search hiding it, and focuses the destination heading; unknown ids leave navigation unchanged. Section data and writes remain with each registrant. See [SettingsSectionOwnerProps](../../../docs/subsystems/settings.md#client-section-navigation).
 
+A `settings.onboarding` suggestion supplies the initial page. The settings shell keeps an existing selection made by the user.
+
 ## Model Experience
 
 None, as the settings domain base serves browser preference storage and slot declarations; nothing here reaches a model request.

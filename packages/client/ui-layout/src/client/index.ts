@@ -14,15 +14,15 @@ import type {} from '@hydraharness/harness-client-ui-settings/client'
 import type {} from '@hydraharness/harness-client-locale/client'
 import type { PanelActions } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
-import { BrowserSection, BROWSER_SETTINGS_NAMESPACE } from './BrowserSection.tsx'
-import type { BrowserSectionInjected, BrowserSettings } from './BrowserSection.tsx'
+import { NativeBrowserSettingsSection, BrowserSection } from './BrowserSection.tsx'
+import type { NativeBrowserSettingsInjected, BrowserSectionInjected, BrowserSettings } from './BrowserSection.tsx'
 import { en as browserEn } from './browser-locales.ts'
 import type { BrowserKey } from './browser-locales.ts'
 import type { DesktopBrowserApi } from './DesktopBrowserPanel.tsx'
 import { createLayoutStore } from './stores.ts'
 import { LayoutController } from './service.ts'
 import { ThemePresenter } from './theme-presenter.ts'
-import { DESKTOP_PREFERENCES_NAMESPACE, type DesktopPreferences } from '../preferences.ts'
+import { BROWSER_SETTINGS_NAMESPACE, DESKTOP_PREFERENCES_NAMESPACE, type NativeBrowserPreferences, type DesktopPreferences } from '../preferences.ts'
 import { DesktopPreferencesController } from './DesktopPreferencesController.ts'
 import { DesktopPreferenceRow, type DesktopPreferenceRowInjected } from './DesktopPreferenceRow.tsx'
 import { HistoryPreferenceRow } from './HistoryPreferenceRow.tsx'
@@ -196,9 +196,11 @@ export const inject = ['slots', 'theme', 'sessions', 'workspaces', 'locale', 'se
 export function apply(ctx: ClientContext): void {
   const desktop = globalThis as typeof globalThis & {
     hydraDesktop?: { browser?: DesktopBrowserApi; preferences?: NativePreferencesApi; environment?: EnvironmentApi }
+    hydraDesktopEnvironment?: EnvironmentApi
   }
   const desktopScope = ctx.settingsScope.bind<DesktopPreferences>({ namespace: DESKTOP_PREFERENCES_NAMESPACE })
-  const preferences = new DesktopPreferencesController(desktopScope, desktop.hydraDesktop?.preferences)
+  const nativePreferences = desktop.hydraDesktop?.preferences ?? window.hydraNativeSettings
+  const preferences = new DesktopPreferencesController(desktopScope, nativePreferences)
   ctx.effect(() => preferences.start(), 'ui-layout: native preferences')
   ctx.effect(() => ctx.locale.register('settings.desktop', { en: desktopEn }), 'ui-layout: General preferences copy')
   const dt = ctx.locale.bind('settings.desktop')
@@ -227,13 +229,14 @@ export function apply(ctx: ClientContext): void {
   ctx.slots.inject('settings.general.general.item', () => ctx.slots.register({
     name: 'settings.general.general.item', id: 'licenses', order: 85, label: () => dt('licenses.title'), locale: 'settings.desktop',
   }, LicensesRow))
-  const environment = desktop.hydraDesktop?.environment
+  const environment = desktop.hydraDesktopEnvironment ?? desktop.hydraDesktop?.environment
   if (environment !== undefined) ctx.slots.inject('settings.general.general.item', () => ctx.slots.register({
     name: 'settings.general.general.item', id: 'environment', order: 21, label: () => dt('environment.title'), locale: 'settings.desktop',
     inject: () => ({ api: environment }),
   }, EnvironmentPreferenceRow))
   const notificationScope = ctx.settingsScope.bind<NotificationSettings>({ namespace: 'notifications' })
-  const notifications = new NotificationsController(notificationScope, ctx.sessions, desktop.hydraDesktop?.preferences)
+  const notificationApi = desktop.hydraDesktop?.preferences ?? window.hydraNativeSettings?.notifications
+  const notifications = new NotificationsController(notificationScope, ctx.sessions, notificationApi)
   ctx.inject(['remote'], (nctx) => {
     nctx.effect(() => nctx.remote.$on('notifications/requested', (request) => { void notifications.deliver(request) }), 'ui-layout: live notifications')
   })
@@ -242,7 +245,7 @@ export function apply(ctx: ClientContext): void {
     window.addEventListener('focus', refresh)
     return () => { window.removeEventListener('focus', refresh) }
   }, 'ui-layout: notification permission status')
-  if (desktop.hydraDesktop?.preferences !== undefined || typeof Notification !== 'undefined') {
+  if (notificationApi !== undefined || typeof Notification !== 'undefined') {
     const fields: readonly (keyof NotificationSettings)[] = ['completion', 'permissionPrompts', 'questions', 'sound']
     fields.forEach((field, order) => ctx.slots.inject('settings.general.notifications.item', () => ctx.slots.register({
       name: 'settings.general.notifications.item', id: field, order, label: () => dt(`notification.${field}.title`), locale: 'settings.desktop',
@@ -251,7 +254,7 @@ export function apply(ctx: ClientContext): void {
         preview: () => notifications.preview(), hooks: { preferences: notificationScope, permission: notifications.permission } }),
     }, NotificationPreferenceRow)))
   }
-  if (desktop.hydraDesktop?.preferences !== undefined) {
+  if (nativePreferences !== undefined || window.hydraTerminal !== undefined) {
     const rows: readonly Omit<DesktopPreferenceRowInjected, 'hooks' | 'save' | 'openStartup'>[] = [
       { field: 'fileOpenDestination', title: 'destination.title', description: 'destination.description', applies: 'applied', choices: [
         { value: 'editor', label: 'destination.editor' }, { value: 'terminal', label: 'destination.terminal' }, { value: 'system', label: 'destination.system' },
@@ -270,6 +273,14 @@ export function apply(ctx: ClientContext): void {
       { field: 'popoutStandalone', title: 'standalone.title', description: 'standalone.description', applies: 'applied' },
     ]
     rows.forEach((row, order) => {
+      if (desktop.hydraDesktop?.preferences === undefined) {
+        const available = nativePreferences?.fields?.some(field => field === row.field)
+          || (row.field === 'startup' && nativePreferences?.openStartup !== undefined)
+          || (row.field === 'fullView' && nativePreferences !== undefined)
+          || (row.field === 'fileOpenDestination' && window.hydraFiles !== undefined)
+          || ((row.field === 'terminalLocation' || row.field === 'bottomPanelControl') && window.hydraTerminal !== undefined)
+        if (!available) return
+      }
       const slot = row.field.startsWith('popout') ? 'settings.general.popout.item' : 'settings.general.general.item'
       ctx.slots.inject(slot, () => ctx.slots.register({
         name: slot, id: row.field, order: order + 20, label: () => dt(row.title), locale: 'settings.desktop',
@@ -291,17 +302,25 @@ export function apply(ctx: ClientContext): void {
     }, hooks: { history } }),
   }, HistoryPreferenceRow))
   const browser = desktop.hydraDesktop?.browser
+  const nativeBrowser = window.hydraBrowser?.basicNavigation ? undefined : window.hydraBrowser
+  const t = ctx.locale.bind('settings.browser')
+  const browserSection = {
+    name: 'settings.section',
+    id: 'browser',
+    order: 5,
+    label: () => t('browser.nav'),
+    locale: 'settings.browser',
+    children: { 'settings.browser.item': { kind: 'list', scope: 'root' } },
+  } as const
+  if (hasBrowserManagement(browser) || nativeBrowser !== undefined) {
+    ctx.effect(() => ctx.locale.register('settings.browser', { en: browserEn }), 'ui-layout: Browser settings dictionaries')
+  }
   if (hasBrowserManagement(browser)) {
     const autofill = hasAutofillManagement(browser) ? browser : undefined
     const openUrl = browser.openUrl === undefined ? undefined : async (url: string) => {
       await browser.openUrl?.(url)
     }
     const autofillUnavailable = () => Promise.reject(new Error('secure autofill storage is unavailable'))
-    ctx.effect(
-      () => ctx.locale.register('settings.browser', { en: browserEn }),
-      'ui-layout: Browser settings dictionaries',
-    )
-    const t = ctx.locale.bind('settings.browser')
     const scope = ctx.settingsScope.bind<BrowserSettings>({ namespace: BROWSER_SETTINGS_NAMESPACE })
     const openDownload = browser.openDownload === undefined
       ? undefined
@@ -330,15 +349,35 @@ export function apply(ctx: ClientContext): void {
       removeContact: id => autofill?.autofillRemoveContact(id) ?? autofillUnavailable(),
       hooks: { snapshot: scope },
     })
+    ctx.slots.inject('settings.section', () => ctx.slots.register({ ...browserSection, inject: injected }, BrowserSection))
+  } else if (nativeBrowser !== undefined) {
+    const scope = ctx.settingsScope.bind<NativeBrowserPreferences>({ namespace: BROWSER_SETTINGS_NAMESPACE })
     ctx.slots.inject('settings.section', () => ctx.slots.register({
-      name: 'settings.section',
-      id: 'browser',
-      order: 5,
-      label: () => t('browser.nav'),
-      locale: 'settings.browser',
-      inject: injected,
-      children: { 'settings.browser.item': { kind: 'list', scope: 'root' } },
-    }, BrowserSection))
+      ...browserSection,
+      inject: (): NativeBrowserSettingsInjected => ({
+        hooks: { snapshot: scope },
+        pickDirectory: () => nativeBrowser.pickDownloadDirectory(),
+        downloads: () => nativeBrowser.downloads(),
+        openDownload: id => nativeBrowser.openDownload(id),
+        removeDownload: id => nativeBrowser.removeDownload(id),
+        clearDownloads: () => nativeBrowser.clearDownloads(),
+        visits: () => nativeBrowser.visits(),
+        openVisit: id => nativeBrowser.openVisit(id),
+        removeVisit: id => nativeBrowser.removeVisit(id),
+        clearVisits: () => nativeBrowser.clearVisits(),
+        clearData: scope => nativeBrowser.clearData(scope),
+        save: async (key, value) => {
+          if (!scope.getSnapshot().writable) throw new Error('Settings are read only')
+          await scope.set(key, value)
+          const saved = scope.getSnapshot().value
+          const permissions = saved?.browserPermissions
+          const committed = typeof value === 'object'
+            ? permissions?.downloads === value.downloads && permissions.uploads === value.uploads && permissions.browsing === value.browsing
+            : saved?.[key] === value
+          if (!committed) throw new Error('Could not save this setting. Try again.')
+        },
+      }),
+    }, NativeBrowserSettingsSection))
   }
 
   const layout = new LayoutController()

@@ -172,6 +172,8 @@ export function AppFrame({
   }))
   const terminalMax = Math.max(DESKTOP_TERMINAL_MIN, Math.floor(desktopViewport.height / 2))
   const [browserOpen, setBrowserOpen] = useState(false)
+  const rustDesktop = window.hydraDesktop === undefined && window.hydraTerminal !== undefined
+  const desktopControlsAvailable = window.hydraDesktop !== undefined || rustDesktop
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [terminalRequest, setTerminalRequest] = useState<{ sequence: number; cwd?: string | undefined }>({ sequence: 0 })
   const openBottomTerminal = useCallback((cwd?: string) => {
@@ -184,7 +186,8 @@ export function AppFrame({
   if (currentSessionId !== undefined && preferences !== undefined && !fullSessions.current.has(currentSessionId)) {
     fullSessions.current.set(currentSessionId, preferences.fullView)
   }
-  const fullView = currentSessionId !== undefined && fullSessions.current.get(currentSessionId) === true
+  const fullView = (desktopControlsAvailable || window.hydraNativeSettings !== undefined)
+    && currentSessionId !== undefined && fullSessions.current.get(currentSessionId) === true
   const [browserWidth, setBrowserWidth] = useState(() => Math.round(window.innerWidth * 0.42))
   const [terminalHeight, setTerminalHeight] = useState(() =>
     clamp(Math.round(window.innerHeight * 0.36), DESKTOP_TERMINAL_MIN, terminalMax))
@@ -201,11 +204,12 @@ export function AppFrame({
     setTerminalWorkspaces(current => current.includes(workspaceId) ? current : [...current, workspaceId])
   }, [terminalOpen, workspaceId])
   useEffect(() => {
-    window.hydraDesktop?.preferences?.setContext(selectedProjectId)
+    const preferences = window.hydraDesktop?.preferences ?? window.hydraNativeSettings
+    preferences?.setContext?.(selectedProjectId)
   }, [selectedProjectId])
 
   useEffect(() => {
-    if (window.hydraDesktop === undefined) return
+    if (window.hydraDesktop === undefined && window.hydraTerminal === undefined) return
     const onResize = () => {
       setDesktopViewport({ height: window.innerHeight, width: window.innerWidth })
     }
@@ -356,10 +360,21 @@ export function AppFrame({
       )}
     </div>
   )
-  const toggleBrowser = () => {
+  const toggleBrowser = useCallback(() => {
     if (browserOpen) setBrowserExpanded(false)
     setBrowserOpen(!browserOpen)
-  }
+  }, [browserOpen])
+  useEffect(() => {
+    if (!rustDesktop) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key.toLowerCase() !== 't') return
+      event.preventDefault()
+      event.stopPropagation()
+      toggleBrowser()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => { window.removeEventListener('keydown', onKeyDown, true) }
+  }, [rustDesktop, toggleBrowser])
   const toggleExpanded = () => {
     if (!browserOpen) setBrowserOpen(true)
     setBrowserExpanded(!browserExpanded)
@@ -384,7 +399,29 @@ export function AppFrame({
     }
   }, [actions, openFolder, startSession, preferences?.terminalLocation, openBottomTerminal])
 
-  if (window.hydraDesktop === undefined) return frame
+  useEffect(() => {
+    if (!rustDesktop) return
+    const onDesktopAction = (event: Event) => {
+      const action = (event as CustomEvent<unknown>).detail
+      if (action === 'new-chat' || action === 'toggle-sidebar' || action === 'toggle-bottom-panel') onTitleBarAction(action)
+    }
+    window.addEventListener('hydra:desktop-action', onDesktopAction)
+    return () => { window.removeEventListener('hydra:desktop-action', onDesktopAction) }
+  }, [rustDesktop, onTitleBarAction])
+
+  if (!desktopControlsAvailable && !fullView) return frame
+
+  const desktopControls = (
+    <DesktopPanelControls
+      browserOpen={browserOpen}
+      terminalOpen={terminalOpen}
+      browserExpanded={browserExpanded}
+      bottomControl={preferences?.bottomPanelControl ?? true}
+      onToggleBrowser={toggleBrowser}
+      onToggleTerminal={() => { setTerminalOpen(open => !open) }}
+      onToggleExpanded={toggleExpanded}
+    />
+  )
 
   return (
     <div
@@ -399,17 +436,9 @@ export function AppFrame({
       data-terminal-open={terminalOpen || undefined}
       data-browser-expanded={browserExpanded || undefined}
     >
-      <DesktopTitleBar onAction={onTitleBarAction}>
-        <DesktopPanelControls
-          browserOpen={browserOpen}
-          terminalOpen={terminalOpen}
-          browserExpanded={browserExpanded}
-          bottomControl={preferences?.bottomPanelControl ?? true}
-          onToggleBrowser={toggleBrowser}
-          onToggleTerminal={() => { setTerminalOpen(open => !open) }}
-          onToggleExpanded={toggleExpanded}
-        />
-      </DesktopTitleBar>
+      {window.hydraDesktop !== undefined ? <DesktopTitleBar onAction={onTitleBarAction}>
+        {desktopControls}
+      </DesktopTitleBar> : rustDesktop && <div className={css.nativePanelControls} data-desktop-panel-controls>{desktopControls}</div>}
       <div className={css.desktopApp} data-desktop-shell>{frame}</div>
       <DesktopBrowserPanel
         open={browserOpen || fullView}

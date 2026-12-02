@@ -62,6 +62,12 @@ export function apply(ctx: ClientContext): void {
   const hostDescription = connection.hostDescription
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-workspace: dictionaries')
   const t = ctx.locale.bind(NS)
+  // Stable per-surface occupancy sources (the renderer's hook cache keys by
+  // source identity): true while the surface's directory-flow hole is filled.
+  const flowSource = (hole: 'sidebar.workspaces.directoryFlow' | 'conversation.hero.workspace.directoryFlow' | 'settings.general.taskRoot.directoryFlow'): HostObservable<boolean> => ({
+    getSnapshot: () => ctx.slots.entries(hole).length > 0,
+    subscribe: listener => ctx.slots.subscribe(hole, listener),
+  })
   ctx.inject(['settingsScope'], (sctx) => {
     const tasks = sctx.settingsScope.bind<{ root: string }>({ namespace: 'projectless-tasks' })
     const save = async (root: string): Promise<void> => {
@@ -71,10 +77,8 @@ export function apply(ctx: ClientContext): void {
     }
     sctx.slots.inject('settings.general.general.item', () => sctx.slots.register({
       name: 'settings.general.general.item', id: 'task-root', order: 10, locale: NS, label: () => t('tasks.title'),
-      inject: (): ProjectlessFolderInjected => ({ save, pick: async () => {
-        const path = await sctx.workspaces.pickDirectory()
-        if (path !== null) await save(path)
-      }, hooks: { tasks } }),
+      children: { 'settings.general.taskRoot.directoryFlow': { kind: 'single', scope: 'root' } },
+      inject: (): ProjectlessFolderInjected => ({ save, hooks: { tasks, directoryFlow: flowSource('settings.general.taskRoot.directoryFlow') } }),
     }, ProjectlessFolderRow))
   })
 
@@ -84,12 +88,6 @@ export function apply(ctx: ClientContext): void {
     return result.value
   }
 
-  // Stable per-surface occupancy sources (the renderer's hook cache keys by
-  // source identity): true while the surface's directory-flow hole is filled.
-  const flowSource = (hole: 'sidebar.workspaces.directoryFlow' | 'conversation.hero.workspace.directoryFlow'): HostObservable<boolean> => ({
-    getSnapshot: () => ctx.slots.entries(hole).length > 0,
-    subscribe: listener => ctx.slots.subscribe(hole, listener),
-  })
   const browserFlowSource = flowSource('sidebar.workspaces.directoryFlow')
   const pickerFlowSource = flowSource('conversation.hero.workspace.directoryFlow')
   const browserInjected = (): WorkspaceBrowserInjected => ({

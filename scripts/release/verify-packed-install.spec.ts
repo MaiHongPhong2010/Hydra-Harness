@@ -12,27 +12,16 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-it.each(['preload.cjs', 'windows-identity.cjs', 'electron.exe'])('rejects an installed Desktop missing %s', (missing) => {
+it.each(['dependencies', 'optionalDependencies', 'peerDependencies'])('rejects legacy Electron in %s', (section) => {
   const root = mkdtempSync(join(tmpdir(), 'hydra-desktop-payload-'))
   roots.push(root)
-  const desktop = join(root, 'node_modules/@hydraharness/harness-desktop')
-  mkdirSync(join(desktop, 'assets'), { recursive: true })
-  mkdirSync(join(desktop, 'tests/snapshots'), { recursive: true })
-  writeFileSync(join(desktop, 'package.json'), JSON.stringify({ main: 'main.cjs' }))
-  for (const file of ['main.cjs', 'preload.cjs', 'windows-identity.cjs', 'assets/hydra.ico', 'assets/hydra.png',
-    'tests/snapshots/terminal-workspaces.expected.json', 'tests/snapshots/zoom-shortcuts.expected.md']) {
-    writeFileSync(join(desktop, file), '')
-  }
-  for (const name of ['electron', 'node-pty']) {
-    const directory = join(root, 'node_modules', name)
-    mkdirSync(directory)
-    writeFileSync(join(directory, 'index.js'), `module.exports = ${JSON.stringify(join(root, 'electron.exe'))}`)
-  }
-  writeFileSync(join(root, 'electron.exe'), '')
+  mkdirSync(join(root, 'lib'))
   const bin = join(root, 'lib/bin.js')
-  expect(() => { verifyDesktopPayload(bin) }).not.toThrow()
-  rmSync(missing === 'electron.exe' ? join(root, missing) : join(desktop, missing))
-  expect(() => { verifyDesktopPayload(bin) }).toThrow(missing === 'electron.exe' ? 'Electron executable' : missing)
+  const manifest = join(root, 'package.json')
+  writeFileSync(manifest, '{}')
+  expect(() => { verifyDesktopPayload(bin, root, {}) }).not.toThrow()
+  writeFileSync(manifest, JSON.stringify({ [section]: { electron: '^44.0.0' } }))
+  expect(() => { verifyDesktopPayload(bin, root, {}) }).toThrow('must not depend on electron')
 })
 
 it.each([

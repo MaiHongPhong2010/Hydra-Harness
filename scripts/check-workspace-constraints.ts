@@ -52,15 +52,11 @@ const experimentalPackageDirectory = /^packages\/experimental\/[^/]+$/
 /** npm namespace reserved for private experimental packages. */
 const experimentalPackageNamePrefix = '@hydraharness/harness-experimental-'
 /** Directories whose packages this repository publishes: one release member each. */
-const releaseMemberDirectory = /^(?:packages\/(?!experimental\/)[^/]+\/[^/]+|apps\/[^/]+|vendor\/[^/]+)$/
+const releaseMemberDirectory = /^(?:packages\/(?!experimental\/)[^/]+\/[^/]+|apps\/(?!desktop$)[^/]+|vendor\/[^/]+)$/
 
 const localArtifactDirs = new Set(['node_modules'])
 const appPackageFiles: Readonly<Record<string, readonly string[]>> = {
   '@hydraharness/harness': ['lib/*.js', 'config'],
-  '@hydraharness/harness-desktop': [
-    'main.cjs', 'preload.cjs', 'native-preferences.cjs', 'environment-launcher.cjs',
-    'windows-identity.cjs', 'assets', 'tests/snapshots',
-  ],
   // The Web build emits sourcemaps for browser debugging; publishing them is
   // what the payload policy forbids, so the bundle ships without them.
   '@hydraharness/harness-web-frontend': ['dist', '!dist/**/*.map'],
@@ -345,7 +341,7 @@ function checkWorkspace({ dir, manifest }: WorkspaceManifest): string[] {
     }
   }
 
-  if (dir.startsWith('apps/') && manifest.name?.startsWith('@hydraharness/')) {
+  if (dir.startsWith('apps/') && manifest.private !== true && manifest.name?.startsWith('@hydraharness/')) {
     const expectedFiles = appPackageFiles[manifest.name]
     if (expectedFiles === undefined) {
       errors.push(`${label}: app package has no publication files policy`)

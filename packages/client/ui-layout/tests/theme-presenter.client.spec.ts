@@ -53,6 +53,7 @@ beforeEach(() => {
 afterEach(() => {
   clearThemePresentation()
   delete window.hydraDesktop
+  delete window.hydraNativeSettings
 })
 
 describe('ThemePresenter', () => {
@@ -128,6 +129,17 @@ describe('ThemePresenter', () => {
       colorScheme: 'dark',
       colors: { shell: '#222222', tabstrip: '#222222', text: '#eeeeee' },
     })
+  })
+
+  it('sends the saved choice to native widgets when System resolves to dark', () => {
+    const setAppearance = vi.fn()
+    Object.defineProperty(window, 'hydraNativeSettings', { configurable: true, value: { setAppearance } })
+    const presenter = new ThemePresenter()
+    presenter.apply(snapshot('dark'))
+    presenter.apply({ ...snapshot('dark'), preference: 'system' })
+    presenter.apply({ ...snapshot('light'), preference: 'system' })
+    expect(setAppearance.mock.calls).toEqual([['dark'], ['system']])
+    expect(document.documentElement.style.colorScheme).toBe('light')
   })
 
   it('applies tokens as inline variables and clears the previous set on theme change', () => {

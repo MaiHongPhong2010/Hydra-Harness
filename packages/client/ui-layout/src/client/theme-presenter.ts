@@ -8,7 +8,7 @@
  * DOM writes, no React involvement; the presenter only ever retracts what it
  * wrote itself, so foreign attributes, metadata, and inline styles survive.
  */
-import type { ThemeSnapshot } from '@hydraharness/harness-client-ui-theme/client'
+import type { ThemePreference, ThemeSnapshot } from '@hydraharness/harness-client-ui-theme/client'
 import type { DesktopBrowserTheme } from './DesktopBrowserPanel.tsx'
 
 /** Body attribute selecting the dark base palette in the token stylesheets. */
@@ -21,6 +21,7 @@ export class ThemePresenter {
   private appliedTokens: string[] = []
   /** The single metadata node this presenter inserts and removes. */
   private readonly themeColorMeta: HTMLMetaElement
+  private nativePreference: ThemePreference | undefined
 
   /** Create the presenter-owned metadata node before the first snapshot arrives. */
   constructor() {
@@ -39,6 +40,10 @@ export class ThemePresenter {
    */
   apply(snapshot: ThemeSnapshot): void {
     const scheme = snapshot.active.colorScheme
+    if (this.nativePreference !== snapshot.preference) {
+      this.nativePreference = snapshot.preference
+      window.hydraNativeSettings?.setAppearance?.(snapshot.preference)
+    }
     document.documentElement.style.colorScheme = scheme
     const body = document.body
     if (scheme === 'dark') body.setAttribute(DARK_ATTRIBUTE, '')

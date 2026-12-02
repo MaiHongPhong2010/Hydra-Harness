@@ -40,8 +40,11 @@ The repository includes the locally owned BrowserAgent source required by `pnpm 
 To open the desktop app after building:
 
 ```sh
+pnpm run desktop:build
 pnpm run desktop
 ```
+
+The [Rust desktop app](apps/desktop-rust/README.md) opens the same Web UI in the OS WebView and requires the Tauri system prerequisites.
 
 ### Run from npm
 
@@ -53,7 +56,7 @@ npx @hydraharness/harness
 
 The first interactive run installs the `hydra` command through npm. After that, start it from your workspace with `hydra`; [the installation reference](apps/cli/reference/README.md#persistent-command) covers PATH, updates, and removal.
 
-The interactive launcher lets you choose Web, Headless, or Desktop. Web starts at `http://127.0.0.1:3080` and local launches open your browser automatically; SSH launches print the host URL so your SSH client or editor can handle forwarding. Desktop opens the Electron app with its embedded browser, terminals, and workspace files; see the [Desktop guide](docs/user/guide/desktop.md).
+The interactive launcher lets you choose Web, Headless, or Desktop. Web starts at `http://127.0.0.1:3080` and local launches open your browser automatically; SSH launches print the host URL so your SSH client or editor can handle forwarding. Desktop launches the separately built Rust executable; see the [Desktop guide](docs/user/guide/desktop.md).
 
 For scripts, CI, or redirected input, use an explicit command instead of the menu:
 

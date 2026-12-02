@@ -35,6 +35,22 @@ function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowO
 }
 
 describe('directory-picker-native client half', () => {
+  it('fills the task-folder picker independently of the workspace menus', async () => {
+    const b = await bench()
+    const name = 'settings.general.taskRoot.directoryFlow'
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const undeclare = b.slots.register({
+      name: 'root',
+      children: { [name]: { kind: 'single', scope: 'root' } },
+    } as never, () => null)
+    expect(b.slots.entries(name)).toHaveLength(1)
+    for (const hole of HOLES) expect(b.slots.entries(hole)).toHaveLength(0)
+    await fiber.dispose()
+    expect(b.slots.entries(name)).toHaveLength(0)
+    undeclare()
+  })
+
   it('declares the services it drives', () => {
     expect(inject).toEqual(['slots', 'workspaces'])
   })
@@ -147,6 +163,27 @@ describe('directory-picker-native client half', () => {
     const injected = (entry.inject as () => { pick: () => Promise<string | null> })()
     await expect(injected.pick()).resolves.toBe('/tmp/picked')
     expect(b.pickDirectory).toHaveBeenCalledOnce()
+  })
+
+  it('uses the Rust window chooser and treats its cancellation and errors as final', async () => {
+    const choose = vi.fn<() => Promise<string | null>>()
+      .mockResolvedValueOnce('C:\\My workspaces\\Hydra')
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('chooser already open'))
+    vi.stubGlobal('hydraPickWorkspaceDirectory', choose)
+    try {
+      const b = await bench()
+      b.declare()
+      await b.ctx.plugin({ inject: [...inject], apply }).await()
+      const entry = b.slots.entries(HOLES[0])[0]!
+      const injected = (entry.inject as () => { pick: () => Promise<string | null> })()
+      await expect(injected.pick()).resolves.toBe('C:\\My workspaces\\Hydra')
+      await expect(injected.pick()).resolves.toBeNull()
+      await expect(injected.pick()).rejects.toThrow('chooser already open')
+      expect(b.pickDirectory).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('runs one pick per open edge and reports the path to the latest onPicked', async () => {

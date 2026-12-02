@@ -1,4 +1,4 @@
-/** Electron-owned launcher selection with a checked WSL catalog. */
+/** Desktop launcher selection with a checked WSL catalog. */
 import { useEffect, useState } from 'react'
 import { Button, PreferenceRow } from '@hydraharness/harness-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
@@ -11,7 +11,7 @@ export interface EnvironmentStatus {
   reason?: string
 }
 
-/** Allowlisted Electron launcher operations. */
+/** Allowlisted desktop launcher operations. */
 export interface EnvironmentApi {
   /**
  * @returns the saved choice, active environment and checked runtimes.

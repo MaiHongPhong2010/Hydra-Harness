@@ -6,6 +6,7 @@ import type {
   HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime,
 } from '@hydraharness/harness-client-ui-slots'
 import type { SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
+import type { BrowserDestinations, NativeBrowserPreferences } from '../preferences.ts'
 import type { BrowserKey } from './browser-locales.ts'
 import type {
   BrowserAnnotationScreenshots, BrowserAutofillStatus, BrowserContact, BrowserContactFields,
@@ -24,9 +25,6 @@ export interface BrowserSettings extends BrowserNativeSettings {
   /** Whether the agent may query the built-in browser history. */
   historyAccessPolicy: BrowserPolicy
 }
-
-/** Namespace registered by browser-electron. */
-export const BROWSER_SETTINGS_NAMESPACE = 'browser-electron'
 
 /** Narrow face injected into the Browser section. */
 export interface BrowserSectionInjected {
@@ -223,6 +221,301 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
+function DestinationRows({ settings, disabled, save, t }: {
+  settings: BrowserDestinations
+  disabled: boolean
+  save: (key: keyof BrowserDestinations, value: BrowserDestination) => void
+  t: BrowserSectionProps['t']
+}) {
+  const choices: readonly Choice<BrowserDestination>[] = [
+    { value: 'hydra', label: 'Hydra harness' },
+    { value: 'system', label: t('browser.systemBrowser') },
+  ]
+  return <>
+    {([
+      ['webDestination', 'browser.webDestination', 'browser.destinationDescription'],
+      ['localDestination', 'browser.localDestination', 'browser.localDestinationDescription'],
+    ] as const).map(([field, title, description]) => (
+      <Row key={field} title={t(title)} description={t(description)} disabled={disabled}>
+        {a11y => <SelectControl value={settings[field]} choices={choices} disabled={disabled}
+          onChange={(value) => { save(field, value) }} a11y={a11y} />}
+      </Row>
+    ))}
+  </>
+}
+
+function ClearDataRows({ t, unavailable, busy, savedOnly = false, clear }: {
+  t: BrowserSectionProps['t']
+  unavailable: boolean
+  busy: boolean
+  savedOnly?: boolean
+  clear: (scope: BrowserClearDataScope) => Promise<boolean>
+}) {
+  const [open, setOpen] = useState(false)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [scope, setScope] = useState<BrowserClearDataScope>('all')
+  const choices: readonly Choice<BrowserClearDataScope>[] = [
+    { value: 'all', label: t(savedOnly ? 'browser.clearAllSavedData' : 'browser.clearAllData') },
+    { value: 'history', label: t(savedOnly ? 'browser.clearSavedHistoryOnly' : 'browser.clearHistoryOnly') },
+    { value: 'site-data', label: t('browser.clearSiteDataOnly') },
+    { value: 'cache', label: t('browser.clearCacheOnly') },
+    { value: 'downloads', label: t('browser.clearDownloadsOnly') },
+  ]
+  const selected = choices.find(choice => choice.value === scope)?.label ?? scope
+  const close = () => { setOpen(false); setAcknowledged(false) }
+  const disabled = unavailable || busy
+  return <>
+    <Row title={t('browser.clearScope')} description={t('browser.clearScopeDescription')} disabled={unavailable}>
+      {a11y => <SelectControl value={scope} choices={choices} disabled={disabled} onChange={setScope} a11y={a11y} />}
+    </Row>
+    <Row title={t('browser.browsingData')}
+      description={t(savedOnly ? 'browser.nativeBrowsingDataDescription' : 'browser.browsingDataDescription')} disabled={unavailable}>
+      {a11y => <Action label={t('browser.clearData')} a11y={a11y} disabled={disabled} onClick={() => { setOpen(true) }} />}
+    </Row>
+    <RiskConfirmation
+      open={open}
+      title={t('browser.clearTitle')}
+      description={`${t('browser.clearWarning')} ${t('browser.clearSelection')}: ${selected}.`}
+      acknowledgeLabel={t('browser.clearAcknowledge')}
+      cancelLabel={t('browser.cancel')}
+      confirmLabel={t('browser.clearData')}
+      acknowledged={acknowledged}
+      disabled={disabled}
+      onAcknowledgedChange={setAcknowledged}
+      onCancel={() => { if (!busy) close() }}
+      onConfirm={() => { void clear(scope).then((cleared) => { if (cleared) close() }) }}
+    />
+  </>
+}
+
+/** The Host settings and picker available to the native Rust Browser. */
+export interface NativeBrowserSettingsInjected {
+  clearData(scope: BrowserClearDataScope): Promise<void>
+  visits(): Promise<BrowserHistoryEntry[]>
+  openVisit(id: string): Promise<void>
+  removeVisit(id: string): Promise<void>
+  clearVisits(): Promise<void>
+  downloads(): Promise<BrowserDownloadEntry[]>
+  removeDownload(id: string): Promise<void>
+  openDownload(id: string): Promise<void>
+  clearDownloads(): Promise<void>
+  save<K extends keyof NativeBrowserPreferences>(key: K, value: NativeBrowserPreferences[K]): Promise<void>
+  pickDirectory(): Promise<string | null>
+  hooks: { snapshot: HostObservable<SettingsScopeSnapshot<NativeBrowserPreferences>> }
+}
+
+/** Render the settings available to the Rust Browser and the shared Browser contributions. */
+export function NativeBrowserSettingsSection({
+  useSnapshot, save, pickDirectory, downloads, removeDownload, openDownload, clearDownloads,
+  visits, openVisit, removeVisit, clearVisits, clearData, t, renderSlot,
+}: PropsRuntime<'settings.section'>
+  & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
+  const snapshot = useSnapshot(value => value)
+  const settings: NativeBrowserPreferences = snapshot.value ?? DEFAULT_SETTINGS
+  const permissions = settings.browserPermissions ?? {
+    browsing: settings.navigationPolicy, downloads: settings.downloadPolicy, uploads: settings.uploadPolicy,
+  }
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string>()
+  const unavailable = snapshot.status !== 'ready' || !snapshot.writable
+  const applyChange = async (change: () => Promise<void>) => {
+    setBusy(true)
+    setError(undefined)
+    try { await change(); return true }
+    catch (reason: unknown) { setError(String(reason)); return false }
+    finally { setBusy(false) }
+  }
+  const disabled = unavailable || busy
+  const transferPolicies: readonly Choice<BrowserPolicy>[] = [
+    { value: 'ask', label: t('browser.requiresApproval') },
+    { value: 'allow', label: t('browser.alwaysAllow') },
+    { value: 'block', label: t('browser.block') },
+  ]
+  const changePolicy = (kind: 'downloads' | 'uploads', value: BrowserPolicy) => {
+    void applyChange(() => save('browserPermissions', { ...permissions, [kind]: value }))
+  }
+  return <section className={css.section} aria-labelledby="settings-browser-title" aria-busy={busy}>
+    <h2 id="settings-browser-title" className={css.title}>{t('browser.title')}</h2>
+    {snapshot.status === 'unavailable' && <p className={css.unavailable} role="status">{t('browser.unavailable')}</p>}
+    {error !== undefined && <p className={css.error} role="alert">{error}</p>}
+    <Group title={t('browser.general')}>
+      <DestinationRows settings={settings} disabled={disabled}
+        save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
+      <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly clear={scope => applyChange(() => clearData(scope))} />
+      <HistoryManagerRow kind="visits" t={t} disabled={disabled} list={visits}
+        openEntry={entry => openVisit(entry.id)} remove={removeVisit} clear={clearVisits} />
+      <Row title={t('browser.uploadPolicy')} description={t('browser.filePickerPolicyDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={permissions.uploads} choices={transferPolicies}
+          disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('uploads', value) }} />}
+      </Row>
+    </Group>
+    <Group title={t('browser.downloads')}>
+      <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
+          disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
+      </Row>
+      <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
+        {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
+          void applyChange(async () => {
+            const path = await pickDirectory()
+            if (path !== null) await save('downloadDirectory', path)
+          })
+        }} />}
+      </Row>
+      <Row title={t('browser.askWhereToSave')} description={t('browser.askWhereToSaveDescription')} disabled={disabled}>
+        {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
+      </Row>
+      <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={downloads}
+        openEntry={entry => openDownload(entry.id)} remove={removeDownload} clear={clearDownloads} />
+    </Group>
+    <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
+  </section>
+}
+
+function HistoryManagerRow<Entry extends BrowserDownloadEntry | BrowserHistoryEntry>({
+  t, disabled, kind, list, remove, openEntry, clear,
+}: {
+  t: BrowserSectionProps['t']
+  disabled: boolean
+  kind: 'downloads' | 'visits'
+  list: () => Promise<Entry[]>
+  remove: (id: string) => Promise<void>
+  openEntry?: ((entry: Entry) => Promise<void>) | undefined
+  clear?: (() => Promise<void>) | undefined
+}) {
+  const downloadHistory = kind === 'downloads'
+  const title = t(downloadHistory ? 'browser.downloadHistory' : 'browser.browsingHistory')
+  const description = t(downloadHistory ? 'browser.downloadHistoryDescription' : 'browser.browsingHistoryDescription')
+  const clearLabel = t(downloadHistory ? 'browser.clearDownloads' : 'browser.clearVisits')
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [clearOpen, setClearOpen] = useState(false)
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [historyState, setHistoryState] = useState<CollectionState<Entry>>({ status: 'idle', entries: [] })
+
+  const report = (reason: unknown) => {
+    setHistoryState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+  }
+  const load = async () => {
+    setHistoryState(current => ({ status: 'loading', entries: current.entries }))
+    try {
+      setHistoryState({ status: 'ready', entries: await list() })
+    } catch (reason: unknown) {
+      report(reason)
+    }
+  }
+  const change = async (
+    action: () => Promise<void>,
+    update?: (entries: readonly Entry[]) => readonly Entry[],
+  ) => {
+    setBusy(true)
+    try {
+      await action()
+      if (update !== undefined) setHistoryState(current => ({ status: 'ready', entries: update(current.entries) }))
+    } catch (reason: unknown) {
+      report(reason)
+    } finally {
+      setBusy(false)
+    }
+  }
+  const closeClear = () => { setClearOpen(false); setAcknowledged(false) }
+  const query = searchQuery.trim().toLocaleLowerCase()
+  const matches = historyState.entries.filter((entry) => {
+    const text = 'filename' in entry ? [entry.filename, entry.url, entry.path] : [entry.title, entry.url]
+    return text.join('\n').toLocaleLowerCase().includes(query)
+  })
+
+  return <>
+    <Row title={title} description={description} disabled={disabled}>
+      {a11y => <Action label={t('browser.manage')} a11y={a11y} disabled={disabled}
+        onClick={() => { setOpen(true); void load() }} />}
+    </Row>
+    <Modal
+      open={open}
+      onClose={() => { setOpen(false) }}
+      title={title}
+      closeLabel={t('browser.close')}
+      className={css.managerDialog ?? ''}
+      contentClassName={css.managerContent ?? ''}
+    >
+      <label className={css.search}>
+        <span>{t(downloadHistory ? 'browser.searchDownloads' : 'browser.searchHistory')}</span>
+        <input data-hydra-control="field"
+          type="search"
+          value={searchQuery}
+          onChange={(event) => { setSearchQuery(event.currentTarget.value) }}
+        />
+      </label>
+      {clear !== undefined && historyState.status === 'ready' && historyState.entries.length > 0 && (
+        <div className={css.managerHeading}>
+          <Action label={clearLabel} disabled={busy} onClick={() => { setClearOpen(true) }} />
+        </div>
+      )}
+      {historyState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
+      {historyState.status === 'error' ? (
+        <div className={css.managerError}>
+          <p role="alert">{historyState.error}</p>
+          <button type="button" onClick={() => { void load() }}>{t('browser.retry')}</button>
+        </div>
+      ) : null}
+      {historyState.status === 'ready' && matches.length === 0
+        ? <p className={css.managerStatus}>{t(downloadHistory ? 'browser.noDownloads' : 'browser.noHistory')}</p>
+        : null}
+      {historyState.status === 'ready' && matches.length > 0 ? (
+        <ul className={css.managerList}>
+          {matches.map((item) => {
+            const entry: BrowserDownloadEntry | BrowserHistoryEntry = item
+            const download = 'filename' in entry ? entry : undefined
+            const label = 'filename' in entry ? entry.filename : (entry.title || entry.url)
+            const date = 'startedAt' in entry ? (entry.endedAt ?? entry.startedAt) : entry.visitedAt
+            return (
+              <li key={entry.id}>
+                <div className={css.managerCopy}>
+                  <strong>{label}</strong>
+                  <span>{download === undefined ? entry.url : download.path}</span>
+                  {download !== undefined && <span>{download.state}</span>}
+                  <time dateTime={date}>{date}</time>
+                </div>
+                <div className={css.listActions}>
+                  {openEntry !== undefined && (download === undefined || download.path.length > 0) && (
+                    <button type="button" disabled={busy} aria-label={`${t('browser.open')} ${label}`}
+                      onClick={() => {
+                        void change(async () => {
+                          await openEntry(item)
+                          if (!downloadHistory) setOpen(false)
+                        })
+                      }}>{t('browser.open')}</button>
+                  )}
+                  <button type="button" disabled={busy} aria-label={`${t('browser.remove')} ${label}`}
+                    onClick={() => { void change(() => remove(entry.id), entries => entries.filter(item => item.id !== entry.id)) }}
+                  >{t('browser.remove')}</button>
+                </div>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
+    </Modal>
+    {clear !== undefined && (
+      <RiskConfirmation
+        open={clearOpen}
+        title={clearLabel}
+        description={t(downloadHistory ? 'browser.clearDownloadsPrompt' : 'browser.clearVisitsPrompt')}
+        acknowledgeLabel={t('browser.clearAcknowledge')}
+        cancelLabel={t('browser.cancel')}
+        confirmLabel={clearLabel}
+        acknowledged={acknowledged}
+        disabled={busy}
+        onAcknowledgedChange={setAcknowledged}
+        onCancel={() => { if (!busy) closeClear() }}
+        onConfirm={() => { void change(clear, () => []).then(closeClear) }}
+      />
+    )}
+  </>
+}
+
 function Action({ label, a11y, disabled = false, busy = false, onClick }: {
   label: string
   a11y?: ControlA11y
@@ -310,18 +603,7 @@ export function BrowserSection({
   const [error, setError] = useState<string | undefined>()
   const [pending, setPending] = useState<string | undefined>()
   const [fullCdpAccessAllowed, setFullCdpAccessAllowed] = useState<boolean | undefined>()
-  const [manager, setManager] = useState<'history' | 'downloads' | 'sites' | 'logins' | 'contacts' | undefined>()
-  const [clearOpen, setClearOpen] = useState(false)
-  const [clearAcknowledged, setClearAcknowledged] = useState(false)
-  const [clearScope, setClearScope] = useState<BrowserClearDataScope>('all')
-  const [historyQuery, setHistoryQuery] = useState('')
-  const [downloadQuery, setDownloadQuery] = useState('')
-  const [historyState, setHistoryState] = useState<CollectionState<BrowserHistoryEntry>>({
-    status: 'idle', entries: [],
-  })
-  const [downloadState, setDownloadState] = useState<CollectionState<BrowserDownloadEntry>>({
-    status: 'idle', entries: [],
-  })
+  const [manager, setManager] = useState<'sites' | 'logins' | 'contacts' | undefined>()
   const [siteState, setSiteState] = useState<CollectionState<BrowserSitePermission>>({
     status: 'idle', entries: [],
   })
@@ -361,42 +643,11 @@ export function BrowserSection({
     label: value === 'allow' ? t('browser.alwaysAllow')
       : value === 'ask' ? t('browser.alwaysAsk') : t('browser.neverAllow'),
   })), [t])
-  const destinationChoices = useMemo<readonly Choice<BrowserDestination>[]>(() => [
-    { value: 'hydra', label: 'Hydra harness' },
-    { value: 'system', label: t('browser.systemBrowser') },
-  ], [t])
   const screenshotChoices = useMemo<readonly Choice<BrowserAnnotationScreenshots>[]>(() => [
     { value: 'include', label: t('browser.alwaysInclude') },
     { value: 'ask', label: t('browser.askEachTime') },
     { value: 'never', label: t('browser.neverInclude') },
   ], [t])
-  const clearScopeChoices = useMemo<readonly Choice<BrowserClearDataScope>[]>(() => [
-    { value: 'all', label: t('browser.clearAllData') },
-    { value: 'history', label: t('browser.clearHistoryOnly') },
-    { value: 'site-data', label: t('browser.clearSiteDataOnly') },
-    { value: 'cache', label: t('browser.clearCacheOnly') },
-    { value: 'downloads', label: t('browser.clearDownloadsOnly') },
-  ], [t])
-  const selectedClearScope = clearScopeChoices.find(choice => choice.value === clearScope)?.label ?? clearScope
-
-  const loadHistory = useCallback(async () => {
-    setHistoryState(current => ({ status: 'loading', entries: current.entries }))
-    try {
-      setHistoryState({ status: 'ready', entries: await listHistory() })
-    } catch (reason) {
-      setHistoryState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    }
-  }, [listHistory])
-
-  const loadDownloads = useCallback(async () => {
-    setDownloadState(current => ({ status: 'loading', entries: current.entries }))
-    try {
-      setDownloadState({ status: 'ready', entries: await listDownloads() })
-    } catch (reason) {
-      setDownloadState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    }
-  }, [listDownloads])
-
   const loadSites = useCallback(async (): Promise<readonly BrowserSitePermission[] | undefined> => {
     setSiteState(current => ({ status: 'loading', entries: current.entries }))
     try {
@@ -509,68 +760,19 @@ export function BrowserSection({
     }
   }, [fullCdpAccessAllowed, saveSetting, setSetting])
 
-  const confirmClearData = useCallback(async () => {
+  const confirmClearData = async (scope: BrowserClearDataScope) => {
     setPending('clearData')
     setError(undefined)
     try {
-      await clearData(clearScope)
-      if (clearScope === 'all' || clearScope === 'history') {
-        setHistoryState({ status: 'ready', entries: [] })
-      }
-      if (clearScope === 'all' || clearScope === 'downloads') {
-        setDownloadState({ status: 'ready', entries: [] })
-      }
-      setClearOpen(false)
-      setClearAcknowledged(false)
+      await clearData(scope)
+      return true
     } catch (reason) {
       setError(String(reason))
+      return false
     } finally {
       setPending(undefined)
     }
-  }, [clearData, clearScope])
-
-  const deleteHistory = useCallback(async (id: string) => {
-    setPending(`history:${id}`)
-    try {
-      await removeHistory(id)
-      setHistoryState(current => ({
-        status: 'ready', entries: current.entries.filter(entry => entry.id !== id),
-      }))
-    } catch (reason) {
-      setHistoryState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    } finally {
-      setPending(undefined)
-    }
-  }, [removeHistory])
-
-  const reopenHistory = useCallback(async (
-    entry: BrowserHistoryEntry,
-    open: (url: string) => Promise<void>,
-  ) => {
-    setPending(`history:${entry.id}`)
-    try {
-      await open(entry.url)
-      setManager(undefined)
-    } catch (reason) {
-      setHistoryState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    } finally {
-      setPending(undefined)
-    }
-  }, [])
-
-  const deleteDownload = useCallback(async (id: string) => {
-    setPending(`download:${id}`)
-    try {
-      await removeDownload(id)
-      setDownloadState(current => ({
-        status: 'ready', entries: current.entries.filter(entry => entry.id !== id),
-      }))
-    } catch (reason) {
-      setDownloadState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    } finally {
-      setPending(undefined)
-    }
-  }, [removeDownload])
+  }
 
   const openSiteEditor = useCallback((site?: BrowserSitePermission) => {
     setManager(undefined)
@@ -723,13 +925,6 @@ export function BrowserSection({
     }
   }, [loadContacts, removeContact])
 
-  const normalizedHistoryQuery = historyQuery.trim().toLocaleLowerCase()
-  const filteredHistory = historyState.entries.filter(entry => normalizedHistoryQuery.length === 0
-    || `${entry.title}\n${entry.url}`.toLocaleLowerCase().includes(normalizedHistoryQuery))
-  const normalizedDownloadQuery = downloadQuery.trim().toLocaleLowerCase()
-  const filteredDownloads = downloadState.entries.filter(entry => normalizedDownloadQuery.length === 0
-    || `${entry.filename}\n${entry.url}\n${entry.path}`.toLocaleLowerCase().includes(normalizedDownloadQuery))
-
   return (
     <section className={css.section} aria-labelledby="settings-browser-title" aria-busy={busy}>
       <header className={css.intro}>
@@ -780,59 +975,11 @@ export function BrowserSection({
       </div>
 
       <Group title={t('browser.general')}>
-        <Row title={t('browser.webDestination')} description={t('browser.destinationDescription')} disabled={unavailable}>
-          {a11y => (
-            <SelectControl
-              value={settings.webDestination}
-              choices={destinationChoices}
-              disabled={unavailable || busy}
-              onChange={(value) => { void saveSetting('webDestination', value) }}
-              a11y={a11y}
-            />
-          )}
-        </Row>
-        <Row title={t('browser.localDestination')} description={t('browser.localDestinationDescription')} disabled={unavailable}>
-          {a11y => (
-            <SelectControl
-              value={settings.localDestination}
-              choices={destinationChoices}
-              disabled={unavailable || busy}
-              onChange={(value) => { void saveSetting('localDestination', value) }}
-              a11y={a11y}
-            />
-          )}
-        </Row>
-        <Row title={t('browser.clearScope')} description={t('browser.clearScopeDescription')} disabled={unavailable}>
-          {a11y => (
-            <SelectControl
-              value={clearScope}
-              choices={clearScopeChoices}
-              disabled={unavailable || busy}
-              onChange={setClearScope}
-              a11y={a11y}
-            />
-          )}
-        </Row>
-        <Row title={t('browser.browsingData')} description={t('browser.browsingDataDescription')} disabled={unavailable}>
-          {a11y => (
-            <Action
-              label={t('browser.clearData')}
-              a11y={a11y}
-              disabled={unavailable || busy}
-              onClick={() => { setClearOpen(true) }}
-            />
-          )}
-        </Row>
-        <Row title={t('browser.browsingHistory')} description={t('browser.browsingHistoryDescription')} disabled={unavailable}>
-          {a11y => (
-            <Action
-              label={t('browser.manage')}
-              a11y={a11y}
-              disabled={unavailable || busy}
-              onClick={() => { setManager('history'); void loadHistory() }}
-            />
-          )}
-        </Row>
+        <DestinationRows settings={settings} disabled={unavailable || busy}
+          save={(field, value) => { void saveSetting(field, value) }} t={t} />
+        <ClearDataRows t={t} unavailable={unavailable} busy={busy} clear={confirmClearData} />
+        <HistoryManagerRow kind="visits" t={t} disabled={unavailable || busy} list={listHistory}
+          remove={removeHistory} openEntry={openUrl === undefined ? undefined : entry => openUrl(entry.url)} />
         <Row title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={unavailable}>
           {a11y => (
             <SelectControl
@@ -903,16 +1050,9 @@ export function BrowserSection({
             />
           )}
         </Row>
-        <Row title={t('browser.downloadHistory')} description={t('browser.downloadHistoryDescription')} disabled={unavailable}>
-          {a11y => (
-            <Action
-              label={t('browser.manage')}
-              a11y={a11y}
-              disabled={unavailable || busy}
-              onClick={() => { setManager('downloads'); void loadDownloads() }}
-            />
-          )}
-        </Row>
+        <HistoryManagerRow kind="downloads" t={t} disabled={unavailable || busy}
+          list={listDownloads} remove={removeDownload}
+          openEntry={openDownload === undefined ? undefined : entry => openDownload(entry.id)} />
       </Group>
 
       <div className={css.card}>
@@ -997,141 +1137,6 @@ export function BrowserSection({
           </Row>
         </div>
       </section>
-
-      <RiskConfirmation
-        open={clearOpen}
-        title={t('browser.clearTitle')}
-        description={`${t('browser.clearWarning')} ${t('browser.clearSelection')}: ${selectedClearScope}.`}
-        acknowledgeLabel={t('browser.clearAcknowledge')}
-        cancelLabel={t('browser.cancel')}
-        confirmLabel={t('browser.clearData')}
-        acknowledged={clearAcknowledged}
-        disabled={busy}
-        onAcknowledgedChange={setClearAcknowledged}
-        onCancel={() => { if (!busy) { setClearOpen(false); setClearAcknowledged(false) } }}
-        onConfirm={() => { void confirmClearData() }}
-      />
-
-      <Modal
-        open={manager === 'history'}
-        onClose={() => { setManager(undefined) }}
-        title={t('browser.browsingHistory')}
-        closeLabel={t('browser.close')}
-        className={css.managerDialog ?? ''}
-        contentClassName={css.managerContent ?? ''}
-      >
-        <label className={css.search}>
-          <span>{t('browser.searchHistory')}</span>
-          <input data-hydra-control="field"
-            type="search"
-            value={historyQuery}
-            onChange={(event) => { setHistoryQuery(event.currentTarget.value) }}
-          />
-        </label>
-        {historyState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
-        {historyState.status === 'error' ? (
-          <div className={css.managerError}>
-            <p role="alert">{historyState.error}</p>
-            <button type="button" onClick={() => { void loadHistory() }}>{t('browser.retry')}</button>
-          </div>
-        ) : null}
-        {historyState.status === 'ready' && filteredHistory.length === 0
-          ? <p className={css.managerStatus}>{t('browser.noHistory')}</p>
-          : null}
-        {historyState.status === 'ready' && filteredHistory.length > 0 ? (
-          <ul className={css.managerList}>
-            {filteredHistory.map(entry => (
-              <li key={entry.id}>
-                <div className={css.managerCopy}>
-                  <strong>{entry.title || entry.url}</strong>
-                  <span>{entry.url}</span>
-                  <time dateTime={entry.visitedAt}>{entry.visitedAt}</time>
-                </div>
-                <div className={css.listActions}>
-                  {openUrl === undefined ? null : (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      aria-label={`${t('browser.open')} ${entry.title || entry.url}`}
-                      onClick={() => { void reopenHistory(entry, openUrl) }}
-                    >
-                      {t('browser.open')}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`${t('browser.remove')} ${entry.title || entry.url}`}
-                    onClick={() => { void deleteHistory(entry.id) }}
-                  >
-                    {t('browser.remove')}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={manager === 'downloads'}
-        onClose={() => { setManager(undefined) }}
-        title={t('browser.downloadHistory')}
-        closeLabel={t('browser.close')}
-        className={css.managerDialog ?? ''}
-        contentClassName={css.managerContent ?? ''}
-      >
-        <label className={css.search}>
-          <span>{t('browser.searchDownloads')}</span>
-          <input data-hydra-control="field"
-            type="search"
-            value={downloadQuery}
-            onChange={(event) => { setDownloadQuery(event.currentTarget.value) }}
-          />
-        </label>
-        {downloadState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
-        {downloadState.status === 'error' ? (
-          <div className={css.managerError}>
-            <p role="alert">{downloadState.error}</p>
-            <button type="button" onClick={() => { void loadDownloads() }}>{t('browser.retry')}</button>
-          </div>
-        ) : null}
-        {downloadState.status === 'ready' && filteredDownloads.length === 0
-          ? <p className={css.managerStatus}>{t('browser.noDownloads')}</p>
-          : null}
-        {downloadState.status === 'ready' && filteredDownloads.length > 0 ? (
-          <ul className={css.managerList}>
-            {filteredDownloads.map(entry => (
-              <li key={entry.id}>
-                <div className={css.managerCopy}>
-                  <strong>{entry.filename}</strong>
-                  <span>{entry.path}</span>
-                  <span>{entry.state}</span>
-                  <time dateTime={entry.startedAt}>{entry.endedAt ?? entry.startedAt}</time>
-                </div>
-                {openDownload !== undefined && entry.path.length > 0 ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`${t('browser.open')} ${entry.filename}`}
-                    onClick={() => { void openDownload(entry.id).catch((reason: unknown) => { setDownloadState(current => ({ status: 'error', entries: current.entries, error: String(reason) })) }) }}
-                  >
-                    {t('browser.open')}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  disabled={busy}
-                  aria-label={`${t('browser.remove')} ${entry.filename}`}
-                  onClick={() => { void deleteDownload(entry.id) }}
-                >
-                  {t('browser.remove')}
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Modal>
 
       <Modal
         open={manager === 'logins'}

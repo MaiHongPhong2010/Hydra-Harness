@@ -13,7 +13,7 @@ export type DirectoryPickerBackendKind = 'native' | 'browse'
 
 /** Environment keys the resolution reads (a `process.env` subset). */
 export type DirectoryPickerEnv = Readonly<
-  Partial<Record<'SSH_CONNECTION' | 'SSH_TTY' | 'DISPLAY' | 'WAYLAND_DISPLAY', string>>
+  Partial<Record<'SSH_CONNECTION' | 'SSH_TTY' | 'DISPLAY' | 'WAYLAND_DISPLAY' | 'HYDRA_RUST_DESKTOP_WSL', string>>
 >
 
 /** Host facts the backend choice is a pure function of, sampled once at boot. */
@@ -22,7 +22,7 @@ export interface DirectoryPickerHostFacts {
   bindHost: HttpServerConfig['host']
   /** Host process platform. */
   platform: NodeJS.Platform
-  /** Environment sample; SSH marks a remote operator, DISPLAY/WAYLAND_DISPLAY a Linux display. */
+  /** Environment sample for SSH, the Linux display, and Rust Desktop's WSL Host. */
   env: DirectoryPickerEnv
   /** Whether a Linux chooser binary the native backend can drive (zenity/kdialog) is on PATH; consulted only when `platform` is linux. */
   linuxChooser: boolean
@@ -36,7 +36,8 @@ const present = (value: string | undefined): boolean => value !== undefined && v
  * the operator can see the host display and the native backend can serve it:
  * a loopback-only bind (an all-interfaces bind admits remote browsers no OS
  * chooser can reach), no SSH launch (under SSH port-forwarding the chooser
- * would open on the unattended server), and a servable display session —
+ * would open on the unattended server), a Host outside the Windows desktop's
+ * WSL mode, and a servable display session —
  * assumed on darwin/win32, requiring `DISPLAY`/`WAYLAND_DISPLAY` plus a
  * chooser binary on linux, and never true elsewhere (the native backend
  * drives exactly darwin/win32/linux). Anything ambiguous resolves to
@@ -47,6 +48,7 @@ const present = (value: string | undefined): boolean => value !== undefined && v
 export function resolveDirectoryPickerBackend(facts: DirectoryPickerHostFacts): DirectoryPickerBackendKind {
   if (facts.bindHost !== '127.0.0.1') return 'browse'
   if (present(facts.env.SSH_CONNECTION) || present(facts.env.SSH_TTY)) return 'browse'
+  if (facts.platform === 'linux' && facts.env.HYDRA_RUST_DESKTOP_WSL === '1') return 'browse'
   if (facts.platform === 'darwin' || facts.platform === 'win32') return 'native'
   if (facts.platform !== 'linux' || !facts.linuxChooser) return 'browse'
   return present(facts.env.DISPLAY) || present(facts.env.WAYLAND_DISPLAY) ? 'native' : 'browse'

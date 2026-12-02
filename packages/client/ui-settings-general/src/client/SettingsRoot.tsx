@@ -168,8 +168,14 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     setActiveId(undefined)
   }, [])
   const openSection = useCallback((id: string) => {
-    setActiveId(id)
+    setActiveId(selected => selected ?? id)
     setOpen(true)
+  }, [])
+
+  useEffect(() => {
+    const openSettings = () => { setOpen(true) }
+    window.addEventListener('hydra:open-settings', openSettings)
+    return () => { window.removeEventListener('hydra:open-settings', openSettings) }
   }, [])
 
   // The ledger tick keeps the nav rows fresh: registrants re-register with

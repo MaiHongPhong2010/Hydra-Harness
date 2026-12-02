@@ -271,13 +271,14 @@ describe('launchBrowser startup', () => {
 })
 
 describe('launchBrowser lifecycle edges', () => {
-  it('resolves the installed Electron binary and spawns it when no overrides are supplied', async () => {
+  it('uses the platform spawner for the configured legacy browser binary', async () => {
     const fake = new FakeElectron()
     vi.mocked(spawn).mockReturnValueOnce(fake as never)
-    const launching = launchBrowser(options(fake, { spawnChild: undefined, electronPath: undefined }))
+    const executable = 'fixture-browser'
+    const launching = launchBrowser(options(fake, { spawnChild: undefined, electronPath: executable }))
     fake.say({ event: 'ready' })
     const child = await launching
-    expect(spawn).toHaveBeenCalledWith(resolveElectronPath(), expect.any(Array))
+    expect(spawn).toHaveBeenCalledWith(executable, expect.any(Array))
     await child.close()
   })
 
@@ -616,6 +617,6 @@ describe('resolveElectronPath', () => {
       throw new Error('Cannot find module')
     }) as unknown as NodeJS.Require
     expect(() => resolveElectronPath(missing)).toThrow(BrowserError)
-    expect(() => resolveElectronPath(missing)).toThrow(/optional `electron` dependency/)
+    expect(() => resolveElectronPath(missing)).toThrow(/separately installed `electron` package/)
   })
 })

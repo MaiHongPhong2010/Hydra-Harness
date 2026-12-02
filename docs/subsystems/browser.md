@@ -200,7 +200,7 @@ type BrowserErrorCode =
   | 'BROWSER_POLICY_DENIED'
 ```
 
-`BROWSER_UNAVAILABLE` is the ordinary case on a host without the optional `electron` package: the plugin still loads and the tools still register, so nothing else in the harness changes shape. `BROWSER_LAUNCH_FAILED` carries the child's stderr tail, because a GUI-less host fails at exactly this point and the reason is in that output. `BROWSER_POLICY_DENIED` identifies an upload, sensitive-history search, or Full CDP operation that settings, organization policy, missing approval support, or a non-`allowed-once` decision denied.
+`BROWSER_UNAVAILABLE` is the ordinary case on a host without a separately installed `electron` package: the plugin still loads and the tools still register, so nothing else in the harness changes shape. `BROWSER_LAUNCH_FAILED` carries the child's stderr tail, because a GUI-less host fails at exactly this point and the reason is in that output. `BROWSER_POLICY_DENIED` identifies an upload, sensitive-history search, or Full CDP operation that settings, organization policy, missing approval support, or a non-`allowed-once` decision denied.
 
 ## The transport
 

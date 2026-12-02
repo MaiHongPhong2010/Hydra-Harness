@@ -4,13 +4,12 @@ This reference defines the interactive menu, Desktop, profile, web-alias, plugin
 
 ## Interactive menu
 
-A bare `hydra` invocation requires TTY stdin and stdout and no non-empty `CI` value. It presents Web, Headless, and Desktop choices. Web maps to the `web` profile, Headless prompts for one task and maps to the `headless` profile, and Desktop launches Electron. Use `hydra web`, `hydra desktop`, or `hydra --profile headless "task"` with redirected input; a non-interactive bare invocation exits 1 with those commands on stderr.
+A bare `hydra` invocation requires TTY stdin and stdout and no non-empty `CI` value. It presents Web, Headless, and Desktop choices. Web maps to the `web` profile, Headless prompts for one task and maps to the `headless` profile, and Desktop launches the Rust app. Use `hydra web`, `hydra desktop`, or `hydra --profile headless "task"` with redirected input; a non-interactive bare invocation exits 1 with those commands on stderr.
 
 ### Persistent command
 
 Running bare `npx @hydraharness/harness` in an interactive terminal installs that running version with npm's global installer, verifies its version and command shim, and then opens the menu. The same installed version is reused. Later runs can use `hydra` from any workspace directory. npm's configured global prefix must be writable; installation failure exits nonzero before the menu. If the global command directory is absent from PATH, the launcher prints the directory to add and reports the package as installed rather than ready.
 
-On Windows, `npx @hydraharness/harness desktop` also installs the running release globally, including with redirected input, then creates or updates `Hydra Harness.lnk` on the user's Desktop and opens the installed app. The shortcut uses the installed Electron executable, Hydra icon, and the window's AppUserModelID so taskbar pins retain Hydra's identity. It starts in the user's home directory and remains usable after the npx cache is cleared. Shortcut creation failure exits before opening Desktop. Delete the shortcut after uninstalling Hydra.
 
 Other explicit npx commands, help, version, CI, non-interactive bare invocations, and direct `hydra` launches do not perform this setup. To install without the interactive menu, update, or remove the command, use npm:
 
@@ -24,7 +23,7 @@ The [persistent-command note](../../../.agents/notes/implemented/feature/2026-10
 
 ## Desktop
 
-`hydra desktop [args...]` launches the installed Electron executable with the bundled Desktop entry and forwards its arguments. The Electron window is visible on Windows. The launcher waits for Desktop to close and returns its exit status. Desktop starts the same installation's Web Host on an ephemeral loopback port, including when the CLI is installed under its GitHub Packages mirror name. Electron's optional dependency and install scripts must be enabled. `hydra desktop --help` prints command help without opening a window; profile and patch options supplied before `desktop` are rejected. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup and data locations.
+`hydra desktop [args...]` launches the Rust executable and forwards its arguments. The launcher waits for Desktop to close and returns its exit status. Set `HYDRA_DESKTOP_RUST_BIN` to point to a separately built executable; there is no fallback. Desktop starts the same installation’s Web Host on an ephemeral loopback port. `hydra desktop --help` prints command help without opening a window. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup.
 
 ## Profile boot
 

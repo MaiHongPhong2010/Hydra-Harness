@@ -40,7 +40,7 @@ export function DesktopPreferenceRow({ field, title, description, applies, choic
     if (native.status?.startup.available !== true) return null
     return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', padding: '14px 0' }}>
       <div style={{ flex: 1, minWidth: 200 }}><div>{t(title)}</div><small>{t(description)}</small>
-        <div>{t(native.status.startup.enabled ? 'startup.on' : 'startup.off')}</div>
+        {native.status.startup.enabled !== undefined && <div>{t(native.status.startup.enabled ? 'startup.on' : 'startup.off')}</div>}
         {error !== undefined && <div role="alert">{error}</div>}</div>
       <Button size="sm" disabled={opening} onClick={() => {
         setOpening(true)
@@ -56,9 +56,11 @@ export function DesktopPreferenceRow({ field, title, description, applies, choic
     ? [{ value: '', label: t('shell.automatic') }, ...(native.status?.shells ?? [])]
     : choices?.map(choice => ({ value: choice.value, label: t(choice.label) }))
   const unavailable = typeof value === 'string' && options !== undefined && !options.some(option => option.value === value)
+  const trigger = field === 'popoutHotkey' ? native.status?.popoutTrigger : undefined
   return <PreferenceRow title={t(title)} description={unavailable ? `${t(description)} ${t('unavailable')}` : t(description)}
     value={value} disabled={!state.writable || (field === 'terminalShell' && native.status === undefined)} options={options}
     onChange={save} savingLabel={t('saving')} appliesLabel={t(applies)}>
+    {trigger && <div>{t('hotkey.active', { trigger })}</div>}
     {native.error !== undefined && <div role="alert">{native.error}</div>}
   </PreferenceRow>
 }

@@ -10,6 +10,6 @@ Regenerate the client logo files, app/site `hydra.png`, website wordmark, deskto
 uv run --with pillow python scripts/gen-brand-assets.py
 ```
 
-The generator crops transparent padding and scales the supplied artwork without changing its colors. React consumers share `HydraLogo` through `@hydraharness/harness-client-ui-primitives`; the PNG and hover WebP travel as files next to that module. Electron packages publish their icon assets. Rebuild the apps and documentation site after regeneration.
+The generator crops transparent padding and scales the supplied artwork without changing its colors. React consumers share `HydraLogo` through `@hydraharness/harness-client-ui-primitives`; the PNG and hover WebP travel as files next to that module. The Rust Desktop build embeds its PNG and ICO from [its icons directory](../../apps/desktop-rust/icons). Rebuild the apps and documentation site after regeneration.
 
-On Windows, Desktop main and popout windows share the `org.hydraharness.desktop.window` AppUserModelID and set the taskbar icon to the published `hydra.ico`. The window ID is separate from Electron's notification registration, whose generated shortcut uses the executable's icon.
+On Windows, the Rust app and its Start Menu and Desktop shortcuts use the same AppUserModelID. The shortcut uses the icon embedded in the Rust executable. The legacy Electron reference uses `org.hydraharness.desktop.window` for its windows and has a separate ID for notifications.

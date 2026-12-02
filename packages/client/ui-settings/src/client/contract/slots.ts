@@ -170,6 +170,6 @@ export interface SettingsOnboardingOwnerProps {
   stepId: string
   /** Complete or skip this step and transfer ownership to the next entry. */
   complete: () => void
-  /** Open the settings panel directly on one registered section. */
+  /** Open Settings, using this section when the user has yet to choose one. */
   openSection: (id: string) => void
 }

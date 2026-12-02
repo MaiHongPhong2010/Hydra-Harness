@@ -13,12 +13,13 @@ import { settingsSchema } from './settings-schema.client.ts'
 afterEach(() => {
   cleanup()
   delete (globalThis as typeof globalThis & { hydraDesktop?: unknown }).hydraDesktop
+  Reflect.deleteProperty(globalThis, 'hydraOpenExternal')
   Reflect.deleteProperty(navigator, 'clipboard')
 })
 
-it('opens account sign-in through the Desktop system browser and retains masked authorization prompts', async () => {
+it.each(['Electron', 'Rust'])('%s opens sign-in in the system browser and retains masked authorization prompts', async (runtime) => {
   const openExternal = vi.fn(async () => undefined)
-  Object.assign(globalThis, { hydraDesktop: { openExternal } })
+  Object.assign(globalThis, runtime === 'Electron' ? { hydraDesktop: { openExternal } } : { hydraOpenExternal: openExternal })
   const api = {
     list: async () => ok({ entries: [{ key: 'llm-account-auth/chatgpt', label: 'ChatGPT',
       methods: [{ id: 'oauth', label: 'Sign in' }], inFlight: false, accounts: [] }] }),

@@ -32,6 +32,7 @@ def main() -> None:
     png_bytes = png.getvalue()
     for destination in [
         "apps/desktop/assets/hydra.png",
+        "apps/desktop-rust/icons/hydra.png",
         "packages/browser/browser-electron/electron-app/hydra.png",
         "apps/web/public/hydra.png",
         "website/public/hydra.png",
@@ -72,7 +73,11 @@ def main() -> None:
           '  <image class="hydra-motion" display="none" width="24" height="24" href="hydra-hover.webp"/>\n'
           '  <text x="30" y="17" fill="currentColor" font-family="system-ui, sans-serif" '
           'font-size="17" font-weight="600">Hydra harness</text>\n</svg>\n')
-    logo.save(ROOT / "apps/desktop/assets/hydra.ico", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    ico = BytesIO()
+    logo.save(ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+    ico_bytes = ico.getvalue()
+    write_bytes("apps/desktop/assets/hydra.ico", ico_bytes)
+    write_bytes("apps/desktop-rust/icons/hydra.ico", ico_bytes)
     badge = Image.new("RGBA", (1080, 168), "#101a35")
     badge.alpha_composite(ImageOps.contain(artwork, (144, 144), Image.Resampling.LANCZOS), (12, 12))
     draw = ImageDraw.Draw(badge)

@@ -109,7 +109,7 @@ function SingleTerminalPane({
   onTriggerQuote: (text: string, name: string) => void
   restartCount: number
 }) {
-  const api = window.hydraDesktop?.terminal
+  const api = window.hydraDesktop?.terminal ?? window.hydraTerminal
   const hostRef = useRef<HTMLDivElement | null>(null)
   const terminalRef = useRef<Terminal | null>(null)
   const fitRef = useRef<FitAddon | null>(null)
@@ -254,8 +254,8 @@ function SingleTerminalPane({
 
   useEffect(() => {
     if (!open || api === undefined) return
-    const frame = requestAnimationFrame(start)
-    return () => { cancelAnimationFrame(frame) }
+    // Wayland may withhold animation frames from an occluded session window.
+    start()
   }, [api, open, restartCount, start])
 
   return (
@@ -294,7 +294,7 @@ export function DesktopTerminalPanel({
   onEmpty: () => void
 }) {
   const isRight = !terminalId.startsWith('bottom')
-  const api = window.hydraDesktop?.terminal
+  const api = window.hydraDesktop?.terminal ?? window.hydraTerminal
   const defaultShell = defaultShellName()
 
   const [panes, setPanes] = useState<TerminalPaneItem[]>([

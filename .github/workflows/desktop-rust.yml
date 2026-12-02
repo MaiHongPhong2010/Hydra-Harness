@@ -1,0 +1,111 @@
+name: Rust Desktop
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop-rust/**'
+      - 'apps/cli/**'
+      - 'packages/bundle/base/**'
+      - 'packages/bundle/web-app/**'
+      - 'packages/client/ui-layout/**'
+      - 'packages/client/ui-settings-general/**'
+      - 'packages/client/ui-settings-models/**'
+      - 'packages/client/ui-settings-personalization/**'
+      - 'packages/client/ui-workspace/**'
+      - 'packages/client/ui-directory-picker-*/**'
+      - 'packages/host/directory-picker-*/**'
+      - 'packages/interaction/notifications/**'
+      - 'packages/test-support/llm-mock-server/**'
+      - '.github/workflows/desktop-rust.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            arch: arm64
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            arch: x64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x64
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            arch: arm64
+    env:
+      HYDRA_TELEMETRY_DISABLED: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      DESKTOP_BINARY: hydra-desktop-rust${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
+      DESKTOP_STAGE: apps/desktop-rust/target/package-${{ matrix.target }}
+      DESKTOP_ARCHIVE: hydra-desktop-rust-${{ matrix.target }}.tar.gz
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - name: Install Tauri and display dependencies
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y dbus-daemon libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxtst6 poppler-utils python3-gi x11-utils xvfb xauth &&
+          pkg-config --atleast-version=2.40 webkit2gtk-4.1
+      - name: Build Web Host
+        run: pnpm install --frozen-lockfile --ignore-scripts && pnpm run build
+      - name: Test native bridge scripts
+        run: node --test "apps/desktop-rust/tests/*.test.mjs"
+      - name: Test and build native app
+        run: >-
+          rustup toolchain install "stable-${{ matrix.target }}" --profile minimal &&
+          cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}" &&
+          cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}"
+      - name: Archive and extract release executable
+        run: >-
+          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop-rust/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" &&
+          mkdir "${{ env.DESKTOP_STAGE }}" &&
+          tar -xzf "${{ env.DESKTOP_ARCHIVE }}" -C "${{ env.DESKTOP_STAGE }}"
+      - name: Verify extracted release with the Rust-only CLI
+        env:
+          HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}node apps/desktop-rust/tests/release-smoke.mjs
+      - name: Verify Linux desktop integrations
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        env:
+          HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: |
+          node apps/desktop-rust/tests/wsl-host-bootstrap.mjs
+          /usr/bin/python3 -B apps/desktop-rust/tests/hotkeys.py --workspace
+          /usr/bin/python3 -B apps/desktop-rust/tests/browser-smoke.py
+          node apps/desktop-rust/tests/files-workspace.mjs x11
+          xvfb-run -a dbus-run-session -- node apps/desktop-rust/tests/general-settings.mjs
+          xvfb-run -a /usr/bin/python3 apps/desktop-rust/tests/notifications.py
+          /usr/bin/python3 apps/desktop-rust/tests/hotkeys.py
+          /usr/bin/python3 apps/desktop-rust/tests/hotkeys.py --zoom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-desktop-rust-${{ matrix.target }}-evaluation
+          path: ${{ env.DESKTOP_ARCHIVE }}
+          if-no-files-found: error

@@ -206,7 +206,7 @@ export function resolveElectronPath(load: NodeJS.Require = createRequire(import.
     return load('electron') as string
   } catch (cause) {
     throw new BrowserError(
-      'the embedded browser needs the optional `electron` dependency, which is not installed',
+      'the legacy browser requires a separately installed `electron` package',
       'BROWSER_UNAVAILABLE',
       { cause },
     )

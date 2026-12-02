@@ -12,9 +12,11 @@ import {
 } from '@hydraharness/harness-client-ui-primitives'
 import { DesktopFilesPanel, type DesktopFilesApi } from './DesktopFilesPanel.tsx'
 import { DesktopTerminalPanel } from './DesktopTerminalPanel.tsx'
+import { NativeBrowserPane, type NativeBrowserApi } from './NativeBrowserPane.tsx'
 import css from './DesktopBrowserPanel.module.css'
 
-interface DesktopBrowserBounds {
+/** Placement of the browser page in the owning renderer's CSS pixels. */
+export interface DesktopBrowserBounds {
   x: number
   y: number
   width: number
@@ -22,6 +24,8 @@ interface DesktopBrowserBounds {
   visible: boolean
   /** False once the panel holds no Browser tab, so the controller re-reveals it for the next agent action. */
   present: boolean
+  /** A Rust Browser tab menu covers the native page and owns the tab shortcuts. */
+  tabMenuOpen?: boolean
 }
 
 /** User policy applied by the native browser controller. */
@@ -242,6 +246,14 @@ export interface DesktopChromeApi {
 
 declare global {
   interface Window {
+    /** Terminal bridge scoped to the owning Rust desktop window. */
+    hydraTerminal?: DesktopTerminalApi
+    /** Workspace file operations exposed by the Rust main window. */
+    hydraFiles?: DesktopFilesApi
+    /** User-controlled browser tabs exposed by the native desktop. */
+    hydraBrowser?: NativeBrowserApi
+    /** Native preferences exposed by trusted Rust desktop windows. */
+    hydraNativeSettings?: import('./desktop-preferences.ts').NativeSettingsApi
     hydraDesktop?: {
       browser: DesktopBrowserApi
       terminal?: DesktopTerminalApi
@@ -285,11 +297,19 @@ function PanelOptions(props: {
   creating: boolean
   cards?: boolean
   terminalOnly?: boolean
+  workspaceOnly?: boolean
+  filesAvailable?: boolean
+  terminalAvailable?: boolean
+  browserAvailable?: boolean
   onSelect: (kind: RightPanelKind) => void
 }) {
   return (
     <div className={props.cards ? css.optionCards : css.options} role="group" aria-label="Open panel">
-      {PANEL_OPTIONS.filter(option => !props.terminalOnly || option.kind === 'terminal').map(option => (
+      {PANEL_OPTIONS.filter(({ kind }) =>
+        (!props.terminalOnly || kind === 'terminal')
+          && (!props.workspaceOnly || ((kind !== 'browser' || props.browserAvailable) && (kind !== 'files' || props.filesAvailable)
+            && (kind !== 'terminal' || props.terminalAvailable))),
+      ).map(option => (
         <button
           key={option.kind}
           type="button"
@@ -393,13 +413,19 @@ export function DesktopBrowserPanel(props: {
 })) {
   const { onOpen, terminalGroup } = props
   const createSideSession = terminalGroup === undefined ? props.createSideSession : undefined
-  const api = terminalGroup === undefined ? window.hydraDesktop?.browser : undefined
+  const nativeBrowser = terminalGroup === undefined ? window.hydraBrowser : undefined
+  const browserAvailable = nativeBrowser !== undefined
+  const api = terminalGroup === undefined ? window.hydraDesktop?.browser ?? nativeBrowser : undefined
+  const terminalAvailable = window.hydraTerminal !== undefined
+  const workspaceOnly = window.hydraDesktop === undefined && (terminalAvailable || window.hydraNativeSettings !== undefined)
+  const filesAvailable = window.hydraFiles !== undefined
   const panelKey = terminalGroup === undefined ? 'right' : `bottom-${terminalGroup}`
   const panelRef = useRef<HTMLElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
   const sideChatNumber = useRef(0)
   const terminalNumber = useRef(terminalGroup === undefined ? 1 : 2)
   const [{ tabs, activeId }, setPanel] = useState<{ tabs: RightPanelTab[]; activeId: string }>(() => {
+    if (terminalGroup === undefined && workspaceOnly) return { tabs: [], activeId: '' }
     const first: RightPanelTab = terminalGroup === undefined ? INITIAL_TAB : {
       id: 'terminal', kind: 'terminal', label: 'Terminal', number: 1,
       terminalId: `bottom-${terminalGroup}-1`, workspaceId: props.workspaceId, cwd: props.terminalRequest?.cwd,
@@ -434,7 +460,8 @@ export function DesktopBrowserPanel(props: {
   }, [filesDirty, filesSaving, filesWorkspaceId, props.workspaceId])
 
   const selectPanel = useCallback((kind: RightPanelKind, cwd?: string) => {
-    if (kind === 'terminal' && terminalGroup === undefined && props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) {
+    if (kind === 'terminal' && terminalGroup === undefined && !workspaceOnly
+      && props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) {
       props.onBottomTerminal(cwd)
       return
     }
@@ -495,7 +522,32 @@ export function DesktopBrowserPanel(props: {
         : [...current.tabs, { id: kind, kind, label: kind.charAt(0).toUpperCase() + kind.slice(1) }],
       activeId: kind,
     }))
-  }, [createSideSession, onOpen, props.workspaceId, terminalGroup, props.terminalLocation, props.onBottomTerminal])
+  }, [createSideSession, onOpen, props.workspaceId, terminalGroup, workspaceOnly, props.terminalLocation, props.onBottomTerminal])
+  useEffect(() => {
+    if (nativeBrowser === undefined) return
+    const openLink = (event: MouseEvent) => {
+      if (!event.isTrusted || event.defaultPrevented || event.button !== (event.type === 'click' ? 0 : 1)) return
+      const link = event.target instanceof Element && event.target.closest('a[href]:not([download])')
+      if (!(link instanceof HTMLAnchorElement) || link.origin === location.origin
+        || (link.protocol !== 'http:' && link.protocol !== 'https:')) return
+      event.preventDefault()
+      void nativeBrowser.openLink(link.href).then((opened) => {
+        if (opened) selectPanel('browser')
+      }).catch((reason: unknown) => {
+        onOpen()
+        setPanelError(String(reason))
+      })
+    }
+    const openNativeBrowser = () => { selectPanel('browser') }
+    window.addEventListener('hydra:open-native-browser', openNativeBrowser)
+    window.addEventListener('click', openLink)
+    window.addEventListener('auxclick', openLink)
+    return () => {
+      window.removeEventListener('hydra:open-native-browser', openNativeBrowser)
+      window.removeEventListener('click', openLink)
+      window.removeEventListener('auxclick', openLink)
+    }
+  }, [nativeBrowser, onOpen, selectPanel])
   const terminalRequest = useRef(props.terminalRequest?.sequence)
   useEffect(() => {
     const request = props.terminalRequest
@@ -513,10 +565,38 @@ export function DesktopBrowserPanel(props: {
     activeId: current.tabs.some(tab => tab.id === id) ? current.activeId : id }))
   }, [props.mainSessionId, props.sessionTitle, terminalGroup])
 
-  useEffect(() => terminalGroup === undefined ? window.hydraDesktop?.panels?.onShortcut((shortcut) => {
-    if (shortcut === 'terminal' && props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) props.onBottomTerminal()
-    else selectPanel(shortcut)
-  }) : undefined, [selectPanel, terminalGroup, props.terminalLocation, props.onBottomTerminal])
+  useEffect(() => {
+    if (terminalGroup !== undefined) return
+    const openShortcut = (shortcut: RightPanelKind) => {
+      if (shortcut === 'terminal' && props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) props.onBottomTerminal()
+      else selectPanel(shortcut)
+    }
+    if (!workspaceOnly) return window.hydraDesktop?.panels?.onShortcut(openShortcut)
+    const openMenuPanel = (event: Event) => {
+      const panel = (event as CustomEvent<unknown>).detail
+      if ((panel === 'browser' && browserAvailable) || (panel === 'files' && filesAvailable)
+        || (panel === 'terminal' && terminalAvailable)) openShortcut(panel)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.repeat || !event.ctrlKey || event.metaKey) return
+      const shortcut = event.shiftKey
+        ? !event.altKey && browserAvailable && event.key.toLowerCase() === 'b' ? 'browser' : undefined
+        : event.altKey
+          ? event.key.toLowerCase() === 's' ? 'side-chat' : undefined
+          : terminalAvailable && event.code === 'Backquote' ? 'terminal' : filesAvailable && event.key.toLowerCase() === 'p' ? 'files' : undefined
+      if (shortcut === undefined) return
+      event.preventDefault()
+      event.stopPropagation()
+      openShortcut(shortcut)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    window.addEventListener('hydra:open-desktop-panel', openMenuPanel)
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
+      window.removeEventListener('hydra:open-desktop-panel', openMenuPanel)
+    }
+  }, [selectPanel, terminalGroup, workspaceOnly, filesAvailable, terminalAvailable, browserAvailable,
+    props.terminalLocation, props.onBottomTerminal])
 
   // Closing the active tab unmounts the control holding focus; the tab that
   // takes over receives it instead of the document body.
@@ -551,13 +631,14 @@ export function DesktopBrowserPanel(props: {
     if (id === 'files' && filesDirty && !window.confirm('Discard unsaved file changes?')) return
     const closingTab = tabs.find(tab => tab.id === id)
     if (closingTab === undefined) return
-    if (closingTab.kind === 'terminal' && window.hydraDesktop?.terminal !== undefined) {
+    const terminalApi = window.hydraDesktop?.terminal ?? window.hydraTerminal
+    if (closingTab.kind === 'terminal' && terminalApi !== undefined) {
       const terminalId = closingTab.terminalId
       if (terminalClosePending.current.has(terminalId)) return
       terminalClosePending.current.add(terminalId)
       setClosingTerminals(new Set(terminalClosePending.current))
       try {
-        await window.hydraDesktop.terminal.stop(terminalId)
+        await terminalApi.stop(terminalId)
       } catch (reason: unknown) {
         setPanelError(`Could not close ${closingTab.label}: ${String(reason)}`)
         return
@@ -613,25 +694,33 @@ export function DesktopBrowserPanel(props: {
       return
     }
     let frame: number | undefined
-    let coveredByModal = document.querySelector('[role="dialog"][aria-modal="true"]') !== null
     const report = () => {
       frame = undefined
       const rect = viewport.getBoundingClientRect()
+      const tabMenuOpen = document.querySelector('[data-browser-tab-menu]') !== null
+      const modalOpen = document.querySelector('[role="dialog"][aria-modal="true"]') !== null
       api.setBounds({
         x: Math.round(rect.left),
         y: Math.round(rect.top),
         width: Math.max(0, Math.round(rect.width)),
         height: Math.max(0, Math.round(rect.height)),
-        visible: props.open && !coveredByModal && rect.width > 0 && rect.height > 0,
+        visible: props.open && !modalOpen && !tabMenuOpen && rect.width > 0 && rect.height > 0,
         present: browserPresent,
+        ...(nativeBrowser !== undefined ? { tabMenuOpen } : {}),
       })
     }
     const schedule = () => { frame ??= requestAnimationFrame(report) }
     const observer = new ResizeObserver(schedule)
+    const overlays = () => [
+      document.querySelector('[role="dialog"][aria-modal="true"]'),
+      document.querySelector('[data-browser-tab-menu]'),
+    ] as const
+    let [modal, tabMenu] = overlays()
     const modalObserver = new MutationObserver(() => {
-      const next = document.querySelector('[role="dialog"][aria-modal="true"]') !== null
-      if (next === coveredByModal) return
-      coveredByModal = next
+      const [nextModal, nextMenu] = overlays()
+      if (nextModal === modal && nextMenu === tabMenu) return
+      modal = nextModal
+      tabMenu = nextMenu
       report()
     })
     observer.observe(viewport)
@@ -655,7 +744,7 @@ export function DesktopBrowserPanel(props: {
       if (frame !== undefined) cancelAnimationFrame(frame)
       api.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false, present: browserPresent })
     }
-  }, [activeTab?.kind, api, browserPresent, props.open])
+  }, [activeTab?.kind, api, browserPresent, nativeBrowser, props.open])
 
   return (
     <section
@@ -668,7 +757,9 @@ export function DesktopBrowserPanel(props: {
       <header className={css.header}>
         {terminalGroup === undefined && <div className={css.optionHeader}>
           {tabs.length > 0
-            ? <PanelOptions activeKind={activeTab?.kind} creating={creating} onSelect={selectPanel} />
+            ? <PanelOptions activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly}
+              filesAvailable={filesAvailable} terminalAvailable={terminalAvailable}
+              browserAvailable={browserAvailable} onSelect={selectPanel} />
             : <span className={css.optionLabel}>Side panel</span>}
         </div>}
         {tabs.length > 0 && <div className={css.tabs} role="tablist" aria-label={terminalGroup === undefined ? 'Right panel tabs' : 'Bottom terminal tabs'}>
@@ -726,7 +817,10 @@ export function DesktopBrowserPanel(props: {
             data-panel-kind={tab.kind}
             key={tab.id}
           >
-            {tab.kind === 'browser' && <div ref={viewportRef} className={css.viewport} aria-label="Browser page" />}
+            {tab.kind === 'browser' && (nativeBrowser === undefined
+              ? <div ref={viewportRef} className={css.viewport} aria-label="Browser page" />
+              : <NativeBrowserPane api={nativeBrowser} active={props.open && tab.id === activeId}
+                viewport={viewportRef} onEmpty={() => { removeTab(tab.id) }} />)}
             {tab.kind === 'files' && (
               <DesktopFilesPanel
                 key={filesWorkspaceId ?? 'no-workspace'}
@@ -736,7 +830,10 @@ export function DesktopBrowserPanel(props: {
                 onDirtyChange={setFilesDirty}
                 onSavingChange={setFilesSaving}
                 destination={props.fileDestination}
-                onOpenTerminal={(cwd) => { selectPanel('terminal', cwd) }}
+                onOpenTerminal={(cwd) => {
+                  if (props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) props.onBottomTerminal(cwd)
+                  else selectPanel('terminal', cwd)
+                }}
               />
             )}
             {tab.kind === 'side-chat' && tab.sessionId !== undefined && props.terminalGroup === undefined && (
@@ -763,7 +860,8 @@ export function DesktopBrowserPanel(props: {
             <span>No panel is open.</span>
             <PanelOptions
               cards terminalOnly={terminalGroup !== undefined}
-              activeKind={activeTab?.kind} creating={creating} onSelect={selectPanel}
+              activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly} onSelect={selectPanel}
+              filesAvailable={filesAvailable} terminalAvailable={terminalAvailable} browserAvailable={browserAvailable}
             />
           </div>
         )}

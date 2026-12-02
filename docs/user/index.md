@@ -167,7 +167,7 @@ Every product feature is a plugin. Add or replace model providers, tools, servic
 | You want to… | Start here |
 | --- | --- |
 | Run an agent in a browser | [Web UI quickstart](./guide/index.md) |
-| Run the Electron desktop app | [Desktop guide](./guide/desktop.md) |
+| Run the Rust desktop app | [Desktop guide](./guide/desktop.md) |
 | Connect DeepSeek or another endpoint | [Model providers](./guide/providers.md) |
 | Run a task from CI or a terminal | [CLI reference](https://github.com/MaiHongPhong2010/Hydra-Harness/blob/main/apps/cli/README.md) |
 | Automate Hydra from Python | [Python SDK](./guide/python-sdk.md) |

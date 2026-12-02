@@ -3,6 +3,30 @@
 /** Settings namespace for desktop chrome and panel behavior. */
 export const DESKTOP_PREFERENCES_NAMESPACE = 'desktop-ui'
 
+/** Durable Browser namespace shared with earlier desktop releases. */
+export const BROWSER_SETTINGS_NAMESPACE = 'browser-electron'
+
+/** Separate destinations preserve the user's choice for local development links. */
+export interface BrowserDestinations {
+  /** Destination for an ordinary external link. */
+  webDestination: 'hydra' | 'system'
+  /** Destination for a loopback link. */
+  localDestination: 'hydra' | 'system'
+}
+
+/** Permission values also read by the legacy Browser. */
+type BrowserPermission = 'allow' | 'ask' | 'block'
+
+/** Settings enforced by the native desktop Browser. */
+export interface NativeBrowserPreferences extends BrowserDestinations {
+  downloadDirectory: string
+  askWhereToSave: boolean
+  downloadPolicy: BrowserPermission
+  navigationPolicy: BrowserPermission
+  uploadPolicy: BrowserPermission
+  browserPermissions?: { browsing: BrowserPermission; downloads: BrowserPermission; uploads: BrowserPermission } | undefined
+}
+
 /** Scalar desktop preferences; the shell and close policy apply to new resources. */
 export interface DesktopPreferences {
   /** Detected executable path, or automatic shell discovery. */

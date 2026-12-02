@@ -27,5 +27,5 @@ it('ships install metadata with the built web application', async () => {
 })
 
 it('ships the Hydra artwork shared with the desktop icon', async () => {
-  expect(await readFile(join(DIST_ROOT, 'hydra.png'))).toEqual(await readFile(new URL('../../desktop/assets/hydra.png', import.meta.url)))
+  expect(await readFile(join(DIST_ROOT, 'hydra.png'))).toEqual(await readFile(new URL('../../desktop-rust/icons/hydra.png', import.meta.url)))
 })

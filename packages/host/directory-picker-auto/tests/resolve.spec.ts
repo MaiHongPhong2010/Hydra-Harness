@@ -37,6 +37,13 @@ describe('resolveDirectoryPickerBackend', () => {
     expect(resolveDirectoryPickerBackend({ ...linux, env: { DISPLAY: ':0' }, linuxChooser: false })).toBe('browse')
   })
 
+  it('browses on the Linux Host when Windows Desktop owns the workspace controls', () => {
+    const linux: DirectoryPickerHostFacts = { ...attended, platform: 'linux', linuxChooser: true }
+    expect(resolveDirectoryPickerBackend({
+      ...linux, env: { WAYLAND_DISPLAY: 'wayland-0', HYDRA_RUST_DESKTOP_WSL: '1' },
+    })).toBe('browse')
+  })
+
   it('resolves browse on platforms the native backend cannot serve, display or not', () => {
     expect(resolveDirectoryPickerBackend({ ...attended, platform: 'freebsd', env: { DISPLAY: ':0' }, linuxChooser: true })).toBe('browse')
     expect(resolveDirectoryPickerBackend({ ...attended, platform: 'openbsd', env: { WAYLAND_DISPLAY: 'wayland-1' } })).toBe('browse')

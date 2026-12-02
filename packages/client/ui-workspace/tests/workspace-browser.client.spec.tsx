@@ -411,6 +411,21 @@ describe('WorkspaceBrowser', () => {
     expect(screen.queryByText('gone-s')).toBeNull()
   })
 
+  it('opens the selected session through the Rust desktop bridge', () => {
+    const openSessionWindow = vi.fn(async () => {})
+    vi.stubGlobal('hydraOpenSessionWindow', openSessionWindow)
+    try {
+      mount({
+        useSessions: hook(sessionState([summary('popout-chat', 1)])),
+        useWorkspaces: hook(workspaceState([workspace('alpha', ['popout-chat'])])),
+      })
+      fireEvent.click(screen.getByText('alpha'))
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions for popout-chat' }))
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Open in new window' }))
+      expect(openSessionWindow).toHaveBeenCalledExactlyOnceWith(sid('popout-chat'))
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('logs and keeps the tree when the archive call rejects', async () => {
     const rejection = new Error('archive exploded')
     const archiveSession = vi.fn(async () => { throw rejection })
@@ -1001,6 +1016,8 @@ describe('WorkspaceBrowser', () => {
     })
     // Nothing to add with, so the header offers no dead button.
     expect(screen.queryByRole('button', { name: 'Add workspace' })).toBeNull()
+    fireEvent(window, new Event('hydra:open-workspace-folder'))
+    expect(screen.queryByTestId('directory-flow')).toBeNull()
     expect(screen.getByText('alpha')).toBeTruthy()
   })
 

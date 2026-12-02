@@ -26,7 +26,6 @@
     "@hydraharness/cordis-plugin-timer": "workspace:^",
     "@hydraharness/harness-agent-tool-presentation": "workspace:^",
     "@hydraharness/harness-app-boot": "workspace:^",
-    "@hydraharness/harness-desktop": "workspace:^",
     "@hydraharness/harness-base": "workspace:^",
     "@hydraharness/harness-cordis-client-runner": "workspace:^",
     "@hydraharness/harness-client-ui-agent-preset": "workspace:^",
@@ -87,10 +86,8 @@
     "@hydraharness/cordis": "workspace:^",
     "js-yaml": "^4.2.0",
     "node-addon-require-builtin": "^0.1.4",
+    "prettier": "^3.9.5",
     "@hydraharness/harness-native-command": "workspace:^"
-  },
-  "optionalDependencies": {
-    "electron": "^44.0.0"
   },
   "devDependencies": {
     "@hydraharness/harness-agent": "workspace:^",

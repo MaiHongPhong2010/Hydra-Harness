@@ -1,0 +1,60 @@
+[package]
+name = "hydra-desktop-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = []
+desktop = ["dep:tauri", "dep:tauri-build", "terminal", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:gtk", "dep:javascriptcore", "dep:webkit2gtk", "dep:ashpd", "dep:futures-util", "dep:soup3", "dep:tauri-plugin-global-shortcut", "dep:tokio", "dep:windows-sys", "dep:windows", "dep:webview2-com", "dep:rfd", "dep:dispatch2", "dep:objc2", "dep:objc2-app-kit", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications", "dep:objc2-service-management", "dep:winreg", "dep:uuid", "dep:wry"]
+terminal = ["dep:portable-pty"]
+
+[dependencies]
+portable-pty = { version = "0.9.0", optional = true }
+tauri = { version = "2", features = ["dynamic-acl"], optional = true }
+reqwest = { version = "0.13", default-features = false, features = ["json"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1", optional = true }
+tauri-plugin-global-shortcut = { version = "2.4.1", optional = true }
+cap-std = { version = "4.0.3", optional = true }
+tokio = { version = "1", features = ["io-util", "process", "sync", "time"], optional = true }
+uuid = { version = "1", features = ["v4"], optional = true }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+cap-fs-ext = { version = "4.0.3", optional = true }
+cap-tempfile = { version = "4.0.3", optional = true }
+rustix = { version = "1", features = ["fs"], optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = { version = "0.19", optional = true }
+javascriptcore = { package = "javascriptcore-rs", version = "2", optional = true }
+ashpd = { version = "0.14.3", features = ["global_shortcuts"], optional = true }
+futures-util = { version = "0.3", optional = true }
+soup3 = { version = "0.9", optional = true }
+webkit2gtk = { version = "3.0", features = ["v2_40"], optional = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"], optional = true }
+webview2-com = { version = "0.39.1", optional = true }
+winreg = { version = "0.56.0", optional = true }
+windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Security_Authorization", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"], optional = true }
+
+[target.'cfg(windows)'.dev-dependencies]
+cap-tempfile = "4.0.3"
+tempfile = "3.27.0"
+
+[target.'cfg(any(windows, target_os = "macos"))'.dependencies]
+rfd = { version = "0.18", default-features = false, optional = true }
+wry = { version = "0.58.2", default-features = false, optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = { version = "0.6.2", optional = true }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSBundle"], optional = true }
+objc2-user-notifications = { version = "0.3.2", default-features = false, features = ["std", "block2", "UNNotification", "UNNotificationContent", "UNNotificationRequest", "UNNotificationResponse", "UNNotificationSettings", "UNNotificationSound", "UNNotificationTrigger", "UNUserNotificationCenter"], optional = true }
+dispatch2 = { version = "0.3.1", optional = true }
+objc2 = { version = "0.6.5", optional = true }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSApplication", "NSResponder"], optional = true }
+objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "objc2", "SMAppService"], optional = true }
+
+[build-dependencies]
+tauri-build = { version = "2", optional = true }

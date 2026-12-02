@@ -22,7 +22,7 @@ interface MenuInvocation {
   mode: 'menu'
 }
 
-/** Launch the installed Electron desktop app with its own arguments. */
+/** Launch the installed Rust desktop app with its own arguments. */
 interface DesktopInvocation {
   mode: 'desktop'
   args: string[]
@@ -75,7 +75,7 @@ const collect = (value: string, previous: string[] = []): string[] => [...previo
 const HELP_EXAMPLES = `
 Examples:
   hydra                                           choose Web, Headless, or Desktop interactively
-  hydra desktop                               open the Electron desktop app
+  hydra desktop                               open the Rust desktop app
   hydra --profile web                          boot the web profile (same as: hydra web)
   hydra --profile headless "run the tests"     answer one task, print the result, and exit
   hydra --profile tui --patch ./extra.yml      boot a custom profile with one extra overlay
@@ -183,11 +183,11 @@ export function parseHydraArgs(argv: readonly string[], version: string): HydraI
     })
 
   program.command('desktop')
-    .description('open the Electron desktop app')
+    .description('open the Rust desktop app')
     .helpOption('-h, --help', 'show Desktop command help')
     .allowUnknownOption()
     .passThroughOptions()
-    .argument('[args...]', 'arguments for Electron and the desktop app')
+    .argument('[args...]', 'arguments for the desktop app')
     .action((args: string[]) => {
       rejectParentOptions('desktop')
       resolved = { mode: 'desktop', args }

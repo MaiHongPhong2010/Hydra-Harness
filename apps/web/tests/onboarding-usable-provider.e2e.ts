@@ -14,6 +14,7 @@ import { connectFreshWorkspace, saveFailureShot } from './support.ts'
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/onboarding-usable-provider', import.meta.url))
 const DISMISSED_EXPECTED = join(SNAPSHOT_DIR, 'dismissed.expected.md')
 const HIDDEN_CATALOG_EXPECTED = join(SNAPSHOT_DIR, 'hidden-catalog.expected.md')
+const SECTION_EXPECTED = join(SNAPSHOT_DIR, 'late-provider-check.expected.md')
 const MODE = webSnapshotMode()
 const CREDENTIAL_STEP = 'Add an API key to get started'
 
@@ -36,6 +37,37 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     await browser?.close()
     await scaffold?.close()
   })
+
+  it('keeps the page chosen while onboarding checks for a usable provider', async () => {
+    const fresh = await browser.newPage({ viewport: { width: 1440, height: 960 }, locale: 'en-US' })
+    const releaseProviders = Promise.withResolvers<undefined>()
+    try {
+      const providers = '**/api/llm.providers'
+      await fresh.route(providers, async (route) => {
+        await releaseProviders.promise
+        await route.continue()
+      })
+      await Promise.all([
+        fresh.waitForRequest(providers, { timeout: 15_000 }),
+        fresh.goto(scaffold.baseUrl, { waitUntil: 'load' }),
+      ])
+      await fresh.getByRole('button', { name: 'Settings', exact: true }).click()
+      const settings = fresh.getByRole('dialog', { name: 'Settings', exact: true })
+      await settings.getByRole('button', { name: 'Personalization', exact: true }).click()
+      const activeSection = settings.locator('nav button[aria-current="true"]')
+      const before = await activeSection.innerText()
+
+      const accounts = fresh.waitForResponse('**/api/authorization.list', { timeout: 15_000 })
+      releaseProviders.resolve(undefined)
+      await (await accounts).finished()
+      await fresh.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const after = await activeSection.innerText()
+      await compareOrRefreshGolden(SECTION_EXPECTED, `The selected page is ${before} before the provider check.\n\nThe selected page is ${after} after the provider check.`, MODE)
+    } finally {
+      releaseProviders.resolve(undefined)
+      await fresh.close()
+    }
+  }, 45_000)
 
   it('opens provider configuration with every editor closed and allows dismissal', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-onboarding-provider-choice'))
@@ -157,6 +189,6 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
   }, 60_000)
 
   it('keeps the fixture inventory closed', async () => {
-    await assertFixtureInventory(SNAPSHOT_DIR, ['dismissed.expected.md', 'hidden-catalog.expected.md'])
+    await assertFixtureInventory(SNAPSHOT_DIR, ['dismissed.expected.md', 'hidden-catalog.expected.md', 'late-provider-check.expected.md'])
   })
 })

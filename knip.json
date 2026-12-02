@@ -684,6 +684,7 @@
     },
     "apps/cli": {
       "entry": [
+        "config/desktop-format.mjs",
         "tests/**/*.spec.ts",
         "tests/**/*.e2e.ts",
         "tests/**/*.snapshot.ts"

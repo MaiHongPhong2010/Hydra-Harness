@@ -52,6 +52,22 @@ function owner(overrides: Partial<DirectoryFlowOwnerProps> = {}): DirectoryFlowO
 }
 
 describe('directory-picker-browse client half', () => {
+  it('fills the task-folder picker independently of the workspace menus', async () => {
+    const b = await bench()
+    const name = 'settings.general.taskRoot.directoryFlow'
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const undeclare = b.slots.register({
+      name: 'root',
+      children: { [name]: { kind: 'single', scope: 'root' } },
+    } as never, () => null)
+    expect(b.slots.entries(name)).toHaveLength(1)
+    for (const hole of HOLES) expect(b.slots.entries(hole)).toHaveLength(0)
+    await fiber.dispose()
+    expect(b.slots.entries(name)).toHaveLength(0)
+    undeclare()
+  })
+
   it('declares the services it drives', () => {
     expect(inject).toEqual(['slots', 'workspaces', 'locale'])
   })

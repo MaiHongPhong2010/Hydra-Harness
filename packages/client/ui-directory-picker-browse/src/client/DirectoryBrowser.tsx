@@ -13,8 +13,8 @@
  * navigation never flashes an intermediate frame. Selecting in the
  * right column shifts the view one level deeper. "New folder" opens a nested
  * create dialog targeting the selected folder (or the level itself) and
- * selects the created folder. Open adopts the selected folder, falling back
- * to the listed level. Pure consumer of the injected browse calls — the
+ * selects the created folder. Open validates a typed path, or adopts the
+ * selected folder or listed level. Pure consumer of the injected browse calls — the
  * owning flow decides what "Open" means and owns the workspace-creation
  * error surface. Hidden entries are host-flagged and hidden by default; the
  * footer's fixed-label "Show hidden files" toggle (aria-pressed, check when
@@ -53,7 +53,7 @@ export interface DirectoryBrowserProps {
   listDirectory: (path?: string, signal?: AbortSignal) => Promise<DirectoryListing>
   /** Create one child directory under an existing parent. */
   createDirectory: (path: string, name: string) => Promise<string>
-  /** The operator confirmed a directory (the selection, else the listed level). */
+  /** The operator confirmed a typed path, a selected folder, or the listed directory. */
   onOpen: (path: string) => void
   /** Close without picking (mask, Escape, Cancel). */
   onClose: () => void
@@ -265,7 +265,8 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const [parent, setParent] = useState<DirectoryListing | null>(null)
   const [selected, setSelected] = useState<DirectoryEntry | null>(null)
   const [child, setChild] = useState<DirectoryListing | null>(null)
-  const [loading, setLoading] = useState(false)
+  const [scanPhase, setScanPhase] = useState<'idle' | 'navigation' | 'preview' | 'confirm'>('idle')
+  const loading = scanPhase !== 'idle'
   // Derived from `loading` and `scanWindow` by the slow-scan effect below:
   // true only once the current listing call has been in flight for
   // SLOW_SCAN_DELAY_MS, so fast listings never render the indicator at all.
@@ -401,12 +402,12 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
    */
   const land = useCallback((path: string | undefined, options: { closeEditor: boolean; announce: boolean }) => {
     const { seq, scan } = launchListing(path)
-    setLoading(true)
+    setScanPhase(options.closeEditor ? 'navigation' : 'preview')
     if (options.announce) setError(null)
     // What every landing does once its panes are committed, whichever shape
     // committed them.
     const settle = (): void => {
-      setLoading(false)
+      setScanPhase('idle')
       if (options.closeEditor) {
         setPathDraft(null)
         return
@@ -464,7 +465,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       if (options.closeEditor) window.setTimeout(landSingle, PARENT_LEG_WAIT_MS)
     }, (reason: unknown) => {
       if (seq !== requestSeq.current) return
-      setLoading(false)
+      setScanPhase('idle')
       if (options.announce) setError(failureText(reason))
     })
   }, [launchListing, continueScan])
@@ -502,18 +503,17 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
     setPathDraft(null)
     setSelected(entry)
     setChild(null)
-    setLoading(true)
+    setScanPhase('preview')
     setError(null)
     scan.then((next) => {
       if (seq !== requestSeq.current) return
       setChild(next)
-      setLoading(false)
+      setScanPhase('idle')
     }, (reason: unknown) => {
       if (seq !== requestSeq.current) return
-      setLoading(false)
+      setScanPhase('idle')
       setError(failureText(reason))
-      // An unreadable selection cannot be the committing target while the
-      // breadcrumb still names the level: fall back to the single pane.
+      // Restore the single pane and leave Open blocked until a fresh choice.
       setSelected(null)
       // Clearing the selection can unmount the very row the pick parked
       // focus on (a dot-revealed hidden row re-hides); the refocus effect
@@ -539,7 +539,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
     // late success must not jump to the cancelled path, so the pending
     // request is superseded and the view leaves the loading state.
     supersede()
-    setLoading(false)
+    setScanPhase('idle')
     setPathDraft(null)
     setError(null)
     // Editing may have superseded the selection's preview request; a
@@ -578,7 +578,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
     // slow-scan effect keeps arming while hidden and the reopened dialog
     // would show the indicator on its first frame instead of waiting out a
     // fresh silence window (reopen's navigate() produces no loading edge).
-    setLoading(false)
+    setScanPhase('idle')
     setError(null)
     setPathDraft(null)
     setFolderDraft(null)
@@ -593,6 +593,29 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const targetPath = selected?.path ?? parent?.path ?? null
   const targetName = selected?.name
     ?? (parent === null ? '' : (displayCrumbs(parent, t('browser.home')).at(-1)?.name ?? parent.path))
+
+  const confirmOpen = (): void => {
+    const path = pathDraft ?? targetPath
+    /* v8 ignore next -- Open disables without a target. */
+    if (path === null) return
+    if (pathDraft === null && (selected === null || child !== null)) {
+      onOpen(path)
+      return
+    }
+    previewSuspended.current = true
+    const { seq, scan } = launchListing(path)
+    setScanPhase('confirm')
+    setError(null)
+    scan.then((listing) => {
+      if (seq !== requestSeq.current) return
+      setScanPhase('idle')
+      onOpen(listing.path)
+    }, (reason: unknown) => {
+      if (seq !== requestSeq.current) return
+      setScanPhase('idle')
+      setError(failureText(reason))
+    })
+  }
 
   const confirmCreate = (): void => {
     /* v8 ignore next -- reentry fence: the nested dialog only renders with a target and disables while creating. */
@@ -614,7 +637,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       // Land like a right-column pick (figma 802:57446 → 813:23278 flow): the
       // create target becomes the listed level and the new folder its selection.
       const { seq, scan } = launchListing(targetPath)
-      setLoading(true)
+      setScanPhase('navigation')
       // Symmetric with navigate/select: a launched scan clears the stale
       // failure text (and keeps the floating indicator's corner the only
       // occupant of the content's right edge while it shows).
@@ -623,12 +646,12 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
         /* v8 ignore next -- same fence as navigate/select; the modal blocks superseding input */
         if (seq !== requestSeq.current) return
         setParent(level)
-        setLoading(false)
+        setScanPhase('idle')
         select({ name, path: createdPath, hidden: false })
       }, (reason: unknown) => {
         /* v8 ignore next -- same fence as navigate/select; the modal blocks superseding input */
         if (seq !== requestSeq.current) return
-        setLoading(false)
+        setScanPhase('idle')
         setError(failureText(reason))
       })
     }, (reason: unknown) => {
@@ -744,9 +767,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   // focus trap, so every parent control goes inert (Shift-Tab or AT must not
   // close, adopt, or retarget underneath the child).
   const parentInert = busy || folderDraft !== null
-  // An uncommitted path draft makes targetPath stale relative to the header:
-  // committing actions must not act on the previous selection/listing while
-  // a different path is displayed.
+  // While editing, only Open can act on the draft after validating it.
   const draftPending = pathDraft !== null
 
   return (
@@ -847,7 +868,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
                     // settlement landing before the first keystroke would
                     // otherwise close the editor via navigate's draft reset.
                       supersede()
-                      setLoading(false)
+                      setScanPhase('idle')
                       previewSuspended.current = false
                       // Seed with a trailing separator so typing immediately
                       // continues into child names (and prefix-filters below).
@@ -879,7 +900,8 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
                   // its completion must neither clear the newer text nor
                   // repopulate the view with the older path.
                     supersede()
-                    setLoading(false)
+                    setScanPhase('idle')
+                    setError(null)
                     // A fresh edit releases the submission hold: the panes
                     // may follow the new text wherever it points.
                     previewSuspended.current = false
@@ -985,9 +1007,11 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
           <Button
             variant="primary"
             className={clsx(css.footerAction)}
-            disabled={targetPath === null || loading || parentInert || draftPending}
-            /* v8 ignore next -- narrowing guard: Open disables while no target exists. */
-            onClick={() => { if (targetPath !== null) onOpen(targetPath) }}
+            disabled={parentInert || error !== null || scanPhase === 'navigation' || scanPhase === 'confirm'
+              || (pathDraft === null ? targetPath === null : pathDraft.trim() === '')}
+            // WebKit can blur the input with no related target when a button is clicked.
+            onMouseDown={draftPending ? (event) => { event.preventDefault() } : undefined}
+            onClick={confirmOpen}
           >
             {t('browser.open')}
           </Button>

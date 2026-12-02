@@ -284,6 +284,8 @@
       name: '@hydraharness/harness-client-ui-layout'
       pluginRequired: true
       pluginType: core
+      config:
+        nativeBrowserDestinations: !!js process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.platform === 'linux'
 
     - id: ui-renderer
       name: '@hydraharness/harness-client-ui-renderer'

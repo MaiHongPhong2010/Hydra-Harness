@@ -910,11 +910,17 @@ export function WorkspaceBrowser({
       },
       onWindow: () => {
         setActionError(null)
-        const bridge = (window as Window & { hydraDesktop?: { openSessionWindow?: (id: string) => Promise<void> } }).hydraDesktop
-        if (bridge?.openSessionWindow !== undefined) {
-          bridge.openSessionWindow(id).catch((reason: unknown) => { setActionError(String(reason)) })
+        const desktop = window as Window & {
+          hydraDesktop?: { openSessionWindow?: (id: string) => Promise<void> }
+          hydraOpenSessionWindow?: (id: string) => Promise<void>
+        }
+        const openSessionWindow = desktop.hydraDesktop?.openSessionWindow ?? desktop.hydraOpenSessionWindow
+        if (openSessionWindow !== undefined) {
+          openSessionWindow(id).catch((reason: unknown) => { setActionError(String(reason)) })
         } else {
-          const child = window.open(sessionLink(id), '_blank')
+          const url = new URL('/', window.location.origin)
+          url.searchParams.set('session', id)
+          const child = window.open(url.href, '_blank')
           if (child === null) setActionError(t('window.blocked'))
           else child.opener = null
         }
@@ -972,6 +978,12 @@ export function WorkspaceBrowser({
   const [wsPickerOpen, setWsPickerOpen] = useState(false)
   const wsPlusRef = useRef<HTMLButtonElement>(null)
   const composingRef = useRef(false)
+  useEffect(() => {
+    if (!directoryFlowAvailable) return
+    const openFolder = () => { setWsPickerOpen(true) }
+    window.addEventListener('hydra:open-workspace-folder', openFolder)
+    return () => { window.removeEventListener('hydra:open-workspace-folder', openFolder) }
+  }, [directoryFlowAvailable])
 
   // Rail search = expand + land in the search box: the flag arms before the
   // expand request; once the shell flips wide the input mounts and takes focus.

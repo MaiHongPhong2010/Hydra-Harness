@@ -1303,16 +1303,56 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(screen.getByText('harness')).toBeTruthy() })
   })
 
-  it('disables Open and New folder while a path draft is uncommitted', async () => {
-    mount()
+  it('opens the validated draft path and never submits the previous folder on error', async () => {
+    const { onOpen } = mount()
     await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
     fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
-    // targetPath still names the previous listing; committing actions must
-    // not act on it while a different path is displayed in the header.
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' }).disabled).toBe(true)
+    const input = screen.getByLabelText('browser.editPath')
+    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'browser.newFolder' }).disabled).toBe(true)
-    fireEvent.keyDown(screen.getByLabelText('browser.editPath'), { key: 'Escape' })
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' }).disabled).toBe(false)
+    fireEvent.change(input, { target: { value: `${HOME}/missing` } })
+    expect(open.disabled).toBe(false)
+    expect(fireEvent.mouseDown(open)).toBe(false)
+    fireEvent.click(open)
+    expect(open.disabled).toBe(true)
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(`cannot list ${HOME}/missing`) })
+    expect(onOpen).not.toHaveBeenCalled()
+    expect(open.disabled).toBe(true)
+    fireEvent.change(input, { target: { value: `${HARNESS}/` } })
+    fireEvent.click(open)
+    await waitFor(() => { expect(onOpen).toHaveBeenCalledExactlyOnceWith(HARNESS) })
+  })
+
+  it.each(['selected folder', 'typed path'])('confirms a %s while its preview is still loading', async (source) => {
+    vi.useFakeTimers()
+    try {
+      const { settlers, listDirectory } = manualLister()
+      const { onOpen } = mount({ listDirectory })
+      await act(async () => {})
+      const target = source === 'selected folder' ? DOCS : HARNESS
+      if (source === 'selected folder') {
+        fireEvent.click(rowButton(screen.getByRole('listitem')))
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: 'browser.editPath' }))
+        fireEvent.change(screen.getByLabelText('browser.editPath'), { target: { value: target } })
+        await act(async () => { await vi.advanceTimersByTimeAsync(400) })
+      }
+      const preview = listDirectory.mock.lastCall!
+      const settlePreview = settlers.get(preview[0]!)!
+      expect(preview[1]?.aborted).toBe(false)
+
+      const open = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
+      expect(open.disabled).toBe(false)
+      fireEvent.click(open)
+      expect(open.disabled).toBe(true)
+      expect(preview[1]?.aborted).toBe(true)
+      await act(async () => { settlePreview(listingFor(preview[0])) })
+      expect(onOpen).not.toHaveBeenCalled()
+      await act(async () => { settlers.get(target)!(listingFor(target)) })
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(target)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('ignores Enter while an IME composition is active in either input', async () => {
@@ -1450,18 +1490,27 @@ describe('DirectoryBrowser', () => {
     expect(b.listDirectory.mock.calls.length).toBe(listCalls)
   })
 
-  it('clears the selection when its preview listing fails', async () => {
+  it('requires a new choice after a folder preview fails', async () => {
     const b = mount()
     await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
-    b.listDirectory.mockImplementation(async () => {
-      throw new DirectoryBrowseError({ code: 'directory-unreadable', message: 'denied', details: { path: DOCS } })
+    b.listDirectory.mockImplementation(async (path) => {
+      if (path === DOCS) {
+        throw new DirectoryBrowseError({ code: 'directory-unreadable', message: 'denied', details: { path: DOCS } })
+      }
+      return listingFor(path)
     })
     fireEvent.click(rowButton(screen.getByRole('listitem')))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('denied') })
-    // The breadcrumb names the level, so the level must be the committing
-    // target: no half-selected two-pane state survives the failure.
     expect(columns()).toHaveLength(1)
     expect(rowButton(screen.getByRole('listitem')).getAttribute('aria-current')).toBeNull()
+    const open = screen.getByRole<HTMLButtonElement>('button', { name: 'browser.open' })
+    expect(open.disabled).toBe(true)
+    fireEvent.click(open)
+    expect(b.onOpen).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'browser.home' }))
+    await waitFor(() => { expect(open.disabled).toBe(false) })
+    fireEvent.click(open)
+    expect(b.onOpen).toHaveBeenCalledExactlyOnceWith(HOME)
   })
 
   it('ignores dismissal while adoption is busy', async () => {

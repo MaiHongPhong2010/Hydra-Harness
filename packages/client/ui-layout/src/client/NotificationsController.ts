@@ -1,7 +1,7 @@
 /** Connected-window delivery with native deduplication and browser permission handling. */
 import { createSnapshotStore, type ISessions, type SettingsScope } from '@hydraharness/harness-client-runtime/client'
 import type { NotificationId, NotificationRequest, NotificationSettings } from '@hydraharness/harness-notifications/types'
-import type { NativePreferencesApi } from './desktop-preferences.ts'
+import type { NativeNotificationApi } from './desktop-preferences.ts'
 
 /** Determines delivery from actual live events and the user's policy.
  * @param request - fresh Host fact.
@@ -42,7 +42,7 @@ export class NotificationsController {
  * @param api - optional Desktop provider.
  */
   constructor(readonly scope: SettingsScope<NotificationSettings>, private readonly sessions: ISessions,
-    private readonly api?: NativePreferencesApi) { this.refreshPermission() }
+    private readonly api?: NativeNotificationApi) { this.refreshPermission() }
 
   /** Read permission separately from the saved user choice. */
   refreshPermission(): void {

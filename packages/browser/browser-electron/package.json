@@ -1,6 +1,6 @@
 {
   "name": "@hydraharness/harness-browser-electron",
-  "description": "Embedded browser seam for the Hydra harness — an owner-scoped Electron child process running the upstream PageAgent engine behind Hydra controls",
+  "description": "Embedded browser seam for the Hydra harness \u2014 an owner-scoped Electron child process running the upstream PageAgent engine behind Hydra controls",
   "hydra": {
     "plugin": {
       "application": "Open browser tabs for an agent to inspect and interact with websites through browser tools."
@@ -56,13 +56,7 @@
     "@hydraharness/harness-user-approval": "workspace:^",
     "@hydraharness/harness-user-questions": "workspace:^",
     "@hydraharness/schemastery": "workspace:^",
-    "electron": "^44.0.0",
     "@hydraharness/harness-native-command": "workspace:^"
-  },
-  "peerDependenciesMeta": {
-    "electron": {
-      "optional": true
-    }
   },
   "devDependencies": {
     "@hydraharness/cordis": "workspace:^",

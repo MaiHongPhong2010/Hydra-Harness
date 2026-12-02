@@ -90,7 +90,7 @@ The BrowserAgent source already contains Hydra's cursor and mask changes, so the
 
 ## Installing the Electron binary behind a proxy
 
-`electron` is an `optionalDependency`: without it the plugin still loads and every call fails with `BROWSER_UNAVAILABLE`, and the rest of the harness is unaffected. Its postinstall downloads a ~200 MB binary through `@electron/get`, which uses undici's `fetch` and therefore **ignores npm's `proxy` / `https-proxy` settings**. Behind a corporate proxy the download needs the environment variables:
+This legacy Web/headless browser provider requires a separate `electron@44` installation alongside the Hydra CLI, or an explicit `electronPath` in its configuration. It is not installed by the CLI and is not mounted by the Rust Desktop. Without the binary the provider still loads and fails browser calls with `BROWSER_UNAVAILABLE`. Its postinstall downloads a ~200 MB binary through `@electron/get`, which uses undici's `fetch` and therefore **ignores npm's `proxy` / `https-proxy` settings**. Behind a corporate proxy the download needs the environment variables:
 
 ```
 HTTPS_PROXY=http://localhost:3128 HTTP_PROXY=http://localhost:3128 \

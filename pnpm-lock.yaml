@@ -181,9 +181,6 @@ importers:
       '@hydraharness/harness-cordis-client-runner':
         specifier: workspace:^
         version: link:../../packages/extensions/cordis-client-runner
-      '@hydraharness/harness-desktop':
-        specifier: workspace:^
-        version: link:../desktop
       '@hydraharness/harness-fs-local':
         specifier: workspace:^
         version: link:../../packages/fs/fs-local
@@ -334,6 +331,9 @@ importers:
       node-addon-require-builtin:
         specifier: ^0.1.4
         version: 0.1.4
+      prettier:
+        specifier: ^3.9.5
+        version: 3.9.6
     devDependencies:
       '@hydraharness/harness-agent':
         specifier: workspace:^
@@ -383,10 +383,6 @@ importers:
       execa:
         specifier: ^10.0.0
         version: 10.0.0
-    optionalDependencies:
-      electron:
-        specifier: ^44.0.0
-        version: 44.0.0
 
   apps/desktop:
     dependencies:

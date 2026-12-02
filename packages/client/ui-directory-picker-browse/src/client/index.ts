@@ -59,4 +59,8 @@ export function apply(ctx: ClientContext): void {
         name: 'sidebar.workspaces.directoryFlow', inject: injected,
       }, BrowseDirectoryFlow)
     }))
+  ctx.slots.inject('settings.general.taskRoot.directoryFlow', () =>
+    ctx.slots.register({
+      name: 'settings.general.taskRoot.directoryFlow', inject: injected,
+    }, BrowseDirectoryFlow))
 }

@@ -352,7 +352,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
             const button = event.currentTarget.querySelector('button')
             if (button) setTabMenu({ tab: entry.id, button, point: new DOMRect(event.clientX, event.clientY, 0, 0) })
           }}>
-          <button className={css.tabSelect} type="button" title={label}
+          <button className={css.tabSelect} type="button" title={label} data-hydra-control="action"
             aria-pressed={entry.id === state.active} aria-haspopup="menu" aria-expanded={menuTab?.id === entry.id}
             onKeyDown={(event) => {
               if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return

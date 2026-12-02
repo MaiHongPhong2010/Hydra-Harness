@@ -48,7 +48,8 @@
     },
     "apps/desktop": {
       "entry": [
-        "preload.cjs"
+        "preload.cjs",
+        "windows-identity.cjs"
       ],
       "ignoreBinaries": [
         "electron"

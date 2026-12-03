@@ -10,7 +10,7 @@
     { "path": "../../core/system-prompt" },
     { "path": "../../core/tools" },
     { "path": "../../llm/llm" },
-    { "path": "../../browser/browser-electron" },
+    { "path": "../../browser/browser" },
     { "path": "../../util/home-paths" },
     { "path": "../../settings/settings" },
     { "path": "../../runtime-diagnostics/invariants" }

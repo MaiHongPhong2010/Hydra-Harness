@@ -28,12 +28,14 @@ export interface DesktopPort {
 let stdio: DesktopPort | undefined
 
 /** Returns the authenticated transport owned by the launched Desktop parent process.
+ * @param purpose - Rust exposes its process pipe only for Browser calls.
  * @returns the parent-owned transport; stdio requires an authenticated Desktop launch.
  */
-export function desktopPort(): DesktopPort | undefined {
+export function desktopPort(purpose: 'native' | 'browser' = 'native'): DesktopPort | undefined {
   const utility = (process as NodeJS.Process & { parentPort?: DesktopPort }).parentPort
   if (utility !== undefined) return utility
   if (process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio') return undefined
+  if (purpose === 'native' && process.env.HYDRA_RUST_DESKTOP_HOST === '1') return undefined
   if (stdio !== undefined) return stdio
   const token = process.env.HYDRA_DESKTOP_BRIDGE_TOKEN
   if (token === undefined || !/^[a-f0-9]{64}$/u.test(token)) throw new Error('The Desktop bridge launch token is invalid')

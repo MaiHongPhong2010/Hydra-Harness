@@ -8,6 +8,10 @@
     "src"
   ],
   "references": [
+    { "path": "../browser-runtime" },
+    {
+      "path": "../browser"
+    },
     {
       "path": "../../../vendor/cosmokit"
     },

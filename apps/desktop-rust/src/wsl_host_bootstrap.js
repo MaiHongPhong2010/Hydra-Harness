@@ -14,7 +14,7 @@ if (!existsSync(join(dirname(entry), '../config/desktop-format.mjs'))) {
   throw new Error('Install the Rust Desktop-compatible Hydra CLI in this WSL distro');
 }
 const webModule = await import(entryUrl(createRequire(entry).resolve('@hydraharness/harness-web-app')).href);
-if (webModule.DESKTOP_LOOPBACK_PROTOCOL !== 1) {
+if (webModule.DESKTOP_LOOPBACK_PROTOCOL !== 2) {
   throw new Error('Install the matching Rust Desktop Hydra CLI in this WSL distro');
 }
 process.argv[1] = entry;
@@ -31,3 +31,9 @@ process.env.HYDRA_RUST_DESKTOP_INSTANCE = instance;
 delete process.env.HYDRA_DESKTOP_BROWSER_BRIDGE;
 delete process.env.HYDRA_DESKTOP_BRIDGE_TOKEN;
 delete process.env.ELECTRON_RUN_AS_NODE;
+if (process.argv[2] === '--hydra-browser-pipe') {
+  const [, token] = process.argv.splice(2, 2);
+  if (!/^[0-9a-f]{64}$/.test(token)) throw new Error('Invalid Rust Desktop Browser connection');
+  process.env.HYDRA_DESKTOP_BROWSER_BRIDGE = 'stdio';
+  process.env.HYDRA_DESKTOP_BRIDGE_TOKEN = token;
+}

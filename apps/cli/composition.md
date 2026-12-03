@@ -190,8 +190,8 @@ flowchart LR
   cfg --> plugin_hydra_base_web_fetch_http
   plugin_hydra_base_tool_web["tool-web<br/>@hydraharness/harness-tool-web"]
   cfg --> plugin_hydra_base_tool_web
-  plugin_hydra_base_browser_electron["browser-electron<br/>@hydraharness/harness-browser-electron"]
-  cfg --> plugin_hydra_base_browser_electron
+  plugin_hydra_base_browser_runtime["browser-runtime<br/>@hydraharness/harness-browser-runtime"]
+  cfg --> plugin_hydra_base_browser_runtime
   plugin_hydra_base_obsidian_knowledge["obsidian-knowledge<br/>@hydraharness/harness-obsidian-knowledge"]
   cfg --> plugin_hydra_base_obsidian_knowledge
   plugin_hydra_base_page_memory["page-memory<br/>@hydraharness/harness-page-memory"]
@@ -307,7 +307,7 @@ flowchart LR
 | `web-search-http` | `@hydraharness/harness-web-search-http` |
 | `web-fetch-http` | `@hydraharness/harness-web-fetch-http` |
 | `tool-web` | `@hydraharness/harness-tool-web` |
-| `browser-electron` | `@hydraharness/harness-browser-electron` |
+| `browser-runtime` | `@hydraharness/harness-browser-runtime` |
 | `obsidian-knowledge` | `@hydraharness/harness-obsidian-knowledge` |
 | `page-memory` | `@hydraharness/harness-page-memory` |
 | `tools` | `@hydraharness/harness-tools` |

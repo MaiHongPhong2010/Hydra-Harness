@@ -1,4 +1,4 @@
-(async fixture => {
+(async (fixture, cookiePhase) => {
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
@@ -10,18 +10,18 @@
     }
     throw new Error(label + ' did not become ready')
   }
-  const createSession = async () => {
-    const method = 'session.create'
+  const rpc = async (method, payload) => {
     const response = await fetch('/api/' + method, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        type: 'client-request', rpcId: marker, method, payload: { projectless: true },
+        type: 'client-request', rpcId: marker, method, payload,
       }),
     })
     const { result } = await response.json()
-    if (!response.ok || !result.ok) throw new Error('fixture session creation failed')
-    return result.value.sessionId
+    if (!response.ok || !result.ok) throw new Error(method + ' ' + JSON.stringify(result.error))
+    return result.value
   }
+  const createSession = async () => (await rpc('session.create', { projectless: true })).sessionId
   const select = label => document.querySelector('button[aria-label="' + label + '"]:not(:disabled)')
   const click = async label => (await until(label, () => select(label))).click()
   const address = () => document.querySelector('input[aria-label="Browser address"]:not(:disabled)')
@@ -58,9 +58,49 @@
       return false
     })
     const snapshot = () => api.request({ kind: 'state' })
+    if (cookiePhase === 'agent') {
+      const sessionId = owner.searchParams.get('session')
+      await api.bindSession(sessionId)
+      await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      const prompt = text => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text }] })
+      const completed = text => until(text, () => {
+        const approve = [...document.querySelectorAll('[data-approval-key] button')]
+          .find(button => button.textContent.trim() === 'Allow once')
+        approve?.click()
+        return document.body.innerText.includes(text)
+      })
+      await prompt('Test the integrated Browser.')
+      await completed('Hydra agent fixture finished')
+      await until('Agent tab inside Hydra', async () => {
+        return (await snapshot()).tabs.some(tab => tab.agent && tab.title === 'Agent fixture')
+      })
+      const button = await until('Take over', () => [...document.querySelectorAll('button')]
+        .find(button => button.textContent.trim() === 'Take over'))
+      button.click()
+      await until('Agent tab paused', async () => (await snapshot()).tabs.some(tab => tab.agent && tab.agentPaused))
+      await prompt('Test the Browser while I have control.')
+      await completed('Hydra agent paused')
+      const returned = await until('Return control', () => [...document.querySelectorAll('button')]
+        .find(button => button.textContent.trim() === 'Return control'))
+      returned.click()
+      await until('Agent tab returned', async () => (await snapshot()).tabs.some(tab => tab.agent && !tab.agentPaused))
+      await prompt('Test the Browser after I return control.')
+      await completed('Hydra agent resumed')
+      finish('ok')
+      return
+    }
     const first = new URL('first', fixture).href
     const second = new URL('second', fixture).href
-    await enter(first)
+    if (cookiePhase === 'read') {
+      const persisted = new URL(first)
+      persisted.searchParams.set('cookie', 'read')
+      await enter(persisted.href)
+      await active(persisted.href, 'Hydra fixture cookie persisted')
+      finish('ok')
+      return
+    }
+    const addressWithoutScheme = new URL(first)
+    await enter(addressWithoutScheme.host + addressWithoutScheme.pathname)
     await active(first, 'Hydra fixture first')
     const firstTab = (await snapshot()).active
     await enter(second)
@@ -100,6 +140,14 @@
       .some(node => node.textContent.includes('address cannot be opened')))
     const probe = new URL(first)
     probe.searchParams.set('attemptHostPort', owner.port)
+    if (cookiePhase === 'write') {
+      probe.searchParams.set('resource', '1')
+      await enter(probe.href)
+      await active(probe.href, 'Hydra fixture resource')
+      await until('website request to Host rejected', async () =>
+        (await snapshot()).tabs.find(entry => entry.id === firstTab)?.blockedHostRequest)
+      probe.searchParams.delete('resource')
+    }
     await enter(probe.href)
     await until('website-initiated Host navigation rejected', async () => {
       const state = await snapshot()
@@ -118,6 +166,12 @@
       if (!popout.tab || popout.tab === firstTab) throw new Error(popout.error ?? 'the pop-out reused a main-window tab')
     } finally {
       channel.close()
+    }
+    if (cookiePhase === 'write') {
+      const persisted = new URL(first)
+      persisted.searchParams.set('cookie', 'write')
+      await enter(persisted.href)
+      await active(persisted.href, 'Hydra fixture first')
     }
     finish('ok')
   } catch (error) {

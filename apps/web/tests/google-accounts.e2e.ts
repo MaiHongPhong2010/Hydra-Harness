@@ -20,6 +20,7 @@ let server: Server
 let endpoint: string
 let tripwire: ReturnType<typeof watchConsole>
 let geminiDiscoveryFailure = false
+let antigravityQuotaFailure = false
 const requests: { path: string; authorization: string | undefined; project: string | undefined; body: string }[] = []
 const realFetch = globalThis.fetch
 
@@ -55,8 +56,13 @@ beforeAll(async () => {
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'fixture-image' } }] } }] }))
     } else if (request.url?.includes(':streamGenerateContent')) {
-      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-      response.end('data: {"candidates":[{"content":{"parts":[{"text":"Antigravity uses the shared grant."}]},"finishReason":"STOP"}]}\n\n')
+      if (antigravityQuotaFailure) {
+        response.writeHead(429, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Resource has been exhausted (e.g. check quota).' } }))
+      } else {
+        response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+        response.end('data: {"candidates":[{"content":{"parts":[{"text":"Antigravity uses the shared grant."}]},"finishReason":"STOP"}]}\n\n')
+      }
     } else if (geminiDiscoveryFailure && request.url?.includes('/models')) {
       response.writeHead(403, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify({ error: { message: 'Gemini fixture denied' } }))
@@ -170,6 +176,24 @@ it('configures Google services explicitly, shares account removal, and sends bot
   const api = requests.find(request => request.path.includes('/openai/chat/completions'))
   expect(api?.authorization).toBe('Bearer shared-google-access')
   expect(api?.project).toBe('fixture-project')
+  const requestCount = requests.length
+  antigravityQuotaFailure = true
+  try {
+    const chunks = []
+    for await (const chunk of scaffold.ctx.llm.stream({ provider: 'antigravity', model: 'gemini-fixture', messages })) {
+      chunks.push(chunk)
+    }
+    expect(chunks).toHaveLength(1)
+    const [chunk] = chunks
+    if (chunk?.type !== 'finish' || chunk.reason.kind !== 'error') throw new Error('Expected a Google quota rejection')
+    const { code, status, message } = chunk.reason.failure
+    expect(chunk.reason.failure.providerRetryAfterMs).toBeUndefined()
+    await compareOrRefreshGolden(join(dirname(golden), 'antigravity-quota.expected.json'),
+      JSON.stringify({ code, status, message }, null, 2), webSnapshotMode())
+    expect(requests.slice(requestCount).filter(request => request.path.includes(':streamGenerateContent'))).toHaveLength(1)
+  } finally {
+    antigravityQuotaFailure = false
+  }
   await section.getByRole('button', { name: 'Edit Google Gemini API OAuth (gemini-api)', exact: true }).click()
   expect(await section.getByRole('button', { name: 'Sign out google@example.test · fixture-project', exact: true }).count()).toBe(0)
   await section.locator('details > summary').click()

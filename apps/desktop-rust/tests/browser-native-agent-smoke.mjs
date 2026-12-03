@@ -1,0 +1,194 @@
+// Exercise the shipped Browser tools through a built CLI and a loopback model.
+import assert from 'node:assert/strict'
+import { execFile, spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const surface = process.argv[2] ?? 'desktop'
+assert.ok(['desktop', 'web', 'headless'].includes(surface))
+if (surface === 'desktop') assert.equal(process.platform, 'win32')
+const home = mkdtempSync(join(tmpdir(), 'Hydra Browser Agent '))
+const cwd = fileURLToPath(new URL('../../..', import.meta.url))
+const cli = join(cwd, 'apps', 'cli', 'lib', 'bin.js')
+const pageText = 'Hydra controlled Browser'
+const calls = []
+let failure
+let oldIndex
+let hydraHost
+const server = createServer(async (request, response) => {
+  try {
+    if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+        '<!doctype html><title>Agent fixture</title><input id="value" aria-label="Value">'
+        + '<button id="apply">Apply</button><output id="result">Pending</output>'
+        + '<script>document.getElementById("apply").onclick = () => {'
+        + ' document.getElementById("result").textContent = document.getElementById("value").value }</script>',
+      )
+      return
+    }
+    if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) {
+      response.writeHead(404).end()
+      return
+    }
+    const body = JSON.parse((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
+    const toolTurn = body.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
+    const seq = calls.length
+    const url = 'http://127.0.0.1:' + server.address().port + '/agent'
+    const result = body.messages?.findLast(message => message.role === 'tool')
+    if (toolTurn && seq === 4) {
+      const snapshot = JSON.stringify(result)
+      assert.ok(snapshot.includes(pageText), snapshot)
+      const element = /\[(\d+)\]<button> Apply/u.exec(snapshot)
+      assert.ok(element, snapshot)
+      oldIndex = Number(element[1])
+    }
+    const actions = [
+      ['browser_navigate', { url }],
+      ['browser_type', { target: '#value', text: pageText }],
+      ['browser_click', { target: '#apply' }],
+      ['browser_snapshot', {}],
+      ['browser_screenshot', { filename: 'native-agent-viewport.png' }],
+      ['browser_navigate', { url: url + '?new-document' }],
+      ['browser_snapshot', {}],
+      ['browser_click', { index: oldIndex }],
+    ]
+    if (surface === 'desktop') {
+      actions[9] = ['browser_open_tab', { url }]
+      actions[11] = ['browser_snapshot', {}]
+    }
+    if (surface === 'web') actions[8] = ['browser_navigate', { url: hydraHost }]
+    const action = toolTurn ? actions[seq] : undefined
+    if (toolTurn) {
+      if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
+      if (seq === 2 || seq === 3) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
+      if (seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
+      if (seq === 7) {
+        const element = /\[(\d+)\]<button> Apply/u.exec(JSON.stringify(result))
+        assert.ok(element, JSON.stringify(result))
+        assert.notEqual(Number(element[1]), oldIndex)
+      }
+      if (seq === 8) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
+      if (surface === 'web' && seq === 9) assert.match(JSON.stringify(result), /The Hydra Host address cannot be opened/)
+      if (seq === 10) assert.match(JSON.stringify(result), /The user took over this Browser/)
+      if (seq === 12) assert.match(JSON.stringify(result), /<button> Apply/)
+      if (seq > 0) assert.doesNotMatch(JSON.stringify(result), /embedded browser exited|failed to start/i)
+      if (action !== undefined) assert.ok(body.tools.some(tool => tool.function?.name === action[0]), action[0])
+      calls.push(action?.[0] ?? 'done')
+    }
+    response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+    const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({
+      id: 'hydra-test', model: body.model, object: 'chat.completion.chunk', created: 0,
+      choices: [{ index: 0, delta, finish_reason }],
+    }) + '\n\n')
+    if (action !== undefined) {
+      send({ role: 'assistant', tool_calls: [{ index: 0, id: 'agent-fixture-' + seq, type: 'function',
+        function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
+      send({}, 'tool_calls')
+    } else {
+      const milestone = seq === 10 ? 'Hydra agent paused' : seq === 12 ? 'Hydra agent resumed' : 'Hydra agent fixture finished'
+      send({ role: 'assistant', content: toolTurn ? milestone : 'Browser fixture' }, null)
+      send({}, 'stop')
+    }
+    response.end('data: [DONE]\n\n')
+  } catch (error) {
+    failure ??= error
+    response.writeHead(500).end(String(error))
+  }
+})
+
+async function runWeb(env) {
+  const child = spawn(process.execPath, [cli, 'web', '--no-open', '--port', '0'], {
+    cwd: home, env, stdio: ['pipe', 'pipe', 'pipe'],
+  })
+  const exited = once(child, 'close')
+  let output = ''
+  child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk })
+  child.stderr.setEncoding('utf8').on('data', chunk => { output += chunk })
+  const until = async (read, label) => {
+    for (let count = 0; count < 200; count++) {
+      if (failure !== undefined) throw failure
+      const value = read()
+      if (value !== undefined) return value
+      if (child.exitCode !== null) break
+      await delay(100)
+    }
+    throw new Error(label + '\n' + output)
+  }
+  try {
+    const base = await until(() => /hydra web: (http:\/\/127\.0\.0\.1:\d+)/u.exec(output)?.[1], 'Web Host readiness')
+    hydraHost = base
+    const rpc = async (method, payload) => {
+      const response = await fetch(base + '/api/' + method, {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: method, method, payload }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      const { result } = await response.json()
+      assert.equal(result.ok, true, JSON.stringify(result))
+      return result.value
+    }
+    const { sessionId } = await rpc('session.create', { projectless: true })
+    await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+    await rpc('session.prompt', {
+      sessionId, mode: 'queue', content: [{ type: 'text', text: 'Test the integrated Browser.' }],
+    })
+    await until(() => calls.at(-1) === 'done' ? true : undefined, 'Web Browser tool results')
+  } finally {
+    child.kill()
+    await exited
+  }
+}
+
+try {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + server.address().port
+  const env = {
+      ...process.env,
+      HYDRA_HOME: home,
+      HYDRA_AGENTS_HOME: join(home, '.agents'),
+      TMP: home,
+      TMPDIR: home,
+      HYDRA_TELEMETRY_DISABLED: '1',
+      DEEPSEEK_API_KEY: 'hydra-local-fixture',
+      DEEPSEEK_BASE_URL: base,
+      HYDRA_DESKTOP_BROWSER_FIXTURE: base + '/',
+      HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent',
+  }
+  if (surface !== 'desktop') {
+    writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n  browserPermissions:\n    browsing: allow\n    downloads: block\n    uploads: block\n')
+  }
+  const args = surface === 'desktop' ? ['desktop', '--smoke-browser']
+    : ['--profile', 'headless', 'Test the integrated Browser.']
+  if (surface === 'web') await runWeb(env)
+  else {
+    const result = await promisify(execFile)(process.execPath, [cli, ...args], {
+      cwd: home, env, timeout: 90_000,
+    })
+    process.stdout.write(result.stdout)
+    process.stderr.write(result.stderr)
+    assert.match(result.stdout, surface === 'desktop'
+      ? /native Browser pane navigated isolated tabs/
+      : /Hydra agent fixture finished/)
+  }
+  if (failure !== undefined) throw failure
+  assert.deepEqual(calls, ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
+    'browser_navigate', 'browser_snapshot', 'browser_click', ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
+    ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done'] : [])])
+  console.log(surface + ' Browser rejected an element index from the previous document' +
+    (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
+} catch (error) {
+  if (error.stderr) process.stderr.write(error.stderr)
+  if (failure !== undefined) throw failure
+  throw error
+} finally {
+  server.close()
+  server.closeAllConnections()
+  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+}

@@ -15,6 +15,13 @@ export const BROWSER_PROMPT_ORDER = 115
 /** Registered section name, used by the prompt registry and its tests. */
 export const BROWSER_PROMPT_NAME = 'tool:browser'
 
+/** Guidance shared by the native Desktop and standalone Chromium Browser providers. */
+export const CORE_BROWSER_PROMPT = `Use Hydra's browser tools for interactive website work. Start with browser_navigate or browser_open_tab. Keep the task in that browser. If a Browser policy denies an action, report the denial and direct the user to Settings > Browser. If the user has taken over the tab, wait for them to return control.
+
+Read browser_snapshot before acting on a page. Use an observed numeric element index with browser_click or browser_type. A unique CSS selector is also accepted. Reobserve after navigation or when the page changes. browser_type replaces text without submitting the form. Check the result after the requested action.
+
+Use explicit tab IDs from browser_tabs when working across tabs. browser_screenshot captures the selected viewport. Use a filename to save evidence when the model cannot read images. If sign-in or another step requires the user's input, explain where the user needs to act.`
+
 /**
  * Guidance for the `browser_*` tools. The window opens on the first call and
  * closes with the session or an explicit browser_close call.

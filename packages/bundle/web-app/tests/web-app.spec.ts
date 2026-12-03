@@ -186,15 +186,10 @@ describe('web-app runtime glue', () => {
     expect(assembly.sections.find(entry => entry.name === 'harness:source')?.text).toContain('Hydra harness implementation checkout')
     const section = assembly.sections.find(entry => entry.name === 'app:web-surface')
     expect(section?.text).toContain('http://127.0.0.1:4567')
-    expect(section?.text).toContain('Classify the user message before planning')
-    expect(section?.text).toContain('reply with one short natural conversational sentence and stop')
-    expect(section?.text).toContain('Treat a stated goal as a task even when high-level')
-    expect(section?.text).toContain('never a generic action, task, or tool menu')
-    expect(section?.text).toContain('An unbounded but inspectable goal is not a blocker')
-    expect(section?.text).toMatch(/do not ask the user to choose a broad category/i)
-    // The single update contract: the receiver is always on; no-refresh
-    // reloads additionally need the rebuild watcher.
-    expect(section?.text).toContain('pnpm run dev:web')
+    expect(section?.text).toContain('Reply briefly to a greeting or acknowledgement.')
+    expect(section?.text).toContain('inspect the relevant evidence and take the smallest safe step.')
+    expect(section?.text).toContain('Ask a focused question when inspection leaves a required decision unresolved.')
+    expect(section?.text).toContain('Client-plugin hot reload requires the dev:web watcher in this checkout.')
     const webRuntime = contributions.find(contribution => contribution.name === 'web-runtime')
     expect(webRuntime?.resolve()).toEqual({ HYDRA_WEB_URL: 'http://127.0.0.1:4567' })
     await ctx.fiber.dispose()
@@ -214,7 +209,7 @@ describe('web-app runtime glue', () => {
     expect(openBrowser).not.toHaveBeenCalled()
     const assembly = await ctx.systemPrompt.assemble()
     expect(assembly.sections.find(entry => entry.name === 'app:web-surface')?.text)
-      .toContain('rebuilding the affected Web artifacts')
+      .toContain('rebuild the affected Web artifacts and refresh this window')
     await ctx.fiber.dispose()
   })
 

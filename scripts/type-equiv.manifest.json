@@ -1383,37 +1383,37 @@
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserUiChanges",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserState",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserFillField",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserAction",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserOutcome",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserPageIdentity",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/browser.md",
       "symbol": "BrowserErrorCode",
-      "source": "packages/browser/browser-electron/src/types.ts"
+      "source": "packages/browser/browser/src/types.ts"
     },
     {
       "doc": "docs/subsystems/web.md",

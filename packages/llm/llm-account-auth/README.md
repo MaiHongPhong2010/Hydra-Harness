@@ -38,6 +38,8 @@ Antigravity image generation uses the shared **Image model** selection and eithe
 
 The **Accounts** page can request provider-reported usage for each account. ChatGPT reports its five-hour and weekly windows plus any banked reset credits when the official usage endpoints return them; Antigravity first reads the Cloud Code Assist quota summary for grouped buckets, reset times, remaining counts, disabled states, and tier credit balances, then falls back to the model catalog when that summary is unavailable. Missing provider fields remain unavailable instead of being guessed, and credentials stay in the Host.
 
+Antigravity conversation failures with HTTP 429 identify the requested model. Google capacity and rate-limit reasons are transient failures. The provider's retry delay or quota reset is available to the configured retry policy when Google supplies it. Fetching a catalog establishes model discovery. Generation uses the account's model allowance.
+
 ## Gemini Web
 
 Gemini Web supports Windows Desktop and Web localhost on the same Host, one Google account, and one media operation at a time. Connect and Reconnect launch an installed Edge browser with a separate profile under `<Harness home>/gemini-web/profile`; `geminiWeb.browser: chrome` selects installed Chrome. The browser closes before HTTP session validation. Only a successful validation replaces the independent `llm-account-auth/gemini-web` credential grant. Failed reconnection retains the previous grant; cookie refresh cannot overwrite a newer login or restore a removed account. Remove aborts and joins owned work before clearing the grant and managed profile; it does not sign out a personal browser.

@@ -39,7 +39,7 @@
   "peerDependencies": {
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-system-prompt": "workspace:^",
@@ -48,6 +48,7 @@
     "@hydraharness/schemastery": "workspace:^"
   },
   "devDependencies": {
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-browser-electron": "workspace:^",

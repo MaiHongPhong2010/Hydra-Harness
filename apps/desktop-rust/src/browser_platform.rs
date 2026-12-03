@@ -17,14 +17,22 @@ use wry::{
     WebViewBuilder,
 };
 
+#[cfg(windows)]
+#[path = "browser_desktop_control.rs"]
+pub(crate) mod control;
+#[cfg(windows)]
+#[path = "browser_platform_agent.rs"]
+mod agent;
+
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
+static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 thread_local! {
     static WINDOWS: RefCell<HashMap<String, Option<Tabs>>> = RefCell::default();
 }
 
 pub struct Browser {
     host: Url,
-    fixture: Url,
+    fixture: Option<Url>,
     profile: PathBuf,
 }
 
@@ -32,7 +40,7 @@ pub(crate) fn fixture_url() -> Result<Url, Box<dyn std::error::Error>> {
     Ok(Url::parse(&env::var("HYDRA_DESKTOP_BROWSER_FIXTURE")?)?)
 }
 
-pub(crate) fn profile() -> io::Result<PathBuf> {
+pub(crate) fn fixture_home() -> io::Result<PathBuf> {
     env::var_os("HYDRA_HOME")
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -41,17 +49,22 @@ pub(crate) fn profile() -> io::Result<PathBuf> {
         })
 }
 
-pub(crate) fn initialize(app: &AppHandle, host: &Url) -> Result<(), Box<dyn std::error::Error>> {
-    let fixture = fixture_url()?;
-    if fixture.scheme() != "http"
-        || fixture.host_str() != Some("127.0.0.1")
-        || fixture.path() != "/"
-        || fixture.query().is_some()
-        || fixture.fragment().is_some()
-        || !external_destination_allowed(&fixture, host)
-    {
-        return Err(io::Error::other("Expected a separate IPv4 loopback Browser fixture").into());
-    }
+pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let (fixture, profile) = if smoke {
+        let fixture = fixture_url()?;
+        if fixture.scheme() != "http"
+            || fixture.host_str() != Some("127.0.0.1")
+            || fixture.path() != "/"
+            || fixture.query().is_some()
+            || fixture.fragment().is_some()
+            || !external_destination_allowed(&fixture, host)
+        {
+            return Err(io::Error::other("Expected a separate IPv4 loopback Browser fixture").into());
+        }
+        (Some(fixture), fixture_home()?.join("browser-fixture"))
+    } else {
+        (None, browser_profile()?)
+    };
     app.add_capability(
         json!({
             "identifier": "hydra-browser-chrome",
@@ -65,9 +78,20 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url) -> Result<(), Box<dyn std:
     app.manage(Browser {
         host: host.clone(),
         fixture,
-        profile: profile()?.join("browser-fixture"),
+        profile,
     });
     Ok(())
+}
+
+#[cfg(windows)]
+fn browser_profile() -> io::Result<PathBuf> {
+    crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)
+        .map(|home| home.join("desktop-rust").join("browser"))
+}
+
+#[cfg(target_os = "macos")]
+fn browser_profile() -> io::Result<PathBuf> {
+    Err(io::Error::other("Native Browser is only available in the macOS smoke"))
 }
 
 pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
@@ -75,12 +99,15 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; {} }}",
+        cfg!(windows),
         include_str!("browser_bridge.js"),
     )
 }
 
 pub(crate) fn forget_window(label: &str) {
+    #[cfg(windows)]
+    control::forget_window(label);
     let removed = WINDOWS.with_borrow_mut(|windows| windows.remove(label));
     drop(removed);
 }
@@ -144,6 +171,10 @@ pub enum Request {
     Forward { tab: u32 },
     Reload { tab: u32 },
     Bounds { bounds: Bounds },
+    #[cfg(windows)]
+    BindSession { session: Option<String> },
+    #[cfg(windows)]
+    AgentPaused { tab: u32, paused: bool },
 }
 
 #[derive(Default)]
@@ -152,6 +183,11 @@ struct Tabs {
     context: Option<WebContext>,
     active: Option<u32>,
     bounds: Bounds,
+    #[cfg(windows)]
+    session: Option<String>,
+    #[cfg(windows)]
+    agent_tabs: HashMap<String, u32>,
+    agent_profiles: HashMap<String, PathBuf>,
 }
 
 #[derive(Default)]
@@ -159,51 +195,115 @@ struct Signals {
     title: RefCell<String>,
     loading: Cell<bool>,
     blocked_host: Cell<bool>,
+    blocked_host_request: Cell<bool>,
+    document: Cell<u32>,
+    paused: Cell<bool>,
+    agent_origin: RefCell<Option<String>>,
 }
 
 struct Page {
     id: u32,
     view: WebView,
     signals: Rc<Signals>,
+    agent_session: Option<String>,
+    _agent_context: Option<WebContext>,
 }
 
-fn allowed(url: &Url, host: &Url, fixture: &Url) -> bool {
-    url.origin() == fixture.origin() && external_destination_allowed(url, host)
+fn host_destination(url: &Url, host: &Url) -> bool {
+    // The launcher's loopback port is reserved even when a website uses another hostname.
+    url.port_or_known_default() == host.port_or_known_default()
+}
+
+fn allowed(url: &Url, host: &Url, fixture: Option<&Url>) -> bool {
+    !host_destination(url, host)
+        && external_destination_allowed(url, host)
+        && fixture.is_none_or(|fixture| url.origin() == fixture.origin())
+}
+
+#[cfg(windows)]
+fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> windows::core::Result<()> {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            ICoreWebView2_22,
+        },
+        WebResourceRequestedEventHandler, take_pwstr,
+    };
+    use windows::core::{Interface, PWSTR, w};
+    use wry::WebViewExtWindows;
+
+    let environment = view.environment();
+    // The controller and its callbacks stay on the thread that owns the WebView.
+    unsafe {
+        let browser = view.controller().CoreWebView2()?;
+        browser.cast::<ICoreWebView2_22>()?.AddWebResourceRequestedFilterWithRequestSourceKinds(
+            w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,
+            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+        )?;
+        browser.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()); };
+                let mut address = PWSTR::null();
+                args.Request()?.Uri(&mut address)?;
+                if Url::parse(&take_pwstr(address)).is_ok_and(|url| host_destination(&url, &host)) {
+                    let response = environment.CreateWebResourceResponse(
+                        None, 403, w!("Forbidden"), w!("Cache-Control: no-store"),
+                    )?;
+                    args.SetResponse(&response)?;
+                    signals.blocked_host_request.set(true);
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )
+    }
 }
 
 impl Browser {
     fn address(&self, input: &str) -> Result<Url, &'static str> {
-        let input = input.trim();
-        if input.len() <= 4_096 && !input.chars().any(char::is_control) {
-            if let Ok(url) = Url::parse(input) {
-                if allowed(&url, &self.host, &self.fixture) {
-                    return Ok(url);
-                }
-            }
-        }
-        Err("This address cannot be opened in the embedded browser")
+        let url = crate::browser_address::parse(input)?;
+        allowed(&url, &self.host, self.fixture.as_ref())
+            .then_some(url)
+            .ok_or("This address cannot be opened in the embedded browser")
     }
 }
 
 impl Tabs {
+    #[cfg(windows)]
+    fn select_remaining(&mut self) {
+        if !self.pages.iter().any(|page| self.is_visible(page) && Some(page.id) == self.active) {
+            self.active = self.pages.iter().rev().find(|page| self.is_visible(page)).map(|page| page.id);
+        }
+    }
+
     fn add(
         &mut self,
         window: &WebviewWindow,
         browser: &Browser,
         url: Option<Url>,
-    ) -> Result<(), String> {
-        let context = self
-            .context
-            .get_or_insert_with(|| WebContext::new(Some(browser.profile.clone())));
+        session: Option<&str>,
+    ) -> Result<u32, String> {
+        let mut agent_context = session.map(|session| {
+            let profile = self.agent_profiles.entry(session.into()).or_insert_with(||
+                browser.profile.join("agent").join(uuid::Uuid::new_v4().simple().to_string()));
+            WebContext::new(Some(profile.clone()))
+        });
+        let context = agent_context.as_mut().unwrap_or_else(|| self.context
+            .get_or_insert_with(|| WebContext::new(Some(browser.profile.clone()))));
         let signals = Rc::new(Signals::default());
+        signals.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
+        if session.is_some() {
+            *signals.agent_origin.borrow_mut() = url.as_ref().map(|url| url.origin().ascii_serialization());
+        }
         let title = Rc::clone(&signals);
         let loading = Rc::clone(&signals);
         let blocked = Rc::clone(&signals);
         let host = browser.host.clone();
         let fixture = browser.fixture.clone();
+        let agent = session.is_some();
         // Build directly through Wry so website pages inherit no Tauri initialization scripts.
         let view = WebViewBuilder::new_with_web_context(context)
-            .with_incognito(true)
+            .with_incognito(agent || browser.fixture.is_some())
             .with_visible(false)
             .with_focused(false)
             .with_devtools(false)
@@ -212,34 +312,42 @@ impl Tabs {
                 let Ok(url) = Url::parse(&destination) else {
                     return false;
                 };
-                if url.origin() == host.origin() {
+                if host_destination(&url, &host) {
                     blocked.blocked_host.set(true);
                 }
-                allowed(&url, &host, &fixture)
+                allowed(&url, &host, fixture.as_ref()) && (!agent || blocked.paused.get()
+                    || blocked.agent_origin.borrow().as_deref() == Some(url.origin().ascii_serialization().as_str()))
             })
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_download_started_handler(|_, _| false)
             .with_document_title_changed_handler(move |value| *title.title.borrow_mut() = value)
             .with_on_page_load_handler(move |event, _| {
-                loading.loading.set(matches!(event, PageLoadEvent::Started))
+                loading.loading.set(matches!(event, PageLoadEvent::Started));
+                if matches!(event, PageLoadEvent::Started) {
+                    loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
+                }
             })
             .build_as_child(window)
+            .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
             .map_err(|error| error.to_string())?;
         if let Some(url) = url {
             view.load_url(url.as_str())
                 .map_err(|error| error.to_string())?;
         }
         let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
-        self.pages.push(Page { id, view, signals });
+        self.pages.push(Page { id, view, signals, agent_session: session.map(str::to_owned),
+            _agent_context: agent_context });
         self.active = Some(id);
-        Ok(())
+        Ok(id)
     }
 
     fn index(&self, tab: u32) -> Result<usize, &'static str> {
         self.pages
             .iter()
-            .position(|page| page.id == tab)
+            .position(|page| page.id == tab && self.is_visible(page))
             .ok_or("Browser tab has closed")
     }
 
@@ -250,7 +358,7 @@ impl Tabs {
     fn sync_visibility(&self, window: &WebviewWindow) -> Result<(), Box<dyn std::error::Error>> {
         let rect = self.bounds.rect(window)?;
         for page in &self.pages {
-            if Some(page.id) != self.active || rect.is_none() {
+            if Some(page.id) != self.active || rect.is_none() || !self.is_visible(page) {
                 page.view.set_visible(false)?;
             }
         }
@@ -263,7 +371,7 @@ impl Tabs {
     }
 
     fn snapshot(&self, window: &WebviewWindow) -> Result<Value, Box<dyn std::error::Error>> {
-        let rows = self.pages.iter().map(|page| {
+        let rows = self.pages.iter().filter(|page| self.is_visible(page)).map(|page| {
             let url = page.view.url()?;
             Ok(json!({
                 "id": page.id, "url": if url == "about:blank" { "" } else { &url },
@@ -271,7 +379,9 @@ impl Tabs {
                 "loading": page.signals.loading.get(), "loadFailed": false,
                 "zoomPercent": 100, "muted": false, "playingAudio": false,
                 "canGoBack": page.view.can_go_back()?, "canGoForward": page.view.can_go_forward()?,
-                "document": 0, "find": null, "blockedHost": page.signals.blocked_host.get(),
+                "document": page.signals.document.get(), "find": null, "blockedHost": page.signals.blocked_host.get(),
+                "blockedHostRequest": page.signals.blocked_host_request.get(),
+                "agent": page.agent_session.is_some(), "agentPaused": page.signals.paused.get(),
             }))
         }).collect::<Result<Vec<Value>, wry::Error>>()?;
         let placement = match self.active {
@@ -287,6 +397,13 @@ impl Tabs {
         Ok(json!({ "active": self.active, "tabs": rows, "placement": placement }))
     }
 
+    fn is_visible(&self, page: &Page) -> bool {
+        #[cfg(windows)]
+        return page.agent_session.as_deref().is_none_or(|session| self.session.as_deref() == Some(session));
+        #[cfg(target_os = "macos")]
+        return page.agent_session.is_none();
+    }
+
     fn dispatch(
         &mut self,
         window: &WebviewWindow,
@@ -296,22 +413,19 @@ impl Tabs {
         match request {
             Request::State => return self.snapshot(window),
             Request::Bounds { bounds } => {
-                if !bounds.present {
-                    self.pages.clear();
-                    self.active = None;
-                }
                 self.bounds = bounds;
                 self.sync_visibility(window)?;
                 return Ok(Value::Null);
             }
-            Request::New => self.add(window, browser, None)?,
+            Request::New => { self.add(window, browser, None, None)?; }
             Request::OpenLink { url } => {
                 let Ok(url) = browser.address(&url) else {
                     return Ok(Value::Null);
                 };
-                self.add(window, browser, Some(url))?;
+                self.add(window, browser, Some(url), None)?;
             }
             Request::Navigate { tab, url } => {
+                self.require_manual(tab)?;
                 self.view(tab)?.load_url(browser.address(&url)?.as_str())?
             }
             Request::Select { tab } => {
@@ -331,26 +445,69 @@ impl Tabs {
             }
             Request::Duplicate { tab } => {
                 let url = browser.address(&self.view(tab)?.url()?).ok();
-                self.add(window, browser, url)?;
+                self.add(window, browser, url, None)?;
             }
             Request::CloseOthers { tab } => {
                 self.index(tab)?;
-                self.pages.retain(|page| page.id == tab);
+                let session = self.bound_session().map(str::to_owned);
+                self.pages.retain(|page| page.id == tab
+                    || page.agent_session.as_deref().is_some_and(|owner| Some(owner) != session.as_deref()));
                 self.active = Some(tab);
             }
             Request::CloseRight { tab } => {
                 let index = self.index(tab)?;
-                self.pages.truncate(index + 1);
+                let session = self.bound_session().map(str::to_owned);
+                let mut pos = 0;
+                self.pages.retain(|page| {
+                    let keep = pos <= index
+                        || page.agent_session.as_deref().is_some_and(|owner| Some(owner) != session.as_deref());
+                    pos += 1;
+                    keep
+                });
                 if !self.pages.iter().any(|page| Some(page.id) == self.active) {
                     self.active = Some(tab);
                 }
             }
-            Request::Back { tab } => self.view(tab)?.go_back()?,
-            Request::Forward { tab } => self.view(tab)?.go_forward()?,
-            Request::Reload { tab } => self.view(tab)?.reload()?,
+            Request::Back { tab } => { self.require_manual(tab)?; self.view(tab)?.go_back()?; }
+            Request::Forward { tab } => { self.require_manual(tab)?; self.view(tab)?.go_forward()?; }
+            Request::Reload { tab } => { self.require_manual(tab)?; self.view(tab)?.reload()?; }
+            #[cfg(windows)]
+            Request::BindSession { session } => {
+                self.session = session.filter(|id| session_windows::valid_session_id(id));
+                self.select_remaining();
+                self.sync_visibility(window)?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::AgentPaused { tab, paused } => {
+                let page = &self.pages[self.index(tab)?];
+                if page.agent_session.is_none() {
+                    return Err("Select an Agent tab".into());
+                }
+                if !paused {
+                    *page.signals.agent_origin.borrow_mut() = Url::parse(&page.view.url()?).ok()
+                        .map(|url| url.origin().ascii_serialization());
+                }
+                page.signals.paused.set(paused);
+            }
         }
         self.sync_visibility(window)?;
         self.snapshot(window)
+    }
+
+    fn require_manual(&self, tab: u32) -> Result<(), &'static str> {
+        let page = &self.pages[self.index(tab)?];
+        if page.agent_session.is_some() && !page.signals.paused.get() {
+            return Err("Take over the Agent tab to navigate it");
+        }
+        Ok(())
+    }
+
+    fn bound_session(&self) -> Option<&str> {
+        #[cfg(windows)]
+        return self.session.as_deref();
+        #[cfg(target_os = "macos")]
+        return None;
     }
 }
 
@@ -377,6 +534,10 @@ pub async fn native_browser(
 }
 
 fn dispatch(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
+    with_tabs(owner, |tabs, browser| tabs.dispatch(owner, browser, request).map_err(|error| error.to_string()))
+}
+
+fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> Result<T, String>) -> Result<T, String> {
     let browser = owner.state::<Browser>();
     let label = owner.label();
     if owner.get_webview_window(label).is_none() {
@@ -391,9 +552,7 @@ fn dispatch(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
                 .take()
         })
         .ok_or("Browser window is busy")?;
-    let result = tabs
-        .dispatch(owner, &browser, request)
-        .map_err(|error| error.to_string());
+    let result = run(&mut tabs, &browser);
     let removed = WINDOWS.with_borrow_mut(|windows| {
         if let Some(slot) = windows.get_mut(label) {
             *slot = Some(tabs);

@@ -21,7 +21,12 @@ const server = createServer((req, res) => {
   visited.add(url.pathname)
   const hostPort = Number(url.searchParams.get('attemptHostPort'))
   const probe = Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535
-  const page = probe ? 'probe' : url.pathname.slice(1)
+  const resource = probe && url.searchParams.has('resource')
+  const cookie = url.searchParams.get('cookie')
+  if (cookie === 'write') res.setHeader('Set-Cookie', 'hydra-browser=keep; Path=/; Max-Age=3600; SameSite=Lax')
+  const cookiePersisted = (req.headers.cookie ?? '').split('; ').includes('hydra-browser=keep')
+  const page = cookie === 'read' ? 'cookie ' + (cookiePersisted ? 'persisted' : 'missing')
+    : resource ? 'resource' : probe ? 'probe' : url.pathname.slice(1)
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`
     <!doctype html><title>Hydra Browser fixture</title>
     <p>Native Browser fixture</p>
@@ -29,28 +34,32 @@ const server = createServer((req, res) => {
       const hasBridge = ['__TAURI__', '__TAURI_INTERNALS__', 'ipc', 'hydraTerminal', 'hydraFiles', 'hydraBrowser']
         .some(name => name in window)
       document.title = hasBridge ? 'Hydra fixture detected a desktop bridge' : 'Hydra fixture ${page}'
-      if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
+      if (${resource}) fetch('http://localhost:${hostPort}/').catch(() => {})
+      else if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
     </script>`)
 })
 
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const { stdout, stderr } = await promisify(execFile)(
-    process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
-      cwd: fileURLToPath(new URL('../../..', import.meta.url)),
-      env: {
-        ...process.env,
-        HYDRA_HOME: profile,
-        HYDRA_TELEMETRY_DISABLED: '1',
-        HYDRA_DESKTOP_BROWSER_FIXTURE: `http://127.0.0.1:${server.address().port}/`,
+  for (const phase of process.platform === 'win32' ? ['write', 'read'] : ['']) {
+    const { stdout, stderr } = await promisify(execFile)(
+      process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
+        cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+        env: {
+          ...process.env,
+          HYDRA_HOME: profile,
+          HYDRA_TELEMETRY_DISABLED: '1',
+          HYDRA_DESKTOP_BROWSER_FIXTURE: `http://127.0.0.1:${server.address().port}/`,
+          HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: phase,
+        },
+        timeout: 90_000,
       },
-      timeout: 90_000,
-    },
-  )
-  process.stdout.write(stdout)
-  process.stderr.write(stderr)
-  assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+    )
+    process.stdout.write(stdout)
+    process.stderr.write(stderr)
+    assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+  }
   assert.deepEqual(visited, new Set(['/first', '/second']))
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)

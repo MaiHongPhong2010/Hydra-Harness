@@ -37,6 +37,7 @@ try {
     run(['apps/desktop-rust/tests/files-workspace.mjs'])
     run(['apps/desktop-rust/tests/browser-platform-smoke.mjs'])
   }
+  if (process.platform === 'win32') run(['apps/desktop-rust/tests/browser-native-agent-smoke.mjs'])
 } finally {
   rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
 }

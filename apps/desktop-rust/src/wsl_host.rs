@@ -1,6 +1,6 @@
 //! Start a Windows Desktop Host in the selected WSL distro.
 
-use crate::{files::WorkspaceFiles, host::Host, wsl_share};
+use crate::{browser_pipe, files::WorkspaceFiles, host::Host, wsl_share};
 use serde_json::{json, Value};
 use std::{
     ffi::{OsStr, OsString},
@@ -83,11 +83,14 @@ exec "${SHELL:-/bin/sh}" -i
 
 pub(crate) fn launch(
     distro: &OsStr,
-) -> Result<(Host, SocketAddrV4, Environment), Box<dyn std::error::Error>> {
+) -> Result<(Host, SocketAddrV4, Environment, browser_pipe::Port), Box<dyn std::error::Error>> {
     let distro = distro_name(distro)?;
     let executable = wsl_executable()?;
     let instance = uuid::Uuid::new_v4().simple().to_string();
-    let (host, address) = launch_process(&executable, distro, &instance, None)?;
+    let token = browser_pipe::new_token();
+    let mut command = launch_command(&executable, distro, &instance, "");
+    command.args(["--hydra-browser-pipe", &token]);
+    let (host, address, port) = Host::start_with_browser(command, token)?;
     let client = client()?;
     let home = tauri::async_runtime::block_on(async {
         crate::host::check_instance(&client, address, &instance, Duration::from_secs(15)).await?;
@@ -102,7 +105,7 @@ pub(crate) fn launch(
         executable,
         process: host.process_handle()?,
     };
-    Ok((host, address, environment))
+    Ok((host, address, environment, port))
 }
 
 pub(crate) async fn installed() -> io::Result<Vec<String>> {
@@ -272,21 +275,20 @@ async fn check_renderer(
     client: &reqwest::Client,
     origin: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
+    const MAX_RENDERER_PREFIX: usize = 64 * 1024;
+    const TITLE: &[u8] = b"<title>Hydra harness</title>";
     let mut response = client.get(format!("{origin}/")).send().await?;
     if !response.status().is_success() {
         return Err(io::Error::other("Windows loopback did not serve the Hydra renderer").into());
     }
     let mut prefix = Vec::new();
     while let Some(chunk) = response.chunk().await? {
-        let remaining = 16384 - prefix.len();
+        let remaining = MAX_RENDERER_PREFIX - prefix.len();
         prefix.extend_from_slice(&chunk[..chunk.len().min(remaining)]);
-        if prefix
-            .windows(b"<title>Hydra harness</title>".len())
-            .any(|window| window == b"<title>Hydra harness</title>")
-        {
+        if prefix.windows(TITLE.len()).any(|window| window == TITLE) {
             return Ok(());
         }
-        if prefix.len() == 16384 {
+        if prefix.len() == MAX_RENDERER_PREFIX {
             break;
         }
     }
@@ -300,13 +302,18 @@ fn launch_process(
     smoke: Option<(&str, &str)>,
 ) -> io::Result<(Host, SocketAddrV4)> {
     let fixture = if smoke.is_some() { SMOKE_BOOTSTRAP } else { "" };
-    let bootstrap = format!("{BOOTSTRAP}\n{fixture}\n{}", crate::host::NODE_BOOTSTRAP);
-    let mut command = in_distribution(executable, distro);
-    command.args(["hydra-desktop", &bootstrap, instance]);
+    let mut command = launch_command(executable, distro, instance, fixture);
     if let Some((profile, workspace)) = smoke {
         command.args([profile, workspace]);
     }
     Host::start(command)
+}
+
+fn launch_command(executable: &Path, distro: &str, instance: &str, fixture: &str) -> Command {
+    let bootstrap = format!("{BOOTSTRAP}\n{fixture}\n{}", crate::host::NODE_BOOTSTRAP);
+    let mut command = in_distribution(executable, distro);
+    command.args(["hydra-desktop", &bootstrap, instance]);
+    command
 }
 
 fn in_distribution(executable: &Path, distro: &str) -> Command {

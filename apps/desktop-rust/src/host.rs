@@ -72,6 +72,8 @@ pub(crate) async fn check_instance(
 
 pub struct Host {
     child: Child,
+    #[cfg(all(feature = "desktop", windows))]
+    browser_replies: Option<crate::browser_pipe::Replies>,
 }
 
 impl Host {
@@ -83,6 +85,10 @@ impl Host {
 
     /// Start the built CLI and accept only its exact IPv4 loopback readiness line.
     pub fn launch(node: &Path, cli: &Path) -> io::Result<(Self, SocketAddrV4)> {
+        Self::start(Self::command(node, cli)?)
+    }
+
+    fn command(node: &Path, cli: &Path) -> io::Result<Command> {
         let cli = cli.canonicalize()?;
         let mut command = Command::new(node);
         command
@@ -93,22 +99,61 @@ impl Host {
             .env_remove("HYDRA_RUST_DESKTOP_INSTANCE")
             .env_remove("HYDRA_RUST_DESKTOP_WSL")
             .env_remove("HYDRA_DESKTOP_BROWSER_BRIDGE")
+            .env_remove("HYDRA_DESKTOP_BRIDGE_TOKEN")
             .env_remove("ELECTRON_RUN_AS_NODE");
-        Self::start(command)
+        Ok(command)
     }
 
-    pub(crate) fn start(mut command: Command) -> io::Result<(Self, SocketAddrV4)> {
+    #[cfg(all(feature = "desktop", windows))]
+    pub(crate) fn launch_with_browser(node: &Path, cli: &Path) -> io::Result<(Self, SocketAddrV4, crate::browser_pipe::Port)> {
+        let mut command = Self::command(node, cli)?;
+        let token = crate::browser_pipe::new_token();
+        command.env("HYDRA_DESKTOP_BROWSER_BRIDGE", "stdio").env("HYDRA_DESKTOP_BRIDGE_TOKEN", &token);
+        Self::start_with_browser(command, token)
+    }
+
+    #[cfg(all(feature = "desktop", windows))]
+    pub(crate) fn start_with_browser(command: Command, token: String) -> io::Result<(Self, SocketAddrV4, crate::browser_pipe::Port)> {
+        let mut host = Self::spawn(command)?;
+        let stdin = host.child.stdin.take().expect("piped stdin");
+        let (port, frames) = crate::browser_pipe::open(token, stdin);
+        host.browser_replies = Some(port.replies.clone());
+        let address = host.await_ready(Some(frames))?;
+        Ok((host, address, port))
+    }
+
+    pub(crate) fn start(command: Command) -> io::Result<(Self, SocketAddrV4)> {
+        let mut host = Self::spawn(command)?;
+        let address = host.await_ready(#[cfg(all(feature = "desktop", windows))] None)?;
+        Ok((host, address))
+    }
+
+    fn spawn(mut command: Command) -> io::Result<Self> {
         let child = command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()?;
-        let mut host = Self { child };
-        let stdout = host.child.stdout.take().expect("piped stdout");
+        Ok(Self {
+            child,
+            #[cfg(all(feature = "desktop", windows))]
+            browser_replies: None,
+        })
+    }
+
+    fn await_ready(
+        &mut self,
+        #[cfg(all(feature = "desktop", windows))] frames: Option<crate::browser_pipe::Frames>,
+    ) -> io::Result<SocketAddrV4> {
+        let stdout = self.child.stdout.take().expect("piped stdout");
         let (send, receive) = mpsc::sync_channel(1);
         thread::spawn(move || {
             let mut ready = false;
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+                #[cfg(all(feature = "desktop", windows))]
+                if frames.as_ref().is_some_and(|frames| frames.accept(&line)) {
+                    continue;
+                }
                 if !ready {
                     if let Some(address) = ready_address(&line) {
                         let _ = send.send(address);
@@ -129,16 +174,20 @@ impl Host {
                 "Hydra Host exited before readiness",
             ),
         })?;
-        if let Some(status) = host.child.try_wait()? {
+        if let Some(status) = self.child.try_wait()? {
             return Err(io::Error::other(format!(
                 "Hydra Host exited at startup: {status}"
             )));
         }
-        Ok((host, address))
+        Ok(address)
     }
 
     /// Close the shutdown pipe, then reap or force-stop the child.
     pub fn stop(&mut self) -> io::Result<ExitStatus> {
+        #[cfg(all(feature = "desktop", windows))]
+        if let Some(replies) = self.browser_replies.take() {
+            replies.stop();
+        }
         drop(self.child.stdin.take());
         let deadline = Instant::now() + STOP_TIMEOUT;
         loop {

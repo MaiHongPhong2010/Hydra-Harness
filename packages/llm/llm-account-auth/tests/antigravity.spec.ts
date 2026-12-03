@@ -249,6 +249,31 @@ describe('Antigravity stream edge cases', () => {
       .rejects.toMatchObject({ code })
   })
 
+  it('keeps the longer retry instruction for a temporary Google model capacity limit', async () => {
+    const response = Response.json({ error: { status: 'RESOURCE_EXHAUSTED', details: [
+      { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'MODEL_CAPACITY_EXHAUSTED' },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '2.125s' },
+    ] } }, { status: 429, headers: { 'Retry-After': '3' } })
+    const request = vi.fn(async () => response)
+    await expect(collect(streamAntigravity(options([]), credentials, request))).rejects.toMatchObject({
+      code: 'RATE_LIMIT',
+      message: 'Antigravity could not generate with "gemini-test" (HTTP 429). Google reports temporary model capacity limits. Retry after 3 seconds.',
+      failure: { status: 429, providerRetryAfterMs: 3000 },
+    })
+    expect(request).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a quota reset reported by Google in an SSE error', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-03T00:00:00Z'))
+    await expect(streamed([{ error: { code: 429, details: [
+      { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'QUOTA_EXHAUSTED',
+        metadata: { quotaResetTimeStamp: '2026-12-03T00:01:00Z' } },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: '10s' },
+    ] } }])).rejects.toMatchObject({
+      code: 'QUOTA', failure: { status: 429, providerRetryAfterMs: 60_000 },
+    })
+  })
+
   it('falls back before output and classifies an unreadable final error response', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(new Response(sseBody([JSON.stringify(frame([{ text: 'ok' }], 'STOP'))])))

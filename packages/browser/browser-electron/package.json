@@ -48,6 +48,7 @@
     "build:preload": "vite build -c vite.preload.config.js"
   },
   "peerDependencies": {
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-home-paths": "workspace:^",
@@ -59,6 +60,7 @@
     "@hydraharness/harness-native-command": "workspace:^"
   },
   "devDependencies": {
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-home-paths": "workspace:^",
@@ -75,6 +77,7 @@
     "@hydraharness/harness-native-command": "workspace:^"
   },
   "dependencies": {
+    "@hydraharness/harness-browser-runtime": "workspace:^",
     "playwright-core": "1.61.1"
   }
 }

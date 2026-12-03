@@ -18,6 +18,8 @@ The [Accounts and Models ownership decision](../architecture/2026-10-11-accounts
 
 Requests rotate through the provider's accounts. A failed attempt can try the next account before any visible output is delivered. Cancellation ends the request instead of advancing to another account. Account selection does not add credentials or authorization answers to the session log or model messages.
 
+Antigravity generation preserves Google's structured capacity reason and the longest provider retry instruction. A generic quota response retains the quota classification and identifies the requested model. Provider bodies stay out of the session log.
+
 Login checks cancellation inside the serialized credential modifier before admitting a grant. Cancellation cannot roll back an atomic write already admitted by the credential provider; the existing authorization service permits that write to finish.
 
 ## Alternatives considered

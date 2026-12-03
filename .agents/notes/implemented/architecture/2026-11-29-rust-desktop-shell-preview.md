@@ -26,6 +26,12 @@ GTK routes Edit menu selections to WebKit editing commands. The active Browser v
 
 Open Folder uses the focused renderer's composed directory flow. This keeps in-app browsing and native picking available under their existing Host compositions and applies the same workspace registration and error handling as the sidebar.
 
+The Windows native folder chooser checks the foreground window handle when it creates the dialog. WebView2 can take keyboard focus while the Hydra window remains in the foreground. The requesting window must still belong to the current Host when the dialog opens and when the selection returns.
+
+The Windows Browser uses child WebView2 views with a persistent profile under the Hydra home. The child views have no shell bindings and block resource requests to the current Host port. The Windows smoke verifies native tab ownership and Host denial, then restarts with the same disposable home and reads the cookie written by the first launch.
+
+The Windows supervisor carries Browser operations over the owned Host pipes. An Agent connection binds to the window that displays the owning session. Personal tabs use the persistent profile. Agent tabs use a separate private profile for their session, and the owning agent is gated while the user has taken over the tab. Standalone Web and Headless use separate Playwright Chromium contexts through the same Host permission service. The legacy provider supplies migration fixtures without participating in the default CLI composition.
+
 The in-app picker's Open action supersedes a pending preview and validates the selected or typed path before adopting it. The Host's returned directory becomes the workspace target. A failed lookup shows the path error and disables Open until a new choice so that it cannot open the previously listed directory. Enter navigates the directory browser.
 
 On Wayland, the Rust desktop disables global menu export when `GTK_MODULES` includes `appmenu-gtk-module`. With the WhiteSur module loaded on Kali KDE, GTK could exhaust the main thread's stack before workspace selection finished. Hydra keeps its in-window File and View menus and their shortcuts. The [workspace smoke](../../../../apps/desktop-rust/tests/hotkeys.py) uses XTest to confirm a typed folder and select a registered workspace, then verifies the active session's directory.

@@ -407,9 +407,9 @@ export interface Config {
 
 Source: [`packages/browser/browser-decisions/src/index.ts:11`](../packages/browser/browser-decisions/src/index.ts)
 
-<a id="hydraharness-browser-electron"></a>
+<a id="hydraharness-browser-runtime"></a>
 
-## `@hydraharness/harness-browser-electron`
+## `@hydraharness/harness-browser-runtime`
 
 ```ts config-catalog
 /** Embedded browser configuration. */
@@ -456,7 +456,7 @@ export interface BrowserPermissions {
 export type BrowserDecision = 'allow' | 'ask' | 'block'
 ```
 
-Source: [`packages/browser/browser-electron/src/index.ts:145`](../packages/browser/browser-electron/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:126`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="hydraharness-client-connection"></a>
 
@@ -3007,7 +3007,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/browser/tool-browser/src/index.ts:48`](../packages/browser/tool-browser/src/index.ts)
+Source: [`packages/browser/tool-browser/src/index.ts:47`](../packages/browser/tool-browser/src/index.ts)
 
 <a id="hydraharness-tool-fs"></a>
 
@@ -3910,6 +3910,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@hydraharness/harness-api-gateway` — requires `typert` ([`packages/api/gateway/src/index.ts`](../packages/api/gateway/src/index.ts))
 - `@hydraharness/harness-api-remotes` ([`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts))
 - `@hydraharness/harness-authorization` — requires `credentials` ([`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts))
+- `@hydraharness/harness-browser-electron` ([`packages/browser/browser-electron/src/index.ts`](../packages/browser/browser-electron/src/index.ts))
 - `@hydraharness/harness-client-file-upload` ([`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts))
 - `@hydraharness/harness-client-locale` ([`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts))
 - `@hydraharness/harness-client-modules` — requires `webServer` · `loader` ([`packages/client/modules/src/index.ts`](../packages/client/modules/src/index.ts))
@@ -4015,6 +4016,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 - `@hydraharness/harness-atomic-write` ([`packages/util/atomic-write/src/index.ts`](../packages/util/atomic-write/src/index.ts))
 - `@hydraharness/harness-base` ([`packages/bundle/base/src/index.ts`](../packages/bundle/base/src/index.ts))
 - `@hydraharness/harness-brand` ([`packages/util/brand/src/index.ts`](../packages/util/brand/src/index.ts))
+- `@hydraharness/harness-browser` ([`packages/browser/browser/src/index.ts`](../packages/browser/browser/src/index.ts))
 - `@hydraharness/harness-client-test-runtime` ([`packages/test-support/client-runtime/src/index.ts`](../packages/test-support/client-runtime/src/index.ts))
 - `@hydraharness/harness-client-ui-primitives` ([`packages/client/ui-primitives/src/index.ts`](../packages/client/ui-primitives/src/index.ts))
 - `@hydraharness/harness-client-ui-slots` ([`packages/client/ui-slots/src/index.ts`](../packages/client/ui-slots/src/index.ts))

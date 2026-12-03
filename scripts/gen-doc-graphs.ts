@@ -559,11 +559,12 @@ const SERVICE_ROLES: ServiceRole[] = [
   },
   {
     key: 'browsers',
-    pkg: 'browser-electron',
+    pkg: 'browser',
     title: 'Embedded browser sessions',
     mode: 'seam',
-    consumers: ['tool-browser'],
-    note: 'One Electron window per agent, started on its first action and closed with it; the page is perceived as a numbered text DOM and driven by index. There is no provider registry: the seam and its only implementation are the same package.',
+    implementations: ['browser-runtime', 'browser-electron'],
+    consumers: ['tool-browser', 'page-memory'],
+    note: 'The default provider controls tabs in the owning Windows Desktop conversation or in a standalone Chromium context. Electron remains a migration reference.',
   },
   {
     key: 'spillStore',

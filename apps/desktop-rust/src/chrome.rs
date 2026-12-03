@@ -97,13 +97,12 @@ pub fn menu<M: Manager<Wry>>(app: &M) -> tauri::Result<Menu<Wry>> {
     let edit = edit.item(&settings).build()?;
     let view = SubmenuBuilder::new(app, "&View").items(&[&sidebar, &bottom_panel, &terminal]);
     #[cfg(target_os = "linux")]
-    let view = view.items(&[
-        &MenuItemBuilder::with_id("open-files", "Open &Files").build(app)?,
-        &MenuItemBuilder::with_id("open-browser", "&Browser").build(app)?,
-    ]);
+    let view = view.item(&MenuItemBuilder::with_id("open-files", "Open &Files").build(app)?);
     #[cfg(any(windows, target_os = "macos"))]
     let view = view.item(&MenuItemBuilder::with_id("open-files", "Open Files")
         .accelerator("Ctrl+P").build(app)?);
+    #[cfg(any(windows, target_os = "linux"))]
+    let view = view.item(&MenuItemBuilder::with_id("open-browser", "&Browser").build(app)?);
     let view = view.separator().items(&[&reload, &zoom_in, &zoom_out, &zoom_reset, &fullscreen]).build()?;
     MenuBuilder::new(app).items(&[&file, &edit, &view]).build()
 }

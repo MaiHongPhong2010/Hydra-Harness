@@ -73,6 +73,8 @@ async function boot(): Promise<{ ctx: Context; browserFiber: Fiber; settingsFibe
   return { ctx, browserFiber, settingsFiber }
 }
 
+const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
+
 describe('browser-electron settings', () => {
   it('uses composed browser permission defaults until the user overrides them', async () => {
     const ctx = new Context()
@@ -143,7 +145,7 @@ describe('browser-electron settings', () => {
     const { ctx, browserFiber } = await boot()
     await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
     const child = new BrowserChildStub()
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     await ctx.browsers.perform({ ctx } as Agent, { method: 'get_browser_state' })
 
     await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, {
@@ -178,7 +180,7 @@ describe('browser-electron settings', () => {
     const { ctx, browserFiber } = await boot()
     await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
     const child = new BrowserChildStub()
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     const owner = { ctx } as Agent
     await ctx.browsers.perform(owner, { method: 'page_agent_run', task: 'Inspect the page' })
 

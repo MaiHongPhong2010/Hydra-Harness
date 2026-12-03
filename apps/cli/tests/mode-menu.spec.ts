@@ -56,7 +56,7 @@ describe('runModeMenu', () => {
   it('selects Desktop', async () => {
     const run = await runMenu('3\n')
     expect(run.result).toEqual({ kind: 'desktop' })
-    expect(run.output).toContain('Open the Electron app')
+    expect(run.output).toContain('Open Hydra Desktop')
   })
 
   it('exits successfully on q and EOF', async () => {

@@ -1,16 +1,16 @@
 # Embedded Browser
 
-The embedded-browser seam: one Electron window per `Agent`, started on that agent's first action and closed with it, driven through [page-agent](https://github.com/alibaba/page-agent)'s `PageController` running in each controlled tab's preload. Two packages — the seam and process owner ([@hydraharness/harness-browser-electron](../../packages/browser/browser-electron), `ctx.browsers`), and the Consumer ([@hydraharness/harness-tool-browser](../../packages/browser/tool-browser), the `browser_*` tool schemas and the accessibility-snapshot prompt section). Browsing is **one optional capability**, not part of the agent-loop spine, so its vocabulary lives here rather than in [core.md](core.md).
+The [Browser API](../../packages/browser/browser) defines `ctx.browsers`. The [runtime provider](../../packages/browser/browser-runtime) starts a controlled Browser on demand and closes it with the owning agent. [Browser tools](../../packages/browser/tool-browser) publish the schemas supported by the selected provider and render its results.
 
-Source: [`packages/browser/browser-electron/src/types.ts`](../../packages/browser/browser-electron/src/types.ts)
+Source: [`packages/browser/browser/src/types.ts`](../../packages/browser/browser/src/types.ts)
 
-## Why there is no provider registry
+## Runtime selection
 
-Unlike [web.md](web.md), this seam has exactly one implementation and names it in the package: `@hydraharness/harness-browser-electron` both defines `ctx.browsers` and owns the Electron process behind it. A single-purpose plugin stays one package until a second backend actually exists; splitting the definition out now would be an interface with one implementation.
+Each Host has one Browser provider. The Windows Desktop supervisor creates a private connection to WebView2 and binds Agent tabs to the window that displays their conversation. Standalone Web and Headless use separate Chromium contexts. The [legacy Electron provider](../../packages/browser/browser-electron) is available for migration fixtures.
 
-The page-control modality is an accessibility snapshot, not pixels. Chromium Accessibility.getFullAXTree supplies roles, accessible names, and states, joined to private action refs (`[12]<button>Save</button>`). Native Playwright locators execute indexed and named actions on the controlled tab; PageController remains the private snapshot and fallback path. A user-created Browser annotation is a separate composer path that may attach a bounded screenshot of a selected element or viewport region. The native chrome and the model share one controlled-tab inventory and a functional omnibox.
+The core tools observe page text and usable controls. Element indexes are valid for the current tab and document. On Windows, the user can take over an Agent tab and suspend Browser operations for that conversation until they return control from the Browser panel. Website views cannot invoke Hydra shell commands or open the local Hydra Host. The core Browser captures viewport screenshots.
 
-Website and media permission requests use the owning chat through `ctx.userQuestions`; the Electron owner enforces the answer before continuing. The [package README](../../packages/browser/browser-electron/README.md#security) defines the policy and cancellation behavior.
+The provider applies Browser settings before dispatching operations in an agent's name. The owning conversation receives approval requests when the Browsing rule is set to **Ask**.
 
 ## Context cost
 
@@ -67,7 +67,7 @@ interface BrowserState {
   content: string
   /** Scroll hint below the element listing. */
   footer: string
-  /** Every controlled tab in this Electron window. */
+  /** Controlled tabs owned by the requesting agent. */
   tabs: BrowserTabState[]
   /** Tab whose document supplied this snapshot and whose indices are valid. */
   tabId: number
@@ -106,7 +106,7 @@ interface BrowserFillField {
 /**
  * One page-local or tab-lifecycle action accepted by the browser seam.
  * `tabId` pins a page-local action to one tab; omission captures the selected
- * tab when Electron receives it.
+ * tab when the provider receives it.
  */
 type BrowserAction =
   | ((
@@ -184,7 +184,7 @@ The Electron owner persists `browser-management.json` beside the Chromium profil
 ```ts type-equiv
 /** Machine-routable embedded-browser failures. */
 type BrowserErrorCode =
-  /** Electron is not installed — the embedded browser is an optional capability. */
+  /** The configured Browser runtime is unavailable. */
   | 'BROWSER_UNAVAILABLE'
   /** The child never reported ready, or died during startup. */
   | 'BROWSER_LAUNCH_FAILED'
@@ -224,87 +224,87 @@ Downloads are approved or blocked before Chromium writes them, receive a unique 
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
-<a id="ctxbrowsers--browsersessionservice"></a>
+<a id="ctxbrowsers--browserservice"></a>
 
-### `ctx.browsers` — `BrowserSessionService`
+### `ctx.browsers` — `BrowserService`
 
-One Electron window per agent, started lazily and closed with its owner.
+A provider's controlled tabs and actions, scoped to the owning agent.
 
 ```ts cordis-catalog
 /**
- * Do one thing to an owner's page and report the page afterwards.
+ * Execute an operation on an owned tab and observe its resulting state.
  *
- * A captured snapshot refreshes numeric element indexes. With captureState
- * false, the trailing read contains only page identity, tabs, loading, and
- * dialogs; callers must observe the page before reusing numeric indexes.
- * Explicit targets are ordered per tab; implicit and lifecycle actions are barriers.
- * @param owner - agent whose window this is; its first call starts one.
- * @param action - what to do, in page-agent's own vocabulary.
- * @param execution - tool-call identity, cancellation, and optional captureState (default true).
- * @returns the action's report and state; a failed trailing read preserves the report with observationError and live metadata.
+ * @param owner - agent that owns the tab.
+ * @param action - controlled Browser operation.
+ * @param execution - tool identity, cancellation and optional snapshot selection.
+ * @returns the operation result and the trailing Browser state.
  */
-async perform( owner: Agent, action: BrowserAction, execution: BrowserExecutionContext & { captureState?: boolean } = {}, ): Promise<BrowserOutcome>
+perform(owner: Agent, action: BrowserAction, execution?: BrowserExecutionContext & { captureState?: boolean }): Promise<BrowserOutcome>
 
 /**
- * Read one live tab's URL, title, and selection without refreshing its page state.
- * Background reads without a call id fail closed when Browsing approval is set to `ask`.
- * @param owner - agent whose open browser owns the tab.
- * @param execution - tool-call identity and cancellation for the browsing approval.
- * @param tabId - optional positive controlled-tab id; omission uses the selected tab.
- * @returns live page metadata, or `undefined` when the owner has no open browser.
+ * Read the current page identity without replacing observed element references.
+ *
+ * @param owner - agent that owns the tab.
+ * @param execution - tool identity and cancellation.
+ * @param tabId - explicit target, or the selected tab when omitted.
+ * @returns current page identity, if the owner has a Browser.
  */
-async currentPage( owner: Agent, execution: BrowserExecutionContext = {}, tabId?: number, ): Promise<BrowserPageIdentity | undefined>
+currentPage(owner: Agent, execution?: BrowserExecutionContext, tabId?: number): Promise<BrowserPageIdentity | undefined>
 
 /**
- * Capture the selected controlled page's visible viewport as a bounded PNG.
- * The base64 is transient: callers must consume it before persisting output.
- * @param owner - agent whose selected controlled tab is captured.
- * @param optionsOrExecution - screenshot options, or the legacy execution context for the two-argument form.
- * @param execution - tool-call identity and cancellation when screenshot options are supplied.
- * @returns the bounded screenshot payload.
+ * Capture a bounded PNG of the selected page.
+ *
+ * @param owner - agent that owns the tab.
+ * @param options - screenshot extent or the execution for a viewport capture.
+ * @param execution - tool identity and cancellation.
+ * @returns the bounded image and its page identity.
  */
-async takeScreenshot( owner: Agent, optionsOrExecution: BrowserScreenshotOptions | BrowserExecutionContext = {}, execution: BrowserExecutionContext = {}, ): Promise<BrowserScreenshot>
+takeScreenshot(owner: Agent, options?: BrowserScreenshotOptions | BrowserExecutionContext, execution?: BrowserExecutionContext): Promise<BrowserScreenshot>
 
 /**
- * Search only the bounded app-owned history after applying the model-access policy.
- * @param owner - agent whose browser profile owns the history ledger.
- * @param query - case-insensitive title/URL text, from 1 to 256 characters.
- * @param execution - tool-call identity and cancellation for approval.
- * @returns matching title, URL, and visit-time metadata.
+ * Return approved matches from the provider's Browser history.
+ *
+ * @param owner - agent that owns the Browser history.
+ * @param query - title or URL text.
+ * @param execution - tool identity and cancellation.
+ * @returns the bounded matches permitted by Browser policy.
  */
-async searchHistory( owner: Agent, query: string, execution: BrowserExecutionContext = {}, ): Promise<BrowserHistorySearchEntry[]>
+searchHistory(owner: Agent, query: string, execution?: BrowserExecutionContext): Promise<BrowserHistorySearchEntry[]>
 
 /**
- * Send one approved, bounded CDP command to the exact controlled tab.
- * @param owner - agent whose controlled browser owns the target tab.
- * @param method - CDP method name.
- * @param params - JSON parameters for the method.
- * @param tabId - optional positive controlled-tab id; omission uses the selected tab.
- * @param execution - tool-call identity and cancellation for approval.
- * @returns the bounded method name and JSON result.
+ * Run a provider-supported CDP command after approval.
+ *
+ * @param owner - agent that owns the tab.
+ * @param method - an approved CDP method name.
+ * @param params - input to validate for the requested method.
+ * @param tabId - explicit target, or the selected tab when omitted.
+ * @param execution - tool identity and cancellation.
+ * @returns the bounded command result.
  */
-async sendCdpCommand( owner: Agent, method: string, params: unknown, tabId: number | undefined, execution: BrowserExecutionContext = {}, ): Promise<BrowserCdpCommandResult>
+sendCdpCommand(owner: Agent, method: string, params: unknown, tabId?: number, execution?: BrowserExecutionContext): Promise<BrowserCdpCommandResult>
 
 /**
- * Read a bounded cursor page of events captured from an approved controlled tab.
- * @param owner - agent whose controlled browser owns the target tab.
- * @param options - cursor, page-size, method filter, and optional tab id.
- * @param execution - tool-call identity and cancellation for approval.
- * @returns the bounded events and the next cursor value.
+ * Read retained CDP events after the supplied cursor if the provider supports them.
+ *
+ * @param owner - agent that owns the tab.
+ * @param options - cursor, limit, method filter, and target tab.
+ * @param execution - tool identity and cancellation.
+ * @returns the bounded page of events and its next cursor.
  */
-async readCdpEvents( owner: Agent, options: { afterSequence?: number; limit?: number; method?: string; tabId?: number }, execution: BrowserExecutionContext = {}, ): Promise<BrowserCdpEventPage>
+readCdpEvents(owner: Agent, options: { afterSequence?: number; limit?: number; method?: string; tabId?: number }, execution?: BrowserExecutionContext): Promise<BrowserCdpEventPage>
 
 /**
- * Close one owner's window now, if it has one.
- * @param owner - agent whose window to close.
- * @returns true when a window was open and is now closed.
+ * Close the Browser connection and release its owned tabs.
+ *
+ * @param owner - agent whose controlled tabs should close.
+ * @returns whether an owned Browser was running or starting.
  */
-async close(owner: Agent): Promise<boolean>
+close(owner: Agent): Promise<boolean>
 ```
 
 Types: [Agent](core.md)
 
-Source: [`packages/browser/browser-electron/src/index.ts`](../../packages/browser/browser-electron/src/index.ts)
+Source: [`packages/browser/browser/src/index.ts`](../../packages/browser/browser/src/index.ts)
 
 <a id="browser-events"></a>
 
@@ -314,17 +314,16 @@ Source: [`packages/browser/browser-electron/src/index.ts`](../../packages/browse
 
 #### `browser/full-cdp-access` — emit
 
-The effective Full CDP gate changed after a user setting or deployment policy update; listeners may refresh model-facing CDP tool registration.
+CDP tool registration can change when the effective policy changes.
 
 ```ts cordis-catalog
 /**
- * The effective Full CDP gate changed after a user setting or deployment
- * policy update; listeners may refresh model-facing CDP tool registration.
+ * CDP tool registration can change when the effective policy changes.
  * @mode emit
- * @param enabled - whether the organization ceiling and user opt-in both allow CDP.
+ * @param enabled - whether the deployment and user permit CDP tools.
  */
 'browser/full-cdp-access'(enabled: boolean): void
 ```
 
-Source: [`packages/browser/browser-electron/src/index.ts`](../../packages/browser/browser-electron/src/index.ts)
+Source: [`packages/browser/browser/src/index.ts`](../../packages/browser/browser/src/index.ts)
 <!-- END GENERATED cordis-surface -->

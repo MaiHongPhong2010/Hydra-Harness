@@ -21,6 +21,8 @@ interface NativeTab {
   canGoBack: boolean
   canGoForward: boolean
   document: number
+  agent?: boolean
+  agentPaused?: boolean
   find: { query: string; count: number; index: number | null; limited: boolean } | null
 }
 
@@ -41,6 +43,7 @@ interface Bookmark {
 type Request = { kind: 'state' | 'new' }
   | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward' | 'reload'; tab: number }
   | { kind: 'navigate'; tab: number; url: string }
+  | { kind: 'agentPaused'; tab: number; paused: boolean }
   | { kind: 'openBookmark'; tab: number; id: string }
   | { kind: 'setBookmark'; tab: number; url: string; saved: boolean }
   | { kind: 'find'; tab: number; query: string }
@@ -49,6 +52,8 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'setMuted'; tab: number; muted: boolean }
 
 interface NativeBrowserNavigation {
+  /** Bind Agent actions to the conversation displayed by this window. */
+  bindSession?(session: string | null): Promise<void>
   /**
    * Read or change tabs belonging to this window.
    * @param request - requested user browser action.
@@ -345,7 +350,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) reportFocus(false) }}>
     <div className={css.nativeBrowserTabs} aria-label="Browser tabs">
       {state.tabs.map((entry) => {
-        const label = entry.title || entry.url || 'New tab'
+        const title = entry.title || entry.url || 'New tab'
+        const label = entry.agent ? `Agent · ${title}` : title
         return <div key={entry.id} className={css.tab} data-active={entry.id === state.active || undefined}
           onContextMenu={(event) => {
             event.preventDefault()
@@ -404,12 +410,16 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
         <IconRefreshOutline14 size={14} />
       </button>
       <input ref={field} aria-label="Browser address" data-hydra-control="field"
-        placeholder={api.basicNavigation ? 'Enter a web address' : 'Search Google or enter an address'}
+        placeholder="Search Google or enter an address"
         spellCheck={false} value={address} disabled={tab === undefined}
         onFocus={() => { editing.current = true }} onBlur={() => { editing.current = false }}
         onChange={(event) => { editing.current = true; setAddress(event.currentTarget.value) }} />
       <button className={css.iconButton} type="submit" aria-label="Open browser address" title="Open address"
         disabled={tab === undefined || address.trim() === ''}><IconChevronRightOutline14 size={14} /></button>
+      {tab?.agent && <button type="button" data-hydra-control="action"
+        onClick={() => { void act({ kind: 'agentPaused', tab: tab.id, paused: !tab.agentPaused }) }}>
+        {tab.agentPaused ? 'Return control' : 'Take over'}
+      </button>}
       {!api.basicNavigation && <button className={css.iconButton} type="button" aria-label="Bookmark this page" title="Bookmark this page (Ctrl+D)"
         aria-pressed={bookmarked} disabled={!tab?.url || tab.loading || tab.loadFailed} onClick={() => { bookmarkRequest(!bookmarked) }}>
         <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>

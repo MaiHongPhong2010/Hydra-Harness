@@ -1,0 +1,5 @@
+{
+  "code": "QUOTA",
+  "status": 429,
+  "message": "Antigravity could not generate with \"gemini-fixture\" (HTTP 429). Check the account and model quota in Settings > Accounts."
+}

@@ -740,12 +740,46 @@ function classifyStreamError(status: number, message: string): string {
   return /timeout/i.test(message) ? 'TIMEOUT' : 'TRANSPORT'
 }
 
-async function errorResponse(response: Response): Promise<LlmError> {
+function positiveDelay(milliseconds: number): number {
+  return Number.isSafeInteger(milliseconds) && milliseconds > 0 ? milliseconds : 0
+}
+
+function generationLimit(model: string, error: Record<string, unknown> | undefined, body: string,
+  retryAfter: string | null): LlmError {
+  const details = Array.isArray(error?.details) ? error.details.map(objectRecord) : []
+  const info = details.find(detail => detail?.['@type'] === 'type.googleapis.com/google.rpc.ErrorInfo')
+  const retry = details.find(detail => detail?.['@type'] === 'type.googleapis.com/google.rpc.RetryInfo')
+  const transient = info?.reason === 'MODEL_CAPACITY_EXHAUSTED' || info?.reason === 'RATE_LIMIT_EXCEEDED'
+  const code = transient ? 'RATE_LIMIT' : info?.reason === 'QUOTA_EXHAUSTED'
+    ? QUOTA_EXCEEDED_CODE : classifyStreamError(429, body)
+  const now = Date.now()
+  const headerDelay = retryAfter === null ? 0
+    : /^\d+$/u.test(retryAfter) ? Number(retryAfter) * 1_000 : Date.parse(retryAfter) - now
+  const duration = stringValue(retry?.retryDelay)
+  const retryDelay = duration !== undefined && /^\d+(?:\.\d{1,9})?s$/u.test(duration)
+    ? Math.ceil(Number(duration.slice(0, -1)) * 1_000) : 0
+  const reset = stringValue(objectRecord(info?.metadata)?.quotaResetTimeStamp)
+  const resetTime = reset === undefined ? Number.NaN : Date.parse(reset)
+  const delay = Math.max(positiveDelay(headerDelay), positiveDelay(retryDelay), positiveDelay(resetTime - now))
+  const reason = info?.reason === 'MODEL_CAPACITY_EXHAUSTED' ? 'Google reports temporary model capacity limits.'
+    : info?.reason === 'RATE_LIMIT_EXCEEDED' ? 'Google reports a request rate limit.'
+      : 'Check the account and model quota in Settings > Accounts.'
+  const timing = delay === 0 ? '' : ` Retry after ${Math.ceil(delay / 1_000)} seconds.`
+  const message = `Antigravity could not generate with "${model}" (HTTP 429). ${reason}${timing}`
+  return new LlmError(message, code, { status: 429, ...delay === 0 ? {} : { providerRetryAfterMs: delay } })
+}
+
+async function errorResponse(response: Response, model: string): Promise<LlmError> {
   let body = ''
   try {
     body = await response.text()
   } catch {
     // Preserve the status classification when a failed body cannot be read.
+  }
+  if (response.status === 429) {
+    let payload: Record<string, unknown> | undefined
+    try { payload = objectRecord(JSON.parse(body)) } catch { /* Google can return a non-JSON rate limit response. */ }
+    return generationLimit(model, objectRecord(payload?.error) ?? payload, body, response.headers.get('retry-after'))
   }
   return new LlmError(
     `Antigravity request failed with HTTP ${String(response.status)}`,
@@ -798,7 +832,7 @@ async function requestStream(
       continue
     }
     if (response.ok) return response
-    const error = await errorResponse(response)
+    const error = await errorResponse(response, options.model)
     lastError = error
     // 403/404 are endpoint capability misses. Quota/auth failures should
     // reach the account selector instead of being hidden by a fallback.
@@ -899,6 +933,7 @@ export async function* streamAntigravity(
         const status = numericStatus === undefined
           ? /quota|exhaust|resource.?exhaust|rate.?limit/i.test(providerDetails) ? 429 : 500
           : numericStatus
+        if (status === 429) throw generationLimit(options.model, topError, providerDetails, null)
         const code = classifyStreamError(status, providerDetails)
         throw new LlmError(`Antigravity provider request failed with HTTP ${String(status)}`, code, { status })
       }

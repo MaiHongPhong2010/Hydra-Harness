@@ -27,7 +27,7 @@
   "peerDependencies": {
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-home-paths": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
@@ -40,7 +40,7 @@
   "devDependencies": {
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-home-paths": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",

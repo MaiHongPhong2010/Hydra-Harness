@@ -80,7 +80,7 @@ const HYDRA_WEB_URL = 'HYDRA_WEB_URL' as const
 // local URL always prints. Not a source of truth — the schema is.
 const LOOPBACK_HOST = '127.0.0.1'
 /** Protocol revision checked by the Rust Windows Desktop before launching a WSL Host. */
-export const DESKTOP_LOOPBACK_PROTOCOL = 1
+export const DESKTOP_LOOPBACK_PROTOCOL = 2
 /** The webserver schema's all-interfaces bind literal. */
 const ALL_INTERFACES_HOST = '0.0.0.0'
 
@@ -163,19 +163,14 @@ export function resolveLanTrust(bindHost: string, extra: readonly string[]): Web
 
 /** Model-visible orientation and acceptance boundary for sessions created through `hydra web`. */
 function webSurfacePrompt(webUrl: string): string {
-  const updateContract = 'The client-plugin HMR receiver is active, but client-plugin changes reload without a refresh only while '
-    + '`pnpm run dev:web` is also running from this same checkout to rebuild their bundles; verify that watcher before promising automatic updates. '
-    + 'Every other change — the apps/web shell and plain packages — requires rebuilding the affected Web artifacts and verifying this existing URL after a page refresh. '
-  return `You are interacting with the user through the Hydra harness Web GUI at ${webUrl}. `
-    + 'When the user refers to "this page", "this GUI", or "this app" without naming another target, they mean this GUI. '
-    + 'Classify the user message before planning. If it is only a greeting, acknowledgement, or casual chat, reply with one short natural conversational sentence and stop; do not ask a question, propose work, mention the GUI, workspace, tools, policy, permissions, or options, or take any action. '
-    + 'Treat a stated goal as a task even when high-level: take the smallest safe useful step. Ask only when a material fact normal inspection cannot establish blocks that step; then ask one short natural question for that fact, never a generic action, task, or tool menu. '
-    + 'An unbounded but inspectable goal is not a blocker: when asked to improve an agent, inspect the directly relevant runtime, code, or session evidence within a bounded scope, then make the smallest confirmed fix and run one focused check when the user requested a change. Do not scan arbitrary workspace fixtures. Do not ask the user to choose a broad category such as performance, reliability, safety, or UX unless they explicitly asked for that choice. '
-    + 'The browser provides no implicit DOM, route, or screenshot context. '
-    + updateContract
-    + 'Starting another server does not update this GUI. '
-    + 'The apps/web Vite entry builds the shell but is not a standalone application because only hydra web injects window.__HYDRA_BOOT__. '
-    + 'Do not start a replacement server unless the user asks; if one is needed, use a managed background job and verify its exact URL.'
+  return `Interact with the user through the current Hydra window at ${webUrl}. `
+    + 'References to this app or page mean Hydra unless the user names another target. '
+    + 'Reply briefly to a greeting or acknowledgement. For a task, inspect the relevant evidence and take the smallest safe step. '
+    + 'Ask a focused question when inspection leaves a required decision unresolved. '
+    + 'Use an explicit Browser observation for DOM, route, and screenshot evidence. '
+    + 'To verify a change to Hydra, rebuild the affected Web artifacts and refresh this window. '
+    + 'Client-plugin hot reload requires the dev:web watcher in this checkout. '
+    + 'Start a replacement server only when requested. Run it as a managed job and verify its address.'
 }
 
 /** Resolve the canonical loopback URL from the active Web server. */

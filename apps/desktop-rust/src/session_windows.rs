@@ -231,11 +231,11 @@ fn build(
     }
     #[cfg(any(windows, target_os = "macos"))]
     {
-        if app.try_state::<crate::browser_platform::Browser>().is_some() {
+        if app.state::<SessionWindows>().browser_smoke {
             builder = builder.incognito(true);
             #[cfg(windows)]
             {
-                builder = builder.data_directory(crate::browser_platform::profile()?.join("shell-fixture"));
+                builder = builder.data_directory(crate::browser_platform::fixture_home()?.join("shell-fixture"));
             }
         }
         builder = builder.initialization_script(crate::browser_platform::bridge(app, &origin));

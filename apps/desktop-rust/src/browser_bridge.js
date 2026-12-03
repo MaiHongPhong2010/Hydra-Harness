@@ -8,6 +8,9 @@
   }
   Object.defineProperty(window, 'hydraBrowser', { value: Object.freeze({
     request,
+    ...(typeof browserSession !== 'undefined' && browserSession ? {
+      bindSession: session => request({ kind: 'bindSession', session }),
+    } : {}),
     openLink: url => request({ kind: 'openLink', url }).then(state => state !== null),
     setControlsFocus: focused => browserManagement ? request({ kind: 'focusControls', focused }) : Promise.resolve(),
     setBounds: bounds => {

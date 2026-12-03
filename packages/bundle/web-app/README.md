@@ -16,7 +16,7 @@ Fresh Web installations start with no implicit provider or model selection. The 
 
 #### What the model sees
 
-When `surfaceContext` is true, the `harness:source` section identifies the on-disk Harness implementation without claiming it is the working directory, and the `app:web-surface` global section (order −98) orients the model to the GUI: the canonical local URL, the "this page" referent, an intent-first policy (a social-only message gets one short reply and stops; a stated goal takes the smallest safe useful step; an agent-improvement goal starts from one observable failure rather than a broad category menu; one narrow question is reserved for a real uninspectable blocker), the update contract (the reload receiver is always on; no-refresh reloads additionally need the `pnpm run dev:web` watcher), and the instruction not to start replacement servers. `HYDRA_WEB_URL` additionally appears in the managed bash environment with its description, resolved per invocation from the live server. When it is false, neither section nor the variable is registered.
+`surfaceContext` registers two sections and the managed shell variable `HYDRA_WEB_URL`. `harness:source` identifies the on-disk Harness implementation. `app:web-surface` identifies the current Hydra window and supplies concise guidance for chat, task intake, Browser observations, and verifying changes to Hydra. Client-plugin hot reload requires the `pnpm run dev:web` watcher in the same checkout. The shell resolves `HYDRA_WEB_URL` from the live server on each invocation.
 
 #### Token effect
 

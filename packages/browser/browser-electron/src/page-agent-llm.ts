@@ -3,7 +3,7 @@
 import { BlockAssembler, createMessage } from '@hydraharness/harness-llm'
 import type { GenerateOptions, Message, ToolSchema } from '@hydraharness/harness-llm'
 import type { Agent } from '@hydraharness/harness-agent'
-import type { PageAgentLlmRequest } from './child.ts'
+import type { PageAgentLlmRequest } from '@hydraharness/harness-browser-runtime'
 
 type JsonRecord = Record<string, unknown>
 

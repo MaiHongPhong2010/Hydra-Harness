@@ -556,6 +556,12 @@
       "path": "./packages/web/tool-web"
     },
     {
+      "path": "./packages/browser/browser"
+    },
+    {
+      "path": "./packages/browser/browser-runtime"
+    },
+    {
       "path": "./packages/browser/browser-electron"
     },
     {

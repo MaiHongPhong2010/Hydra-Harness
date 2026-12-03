@@ -15,14 +15,13 @@ import type { Agent } from '@hydraharness/harness-agent'
 import { AttachmentId } from '@hydraharness/harness-attachment'
 import type {
   BrowserAction, BrowserCdpCommandResult, BrowserCdpEventPage, BrowserHistorySearchEntry, BrowserScreenshot,
-} from '@hydraharness/harness-browser-electron'
-import type {} from '@hydraharness/harness-browser-electron'
+} from '@hydraharness/harness-browser'
 import type { ContentBlock } from '@hydraharness/harness-llm'
 import { defineTool } from '@hydraharness/harness-tools'
 import type { ToolExecution } from '@hydraharness/harness-tools'
 import type {} from '@hydraharness/harness-system-prompt'
 import type {} from '@hydraharness/harness-user-approval'
-import { BROWSER_PROMPT_NAME, BROWSER_PROMPT_ORDER, BROWSER_PROMPT_TEXT } from './prompt.ts'
+import { BROWSER_PROMPT_NAME, BROWSER_PROMPT_ORDER, BROWSER_PROMPT_TEXT, CORE_BROWSER_PROMPT } from './prompt.ts'
 import {
   DEFAULT_MAX_STATE_CHARS, contentHash, dropIgnoredNodes, formatBrowserOutput, presentBrowserCall, rankElementList, toValue,
 } from './render.ts'
@@ -357,16 +356,20 @@ async function assertScreenshotRoute(ctx: Context, exec: ToolExecution): Promise
 
 /** Register viewport capture with optional durable image delivery. */
 function applyScreenshotTool(ctx: Context, timeoutMs: number, outputDir: string, imageResponses: 'allow' | 'omit'): void {
+  const viewportOnly = ctx.browsers.supportedTools !== undefined
   const register = (name: string): void => { ctx.tools.register(defineTool({
     name,
-    description: 'Capture the selected controlled HTTP(S) page. Use full_page for the complete document or clip for a CSS-pixel rectangle.',
+    description: viewportOnly ? 'Capture the visible viewport of the selected HTTP(S) page.'
+      : 'Capture the selected controlled HTTP(S) page. Use full_page for the complete document or clip for a CSS-pixel rectangle.',
     parameters: {
       filename: FILENAME_PARAMETER,
-      full_page: { type: 'boolean', description: 'Capture the complete document instead of the visible viewport.' },
-      clip: { type: 'object', additionalProperties: false, properties: {
-        x: { type: 'integer', required: true }, y: { type: 'integer', required: true },
-        width: { type: 'integer', required: true }, height: { type: 'integer', required: true },
-      } },
+      ...viewportOnly ? {} : {
+        full_page: { type: 'boolean', description: 'Capture the complete document instead of the visible viewport.' },
+        clip: { type: 'object', additionalProperties: false, properties: {
+          x: { type: 'integer', required: true }, y: { type: 'integer', required: true },
+          width: { type: 'integer', required: true }, height: { type: 'integer', required: true },
+        } },
+      },
     },
     output: SCREENSHOT_OUTPUT,
     timeoutMs,
@@ -435,6 +438,9 @@ function applyScreenshotTool(ctx: Context, timeoutMs: number, outputDir: string,
 
 /** Register the `browser_*` tools and the accessibility-snapshot prompt section. */
 export function apply(ctx: Context, config: Config = {}): void {
+  const register = (definition: Parameters<typeof ctx.tools.register>[0]): void => {
+    if (ctx.browsers.supportedTools?.has(definition.name) !== false) ctx.tools.register(definition)
+  }
   const maxStateChars = config.maxStateChars ?? DEFAULT_MAX_STATE_CHARS
   const timeoutMs = config.timeoutMs ?? DEFAULT_BROWSER_TOOL_TIMEOUT_MS
   if (!Number.isSafeInteger(maxStateChars) || maxStateChars < 1) {
@@ -535,12 +541,12 @@ export function apply(ctx: Context, config: Config = {}): void {
   ctx.systemPrompt.section({
     name: BROWSER_PROMPT_NAME,
     order: BROWSER_PROMPT_ORDER,
-    text: BROWSER_PROMPT_TEXT,
+    text: ctx.browsers.supportedTools === undefined ? BROWSER_PROMPT_TEXT : CORE_BROWSER_PROMPT,
   })
 
   applyScreenshotTool(ctx, timeoutMs, outputDir, imageResponses)
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_close',
     description: 'Close this agent\'s controlled browser and release its tabs. A later browser call opens a fresh controller.',
     parameters: {},
@@ -558,7 +564,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Close browser'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_navigate',
     description: 'Open a URL in the embedded browser and return the page as a numbered element list. Starts the browser window if it is not running yet.',
     parameters: {
@@ -576,7 +582,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { url: string }) => presentBrowserCall(`Open ${args.url}`, args.url),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_state',
     description: 'Re-read the current page of the embedded browser, with a bounded readiness wait for SPA or SSO transitions. Explicitly read state after omitted output or when fresh numeric indexes are needed.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -587,7 +593,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Read browser page'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_snapshot',
     description: 'Read a distilled accessibility tree, optionally scoped to a ref/selector, depth, or output file.',
     parameters: { tab_id: TAB_ID_PARAMETER, target: TARGET_PARAMETER, depth: { type: 'integer', description: 'Maximum tree depth, zero or greater.' }, boxes: { type: 'boolean' }, filename: FILENAME_PARAMETER },
@@ -603,7 +609,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Read accessibility snapshot'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_wait',
     description: 'Wait up to 1–10 seconds for delayed page data, animation, or navigation, then return a fresh settled page state. Use it instead of repeatedly polling browser_state.',
     parameters: {
@@ -622,7 +628,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { seconds: number }) => presentBrowserCall(`Wait ${args.seconds}s for browser page`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_wait_for',
     description: 'Wait up to ten seconds for text to appear or disappear in the accessibility snapshot, or wait for the specified time.',
     parameters: {
@@ -647,7 +653,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Wait for browser state'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_tabs',
     description: 'List, create, close, or select a controlled browser tab, matching Playwright MCP tab management.',
     parameters: {
@@ -679,7 +685,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('List browser tabs'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_click',
     description: 'Click a control from the latest snapshot by index or by visible name. Indexes are reassigned after every action.',
     parameters: {
@@ -697,7 +703,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_click_at',
     description: 'Click CSS-pixel coordinates in the selected browser viewport using a screenshot as the visual reference.',
     parameters: {
@@ -716,7 +722,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { x: number; y: number }) => presentBrowserCall(`Click browser viewport at (${args.x}, ${args.y})`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_hover',
     description: 'Move the native browser pointer onto an observed accessibility ref or named control and return the resulting snapshot.',
     parameters: { index: INDEX_OR_NAME_INDEX, name: NAME_PARAMETER, target: TARGET_PARAMETER, tab_id: TAB_ID_PARAMETER },
@@ -727,7 +733,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Hover browser control'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_drag',
     description: 'Drag from one observed accessibility ref to another with the native browser pointer held down.',
     parameters: {
@@ -745,7 +751,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Drag browser control'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_drop',
     description: 'Drop local files or MIME-typed text onto an observed accessibility ref. Local files follow Browser Uploads permissions.',
     parameters: {
@@ -768,7 +774,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Drop files or data into browser'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_resize',
     description: 'Set the controlled page viewport size in CSS pixels.',
     parameters: {
@@ -786,7 +792,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { width: number; height: number }) => presentBrowserCall(`Resize browser to ${args.width} × ${args.height}`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_handle_dialog',
     description: 'Accept or dismiss the current JavaScript alert, confirm, or prompt dialog.',
     parameters: {
@@ -804,7 +810,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { accept: boolean }) => presentBrowserCall(`${args.accept ? 'Accept' : 'Dismiss'} browser dialog`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_console_messages',
     description: 'Read retained console messages for this tab. Includes the selected level and more severe levels.',
     parameters: {
@@ -819,7 +825,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Read browser console'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_network_requests',
     description: 'List retained network requests for this tab with stable request indexes for browser_network_request.',
     parameters: { filename: FILENAME_PARAMETER, filter: { type: 'string', description: 'URL regular expression, optionally /pattern/i.' }, static: { type: 'boolean', description: 'Include successful static resources. Defaults to false.' }, tab_id: TAB_ID_PARAMETER },
@@ -830,7 +836,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Read browser network requests'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_network_request',
     description: 'Read headers or body for a retained network request from browser_network_requests. Bodies may expire from Chromium storage.',
     parameters: {
@@ -853,7 +859,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     { name: 'browser_upload_file', description: 'Select one existing readable local file through an indexed HTML file input, including hidden inputs. Use an absolute path and the most recent element list. Uploads permission controls execution and approval for the file and HTTP(S) destination. This selects the file only; submit separately.', indexDescription: 'Element index of the observed HTML file input, including a hidden chooser input.', pathDescription: 'Absolute path of the local file to upload.' },
     { name: 'browser_file_upload', description: 'Choose a local file through an accessibility ref, matching Playwright MCP semantics.', indexDescription: 'Accessibility ref of the file input.', pathDescription: 'Absolute path of the readable local file.' },
   ]) {
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name,
       description,
       parameters: {
@@ -874,7 +880,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }))
   }
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_type',
     description: 'Type text into an input or textarea by index or visible name. Replaces whatever the field held; it does not append.',
     parameters: {
@@ -894,7 +900,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_select_option',
     description: 'Choose a dropdown option by the control\'s index or visible name and the option\'s visible label.',
     parameters: {
@@ -913,7 +919,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_select_text',
     description: 'Select text across an element by index or visible name, or between explicit coordinates, animating the virtual cursor and updating the native DOM selection.',
     parameters: {
@@ -951,7 +957,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_scroll',
     description: 'Scroll the page, or a scrollable element, to bring more of it into the element list. Only the visible viewport is ever listed.',
     parameters: {
@@ -976,7 +982,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { down: boolean }) => presentBrowserCall(`Scroll ${args.down ? 'down' : 'up'}`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_scroll_horizontally',
     description: 'Scroll the page, or one scrollable element, horizontally and return the newly visible indexed controls.',
     parameters: {
@@ -1005,7 +1011,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     { name: 'browser_press', description: 'Send one key to whatever the page has focused — Enter to submit a form, Tab to move on, Escape to dismiss.', keyDescription: 'Key name, such as Enter, Tab, Escape, or Backspace.' },
     { name: 'browser_press_key', description: 'Press one keyboard key using the focused page control, matching Playwright MCP semantics.', keyDescription: 'Key name such as Enter, Tab, Escape, or Backspace.' },
   ]) {
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name,
       description,
       parameters: {
@@ -1023,7 +1029,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     }))
   }
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_back',
     description: 'Go back to the previous page in this window. Reports a failure when there is nothing to go back to.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -1034,7 +1040,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Go back'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_navigate_back',
     description: 'Navigate back one page and return a fresh accessibility snapshot.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -1045,7 +1051,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Navigate back'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_forward',
     description: 'Go forward to the next page in this window. Reports a failure when there is nothing to go forward to.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -1056,7 +1062,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Go forward'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_find',
     description: 'Search the accessibility tree for text or regex. Returns each matched node with observed ref and its own contents, plus its enclosing iframe (labeled with origin) when nested inside one, without a trailing page snapshot.',
     parameters: {
@@ -1085,7 +1091,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { text?: string; query?: string; regex?: string }) => presentBrowserCall('Find browser control', args.text ?? args.regex ?? args.query),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_fill',
     description: 'Type several named or indexed fields in one call. Each field is re-resolved after the previous one so autocomplete cannot steal later indexes.',
     parameters: {
@@ -1121,7 +1127,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { fields: unknown[] }) => presentBrowserCall(`Fill ${args.fields.length} browser fields`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_fill_form',
     description: 'Fill multiple form controls by accessibility ref or accessible name, matching Playwright MCP semantics.',
     parameters: {
@@ -1157,7 +1163,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   }))
   /* jscpd:ignore-end */
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_history_search',
     description: 'Search the built-in Browser profile history after applying the user\'s sensitive-history access policy. Returns at most 20 matching pages; use browser_navigate to reopen one.',
     parameters: {
@@ -1177,7 +1183,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { query: string }) => presentBrowserCall('Search Browser history', args.query),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_open_tab',
     description: 'Open and select a new controlled browser tab, optionally at an absolute HTTP(S) URL. Every browser result lists all tab ids.',
     parameters: {
@@ -1197,7 +1203,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     ),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_switch_tab',
     description: 'Select a controlled tab by an id from the latest browser result, then return its fresh page state.',
     parameters: {
@@ -1209,7 +1215,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { tab_id: number }) => presentBrowserCall(`Switch to tab [${args.tab_id}]`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_close_tab',
     description: 'Close a controlled tab by id. The agent cannot close the last tab or the browser window.',
     parameters: {
@@ -1221,7 +1227,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { tab_id: number }) => presentBrowserCall(`Close tab [${args.tab_id}]`),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_page_agent_run',
     description: 'Start the vendored PageAgent ReAct engine only when the user explicitly asks for that upstream engine. Ordinary browsing uses the indexed and named Hydra tools instead. It uses this Hydra agent\'s selected provider and model through a private host bridge; it never receives an API key or renders UI in the webpage.',
     parameters: {
@@ -1238,7 +1244,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { task: string }) => presentBrowserCall('Run upstream PageAgent', args.task),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_page_agent_status',
     description: 'Read the status and latest result of the upstream PageAgent task running in the controlled page.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -1249,7 +1255,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Read upstream PageAgent status'),
   }))
 
-  ctx.tools.register(defineTool({
+  register(defineTool({
     name: 'browser_page_agent_stop',
     description: 'Stop the active upstream PageAgent task in the controlled page.',
     parameters: { tab_id: TAB_ID_PARAMETER },
@@ -1261,7 +1267,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   }))
 
   if (ctx.browsers.experimentalScriptExecution) {
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name: 'browser_execute_javascript',
       description: 'EXPERIMENTAL: execute JavaScript in PageController\'s isolated document world, then return fresh state. This can mutate the page and cannot access page-world JavaScript globals.',
       parameters: {
@@ -1277,7 +1283,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       isConcurrencySafe: targetsTab,
       presentCall: (args: { script: string }) => presentBrowserCall('Execute browser JavaScript', args.script),
     }))
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name: 'browser_evaluate',
       description: 'EXPERIMENTAL: evaluate JavaScript in the isolated browser document world, matching Playwright MCP naming.',
       parameters: {
@@ -1294,7 +1300,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       isConcurrencySafe: targetsTab,
       presentCall: (args: { script: string }) => presentBrowserCall('Evaluate browser JavaScript', args.script),
     }))
-    ctx.tools.register(defineTool({
+    register(defineTool({
       name: 'browser_execute_page_javascript',
       description: 'EXPERIMENTAL and elevated: execute JavaScript in the page world, where page-defined globals are visible.',
       parameters: { script: { type: 'string', required: true }, tab_id: TAB_ID_PARAMETER },

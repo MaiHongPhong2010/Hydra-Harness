@@ -77,6 +77,20 @@ try {
   assert.equal((await checkedOutput).trim(), checkedInstance)
   await assert.rejects(access(persistent), { code: 'ENOENT' })
 
+  const token = randomUUID().replaceAll('-', '').repeat(2)
+  const pipe = spawn('/bin/sh', [
+    '-c', start, 'hydra-desktop',
+    prelude + '\nconsole.log(JSON.stringify({ mode: process.env.HYDRA_DESKTOP_BROWSER_BRIDGE,'
+      + ' authenticated: process.env.HYDRA_DESKTOP_BRIDGE_TOKEN.length === 64, arguments: process.argv.slice(2) }));',
+    checkedInstance, '--hydra-browser-pipe', token,
+  ], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'], signal })
+  const pipeOutput = readFileFromStream(pipe.stdout)
+  const pipeErrors = readFileFromStream(pipe.stderr)
+  assert.deepEqual(await once(pipe, 'close'), [0, null], await pipeErrors)
+  assert.deepEqual(JSON.parse(await pipeOutput), {
+    mode: 'stdio', authenticated: true, arguments: ['web', '--no-open', '--host', '127.0.0.1', '--port', '0'],
+  })
+
   await mkdir(profile)
   const sentinel = join(profile, 'existing.txt')
   await writeFile(sentinel, 'existing')
@@ -160,7 +174,11 @@ async function withHost({ child, instance }, verify) {
         break
       }
     }
-    assert.ok(address, 'no Host ready address: ' + (child.exitCode === null ? '' : await errors))
+    if (!address) {
+      child.stdin.destroy()
+      await exit
+      assert.fail('no Host ready address: ' + await errors)
+    }
     const proof = await fetch(address + proofPath, { signal, redirect: 'error' })
     assert.equal(proof.status, 204)
     assert.equal(proof.headers.get('x-hydra-desktop-instance'), instance)

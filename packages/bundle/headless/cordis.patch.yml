@@ -1,6 +1,6 @@
 # The hydra-headless bundle patch: one-shot task mode directly over hydra-base.
-# It mounts no Host, HTTP server, Web runtime, or browser plugin. An ordinary
-# provider plugin injects `cmdlineArgs`, parses the task positional
+# The Browser tools use the base provider in one-shot mode.
+# The startup provider injects `cmdlineArgs`, parses the task positional
 # (`hydra --profile headless "<task>"`) and this app's --help, then the direct
 # driver creates an Agent through the core registry and prints its durable result.
 

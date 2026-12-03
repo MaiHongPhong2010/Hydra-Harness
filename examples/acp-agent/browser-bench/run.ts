@@ -25,6 +25,8 @@ import dialog from './scenarios/dialog.mjs'
 import poor from './scenarios/poor-accessibility.mjs'
 import multi from './scenarios/multi-tab.mjs'
 
+const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
+
 const root = resolve(import.meta.dirname, '../../..')
 const revision = process.argv.find(arg => arg.startsWith('--revision='))?.slice(11)
 const output = process.argv.find(arg => arg.startsWith('--output='))?.slice(9)
@@ -54,7 +56,7 @@ try {
       await ctx.plugin(BrowserSessionService, { electronPath: '/scripted/electron', show: false,
         browserPermissions: { browsing: 'allow', downloads: 'allow', uploads: 'allow' },
       })
-      ctx.browsers.spawnChild = () => child
+      electronBrowser(ctx).spawnChild = () => child
       await ctx.plugin(plugin)
       const session = Session.create(SessionId(`bench-${scenario.name}`))
       const scope = ctx.plugin(() => {})

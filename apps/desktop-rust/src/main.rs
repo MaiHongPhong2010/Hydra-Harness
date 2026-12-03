@@ -1,6 +1,10 @@
 //! Preview desktop shell. Use `--smoke` to verify Host lifecycle without a window.
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod browser;
+#[cfg(feature = "desktop")]
+mod browser_address;
+#[cfg(all(feature = "desktop", windows))]
+mod browser_pipe;
 #[cfg(all(feature = "desktop", any(windows, target_os = "macos")))]
 mod browser_platform;
 #[cfg(feature = "desktop")]
@@ -110,6 +114,7 @@ fn open_window(
     cli: PathBuf,
     #[cfg(windows)] wsl: Option<wsl_host::Environment>,
     #[cfg(windows)] environment: Option<std::sync::Arc<environment::Store>>,
+    #[cfg(windows)] browser_port: Option<browser_pipe::Port>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use tauri::{
         webview::PageLoadEvent,
@@ -244,9 +249,10 @@ fn open_window(
             ), success)
         }
         #[cfg(any(windows, target_os = "macos"))]
-        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({});",
+        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
             include_str!("browser_platform_smoke.js"),
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
+            serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default())?,
         ), "native Browser pane navigated isolated tabs"),
         _ => ("", String::new(), ""),
     };
@@ -324,8 +330,12 @@ fn open_window(
             browser::initialize(app.handle(), &origin, smoke == Some(WindowSmoke::Browser)
                 && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"))?;
             #[cfg(any(windows, target_os = "macos"))]
-            if smoke == Some(WindowSmoke::Browser) {
-                browser_platform::initialize(app.handle(), &url)?;
+            if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
+                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos"))?;
+            }
+            #[cfg(windows)]
+            if let Some(port) = browser_port {
+                browser_platform::control::install(app.handle(), port);
             }
             terminal_ipc::open_window(app, "main")?;
             let popup_app = app.handle().clone();
@@ -347,7 +357,7 @@ fn open_window(
                 builder = builder.incognito(true);
                 #[cfg(windows)]
                 {
-                    builder = builder.data_directory(browser_platform::profile()?.join("shell-fixture"));
+                    builder = builder.data_directory(browser_platform::fixture_home()?.join("shell-fixture"));
                 }
             }
             if menu_smoke && env::var("GDK_BACKEND").as_deref() == Ok("wayland") {
@@ -577,21 +587,21 @@ fn run_environment(
     let home = environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)?;
     let store = std::sync::Arc::new(environment::Store::open(&home)?);
     let choice = explicit.map_or_else(|| store.boot_choice(), Ok)?;
-    let (mut host, address, wsl) = match environment::distro(&choice)? {
+    let (mut host, address, wsl, browser) = match environment::distro(&choice)? {
         Some(distro) => {
-            let (host, address, wsl) = wsl_host::launch(std::ffi::OsStr::new(distro))
+            let (host, address, wsl, port) = wsl_host::launch(std::ffi::OsStr::new(distro))
                 .map_err(|error| io::Error::other(format!(
                     "Could not start WSL distribution {distro}: {error}. Use hydra desktop --native to recover the desktop settings."
                 )))?;
-            (host, address, Some(wsl))
+            (host, address, Some(wsl), Some(port))
         }
         None => {
-            let (host, address) = host::Host::launch(&node, &cli)?;
-            (host, address, None)
+            let (host, address, port) = host::Host::launch_with_browser(&node, &cli)?;
+            (host, address, None, Some(port))
         }
     };
     store.started(&choice)?;
-    open_window(address, None, node, cli, wsl, Some(store.clone()))?;
+    open_window(address, None, node, cli, wsl, Some(store.clone()), browser)?;
     let status = host.stop()?;
     if !status.success() {
         return Err(io::Error::other(format!("Hydra Host stopped with {status}")).into());
@@ -698,6 +708,15 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     if !smoke && window_smoke.is_none() {
         return run_environment(node, cli, None);
     }
+    #[cfg(all(feature = "desktop", windows))]
+    let (mut host, address, browser_port) = if window_smoke == Some(WindowSmoke::Browser) {
+        let (host, address, port) = host::Host::launch_with_browser(&node, &cli)?;
+        (host, address, Some(port))
+    } else {
+        let (host, address) = host::Host::launch(&node, &cli)?;
+        (host, address, None)
+    };
+    #[cfg(not(all(feature = "desktop", windows)))]
     let (mut host, address) = host::Host::launch(&node, &cli)?;
     if smoke || window_smoke.is_some() {
         check_http(address)?;
@@ -712,7 +731,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(feature = "desktop")]
     {
-        open_window(address, window_smoke, node, cli, #[cfg(windows)] None, #[cfg(windows)] None)?;
+        open_window(address, window_smoke, node, cli, #[cfg(windows)] None, #[cfg(windows)] None,
+            #[cfg(windows)] browser_port)?;
         let status = host.stop()?;
         if !status.success() {
             return Err(io::Error::other(format!("Hydra Host stopped with {status}")).into());

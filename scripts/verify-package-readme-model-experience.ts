@@ -43,6 +43,8 @@ const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
  * blocks. A package moves on or off this list with its context behavior.
  */
 const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
+  'packages/browser/browser': { kind: 'indirect', reason: 'The service declares Browser operations; the tool consumer renders their observations.' },
+  'packages/browser/browser-runtime': { kind: 'indirect', reason: 'The runtime supplies operations and observations to the Browser tool consumer.' },
   'packages/client/ui-suggested-prompts': { kind: 'none', reason: 'The renderer displays Host-owned suggestions and fills the draft without sending it.' },
   'packages/host/optional-plugins': { kind: 'indirect', reason: 'The invocation policy controls contributions whose owning plugins render model context.' },
   'packages/interaction/notifications': { kind: 'none', reason: 'Live notification delivery adds no model input or transcript content.' },

@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import type { BrowserChildProcess } from '@hydraharness/harness-browser-electron'
+import type { default as BrowserSessionService, BrowserChildProcess } from '@hydraharness/harness-browser-electron'
 import type { SessionId } from '@hydraharness/harness-session/types'
 import { settingsNamespace } from '@hydraharness/harness-settings'
 import { chromium, type Browser, type Page } from 'playwright'
@@ -28,7 +28,10 @@ describe('browser permission in chat', () => {
   const MODE = webSnapshotMode()
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({ replayFixture: FIXTURE, paceMs: 15, toolsMode: 'native' })
+    scaffold = await launchWebScaffold({
+      replayFixture: FIXTURE, paceMs: 15, toolsMode: 'native',
+      extraPatches: [{ id: 'browser-runtime', name: '@hydraharness/harness-browser-electron' }],
+    })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     await page.goto(scaffold.baseUrl, { waitUntil: 'load' })
@@ -41,7 +44,7 @@ describe('browser permission in chat', () => {
     await scaffold?.close()
   })
   it('answers a Browsing permission approval in chat', async () => {
-    const service = scaffold.ctx.browsers
+    const service = scaffold.ctx.browsers as BrowserSessionService
     await scaffold.ctx.settings.update(settingsNamespace('browser-electron'), {
       browserPermissions: { browsing: 'ask', downloads: 'ask', uploads: 'ask' },
     })
@@ -112,7 +115,7 @@ describe('browser permission in chat', () => {
     await scaffold.ctx.settings.update(settingsNamespace('browser-electron'), {
       browserPermissions: { browsing: 'allow', downloads: 'ask', uploads: 'ask' },
     })
-    const service = scaffold.ctx.browsers
+    const service = scaffold.ctx.browsers as BrowserSessionService
     const originalSpawn = service.spawnChild
     const events = new EventEmitter()
     const stdin = new PassThrough()

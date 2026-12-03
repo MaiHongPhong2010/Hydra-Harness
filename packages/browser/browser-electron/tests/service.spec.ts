@@ -19,6 +19,8 @@ import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness
 import type { BrowserChildProcess, Config } from '@hydraharness/harness-browser-electron'
 
 const agentScopeDisposers = new WeakMap<Agent, () => Promise<void>>()
+const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
+
 const UPLOAD_FIXTURE = fileURLToPath(new URL('./fixtures/form.html', import.meta.url))
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
 
@@ -210,7 +212,7 @@ async function harness(options: HarnessOptions = {}) {
   })
   await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
   const spawned: ScriptedChild[] = []
-  ctx.browsers.spawnChild = () => {
+  electronBrowser(ctx).spawnChild = () => {
     const child = new ScriptedChild(`child-${spawned.length}`)
     spawned.push(child)
     return child
@@ -226,7 +228,7 @@ describe('BrowserSessionService', () => {
     })
     const action = { success, message: success ? 'Clicked Calculate' : 'Target is not a select' }
     child.responses.set('click_element', action)
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     try {
       const result = await ctx.browsers.perform(stubAgent(ctx, 'observed-action'), { method: 'click_element', target: '#calculate', ...tabId === undefined ? {} : { tabId } })
       expect(result.action).toEqual(action)
@@ -244,7 +246,7 @@ describe('BrowserSessionService', () => {
     const child = new ScriptedChild('missing-metadata', async (method, args) => {
       if (method === 'get_browser_state') throw new Error(args.metadataOnly === true ? 'metadata unavailable' : 'preload unavailable')
     })
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     try {
       await expect(ctx.browsers.perform(stubAgent(ctx, 'missing-metadata'), { method: 'click_element', target: '#calculate' })).rejects.toThrow('metadata unavailable')
       expect(child.seen).toEqual(['click_element', 'get_browser_state', 'get_browser_state'])
@@ -258,7 +260,7 @@ describe('BrowserSessionService', () => {
     const child = new ScriptedChild('unreadable', async (method) => {
       if (method === 'get_browser_state') throw new Error('page unavailable')
     })
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     try {
       await expect(ctx.browsers.perform(stubAgent(ctx, 'unreadable'), { method: 'get_browser_state' })).rejects.toThrow('page unavailable')
       expect(child.seen).toEqual(['get_browser_state'])
@@ -273,7 +275,7 @@ describe('BrowserSessionService', () => {
     const child = new ScriptedChild('aborted', async (method) => {
       if (method === 'get_browser_state') controller.abort(new Error('cancelled by user'))
     })
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     try {
       await expect(ctx.browsers.perform(stubAgent(ctx, 'abort-observation'), { method: 'click_element', target: '#calculate' }, { signal: controller.signal })).rejects.toThrow('cancelled by user')
       expect(child.seen).toEqual(['click_element', 'get_browser_state', 'cancel_browser_call'])
@@ -287,7 +289,7 @@ describe('BrowserSessionService', () => {
     const child = new ScriptedChild('unknown-action', async (method) => {
       if (method === 'click_element') throw new Error('action acknowledgement timed out')
     })
-    ctx.browsers.spawnChild = () => child
+    electronBrowser(ctx).spawnChild = () => child
     try {
       await expect(ctx.browsers.perform(stubAgent(ctx, 'unknown-action'), { method: 'click_element', target: '#calculate' })).rejects.toThrow('action acknowledgement timed out')
       expect(child.seen).toEqual(['click_element'])
@@ -302,10 +304,10 @@ describe('BrowserSessionService', () => {
 
   it.each(['http://example.test', 'https://example.test'])('passes the normalized home page %s', async (homeUrl) => {
     const { ctx, dispose } = await harness({ config: { homeUrl, userDataDir: '/custom/profile' } })
-    const spawn = vi.fn(() => new ScriptedChild('home'))
-    ctx.browsers.spawnChild = spawn
+    const spawn = vi.fn<NonNullable<BrowserSessionService['spawnChild']>>(() => new ScriptedChild('home'))
+    electronBrowser(ctx).spawnChild = spawn
     await ctx.browsers.perform(stubAgent(ctx, 'home'), { method: 'get_browser_state' })
-    const args = vi.mocked(ctx.browsers.spawnChild).mock.calls[0]!
+    const args = spawn.mock.calls[0]!
     expect(JSON.parse(args[1][1]!)).toMatchObject({ homeUrl: `${homeUrl}/`, userDataDir: '/custom/profile' })
     await dispose()
   })
@@ -510,7 +512,7 @@ describe('BrowserSessionService', () => {
   it('applies settings changed during startup and fails closed when control is revoked', async () => {
     const { ctx, dispose } = await harness()
     const spawned = Promise.withResolvers<ScriptedChild>()
-    ctx.browsers.spawnChild = () => {
+    electronBrowser(ctx).spawnChild = () => {
       const child = new ScriptedChild('starting', undefined, undefined, false)
       spawned.resolve(child)
       return child
@@ -529,7 +531,7 @@ describe('BrowserSessionService', () => {
     const { ctx, dispose } = await harness()
     const owner = stubAgent(ctx, 'ready-race')
     const spawned = Promise.withResolvers<ScriptedChild>()
-    ctx.browsers.spawnChild = () => {
+    electronBrowser(ctx).spawnChild = () => {
       const child = new ScriptedChild('ready', undefined, undefined, false)
       spawned.resolve(child)
       return child
@@ -550,7 +552,7 @@ describe('BrowserSessionService', () => {
     const { ctx, dispose } = await harness()
     const failure = Promise.withResolvers<undefined>()
     const requests: string[] = []
-    ctx.browsers.spawnChild = () => new ScriptedChild('failed', async (method) => {
+    electronBrowser(ctx).spawnChild = () => new ScriptedChild('failed', async (method) => {
       if (method === 'configure_browser' || method === 'page_agent_stop') {
         requests.push(method)
         await failure.promise
@@ -655,7 +657,7 @@ describe('BrowserSessionService', () => {
     const owner = stubAgent(ctx, 'starting')
     const controller = new AbortController()
     const spawned = Promise.withResolvers<ScriptedChild>()
-    ctx.browsers.spawnChild = () => {
+    electronBrowser(ctx).spawnChild = () => {
       const child = new ScriptedChild('starting', undefined, undefined, false)
       spawned.resolve(child)
       return child
@@ -829,7 +831,7 @@ describe('BrowserSessionService', () => {
     for (const [index, test] of cases.entries()) {
       const { ctx, spawned, dispose } = await harness()
       const owner = stubAgent(ctx, `invalid-${index}`)
-      ctx.browsers.spawnChild = () => {
+      electronBrowser(ctx).spawnChild = () => {
         const child = new ScriptedChild(`invalid-${index}`, undefined, test.value)
         spawned.push(child)
         return child
@@ -1158,7 +1160,7 @@ describe('BrowserSessionService', () => {
     const owner = stubAgent(ctx, 'agent-a')
     owner.session.append('turn/start', { turn: 1 })
     await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
-    ctx.browsers.spawnChild = () => {
+    electronBrowser(ctx).spawnChild = () => {
       const child = new ScriptedChild('raced', async (method) => {
         if (method === 'cdp_read_events') throw new Error('CDP target changed before events could be read')
       })
@@ -1259,7 +1261,7 @@ describe('BrowserSessionService', () => {
     const bothStarted = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     let started = 0
-    ctx.browsers.spawnChild = () => {
+    electronBrowser(ctx).spawnChild = () => {
       const child = new ScriptedChild('parallel', async (method) => {
         if (method !== 'click_element') return
         started += 1

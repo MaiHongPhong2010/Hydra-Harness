@@ -264,55 +264,11 @@ fn is_failed_web_page(view: &WebView) -> bool {
             .is_some_and(|response| response.status_code() == 0)
 }
 
-fn google_search(query: &str) -> Url {
-    let mut search = Url::parse("https://www.google.com/search").expect("fixed search URL");
-    search.query_pairs_mut().append_pair("q", query);
-    search
-}
-
 fn location(input: &str, host: &Url) -> Result<Url, &'static str> {
-    let input = input.trim();
-    if input.is_empty() || input.len() > 4_096 || input.chars().any(char::is_control) {
-        return Err("Enter a web address or search query");
-    }
-    let invalid_address = "This address cannot be opened in the embedded browser";
-    let has_scheme = input.split_once(':').is_some_and(|(scheme, rest)| {
-        !scheme.is_empty()
-            && scheme
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || b"+.-".contains(&byte))
-            && (rest.starts_with("//")
-                || matches!(
-                    scheme.to_ascii_lowercase().as_str(),
-                    "http" | "https" | "about" | "file" | "data" | "javascript" | "blob"
-                        | "mailto" | "tel" | "sms" | "view-source"
-                )
-                || (scheme.len() == 1 && rest.starts_with(['/', '\\'])))
-    });
-    let authority = input.split(['/', '?', '#']).next().unwrap_or_default();
-    let name = authority.split(':').next().unwrap_or_default().trim_end_matches('.');
-    let local = name.eq_ignore_ascii_case("localhost") || name.starts_with("127.");
-    let bracketed = authority.starts_with('[');
-    let url = match Url::parse(input) {
-        Ok(url) if matches!(url.scheme(), "http" | "https" | "about") => url,
-        _ if has_scheme
-            || input.starts_with(['/', '\\'])
-            || ["./", "../", "~/"].iter().any(|prefix| input.starts_with(prefix)) =>
-        {
-            return Err(invalid_address);
-        }
-        _ if !input.chars().any(char::is_whitespace) && (local || bracketed || name.contains('.')) =>
-        {
-            let scheme = if local || bracketed { "http" } else { "https" };
-            Url::parse(&format!("{scheme}://{input}")).map_err(|_| invalid_address)?
-        }
-        _ => google_search(input),
-    };
-    if allowed(&url, host) {
-        Ok(url)
-    } else {
-        Err(invalid_address)
-    }
+    let url = crate::browser_address::parse(input)?;
+    allowed(&url, host)
+        .then_some(url)
+        .ok_or("This address cannot be opened in the embedded browser")
 }
 
 fn open_in_tab(window: &WebviewWindow, tab: u32, view: &WebView, url: Url) {

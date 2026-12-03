@@ -259,6 +259,6 @@
 # are per-session, so a window is opened and closed with the agent that owns it.
 - id: tool-browser
   name: '@hydraharness/harness-tool-browser'
-  disabled: !!js process.env.HYDRA_RUST_DESKTOP_HOST === '1'
+  disabled: !!js process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio'
   config:
     maxStateChars: 16000

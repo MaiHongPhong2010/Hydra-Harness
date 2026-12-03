@@ -424,6 +424,9 @@ importers:
       '@hydraharness/harness-authorization':
         specifier: workspace:^
         version: link:../../packages/credentials/authorization
+      '@hydraharness/harness-browser-electron':
+        specifier: workspace:^
+        version: link:../../packages/browser/browser-electron
       '@hydraharness/harness-client-modules':
         specifier: workspace:^
         version: link:../../packages/client/modules
@@ -1167,6 +1170,21 @@ importers:
         specifier: ^15.0.0
         version: 15.0.0
 
+  packages/browser/browser:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-agent':
+        specifier: workspace:^
+        version: link:../../core/agent
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-user-approval':
+        specifier: workspace:^
+        version: link:../../interaction/user-approval
+
   packages/browser/browser-decisions:
     dependencies:
       '@hydraharness/schemastery':
@@ -1191,6 +1209,9 @@ importers:
 
   packages/browser/browser-electron:
     dependencies:
+      '@hydraharness/harness-browser-runtime':
+        specifier: workspace:^
+        version: link:../browser-runtime
       '@hydraharness/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -1204,6 +1225,9 @@ importers:
       '@hydraharness/harness-agent':
         specifier: workspace:^
         version: link:../../core/agent
+      '@hydraharness/harness-browser':
+        specifier: workspace:^
+        version: link:../browser
       '@hydraharness/harness-browseragent-core':
         specifier: workspace:^
         version: link:third-party/browseragent/packages/core
@@ -1274,6 +1298,49 @@ importers:
         specifier: ^20.14.5
         version: 20.14.5
 
+  packages/browser/browser-runtime:
+    dependencies:
+      '@hydraharness/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      playwright-core:
+        specifier: 1.61.1
+        version: 1.61.1
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-agent':
+        specifier: workspace:^
+        version: link:../../core/agent
+      '@hydraharness/harness-browser':
+        specifier: workspace:^
+        version: link:../browser
+      '@hydraharness/harness-home-paths':
+        specifier: workspace:^
+        version: link:../../util/home-paths
+      '@hydraharness/harness-host-webserver':
+        specifier: workspace:^
+        version: link:../../host/webserver
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-llm':
+        specifier: workspace:^
+        version: link:../../llm/llm
+      '@hydraharness/harness-native-command':
+        specifier: workspace:^
+        version: link:../../util/native-command
+      '@hydraharness/harness-settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
+      '@hydraharness/harness-user-approval':
+        specifier: workspace:^
+        version: link:../../interaction/user-approval
+      '@hydraharness/harness-user-questions':
+        specifier: workspace:^
+        version: link:../../interaction/user-questions
+
   packages/browser/tool-browser:
     dependencies:
       '@hydraharness/schemastery':
@@ -1289,6 +1356,9 @@ importers:
       '@hydraharness/harness-attachment':
         specifier: workspace:^
         version: link:../../attachment/attachment
+      '@hydraharness/harness-browser':
+        specifier: workspace:^
+        version: link:../browser
       '@hydraharness/harness-browser-electron':
         specifier: workspace:^
         version: link:../browser-electron
@@ -1346,9 +1416,9 @@ importers:
       '@hydraharness/harness-browser-decisions':
         specifier: workspace:^
         version: link:../../browser/browser-decisions
-      '@hydraharness/harness-browser-electron':
+      '@hydraharness/harness-browser-runtime':
         specifier: workspace:^
-        version: link:../../browser/browser-electron
+        version: link:../../browser/browser-runtime
       '@hydraharness/harness-command-compact':
         specifier: workspace:^
         version: link:../../compaction/command-compact
@@ -6601,9 +6671,9 @@ importers:
       '@hydraharness/harness-agent':
         specifier: workspace:^
         version: link:../../core/agent
-      '@hydraharness/harness-browser-electron':
+      '@hydraharness/harness-browser':
         specifier: workspace:^
-        version: link:../../browser/browser-electron
+        version: link:../../browser/browser
       '@hydraharness/harness-home-paths':
         specifier: workspace:^
         version: link:../../util/home-paths
@@ -13028,6 +13098,9 @@ packages:
   '@smithy/core@3.35.1':
     resolution: {integrity: sha512-i4YPS4B6ts7bjn7UwLnGjiZdprOvHvgGobFZsYK3GIY3E5hIqtj0rReU69BcTpGp+fvtraSNXeG1l+jtJvF55w==}
     engines: {node: '>=18.0.0'}
+    deprecated: |-
+      Deprecated due to a bug in custom logger data redaction. Upgrade to the latest version. If you used a custom logger with this
+        version, review your logs and rotate any credentials or other secrets. See https://github.com/aws/aws-sdk-js-v3/issues/8393.
 
   '@smithy/credential-provider-imds@4.3.9':
     resolution: {integrity: sha512-ZlfJ/4Fa3jYb+3eaohPfG9utX9HmdhFNcFtpoGAhUhdynAOmGXtmigbi7eEiONKM+ykHw8RwKuDEb85Lx7t7fA==}

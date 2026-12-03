@@ -4,7 +4,7 @@
  * no browser exists.
  */
 
-import type { BrowserOutcome, BrowserTabState, BrowserUiChanges } from '@hydraharness/harness-browser-electron'
+import type { BrowserOutcome, BrowserTabState, BrowserUiChanges } from '@hydraharness/harness-browser'
 import type { GenericCallView } from '@hydraharness/harness-tools'
 
 /** Default cap on the element list one full state or navigate call returns. */

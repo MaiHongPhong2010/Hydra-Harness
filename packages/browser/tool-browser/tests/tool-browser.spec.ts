@@ -33,6 +33,8 @@ import {
 
 vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<typeof import('node:fs/promises')>() }))
 
+const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
+
 function cdpEventPage(args: Record<string, unknown>) {
   const retained = [
     {
@@ -211,7 +213,7 @@ async function harness(
   if (options.attachments !== false) await ctx.plugin(TestAttachmentStore)
   await ctx.plugin(BrowserSessionService, { electronPath: '/fake/electron', show: false, ...browserConfig })
   const children: ScriptedChild[] = []
-  ctx.browsers.spawnChild = () => {
+  electronBrowser(ctx).spawnChild = () => {
     const child = new ScriptedChild(PAGE)
     children.push(child)
     return child

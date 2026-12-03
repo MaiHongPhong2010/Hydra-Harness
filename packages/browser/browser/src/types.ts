@@ -1,9 +1,4 @@
-/**
- * Wire vocabulary shared by the service, the Electron child, and consumers.
- * Low-level method names remain PageAgent's own; its upstream engine runs in
- * the controlled preload while Hydra owns its controls.
- * @module @hydraharness/harness-browser-electron/types
- */
+/** Browser operations, bounded observations, and failure codes shared by providers. */
 
 /** One controlled tab exposed to the model. */
 export type BrowserTabState = {
@@ -11,9 +6,9 @@ export type BrowserTabState = {
   id: number
   /** Address currently loaded in the tab. */
   url: string
-  /** Last document title reported by Chromium. */
+  /** Latest document title. */
   title: string
-  /** Whether Chromium is still loading the tab's main frame. */
+  /** Whether the tab's main frame is still loading. */
   status: 'loading' | 'complete'
   /** Whether subsequent page actions target this tab. */
   active: boolean
@@ -61,7 +56,7 @@ export interface BrowserState {
   content: string
   /** Scroll hint below the element listing. */
   footer: string
-  /** Every controlled tab in this Electron window. */
+  /** Controlled tabs owned by the requesting agent. */
   tabs: BrowserTabState[]
   /** Tab whose document supplied this snapshot and whose indices are valid. */
   tabId: number
@@ -101,7 +96,7 @@ export interface BrowserScreenshotOptions {
 
 /** Transient PNG of a controlled page capture. */
 export interface BrowserScreenshot {
-  /** Declared image type; Electron always encodes PNG. */
+  /** Encoded image type. */
   mediaType: 'image/png'
   /** Canonical base64 PNG, consumed before a model-facing result is persisted. */
   data: string
@@ -111,11 +106,11 @@ export interface BrowserScreenshot {
   width: number
   /** Captured image height after bounding. */
   height: number
-  /** Selected tab captured by Electron. */
+  /** Controlled tab captured by the provider. */
   tabId: number
   mode: 'viewport' | 'full-page' | 'clip'
   clip?: BrowserScreenshotClip
-  /** HTTP(S) page address captured by Electron. */
+  /** HTTP(S) page address when captured. */
   url: string
   /** Document title at capture completion. */
   title: string
@@ -178,7 +173,7 @@ export interface BrowserFillField {
 /**
  * One page-local or tab-lifecycle action accepted by the browser seam.
  * `tabId` pins a page-local action to one tab; omission captures the selected
- * tab when Electron receives it.
+ * tab when the provider receives it.
  */
 export type BrowserAction =
   | ((
@@ -228,7 +223,7 @@ export interface BrowserOutcome {
 
 /** Machine-routable embedded-browser failures. */
 export type BrowserErrorCode =
-  /** Electron is not installed — the embedded browser is an optional capability. */
+  /** The configured Browser runtime is unavailable. */
   | 'BROWSER_UNAVAILABLE'
   /** The child never reported ready, or died during startup. */
   | 'BROWSER_LAUNCH_FAILED'
@@ -242,11 +237,3 @@ export type BrowserErrorCode =
   | 'BROWSER_DISABLED'
   /** One Browser permission setting denied this action. */
   | 'BROWSER_POLICY_DENIED'
-
-/** Error carrying a stable {@link BrowserErrorCode}. */
-export class BrowserError extends Error {
-  constructor(message: string, readonly code: BrowserErrorCode, options?: ErrorOptions) {
-    super(message, options)
-    this.name = 'BrowserError'
-  }
-}

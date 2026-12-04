@@ -161,6 +161,7 @@ describe('browser-electron settings', () => {
 
     await vi.waitFor(() => {
       expect(child.requests.find(request => request.method === 'configure_browser')?.args).toEqual({
+        controlEnabled: true,
         webDestination: 'system',
         localDestination: 'system',
         annotationScreenshots: 'never',
@@ -168,6 +169,7 @@ describe('browser-electron settings', () => {
         askWhereToSave: true,
         navigationPolicy: 'block',
         downloadPolicy: 'allow',
+        uploadPolicy: 'ask',
         fullCdpAccess: true,
         fullCdpAccessAllowed: true,
       })
@@ -186,6 +188,8 @@ describe('browser-electron settings', () => {
 
     await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
     await vi.waitFor(() => {
+      expect(child.requests.findLast(request => request.method === 'configure_browser')?.args)
+        .toMatchObject({ controlEnabled: false })
       expect(child.requests.filter(request => request.method === 'page_agent_stop').map(request => request.args))
         .toEqual([{ tabId: 1 }, { tabId: 2 }])
     })

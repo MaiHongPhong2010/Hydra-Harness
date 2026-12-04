@@ -10,6 +10,8 @@ Windows Desktop selects an approved local file through an observed HTML file inp
 
 Windows Agent tabs support named page keys and modifier combinations, hit-tested hover, enabled dropdown options by label, text selection, and vertical or horizontal page and element scrolling. Keyboard and pointer events stay inside the assigned WebView2 tab. Wait tools capture that tab once and poll for settled state and optional text conditions, with cancellation and current policy checks between reads. A timed-out condition reports failure. These operations preserve the existing tab, document, site and takeover checks and do not expose script execution or raw CDP.
 
+Windows Agent downloads use the owning conversation's Downloads approval and native save path. Approval applies to the current policy, connection, tab, document and origin. The [connection-bound download proposal](../../../.agents/notes/proposed/architecture/2026-12-05-windows-agent-download-permissions.md) records the pending native acceptance.
+
 ## Model Experience
 
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.

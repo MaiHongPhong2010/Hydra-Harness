@@ -80,6 +80,8 @@ export interface LaunchOptions {
   readonly localDestination?: 'hydra' | 'system' | undefined
   /** Screenshot behavior for browser annotations. */
   readonly annotationScreenshots?: 'include' | 'ask' | 'never' | undefined
+  /** Current Host control switch; native Agent transfers require an explicit true value. */
+  readonly controlEnabled?: boolean | undefined
   /** Directory used for downloads; an empty value keeps Electron's default. */
   readonly downloadDirectory?: string | undefined
   /** Whether Chromium asks for a path for every download. */
@@ -219,6 +221,7 @@ export async function launchManagedBrowser(
     ...options.webDestination === undefined ? {} : { webDestination: options.webDestination },
     ...options.localDestination === undefined ? {} : { localDestination: options.localDestination },
     ...options.annotationScreenshots === undefined ? {} : { annotationScreenshots: options.annotationScreenshots },
+    ...options.controlEnabled === undefined ? {} : { controlEnabled: options.controlEnabled },
     ...options.downloadDirectory === undefined ? {} : { downloadDirectory: options.downloadDirectory },
     ...options.askWhereToSave === undefined ? {} : { askWhereToSave: options.askWhereToSave },
     ...options.navigationPolicy === undefined ? {} : { navigationPolicy: options.navigationPolicy },

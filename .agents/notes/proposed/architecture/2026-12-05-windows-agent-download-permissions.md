@@ -1,0 +1,33 @@
+# Connection-bound Windows Agent downloads
+
+Status: proposed
+
+## Problem
+
+Windows user tabs have a verified staged download path, but an Agent tab must not inherit that user's native approval or file destination authority. The Host already owns Downloads approvals; the native bridge currently requires ordinary call IDs and therefore drops the id-less permission response and cancellation messages used by that approval protocol.
+
+## Proposal
+
+Reuse `browser:permission` with kind `download`, canonical source origin and sanitized filename. Its `browser_permission_response` receipt authorizes only `choice: once` on the exact authenticated connection that emitted the request. Capture the owning chat, window, tab, document, page origin, policy and revocation revision before asking. Bind a page only when one connection owns its chat in that window, and deny existing grants if a competing connection appears.
+
+Control and policy changes, replacement documents, takeover, caller cancellation, chat/window/tab closure and disconnect withdraw unanswered requests and invalidate in-flight grants. A native download can outlive the click's reply and its tool-call abort listener. The Host therefore also revokes detached transfers on the owning session's aborted `turn/end`, using the existing cancellation protocol with an acknowledged private request. Forward `controlEnabled` through the existing private settings update so native revocation does not depend on the next model tool call. An absent or malformed control/policy snapshot denies Agent transfers.
+
+Keep user downloads on the existing native chooser path. Agent approval uses the owning chat and does not occupy that chooser while waiting. After approval, use only the saved directory or a path selected by the user in the owned Save As dialog. Keep the verified unique temporary files and no-replace final publisher. Complete WebView2 event handlers before waiting for the Host or opening modal UI. A completed Agent transfer queues publication outside its event callback and rechecks Host settings and captured ownership before moving the file.
+
+[Global Browser permissions](../../implemented/feature/2026-09-11-global-browser-permissions.md), [permissions in chat](../../implemented/feature/2026-09-07-browser-permissions-in-chat.md), [desktop Browser settings](../../implemented/feature/2026-08-26-desktop-browser-settings.md) and [controlled tabs](../../implemented/feature/2026-08-22-active-controlled-browser-tabs.md) remain active owners of their existing rules. This backend adapter does not supersede those notes or change defaults, model tools, CDP access or manual-download policy.
+
+## Alternatives considered
+
+**Reuse the user's native download confirmation.** It does not identify the owning Agent or its open turn and cannot substitute for the Host's Downloads approval.
+
+**Treat Browsing permission as Downloads permission.** A page click or navigation can trigger an asynchronous file response. Its file permission must be decided independently at DownloadStarting.
+
+**Accept a model-provided destination or raw DevTools command.** Neither is needed; the existing native staged path already resolves the approved user destination.
+
+## Acceptance criteria
+
+Run the private permission-state tests, including consumed, repeated, refused, revoked and wrong-connection receipts. Run the assembled Host/child permission tests with live controlEnabled propagation. A native loopback-only fixture must prove Ask allow and deny, Block independently of Browsing, Allow, exact background tab targeting while a personal tab is selected, document/origin replacement, takeover during approval and transfer, disconnect and control/policy changes before publication. It must compare exact file bytes, receipt outcomes, duplicate-file preservation and temporary-file cleanup, and replay existing manual downloads unchanged. Keep this proposed until native compilation and that runtime evidence exist.
+
+## Source checkpoint
+
+The dedicated [Agent download runner](../../../../apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs) drives a built Host and native executable against synthetic loopback pages. It holds the model turn open while the owning chat handles the download. Thirteen cases cover Allow, Ask, rejection, Block, background targeting, duplicate preservation, document replacement, takeover, control and policy changes, and turn cancellation. Syntax and diff checks pass. Native compilation, unit execution and GUI acceptance remain pending.

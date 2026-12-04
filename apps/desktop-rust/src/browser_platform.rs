@@ -63,6 +63,9 @@ mod page_controls;
 #[cfg(windows)]
 #[path = "browser_platform_bookmarks.rs"]
 mod bookmarks;
+#[cfg(windows)]
+#[path = "browser_platform_download_permissions.rs"]
+mod download_permissions;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -477,6 +480,8 @@ impl Tabs {
         #[cfg(windows)]
         let visit_title = Rc::clone(&signals);
         let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
+        #[cfg(windows)]
+        let download_ui = Rc::clone(&self.downloads);
         // Build directly through Wry so website pages inherit no Tauri initialization scripts.
         let view = WebViewBuilder::new_with_web_context(context)
             .with_incognito(agent || browser.fixture.is_some())
@@ -515,6 +520,8 @@ impl Tabs {
                     loading.find_ready.set(false);
                     loading.find_failure.set(None);
                     loading.find_serial.set(loading.find_serial.get().wrapping_add(1));
+                    #[cfg(windows)]
+                    if agent { download_ui.cancel_agent(id); }
                 }
                 #[cfg(windows)]
                 if matches!(event, PageLoadEvent::Finished) {
@@ -537,7 +544,7 @@ impl Tabs {
         #[cfg(windows)]
         page_controls::shortcuts(&view, window.clone(), id).map_err(|error| error.to_string())?;
         #[cfg(windows)]
-        downloads::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent, Rc::clone(&self.downloads))?;
+        downloads::attach(&view, window.clone(), browser, id, Rc::clone(&signals), session, Rc::clone(&self.downloads))?;
         if let Some(url) = url {
             view.load_url(url.as_str())
                 .map_err(|error| error.to_string())?;
@@ -871,6 +878,9 @@ impl Tabs {
             }
             #[cfg(windows)]
             Request::BindSession { session } => {
+                if self.session != session {
+                    if let Some(previous) = self.session.as_deref() { control::cancel_session_downloads(window.label(), previous); }
+                }
                 self.session = session.filter(|id| session_windows::valid_session_id(id));
                 self.select_remaining();
                 self.cancel_stale_annotation();
@@ -887,6 +897,9 @@ impl Tabs {
                     page_controls::find(&page.view, Rc::clone(&page.signals), String::new())?;
                     *page.signals.agent_origin.borrow_mut() = Url::parse(&page.view.url()?).ok()
                         .map(|url| url.origin().ascii_serialization());
+                }
+                if paused {
+                    control::cancel_session_downloads(window.label(), page.agent_session.as_deref().unwrap());
                 }
                 page.signals.paused.set(paused);
             }
@@ -1157,4 +1170,19 @@ fn bookmarks_changed(app: &AppHandle, host: &Url) {
             let _ = shell.eval("window.dispatchEvent(new Event('hydra:browser-bookmarks-changed'))");
         }
     }
+}
+
+#[cfg(windows)]
+fn agent_download_owner(window: &WebviewWindow, owner: &download_permissions::Owner,
+    tab: u32, document: u32, origin: &str) -> bool {
+    let browser = window.state::<Browser>();
+    if window.label() != owner.window() || !session_windows::trusted(window, &browser.host) { return false; }
+    WINDOWS.with(|windows| windows.try_borrow().ok().is_some_and(|windows|
+        windows.get(window.label()).and_then(Option::as_ref).is_some_and(|tabs|
+            tabs.session.as_deref() == Some(owner.session())
+                && !tabs.pages.iter().any(|page| page.agent_session.as_deref() == Some(owner.session()) && page.signals.paused.get())
+                && tabs.pages.iter().any(|page| page.id == tab && page.agent_session.as_deref() == Some(owner.session())
+                    && page.signals.document.get() == document && !page.signals.paused.get()
+                    && page.view.url().ok().and_then(|address| Url::parse(&address).ok()).is_some_and(|url|
+                        matches!(url.scheme(), "http" | "https") && url.origin().ascii_serialization() == origin && browser.site_allowed(&url))))))
 }

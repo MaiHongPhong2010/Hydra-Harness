@@ -374,13 +374,14 @@ function stateTabId(action: BrowserAction): number | undefined {
   return action.tabId
 }
 
-/** Settings enforced inside the Electron-owned profile and navigation paths. */
+/** Settings forwarded to the owning native Browser connection. */
 function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean): Pick<
   BrowserSettings,
-  'webDestination' | 'localDestination' | 'annotationScreenshots'
+  'controlEnabled' | 'webDestination' | 'localDestination' | 'annotationScreenshots'
   | 'downloadDirectory' | 'askWhereToSave' | 'navigationPolicy' | 'downloadPolicy' | 'uploadPolicy' | 'fullCdpAccess'
 > & { fullCdpAccessAllowed: boolean } {
   return {
+    controlEnabled: settings.controlEnabled,
     webDestination: settings.webDestination,
     localDestination: settings.localDestination,
     annotationScreenshots: settings.annotationScreenshots,
@@ -495,6 +496,16 @@ export class BrowserSessionService extends Service implements BrowserService {
       },
     })
     ctx.effect(() => () => this.disposeAll(), 'browser teardown')
+    ctx.on('session/event', (session, event) => {
+      if (!this.rustDesktop || event.type !== 'turn/end' || event.data.reason.kind !== 'aborted') return
+      for (const [owner, child] of this.sessions) {
+        if (owner.session !== session) continue
+        // DownloadStarting can outlive the click's call and its abort listener.
+        void child.call('cancel_browser_call', {}).catch((error: unknown) => {
+          if (!this.disposing) this.ctx.logger.warn(`browser: failed to cancel Agent downloads: ${String(error)}`)
+        })
+      }
+    })
   }
 
   /**

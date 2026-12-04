@@ -264,7 +264,9 @@ fn open_window(
         }
         #[cfg(any(windows, target_os = "macos"))]
         (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
-            include_str!("browser_platform_smoke.js"),
+            if env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-downloads") {
+                include_str!("browser_platform_agent_download_smoke.js")
+            } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
             serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default())?,
         ), "native Browser pane navigated isolated tabs"),

@@ -11,6 +11,7 @@ struct Connection {
     session: String,
     replies: Replies,
     uploads: Rc<Cell<bool>>,
+    downloads: Rc<super::download_permissions::State>,
 }
 
 thread_local! {
@@ -47,6 +48,7 @@ pub(super) fn forget_window(label: &str) {
             return true;
         }
         connection.uploads.set(false);
+        connection.downloads.close();
         close(&connection.replies, id);
         false
     }));
@@ -85,9 +87,20 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 close(replies, id);
                 return;
             };
+            if let Some(existing) = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id)) {
+                existing.uploads.set(false);
+                existing.downloads.close();
+                close(replies, id);
+                return;
+            }
+            let siblings = CONNECTIONS.with_borrow(|connections| connections.values().filter(|connection|
+                connection.window == window.label() && connection.session == session)
+                .map(|connection| Rc::clone(&connection.downloads)).collect::<Vec<_>>());
+            for sibling in siblings { sibling.cancel(None); }
             CONNECTIONS.with_borrow_mut(|connections| connections.insert(id.into(), Connection {
                 window: window.label().into(), session: session.into(), replies: replies.clone(),
                 uploads: Rc::new(Cell::new(uploads_allowed(&frame["settings"]))),
+                downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
             send(replies, id, json!({"event":"ready"}));
         }
@@ -95,6 +108,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
             if let Some(connection) = connection {
                 connection.uploads.set(false);
+                connection.downloads.close();
                 if let Some(window) = app.get_webview_window(&connection.window) {
                     let _ = with_tabs(&window, |tabs, _| {
                         remove_session(tabs, &connection.session);
@@ -110,16 +124,29 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 return;
             };
             let Some(call) = frame["line"].as_str().and_then(|line| serde_json::from_str::<Value>(line).ok()) else { return };
+            match call["method"].as_str() {
+                Some("browser_permission_response") => { connection.downloads.respond(&call["args"]); return; }
+                Some("cancel_browser_call") => {
+                    connection.downloads.cancel(None);
+                    if let Some(request) = call["id"].as_u64() {
+                        send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
+                    }
+                    return;
+                }
+                _ => {}
+            }
             let (Some(request), Some(method)) = (call["id"].as_u64(), call["method"].as_str()) else { return };
             let Some(window) = app.get_webview_window(&connection.window)
                 .filter(|window| session_windows::trusted(window, session_windows::host_url(app)))
             else {
                 CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
+                connection.downloads.close();
                 close(replies, id);
                 return;
             };
             if method == "configure_browser" {
                 connection.uploads.set(uploads_allowed(&call["args"]));
+                connection.downloads.configure(&call["args"]);
                 send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
                 return;
             }
@@ -209,6 +236,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             success("Selected a tab")
         }
         "close_tab" => {
+            tabs.downloads.cancel(Some(target));
             tabs.pages.remove(index);
             tabs.agent_tabs.remove(session);
             tabs.select_remaining();
@@ -279,4 +307,32 @@ mod tests {
         assert!(uploads_allowed(&json!({"uploadPolicy":"ask"})));
         assert!(uploads_allowed(&json!({"uploadPolicy":"allow"})));
     }
+}
+
+/// Bind a page only when one exact live Host connection owns its chat in this window.
+pub(super) fn download_owner(window: &str, session: &str, tab: u32, ui: &Rc<super::downloads::Ui>) -> Option<super::download_permissions::Owner> {
+    CONNECTIONS.with_borrow(|connections| {
+        let mut owners = connections.values().filter(|connection| connection.window == window && connection.session == session);
+        let owner = owners.next()?;
+        if owners.next().is_some() { return None; }
+        Some(owner.downloads.owner(tab, ui))
+    })
+}
+
+pub(super) fn download_connection_current(state: &Rc<super::download_permissions::State>) -> bool {
+    CONNECTIONS.with_borrow(|connections| connections.values().filter(|connection|
+        connection.window == state.window && connection.session == state.session).count() == 1
+        && connections.get(&state.id).is_some_and(|connection| connection.window == state.window
+            && connection.session == state.session && Rc::ptr_eq(&connection.downloads, state)))
+}
+
+pub(super) fn cancel_download_permissions(ui: &super::downloads::Ui, tab: Option<u32>, forget: bool) {
+    let states = CONNECTIONS.with_borrow(|connections| connections.values().map(|connection| Rc::clone(&connection.downloads)).collect::<Vec<_>>());
+    for state in states { state.cancel_ui(ui, tab, forget); }
+}
+
+pub(super) fn cancel_session_downloads(window: &str, session: &str) {
+    let states = CONNECTIONS.with_borrow(|connections| connections.values().filter(|connection|
+        connection.window == window && connection.session == session).map(|connection| Rc::clone(&connection.downloads)).collect::<Vec<_>>());
+    for state in states { state.cancel(None); }
 }

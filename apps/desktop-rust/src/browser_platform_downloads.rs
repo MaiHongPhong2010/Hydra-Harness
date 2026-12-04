@@ -16,7 +16,8 @@ use tauri::{Url, WebviewWindow};
 use webview2_com::{
     take_pwstr, DownloadStartingEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Deferral, ICoreWebView2DownloadOperation, ICoreWebView2_4,
+        ICoreWebView2Deferral, ICoreWebView2DownloadOperation,
+        ICoreWebView2DownloadStartingEventArgs, ICoreWebView2_4,
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON,
         COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED, COREWEBVIEW2_DOWNLOAD_STATE,
         COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,
@@ -84,10 +85,21 @@ struct Permissions {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Settings {
+    control_enabled: bool,
     download_directory: PathBuf,
     ask_where_to_save: bool,
     download_policy: Policy,
     browser_permissions: Option<Permissions>,
+}
+
+impl Policy {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Allow => "allow",
+            Self::Ask => "ask",
+            Self::Block => "block",
+        }
+    }
 }
 
 impl Settings {
@@ -574,7 +586,31 @@ pub(super) fn cancel_fixture_dialog(
     Ok(())
 }
 
+#[derive(Clone)]
+struct AgentScope {
+    owner: super::download_permissions::Owner,
+    tab: u32,
+    document: u32,
+    origin: String,
+    revision: u64,
+    policy: String,
+}
+
+impl AgentScope {
+    fn current(&self, window: &WebviewWindow) -> bool {
+        self.owner.current(self.tab, self.revision)
+            && super::agent_download_owner(
+                window,
+                &self.owner,
+                self.tab,
+                self.document,
+                &self.origin,
+            )
+    }
+}
+
 struct Transfer {
+    agent: Option<AgentScope>,
     id: String,
     tab: u32,
     operation: ICoreWebView2DownloadOperation,
@@ -599,7 +635,26 @@ impl Default for Ui {
 }
 
 impl Ui {
+    pub(super) fn cancel_agent_operations(&self, tab: u32) {
+        let operations = self
+            .pending
+            .borrow()
+            .values()
+            .filter(|transfer| transfer.tab == tab && transfer.agent.is_some())
+            .map(|transfer| transfer.operation.clone())
+            .collect::<Vec<_>>();
+        for operation in operations {
+            let _ = unsafe { operation.Cancel() };
+        }
+    }
+
+    pub(super) fn cancel_agent(&self, tab: u32) {
+        super::control::cancel_download_permissions(self, Some(tab), false);
+        self.cancel_agent_operations(tab);
+    }
+
     pub(super) fn cancel(&self, tab: Option<u32>) {
+        super::control::cancel_download_permissions(self, tab, true);
         let operations = self
             .pending
             .borrow()
@@ -622,11 +677,14 @@ pub(super) fn attach(
     browser: &Browser,
     tab: u32,
     signals: Rc<Signals>,
-    agent: bool,
+    agent_session: Option<&str>,
     ui: Rc<Ui>,
 ) -> Result<(), String> {
     let host = browser.host.clone();
     let history = Arc::clone(&browser.downloads);
+    let agent = agent_session.is_some();
+    let agent_owner = agent_session
+        .and_then(|session| super::control::download_owner(owner.label(), session, tab, &ui));
     let webview = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let webview: ICoreWebView2_4 = webview.cast().map_err(|error| error.to_string())?;
     unsafe {
@@ -634,7 +692,16 @@ pub(super) fn attach(
             let Some(args) = args else { return Ok(()) };
             args.SetHandled(true)?;
             args.SetCancel(true)?;
-            if agent || ui.choosing.replace(true) { return Ok(()) }
+            if agent {
+                if let (Some(connection), Some(origin)) = (agent_owner.clone(), signals.agent_origin.borrow().clone()) {
+                    let Some(policy) = connection.policy() else { return Ok(()) };
+                    let scope = AgentScope { revision: connection.revision(), owner: connection, tab, document: signals.document.get(), origin, policy };
+                    let completion = Completion(args.GetDeferral()?);
+                    queue_agent(args.clone(), completion, owner.clone(), host.clone(), Arc::clone(&history), scope, Rc::clone(&ui));
+                }
+                return Ok(())
+            }
+            if ui.choosing.replace(true) { return Ok(()) }
             *ui.status.borrow_mut() = None;
             let completion = match args.GetDeferral() {
                 Ok(deferral) => Completion(deferral),
@@ -729,7 +796,7 @@ pub(super) fn attach(
                     Ok(())
                 })), &mut 0).map_err(|error| error.to_string())?;
                 ui.pending.borrow_mut().insert(id.clone(), Transfer {
-                    id, tab, operation: operation.clone(), final_path: destination, temporary,
+                    id, tab, operation: operation.clone(), final_path: destination, temporary, agent: None,
                 });
                 args.SetCancel(false).map_err(|error| error.to_string())?;
                 receipt = None;
@@ -756,6 +823,271 @@ pub(super) fn attach(
         })), &mut 0).map_err(|error| error.to_string())?;
     }
     Ok(())
+}
+
+fn queue_agent(
+    args: ICoreWebView2DownloadStartingEventArgs,
+    completion: Completion,
+    window: WebviewWindow,
+    host: Url,
+    history: Arc<History>,
+    scope: AgentScope,
+    ui: Rc<Ui>,
+) {
+    let dispatch_window = window.clone();
+    let report = Rc::clone(&ui);
+    let queued = defer(
+        &dispatch_window,
+        Box::new(move || {
+            let request = (|| -> Result<(Url, String), String> {
+                if !scope.current(&window) {
+                    return Err("The Agent download owner is unavailable".into());
+                }
+                let operation =
+                    unsafe { args.DownloadOperation() }.map_err(|error| error.to_string())?;
+                let mut source = PWSTR::null();
+                unsafe { operation.Uri(&mut source) }.map_err(|error| error.to_string())?;
+                let source = crate::sign_in::external_link(&take_pwstr(source), &host)?;
+                let mut proposed = PWSTR::null();
+                unsafe { args.ResultFilePath(&mut proposed) }.map_err(|error| error.to_string())?;
+                let filename = name(Path::new(&take_pwstr(proposed)));
+                if !scope.current(&window) {
+                    return Err("The Agent download document changed".into());
+                }
+                Ok((source, filename))
+            })();
+            let (source, filename) = match request {
+                Ok(request) => request,
+                Err(error) => {
+                    *ui.status.borrow_mut() = Some(error);
+                    return;
+                }
+            };
+            let id = match history.start(&source, &filename) {
+                Ok(id) => id,
+                Err(error) => {
+                    *ui.status.borrow_mut() = Some(error.to_string());
+                    return;
+                }
+            };
+            let connection = scope.owner.clone();
+            let origin = source.origin().ascii_serialization();
+            let approval_filename = filename.clone();
+            connection.request(
+                scope.tab,
+                &origin,
+                &approval_filename,
+                Box::new(move |approved| {
+                    if !approved {
+                        history.finish(&id, "cancelled", None);
+                        *ui.status.borrow_mut() = Some("Agent download was not approved".into());
+                        return;
+                    }
+                    let dispatch_window = window.clone();
+                    let failed_ui = Rc::clone(&ui);
+                    let failed_history = Arc::clone(&history);
+                    let failed_id = id.clone();
+                    if let Err(error) = defer(
+                        &dispatch_window,
+                        Box::new(move || {
+                            let _completion = completion;
+                            prepare_agent(args, window, host, history, scope, ui, id, filename);
+                        }),
+                    ) {
+                        failed_history.finish(&failed_id, "cancelled", None);
+                        *failed_ui.status.borrow_mut() = Some(error);
+                    }
+                }),
+            );
+        }),
+    );
+    if let Err(error) = queued {
+        *report.status.borrow_mut() = Some(error);
+    }
+}
+
+fn prepare_agent(
+    args: ICoreWebView2DownloadStartingEventArgs,
+    window: WebviewWindow,
+    host: Url,
+    history: Arc<History>,
+    scope: AgentScope,
+    ui: Rc<Ui>,
+    id: String,
+    filename: String,
+) {
+    // A chat decision never occupies the user's native download chooser.
+    if ui.choosing.replace(true) {
+        history.finish(&id, "cancelled", None);
+        *ui.status.borrow_mut() =
+            Some("Another Browser download choice is open; retry the Agent download".into());
+        return;
+    }
+    let mut temporary_file = None;
+    let result = (|| -> Result<(), String> {
+        let settings = read_settings(host.clone())?;
+        if !settings.control_enabled
+            || settings.policy().name() != scope.policy
+            || !scope.current(&window)
+        {
+            return Err("The Agent download approval is no longer current".into());
+        }
+        let directory = settings.directory()?;
+        fs::create_dir_all(&directory).map_err(|error| error.to_string())?;
+        let proposed = available(&directory, &filename).map_err(|error| error.to_string())?;
+        let destination = if settings.ask_where_to_save {
+            rfd::FileDialog::new()
+                .set_parent(&window)
+                .set_title("Save download")
+                .set_directory(&directory)
+                .set_file_name(proposed.file_name().unwrap_or_default().to_string_lossy())
+                .save_file()
+                .ok_or("Agent download cancelled")?
+        } else {
+            proposed
+        };
+        let latest = read_settings(host.clone())?;
+        if !latest.control_enabled
+            || latest.policy().name() != scope.policy
+            || !scope.current(&window)
+        {
+            return Err("The Agent download approval is no longer current".into());
+        }
+        if !destination.is_absolute() || destination.to_str().is_none_or(|path| path.len() > 32_768)
+        {
+            return Err("The selected download path is unavailable or too long".into());
+        }
+        let directory = destination
+            .parent()
+            .ok_or("The download folder is unavailable")?;
+        fs::create_dir_all(directory).map_err(|error| error.to_string())?;
+        let temporary = directory.join(format!(".hydra-download-{id}.part"));
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|error| error.to_string())?;
+        temporary_file = Some(temporary.clone());
+        unsafe { args.SetResultFilePath(&HSTRING::from(temporary.as_os_str())) }
+            .map_err(|error| error.to_string())?;
+        let operation = unsafe { args.DownloadOperation() }.map_err(|error| error.to_string())?;
+        let finished_ui = Rc::clone(&ui);
+        let finished_history = Arc::clone(&history);
+        let finished_window = window.clone();
+        let finished_id = id.clone();
+        unsafe {
+            operation.add_StateChanged(
+                &StateChangedEventHandler::create(Box::new(move |operation, _| {
+                    let Some(operation) = operation else {
+                        return Ok(());
+                    };
+                    let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                    operation.State(&mut state)?;
+                    if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+                        return Ok(());
+                    }
+                    let transfer = finished_ui.pending.borrow_mut().remove(&finished_id);
+                    if let Some(transfer) = transfer {
+                        if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+                            let complete_ui = Rc::clone(&finished_ui);
+                            let complete_history = Arc::clone(&finished_history);
+                            let complete_window = finished_window.clone();
+                            let complete_host = host.clone();
+                            let failed_path = transfer.temporary.clone();
+                            let failed_id = transfer.id.clone();
+                            if let Err(error) = defer(
+                                &finished_window,
+                                Box::new(move || {
+                                    finish_agent(
+                                        transfer,
+                                        &complete_window,
+                                        &complete_host,
+                                        &complete_history,
+                                        &complete_ui,
+                                    );
+                                }),
+                            ) {
+                                finished_history.finish(&failed_id, "interrupted", None);
+                                let _ = fs::remove_file(failed_path);
+                                *finished_ui.status.borrow_mut() = Some(error);
+                            }
+                        } else {
+                            finished_history.finish(&transfer.id, "cancelled", None);
+                            let _ = fs::remove_file(transfer.temporary);
+                            *finished_ui.status.borrow_mut() =
+                                Some("Agent download cancelled".into());
+                        }
+                    }
+                    Ok(())
+                })),
+                &mut 0,
+            )
+        }
+        .map_err(|error| error.to_string())?;
+        ui.pending.borrow_mut().insert(
+            id.clone(),
+            Transfer {
+                id: id.clone(),
+                tab: scope.tab,
+                operation: operation.clone(),
+                final_path: destination,
+                temporary,
+                agent: Some(scope.clone()),
+            },
+        );
+        if !scope.current(&window) {
+            return Err("The Agent download owner changed".into());
+        }
+        unsafe { args.SetCancel(false) }.map_err(|error| error.to_string())?;
+        temporary_file = None;
+        Ok(())
+    })();
+    ui.choosing.set(false);
+    if let Err(error) = result {
+        let transfer = ui.pending.borrow_mut().remove(&id);
+        if let Some(transfer) = transfer {
+            let _ = unsafe { transfer.operation.Cancel() };
+        }
+        if let Some(path) = temporary_file {
+            let _ = fs::remove_file(path);
+        }
+        history.finish(&id, "cancelled", None);
+        *ui.status.borrow_mut() = Some(error);
+    }
+}
+
+fn finish_agent(
+    transfer: Transfer,
+    window: &WebviewWindow,
+    host: &Url,
+    history: &History,
+    ui: &Ui,
+) {
+    let result = (|| -> Result<PathBuf, String> {
+        let scope = transfer
+            .agent
+            .as_ref()
+            .ok_or("The Agent download owner is unavailable")?;
+        let settings = read_settings(host.clone())?;
+        if !settings.control_enabled
+            || settings.policy().name() != scope.policy
+            || !scope.current(window)
+        {
+            return Err("The Agent download approval changed before completion".into());
+        }
+        publish(&transfer.temporary, &transfer.final_path).map_err(|error| error.to_string())
+    })();
+    match result {
+        Ok(path) => {
+            history.finish(&transfer.id, "completed", Some(&path));
+            *ui.status.borrow_mut() = Some("Agent download completed".into());
+        }
+        Err(error) => {
+            history.finish(&transfer.id, "cancelled", None);
+            let _ = fs::remove_file(transfer.temporary);
+            *ui.status.borrow_mut() = Some(error);
+        }
+    }
 }
 
 #[cfg(test)]

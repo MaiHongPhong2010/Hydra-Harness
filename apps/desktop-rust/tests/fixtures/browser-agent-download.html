@@ -1,0 +1,18 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Hydra Agent download fixture</title>
+<p>Public synthetic Agent download fixture.</p>
+<a id="download" href="/agent-download-file">Download fixture file</a>
+<button id="replace">Replace document</button>
+<script>
+  document.getElementById('replace').onclick = () => location.assign('/agent-download-page?replacement=1')
+  const scenario = new URL(location.href).searchParams.get('case')
+  document.getElementById('download').href += '?case=' + encodeURIComponent(scenario)
+  const timer = setInterval(async () => {
+    const command = await fetch('/fixture/page-command?case=' + encodeURIComponent(scenario)).then(reply => reply.json())
+    if (command.replace) {
+      clearInterval(timer)
+      location.assign('/agent-download-page?replacement=1')
+    }
+  }, 100)
+</script>

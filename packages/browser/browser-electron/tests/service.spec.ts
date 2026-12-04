@@ -222,6 +222,30 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([true, false])('revokes detached downloads only for the aborted Rust connection (%s)', async (desktop) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', desktop ? '1' : '')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', desktop ? 'stdio' : '')
+    const { ctx, spawned, dispose } = await harness()
+    // The constructor captures native mode; the fixture owns the subsequent child transport.
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    try {
+      const owner = stubAgent(ctx, 'download-owner')
+      const other = stubAgent(ctx, 'other-download-owner')
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      await ctx.browsers.perform(other, { method: 'get_browser_state' })
+      owner.session.append('turn/start', { turn: 1 })
+      const ended = owner.session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'user' } } })
+      ctx.emit('session/event', owner.session, ended)
+      await vi.waitFor(() => {
+        expect(spawned[0]?.seen.filter(method => method === 'cancel_browser_call')).toHaveLength(desktop ? 1 : 0)
+        expect(spawned[1]?.seen).not.toContain('cancel_browser_call')
+      })
+    } finally {
+      await dispose()
+      vi.unstubAllEnvs()
+    }
+  })
+
   it.each([true, false])('offers native history and uploads only for the Rust stdio Browser connection (%s)', async (desktop) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', desktop ? '1' : '')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', desktop ? 'stdio' : '')

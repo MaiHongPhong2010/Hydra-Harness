@@ -456,7 +456,7 @@ export interface BrowserPermissions {
 export type BrowserDecision = 'allow' | 'ask' | 'block'
 ```
 
-Source: [`packages/browser/browser-runtime/src/index.ts:126`](../packages/browser/browser-runtime/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:127`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="hydraharness-client-connection"></a>
 

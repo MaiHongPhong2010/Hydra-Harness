@@ -592,6 +592,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly extendedScreenshots?: boolean',
+        description: 'Whether captures accept full-page and viewport clip arguments.',
+        parameters: [],
+      },
+      {
         signature: 'perform(owner: Agent, action: BrowserAction, execution?: BrowserExecutionContext & { captureState?: boolean }): Promise<BrowserOutcome>',
         description: 'Execute an operation on an owned tab and observe its resulting state.',
         parameters: [{ name: 'owner', description: 'agent that owns the tab.' }, { name: 'action', description: 'controlled Browser operation.' }, { name: 'execution', description: 'tool identity, cancellation and optional snapshot selection.' }],

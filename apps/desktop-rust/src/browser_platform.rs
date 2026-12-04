@@ -151,7 +151,11 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
             .join("desktop-electron"))
     };
     #[cfg(windows)]
-    sites::migrate(&profile, electron.as_deref())?;
+    let site_electron = if smoke && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("site-migration") {
+        Some(fixture_home()?.join("desktop-electron"))
+    } else { electron.clone() };
+    #[cfg(windows)]
+    sites::migrate(&profile, site_electron.as_deref())?;
     #[cfg(windows)]
     let downloads = std::sync::Arc::new(downloads::History::new(profile.clone()).with_electron(electron.clone(), host.clone()));
     #[cfg(windows)]

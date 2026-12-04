@@ -248,6 +248,31 @@ pub(super) fn execute(directory: &Path, request: Request) -> Result<Value, Strin
     execute_inner(directory, request).map_err(|error| error.to_string())
 }
 
+/// Native menu metadata contains no login secret or contact field values.
+pub(super) fn menu(directory: &Path, address: &str) -> io::Result<Vec<(String, String, bool)>> {
+    let address = origin(address)?;
+    let data = load(directory)?;
+    Ok(data.logins.into_iter().filter(|entry| entry.origin == address)
+        .map(|entry| (entry.id, entry.username, false))
+        .chain(data.contacts.into_iter().map(|entry| (entry.id, entry.label, true))).collect())
+}
+
+/// Resolve only inside a validated native menu callback, never through the renderer bridge.
+pub(super) fn resolve_fill(directory: &Path, key: &str, address: &str, contact: bool) -> io::Result<Value> {
+    id(key)?;
+    let address = origin(address)?;
+    let data = load(directory)?;
+    if contact {
+        let entry = data.contacts.into_iter().find(|entry| entry.id == key)
+            .ok_or_else(|| io::Error::other("The saved contact no longer exists"))?;
+        Ok(json!({"kind":"contact","expectedOrigin":address,"fields":entry.fields}))
+    } else {
+        let entry = data.logins.into_iter().find(|entry| entry.id == key && entry.origin == address)
+            .ok_or_else(|| io::Error::other("The saved login is unavailable for this site"))?;
+        Ok(json!({"kind":"login","expectedOrigin":address,"username":entry.username,"password":entry.password}))
+    }
+}
+
 fn execute_inner(directory: &Path, request: Request) -> io::Result<Value> {
     if matches!(request, Request::Status) {
         let result = protect(b"Hydra Browser vault check", false)
@@ -388,6 +413,23 @@ mod tests {
         let result = execute(directory.path(), Request::ListLogins);
         assert!(result.is_err());
         assert_eq!(fs::read(directory.path().join(NAME)).unwrap(), b"invalid");
+    }
+
+    #[test]
+    fn native_fill_resolves_exact_origin_without_exposing_secrets_in_menu_metadata() {
+        let directory = tempfile::tempdir().unwrap();
+        let login = call(directory.path(), json!({"operation":"saveLogin","login":{
+            "origin":"https://fixture.invalid","username":"fixture-user","password":"synthetic-password"
+        }}));
+        let key = login["id"].as_str().unwrap();
+        let entries = menu(directory.path(), "https://fixture.invalid").unwrap();
+        assert_eq!(entries, vec![(key.into(), "fixture-user".into(), false)]);
+        assert!(menu(directory.path(), "https://other.invalid").unwrap().is_empty());
+        assert!(resolve_fill(directory.path(), key, "https://other.invalid", false).is_err());
+        assert!(resolve_fill(directory.path(), key, "http://fixture.invalid", false).is_err());
+        assert!(resolve_fill(directory.path(), key, "https://fixture.invalid:8443", false).is_err());
+        assert_eq!(resolve_fill(directory.path(), key, "https://fixture.invalid", false).unwrap()["password"], "synthetic-password");
+        assert!(serde_json::from_value::<Request>(json!({"operation":"resolveFill","id":key})).is_err());
     }
 
     #[test]

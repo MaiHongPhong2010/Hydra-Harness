@@ -27,6 +27,9 @@ mod agent;
 #[path = "browser_vault.rs"]
 mod vault;
 #[cfg(windows)]
+#[path = "browser_platform_autofill.rs"]
+mod autofill;
+#[cfg(windows)]
 #[path = "browser_platform_data.rs"]
 mod data;
 #[cfg(windows)]
@@ -478,6 +481,8 @@ impl Tabs {
             _agent_context: agent_context };
         #[cfg(windows)]
         annotation::install_menu(&page, window).map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        autofill::install_menu(&page, window).map_err(|error| error.to_string())?;
         self.pages.push(page);
         self.active = Some(id);
         Ok(id)

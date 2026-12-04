@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Synthetic Windows autofill fixture</title>
+<style>form { margin: 24px; padding: 16px; border: 1px solid gray } input, textarea, select { display: block; margin: 8px }</style>
+<form id="login" onsubmit="event.preventDefault()">
+  <label>Fixture username<input autocomplete="username" name="username"></label>
+  <label>Fixture password<input autocomplete="current-password" type="password" name="password"></label>
+  <input type="password" autocomplete="new-password" name="new-password" hidden>
+  <button>Submit fixture</button>
+</form>
+<form id="contact" onsubmit="event.preventDefault()">
+  <label>Name<input autocomplete="name" name="name"></label>
+  <label>Email<input autocomplete="email" name="email"></label>
+  <label>Address<textarea autocomplete="address-line1" name="address"></textarea></label>
+  <label>Country<select autocomplete="country" name="country"><option value="">Choose</option><option value="VN">Vietnam</option></select></label>
+  <input autocomplete="tel" readonly value="retain-readonly">
+  <input autocomplete="email" hidden value="retain-hidden">
+</form>
+<form id="unselected"><input autocomplete="username" value="retain-other-form"><input type="password" value="retain-other-password"></form>
+<output id="events"></output>
+<script>
+  const events = []
+  for (const type of ['input', 'change', 'submit']) document.addEventListener(type, event => {
+    events.push(`${event.type}:${event.target.name}`)
+    document.querySelector('#events').textContent = events.join(',')
+  })
+</script>

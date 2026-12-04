@@ -63,6 +63,8 @@ The [native Browser pane smoke](tests/browser-platform-smoke.mjs) checks tab nav
 
 On Windows, pass `--autofill-only` to the native Browser pane smoke to exercise Password manager and Contact info with synthetic records. It checks add, edit, remove, blank-password preservation, metadata-only lists, restart, and encrypted bytes in a disposable profile.
 
+On Windows, right-click an editable field in a personal Browser tab and choose **Autofill login** or **Autofill contact**. Logins match the website's exact origin. Contacts require a native confirmation that defaults to No and fill standard autocomplete fields in the selected form. Autofill does not submit the form. Agent tabs, subframes, hidden fields and stale tab, document, chat or zoom selections cannot use saved autofill. Passwords remain inside the native vault-to-page operation. The synthetic [autofill fixture](tests/fixtures/browser-autofill.html) contains separate login and contact forms for isolated acceptance.
+
 On Windows, **Settings → Browser → Browsing history** lists recent personal-tab visits from the Rust Browser profile. Open creates a tab in the requesting window. Remove deletes one saved visit. Clear saved browsing history removes the ledger after acknowledgement. Agent tabs use their private sessions and contribute no personal visits.
 
 The Windows **History** policy controls agent searches independently of the personal manager. **Always ask** requires a separate approval for the exact search, in addition to Browsing permission. **Never allow** denies model access while the personal manager remains available. Approved searches return up to 20 matching addresses, titles, and visit times through the existing Browser tool and session log.

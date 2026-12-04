@@ -36,6 +36,8 @@ Native Windows and Linux link dispatch read the current Host settings for every 
 
 Windows WebView2 keeps up to 500 exact-origin access overrides in its Rust Browser profile. Top-level navigation and scoped agent dispatch read those rules before accessing a site. Block applies to future entry, reload, Back and Forward destinations and scoped agent operations. Saving a rule preserves open user documents and their subresource behavior. Allow preserves the Host's approval and tab-ownership checks. The reserved Host-port resource guard remains independent. The Windows manager rejects media grants while the native permission handler denies them.
 
+Windows saved-form autofill is a native context-menu operation on the visible personal tab's editable main frame. A one-use menu selection binds tab, document, chat, URL and viewport scale. Logins match exact scheme, host and port. The private native resolver passes the secret directly into an isolated page invocation and receives only a count. Contact fill requires a Windows confirmation with No as the default. Agent tabs cannot access these personal records, and the management request enum has no fill or password-resolution operation. These restrictions keep personal credentials out of model-visible responses and agent profiles while permitting explicit user form filling.
+
 ## Alternatives considered
 
 **Render Browser settings in every Web client.** Rejected because a normal Web client has no embedded desktop browser, so the page would advertise an unavailable capability.
@@ -59,6 +61,8 @@ Users can disable future Hydra harness browser actions; choose desktop link dest
 Durable settings and remembered site overrides intentionally survive a browsing-data clear, downloaded files remain on disk, and ledger-row removal does not change open-tab history or delete files. A scoped clear avoids deleting unrelated browsing data, while the all-data action remains the compatibility default. Autofill records remain encrypted with Electron secure storage; unavailable or legacy preload capabilities keep the managers disabled without weakening the fail-closed boundary.
 
 ## Verification
+
+The standalone Node autofill tests cover native value setters, standard contact fields, hidden and read-only rejection, mismatched origins, subframes, and new-password exclusion. Native vault tests cover exact-origin resolution and the management parser's rejection of resolution requests. Windows compilation and the synthetic native context-menu acceptance remain required before packaging this addition.
 
 The Windows downloads-only native smoke verifies unique destination names, approval denial, Save As cancellation, blocked downloads, the Settings Save As acknowledgement, receipt removal and acknowledged clearing, and retained file bytes. Its synthetic DOM clicks use separate native tabs without granting automatic downloads. Native ledger tests cover restart recovery, non-replacing publication, and the record and byte limits. Native folder-picker acceptance and associated-application launching are not driven by this fixture.
 

@@ -25,7 +25,43 @@ permissions:
   contents: read
 
 jobs:
+  files-helper:
+    name: Linux Files companion (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - name: Build and test the GUI-independent Linux helper
+        shell: bash
+        run: |
+          rustup toolchain install "stable-${{ matrix.target }}" --profile minimal
+          cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
+          cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
+          HYDRA_FILES_WORKER="$GITHUB_WORKSPACE/apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker" node apps/desktop-rust/tests/files-worker.mjs
+          cp "apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker" "hydra-files-worker-linux-${{ matrix.arch }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-files-worker-linux-${{ matrix.arch }}
+          path: hydra-files-worker-linux-${{ matrix.arch }}
+          if-no-files-found: error
   desktop:
+    needs: files-helper
     name: Desktop (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 35
@@ -81,18 +117,28 @@ jobs:
           rustup toolchain install "stable-${{ matrix.target }}" --profile minimal &&
           cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}" &&
           cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}"
-      - name: Build and verify the Linux Files helper without GUI dependencies
+      - name: Receive the matching verified Linux companion
+        if: runner.os == 'Windows' || runner.os == 'Linux'
+        uses: actions/download-artifact@v4
+        with:
+          name: hydra-files-worker-linux-${{ matrix.arch }}
+          path: apps/desktop-rust/target/${{ matrix.target }}/release
+      - name: Set the Linux Desktop helper name and executable permission
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
-          cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
-          HYDRA_FILES_WORKER="$GITHUB_WORKSPACE/apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker" node apps/desktop-rust/tests/files-worker.mjs
+          mv "apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker-linux-${{ matrix.arch }}" "apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker"
+          chmod +x "apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker"
       - name: Archive and extract release executable
         run: >-
-          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop-rust/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" ${{ runner.os == 'Linux' && 'hydra-files-worker' || '' }} &&
+          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop-rust/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" ${{ runner.os == 'Linux' && 'hydra-files-worker' || runner.os == 'Windows' && format('hydra-files-worker-linux-{0}', matrix.arch) || '' }} &&
           mkdir "${{ env.DESKTOP_STAGE }}" &&
           tar -xzf "${{ env.DESKTOP_ARCHIVE }}" -C "${{ env.DESKTOP_STAGE }}"
+      - name: Verify the extracted Windows companion architecture and placement
+        if: runner.os == 'Windows'
+        env:
+          HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: node apps/desktop-rust/tests/wsl-companion-package.mjs
       - name: Verify extracted release with the Rust-only CLI
         env:
           HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}

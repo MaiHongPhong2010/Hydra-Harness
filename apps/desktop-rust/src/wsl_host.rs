@@ -87,7 +87,7 @@ pub(crate) fn launch(
 ) -> Result<(Host, SocketAddrV4, Environment, browser_pipe::Port), Box<dyn std::error::Error>> {
     let distro = distro_name(distro)?;
     let executable = wsl_executable()?;
-    let files_worker = crate::wsl_files::Helper::configured(&executable, distro)?;
+    let files_worker = tauri::async_runtime::block_on(crate::wsl_files::Helper::discover(&executable, distro))?;
     let instance = uuid::Uuid::new_v4().simple().to_string();
     let token = browser_pipe::new_token();
     let mut command = launch_command(&executable, distro, &instance, "");

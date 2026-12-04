@@ -98,13 +98,15 @@ try {
   const isolated = process.argv.includes('--annotation-only') ? 'annotation'
     : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
       : process.argv.includes('--data-only') ? 'data'
+      : process.argv.includes('--data-all-only') ? 'data-all'
       : process.argv.includes('--sites-only') ? 'sites'
         : process.argv.includes('--autofill-only') ? 'autofill'
           : process.argv.includes('--downloads-only') ? 'downloads' : undefined
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
     : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
-      : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read'] : ['']
+      : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read', 'data-all'] : ['']
   for (const phase of phases) {
+    if (phase === 'data' || phase === 'data-all') cachedResource = 0
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
         cwd: fileURLToPath(new URL('../../..', import.meta.url)),
@@ -128,12 +130,12 @@ try {
       }
     }
   }
-  if (isolated === 'downloads') {
+  if (isolated === 'downloads' || phases.includes('data-all')) {
     const downloads = join(profile, 'saved-downloads')
     assert.deepEqual(readdirSync(downloads).sort(), ['report (1).txt', 'report.txt'])
     for (const file of readdirSync(downloads)) assert.equal(readFileSync(join(downloads, file), 'utf8'), 'Browser download fixture bytes\n')
   }
-  const expected = new Set(['data', 'sites', 'downloads'].includes(isolated) ? ['/first'] : ['/first', '/second'])
+  const expected = new Set(['data', 'data-all', 'sites', 'downloads'].includes(isolated) ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
   if (isolated !== 'autofill') assert.deepEqual(visited, expected)
 } catch (error) {

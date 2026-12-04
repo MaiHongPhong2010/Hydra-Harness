@@ -573,16 +573,16 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
-  it.each(['cache', 'history'] as const)('requires acknowledgement before clearing native %s', async (selected) => {
+  it.each(['all', 'cache', 'history', 'downloads'] as const)('requires acknowledgement before clearing native %s', async (selected) => {
     const scope = stubSettingsScope<BrowserSettings>()
     scope.publish({ status: 'ready', value: SETTINGS, writable: true })
     const clear = vi.fn(async () => {})
     render(<NativeBrowserSettingsSection {...kit} renderSlot={vi.fn(() => null)} t={makeTranslate(en)}
       agentControl={false} annotationsAvailable={false} useSnapshot={bindSnapshotSelector(scope.scope)} save={vi.fn()}
-      data={{ scopes: ['site-data', 'cache', 'history'], clear }} />)
+      data={{ scopes: ['all', 'history', 'site-data', 'cache', 'downloads'], clear }} />)
     const choices = screen.getByRole('combobox', { name: en['browser.clearScope'] })
     expect(within(choices).getAllByRole('option').map(option => option.getAttribute('value')))
-      .toEqual(['history', 'site-data', 'cache'])
+      .toEqual(['all', 'history', 'site-data', 'cache', 'downloads'])
     expect(within(choices).getByRole('option', { name: en['browser.clearSavedHistoryOnly'] })).toBeTruthy()
     expect(screen.getByText(en['browser.nativeBrowsingDataDescription'])).toBeTruthy()
     fireEvent.change(choices, { target: { value: selected } })
@@ -594,6 +594,23 @@ describe('Browser settings registration', () => {
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['browser.clearAcknowledge'] }))
     fireEvent.click(confirm)
     await waitFor(() => { expect(clear).toHaveBeenCalledExactlyOnceWith(selected) })
+  })
+
+  it('keeps the clear confirmation open and reports partial failure', async () => {
+    const scope = stubSettingsScope<BrowserSettings>()
+    scope.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const failure = 'Browser data clearing was incomplete: download history is unavailable. Other selected data may already be cleared.'
+    const clear = vi.fn(async () => { throw new Error(failure) })
+    render(<NativeBrowserSettingsSection {...kit} renderSlot={vi.fn(() => null)} t={makeTranslate(en)}
+      agentControl={false} annotationsAvailable={false} useSnapshot={bindSnapshotSelector(scope.scope)} save={vi.fn()}
+      data={{ scopes: ['all'], clear }} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Browsing data Clear browsing data' }))
+    const dialog = screen.getByRole('dialog', { name: en['browser.clearTitle'] })
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: en['browser.clearAcknowledge'] }))
+    fireEvent.click(within(dialog).getByRole('button', { name: en['browser.clearData'] }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toContain(failure) })
+    expect(screen.getByRole('dialog', { name: en['browser.clearTitle'] })).toBe(dialog)
+    expect(clear).toHaveBeenCalledExactlyOnceWith('all')
   })
 
   it('edits agent history access separately from the personal history manager', async () => {

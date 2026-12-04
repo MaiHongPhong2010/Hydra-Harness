@@ -830,6 +830,43 @@ mod tests {
     }
 
     #[test]
+    fn clearing_records_during_receipt_writes_does_not_restore_old_receipts_or_remove_files() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = Url::parse("https://example.test/report").unwrap();
+        let history = Arc::new(History::new(directory.path().into()));
+        let saved = directory.path().join("report.txt");
+        fs::write(&saved, b"synthetic downloaded bytes").unwrap();
+        for _ in 0..16 {
+            history.clear().unwrap();
+            let prior = history.start(&source, "prior.txt").unwrap();
+            let barrier = Arc::new(std::sync::Barrier::new(3));
+            let writer = Arc::clone(&history);
+            let writing = Arc::clone(&barrier);
+            let url = source.clone();
+            let write = std::thread::spawn(move || {
+                writing.wait();
+                writer.start(&url, "new.txt").unwrap()
+            });
+            let cleaner = Arc::clone(&history);
+            let clearing = Arc::clone(&barrier);
+            let clear = std::thread::spawn(move || {
+                clearing.wait();
+                cleaner.clear().unwrap();
+            });
+            barrier.wait();
+            let fresh = write.join().unwrap();
+            clear.join().unwrap();
+            history.finish(&prior, "completed", Some(&saved));
+            history.finish(&fresh, "completed", Some(&saved));
+            let entries = History::new(directory.path().into()).list().unwrap();
+            let entries = entries.as_array().unwrap();
+            assert!(entries.len() <= 1);
+            assert!(entries.iter().all(|entry| entry["id"] == fresh));
+            assert_eq!(fs::read(&saved).unwrap(), b"synthetic downloaded bytes");
+        }
+    }
+
+    #[test]
     fn chosen_paths_preserve_existing_files_and_sanitize_windows_names() {
         let directory = tempfile::tempdir().unwrap();
         fs::write(directory.path().join("report.txt"), "existing").unwrap();

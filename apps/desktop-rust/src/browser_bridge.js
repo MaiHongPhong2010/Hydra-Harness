@@ -33,7 +33,7 @@
     } : {}),
     ...(typeof browserData !== 'undefined' && browserData ? {
       data: Object.freeze({
-        scopes: Object.freeze(['site-data', 'cache', 'history']),
+        scopes: Object.freeze(['all', 'history', 'site-data', 'cache', 'downloads']),
         clear: scope => request({ kind: 'clearData', scope }),
       }),
     } : {}),

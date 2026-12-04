@@ -590,23 +590,21 @@ impl Tabs {
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
-            Request::ClearData { scope: data::Scope::History } => {
-                browser.visits.clear()?;
-                return Ok(Value::Null);
-            }
-            #[cfg(windows)]
             Request::ClearData { scope } => {
-                if let Some(page) = self.pages.iter().find(|page| page.agent_session.is_none()) {
-                    data::clear(&page.view, scope)?;
-                } else {
-                    let context = self.context.get_or_insert_with(|| WebContext::new(Some(browser.profile.clone())));
-                    let view = WebViewBuilder::new_with_web_context(context)
-                        .with_incognito(browser.fixture.is_some())
-                        .with_visible(false)
-                        .with_focused(false)
-                        .build_as_child(window)?;
-                    data::clear(&view, scope)?;
-                }
+                data::clear(scope, |scope| {
+                    if let Some(page) = self.pages.iter().find(|page| page.agent_session.is_none()) {
+                        data::clear_profile(&page.view, scope)
+                    } else {
+                        let context = self.context.get_or_insert_with(|| WebContext::new(Some(browser.profile.clone())));
+                        let view = WebViewBuilder::new_with_web_context(context)
+                            .with_incognito(browser.fixture.is_some())
+                            .with_visible(false)
+                            .with_focused(false)
+                            .build_as_child(window).map_err(|error| error.to_string())?;
+                        data::clear_profile(&view, scope)
+                    }
+                }, || browser.visits.clear().map_err(|error| error.to_string()),
+                    || browser.downloads.clear().map_err(|error| error.to_string()))?;
                 return Ok(Value::Null);
             }
             Request::State => {

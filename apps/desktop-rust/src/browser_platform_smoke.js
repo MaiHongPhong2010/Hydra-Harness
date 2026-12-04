@@ -400,7 +400,7 @@
       finish('ok')
       return
     }
-    if (cookiePhase === 'data') {
+    if (cookiePhase === 'data' || cookiePhase === 'data-all') {
       const seed = first + '?data=seed'
       const inspect = first + '?data=inspect'
       await enter(seed)
@@ -415,7 +415,7 @@
         const section = await until('Browser data section', () => dialog.querySelector('[aria-labelledby="settings-browser-title"]'))
         const choice = [...section.querySelectorAll('select')].find(node =>
           document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Data to clear')
-        if (!choice || [...choice.options].map(option => option.value).join() !== 'history,site-data,cache') {
+        if (!choice || [...choice.options].map(option => option.value).join() !== 'all,history,site-data,cache,downloads') {
           throw new Error('The Windows Browser advertised unsupported data scopes')
         }
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(choice, scope)
@@ -433,8 +433,60 @@
           if (error) throw new Error('Clear browsing data: ' + error.textContent)
           return !confirmation.isConnected
         }, 25_000)
-        const close = [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === 'Close')
+        const close = [...dialog.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === 'Close' || node.textContent.trim() === 'Close')
         close.click()
+      }
+      if (cookiePhase === 'data-all') {
+        const receipts = () => api.downloadManagement.downloads()
+        const native = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
+        const directory = await native({ kind: 'smokeDownloadDirectory' })
+        await rpc('settings.update', { ns: 'browser-electron', patch: {
+          downloadDirectory: directory, askWhereToSave: false,
+          browserPermissions: { browsing: 'ask', uploads: 'block', downloads: 'allow' },
+        } })
+        const site = { origin: 'https://preserve.example.invalid', access: 'block', media: 'block' }
+        await api.siteSettings.save(site)
+        const login = await api.autofill.saveLogin({ origin: site.origin, username: 'clear-fixture', password: 'Synthetic-clear-password' })
+        const contact = await api.autofill.saveContact({ label: 'Clear fixture', fields: { email: 'clear@example.invalid' } })
+        const preserved = async () => {
+          if (!(await api.siteSettings.list()).some(row => row.origin === site.origin && row.access === site.access && row.media === site.media)
+            || !(await api.autofill.logins()).some(row => row.id === login.id)
+            || !(await api.autofill.contacts()).some(row => row.id === contact.id)) {
+            throw new Error('Clearing Browser data changed a site rule or vault record')
+          }
+        }
+        const download = async label => {
+          const created = await api.request({ kind: 'new' })
+          const url = first + '?download=' + label
+          await api.request({ kind: 'navigate', tab: created.active, url })
+          await until('clear-data download page', async () => (await snapshot()).tabs.some(page =>
+            page.id === created.active && page.url === url && !page.loading && page.title === 'Hydra fixture first'))
+          await native({ kind: 'smokeDownloadClick' })
+          await until('clear-data download receipt', async () => (await receipts()).some(row => row.state === 'completed'))
+          await api.request({ kind: 'close', tab: created.active })
+        }
+        await download('before-download-clear')
+        await clear('downloads')
+        if ((await receipts()).length || !(await api.history.list()).length) throw new Error('Download-only clearing changed the wrong records')
+        await preserved()
+        await enter(inspect)
+        await active(inspect, 'Data true true true true true 1')
+        await download('before-all-clear')
+        await clear('all')
+        if ((await receipts()).length || (await api.history.list()).length) throw new Error('All-data clearing retained saved history')
+        await preserved()
+        const state = await snapshot()
+        if (!state.tabs.find(page => page.id === state.active)?.canGoBack) {
+          throw new Error('Clearing saved Browser data removed live navigation history')
+        }
+        await enter(inspect)
+        await active(inspect, 'Data false false false false false 2')
+        await api.request({ kind: 'close', tab: (await snapshot()).active })
+        await clear('all')
+        if ((await snapshot()).tabs.length) throw new Error('All-data clearing created a visible Browser tab')
+        await preserved()
+        finish('ok')
+        return
       }
       if (!(await api.history.list()).length) throw new Error('The data fixture did not record its visit')
       await clear('history')

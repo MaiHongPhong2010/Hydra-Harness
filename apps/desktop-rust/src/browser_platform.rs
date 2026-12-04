@@ -312,6 +312,8 @@ pub enum Request {
     #[cfg(windows)]
     OpenDownload { id: String },
     #[cfg(windows)]
+    RevealDownload { id: String },
+    #[cfg(windows)]
     RemoveDownload { id: String },
     #[cfg(windows)]
     ClearDownloads,
@@ -661,7 +663,7 @@ impl Tabs {
             #[cfg(windows)]
             Request::Autofill { .. } => unreachable!("vault requests execute outside the UI thread"),
             #[cfg(windows)]
-            Request::PickDownloadDirectory | Request::Downloads | Request::OpenDownload { .. }
+            Request::PickDownloadDirectory | Request::Downloads | Request::OpenDownload { .. } | Request::RevealDownload { .. }
                 | Request::RemoveDownload { .. } | Request::ClearDownloads | Request::SmokeDownloadDirectory => {
                 return Err("Download management requires the native Host command".into());
             }
@@ -1094,6 +1096,7 @@ pub async fn native_browser(
             Request::RemoveDownload { id } => return browser.downloads.remove(id).map(|_| Value::Null).map_err(|error| error.to_string()),
             Request::ClearDownloads => return browser.downloads.clear().map(|_| Value::Null).map_err(|error| error.to_string()),
             Request::OpenDownload { id } => return browser.downloads.open(id).map(|_| Value::Null).map_err(|error| error.to_string()),
+            Request::RevealDownload { id } => return browser.downloads.reveal(id).map(|_| Value::Null).map_err(|error| error.to_string()),
             Request::PickDownloadDirectory => {
                 let settings = downloads::settings(&browser.host).await?;
                 let (send, receive) = tokio::sync::oneshot::channel();

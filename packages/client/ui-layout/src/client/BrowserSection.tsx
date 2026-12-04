@@ -313,7 +313,7 @@ export interface NativeBrowserSettingsInjected {
   }
   management?: Pick<Extract<NativeBrowserApi, { basicNavigation?: false }>,
     'clearData' | 'visits' | 'openVisit' | 'removeVisit' | 'clearVisits' | 'downloads'
-    | 'removeDownload' | 'openDownload' | 'clearDownloads' | 'pickDownloadDirectory'>
+    | 'removeDownload' | 'openDownload' | 'revealDownload' | 'clearDownloads' | 'pickDownloadDirectory'>
   save<K extends keyof NativeBrowserSettings>(key: K, value: NativeBrowserSettings[K]): Promise<void>
   hooks: { snapshot: HostObservable<SettingsScopeSnapshot<NativeBrowserSettings>> }
 }
@@ -341,6 +341,7 @@ export function NativeBrowserSettingsSection({
   }
   const disabled = unavailable || busy
   const downloads = downloadManagement ?? management
+  const revealDownload = downloads?.revealDownload
   const transferPolicies: readonly Choice<BrowserPolicy>[] = [
     { value: 'ask', label: t('browser.requiresApproval') },
     { value: 'allow', label: t('browser.alwaysAllow') },
@@ -426,6 +427,7 @@ export function NativeBrowserSettingsSection({
           onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
       </Row>
       <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={downloads.downloads}
+        revealEntry={revealDownload === undefined ? undefined : entry => revealDownload(entry.id)}
         openEntry={entry => downloads.openDownload(entry.id)} remove={downloads.removeDownload} clear={downloads.clearDownloads} />
     </Group>}
     {sites !== undefined && <NativeSiteSettings api={sites} disabled={disabled} t={t} />}
@@ -435,7 +437,7 @@ export function NativeBrowserSettingsSection({
 }
 
 function HistoryManagerRow<Entry extends BrowserDownloadEntry | BrowserHistoryEntry>({
-  t, disabled, kind, list, remove, openEntry, clear,
+  t, disabled, kind, list, remove, openEntry, revealEntry, clear,
 }: {
   t: BrowserSectionProps['t']
   disabled: boolean
@@ -443,6 +445,7 @@ function HistoryManagerRow<Entry extends BrowserDownloadEntry | BrowserHistoryEn
   list: () => Promise<Entry[]>
   remove: (id: string) => Promise<void>
   openEntry?: ((entry: Entry) => Promise<void>) | undefined
+  revealEntry?: ((entry: Entry) => Promise<void>) | undefined
   clear?: (() => Promise<void>) | undefined
 }) {
   const downloadHistory = kind === 'downloads'
@@ -540,6 +543,11 @@ function HistoryManagerRow<Entry extends BrowserDownloadEntry | BrowserHistoryEn
                   <time dateTime={date}>{date}</time>
                 </div>
                 <div className={css.listActions}>
+                  {revealEntry !== undefined && download?.state === 'completed' && download.path.length > 0 && (
+                    <button type="button" disabled={busy || disabled} aria-label={`${t('browser.showInFolder')} ${label}`}
+                      onClick={() => { void change(() => revealEntry(item)) }}
+                    >{t('browser.showInFolder')}</button>
+                  )}
                   {openEntry !== undefined && (download === undefined || download.path.length > 0) && (
                     <button type="button" disabled={busy} aria-label={`${t('browser.open')} ${label}`}
                       onClick={() => {

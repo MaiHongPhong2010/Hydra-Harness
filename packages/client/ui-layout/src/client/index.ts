@@ -309,6 +309,8 @@ export function apply(ctx: ClientContext): void {
   const nativeAutofill = nativeBrowser?.autofill
 
   const nativeDownloads = nativeBrowser?.downloadManagement
+  const revealNativeDownload = nativeDownloads?.revealDownload
+  const revealManagedDownload = nativeManagement?.revealDownload
   const t = ctx.locale.bind('settings.browser')
   const browserSection = {
     name: 'settings.section',
@@ -388,6 +390,7 @@ export function apply(ctx: ClientContext): void {
           pickDownloadDirectory: () => nativeDownloads.pickDownloadDirectory(),
           downloads: () => nativeDownloads.downloads(),
           openDownload: id => nativeDownloads.openDownload(id),
+          ...(revealNativeDownload === undefined ? {} : { revealDownload: (id: string) => revealNativeDownload(id) }),
           removeDownload: id => nativeDownloads.removeDownload(id),
           clearDownloads: () => nativeDownloads.clearDownloads(),
         } }),
@@ -395,6 +398,7 @@ export function apply(ctx: ClientContext): void {
           pickDownloadDirectory: () => nativeManagement.pickDownloadDirectory(),
           downloads: () => nativeManagement.downloads(),
           openDownload: id => nativeManagement.openDownload(id),
+          ...(revealManagedDownload === undefined ? {} : { revealDownload: (id: string) => revealManagedDownload(id) }),
           removeDownload: id => nativeManagement.removeDownload(id),
           clearDownloads: () => nativeManagement.clearDownloads(),
           visits: () => nativeManagement.visits(),

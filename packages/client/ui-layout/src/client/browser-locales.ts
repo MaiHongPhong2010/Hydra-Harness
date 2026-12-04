@@ -78,6 +78,7 @@ export const en = {
   'browser.askWhereToSave': 'Ask where to save downloads',
   'browser.askWhereToSaveDescription': 'Show a save dialog for downloads you start in the built-in browser',
   'browser.downloadHistory': 'Download history',
+  'browser.showInFolder': 'Show in folder',
   'browser.downloadHistoryDescription': 'View and manage files downloaded from the built-in browser',
   'browser.clearDownloads': 'Clear download history',
   'browser.clearDownloadsPrompt': 'Permanently remove the entries in your download history.',

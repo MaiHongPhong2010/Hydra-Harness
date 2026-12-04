@@ -316,6 +316,12 @@ pub(crate) fn open_system(path: &Path) -> io::Result<()> {
 
 #[cfg(windows)]
 fn reveal(path: &Path, _root: &Path) -> io::Result<()> {
+    reveal_system(path)
+}
+
+#[cfg(windows)]
+/// Select a file in Explorer without invoking its associated application.
+pub(crate) fn reveal_system(path: &Path) -> io::Result<()> {
     use std::{os::windows::ffi::OsStrExt, ptr::{null, null_mut}};
     use windows_sys::Win32::{
         System::Com::CoTaskMemFree,

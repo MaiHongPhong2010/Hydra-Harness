@@ -353,6 +353,14 @@ impl History {
     }
 
     pub(super) fn open(&self, id: &str) -> io::Result<()> {
+        crate::files_ipc::open_system(&self.completed_file(id)?)
+    }
+
+    pub(super) fn reveal(&self, id: &str) -> io::Result<()> {
+        crate::files_ipc::reveal_system(&self.completed_file(id)?)
+    }
+
+    fn completed_file(&self, id: &str) -> io::Result<PathBuf> {
         let entry = self
             .read()?
             .entries
@@ -363,7 +371,7 @@ impl History {
         if !path.is_absolute() || !fs::symlink_metadata(path)?.is_file() {
             return Err(io::Error::other("The downloaded file is unavailable"));
         }
-        crate::files_ipc::open_system(path)
+        Ok(path.to_owned())
     }
 
     fn start(&self, source: &Url, filename: &str) -> io::Result<String> {
@@ -1093,6 +1101,39 @@ fn finish_agent(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn file_actions_resolve_only_the_selected_completed_receipt() {
+        let directory = tempfile::tempdir().unwrap();
+        let history = History::new(directory.path().into());
+        let source = Url::parse("https://example.test/report").unwrap();
+        let first = directory.path().join("first.txt");
+        let second = directory.path().join("second.txt");
+        fs::write(&first, "first completed file").unwrap();
+        fs::write(&second, "second completed file").unwrap();
+        let first_id = history.start(&source, "first.txt").unwrap();
+        let second_id = history.start(&source, "second.txt").unwrap();
+        history.finish(&first_id, "completed", Some(&first));
+        history.finish(&second_id, "completed", Some(&second));
+        assert_eq!(history.completed_file(&second_id).unwrap(), second);
+        assert_eq!(history.completed_file(&first_id).unwrap(), first);
+        for state in ["progressing", "cancelled", "interrupted"] {
+            let id = history.start(&source, "unfinished.txt").unwrap();
+            history.finish(&id, state, Some(&first));
+            assert!(history.completed_file(&id).is_err());
+        }
+        assert!(history.completed_file("unknown-receipt").is_err());
+        history.remove(&first_id).unwrap();
+        assert!(history.completed_file(&first_id).is_err());
+        fs::remove_file(&second).unwrap();
+        assert!(history.completed_file(&second_id).is_err());
+        for path in [Path::new("relative.txt"), directory.path(), Path::new("")] {
+            let id = history.start(&source, "invalid.txt").unwrap();
+            history.finish(&id, "completed", Some(path));
+            assert!(history.completed_file(&id).is_err());
+        }
+        assert_eq!(fs::read_to_string(&first).unwrap(), "first completed file");
+    }
 
     #[test]
     fn legal_receipts_remain_readable_within_the_byte_budget() {

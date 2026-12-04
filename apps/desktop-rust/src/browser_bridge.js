@@ -58,6 +58,7 @@
         pickDownloadDirectory: () => invoke({ kind: 'pickDownloadDirectory' }),
         downloads: () => invoke({ kind: 'downloads' }),
         openDownload: id => invoke({ kind: 'openDownload', id }),
+        revealDownload: id => invoke({ kind: 'revealDownload', id }),
         removeDownload: id => invoke({ kind: 'removeDownload', id }),
         clearDownloads: () => invoke({ kind: 'clearDownloads' }),
       }),

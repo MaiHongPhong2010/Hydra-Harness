@@ -28,7 +28,7 @@ Windows Browser **Site permissions** saves exact HTTP(S) origins with an Allow o
 
 The Windows Password manager and Contact info controls use the Browser profile's encrypted vault. Login lists contain website, username and timestamps. Editing a login with an empty password preserves its saved password. Contact lists contain labels and timestamps, and opening an editor reads that contact's allowed fields. Both managers acknowledge writes before refreshing their lists.
 
-The Windows WebView2 Browser Downloads section uses the Host's download policy, selected folder, and Save As preference. The native download manager lists bounded receipts and opens completed files by record ID. Removing or clearing receipts preserves downloaded files.
+The Windows WebView2 Browser Downloads section uses the Host's download policy, selected folder, and Save As preference. The native download manager lists bounded receipts and opens completed files by record ID. **Show in folder** selects a completed file in Explorer when the native bridge supports it. It passes the receipt ID, and the native owner requires that receipt's file to exist. The action stays disabled while a request is pending or settings are read only. Removing or clearing receipts preserves downloaded files.
 
 The Linux Browser pane renders the shared bookmark list from Rust and refreshes it after a native bookmark change. Tab and bookmark icons use the PNG data supplied by Rust. Opening a bookmark uses its record ID and the active tab, while saving checks the pane's observed tab and address against the live page.
 

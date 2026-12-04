@@ -119,7 +119,7 @@ interface NativeBrowserNavigation {
   onAnnotation?(listener: (annotation: unknown) => void): () => void
   /** Download choices and receipts owned by the personal Browser profile. */
   downloadManagement?: Pick<NativeBrowserManagement,
-    'pickDownloadDirectory' | 'downloads' | 'openDownload' | 'removeDownload' | 'clearDownloads'>
+    'pickDownloadDirectory' | 'downloads' | 'openDownload' | 'revealDownload' | 'removeDownload' | 'clearDownloads'>
 }
 
 interface NativeBrowserManagement {
@@ -129,6 +129,8 @@ interface NativeBrowserManagement {
   downloads(): Promise<BrowserDownloadEntry[]>
   /** Open a completed entry's file with the desktop's associated application. */
   openDownload(id: string): Promise<void>
+  /** Select a completed entry's existing file in the system file manager when supported. */
+  revealDownload?(id: string): Promise<void>
   /** Remove one entry from the download history. */
   removeDownload(id: string): Promise<void>
   /** Remove all entries from the download history. */

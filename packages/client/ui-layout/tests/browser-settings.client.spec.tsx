@@ -573,6 +573,29 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
+  it.each([true, false])('forwards download reveal only when the Windows bridge supports it (%s)', async (supported) => {
+    const revealDownload = vi.fn(async () => {})
+    const openDownload = vi.fn(async () => {})
+    window.hydraBrowser = {
+      basicNavigation: true, bindSession: vi.fn(), request: vi.fn(), openLink: vi.fn(), setControlsFocus: vi.fn(), setBounds: vi.fn(),
+      downloadManagement: {
+        pickDownloadDirectory: vi.fn(async () => null), downloads: vi.fn(async () => [DOWNLOAD]),
+        openDownload, removeDownload: vi.fn(async () => {}), clearDownloads: vi.fn(async () => {}),
+        ...(supported ? { revealDownload } : {}),
+      },
+    }
+    const desktop = await bench()
+    await desktop.ctx.plugin({ inject: [...inject], apply }).await()
+    declareSettings(desktop.slots)
+    const entry = desktop.slots.entries('settings.section')[0]!
+    const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
+    if (supported) {
+      await injected.downloadManagement?.revealDownload?.(DOWNLOAD.id)
+      expect(revealDownload).toHaveBeenCalledExactlyOnceWith(DOWNLOAD.id)
+    } else expect(injected.downloadManagement?.revealDownload).toBeUndefined()
+    expect(openDownload).not.toHaveBeenCalled()
+  })
+
   it.each([
     { agentControl: true },
     { agentControl: true, uploadsAvailable: false },
@@ -861,6 +884,7 @@ describe('Browser settings registration', () => {
       pickDownloadDirectory: vi.fn(async () => 'D:\\fixture downloads'),
       downloads: vi.fn(async () => [DOWNLOAD]),
       openDownload: vi.fn(async () => {}),
+      revealDownload: vi.fn(async () => {}),
       removeDownload: vi.fn(async () => {}),
       clearDownloads: vi.fn(async () => {}),
     }
@@ -872,10 +896,82 @@ describe('Browser settings registration', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Ask where to save downloads' }))
     await waitFor(() => { expect(settings.set).toHaveBeenCalledWith('askWhereToSave', true) })
     fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show in folder report.pdf' }))
+    await waitFor(() => { expect(downloads.revealDownload).toHaveBeenCalledWith(DOWNLOAD.id) })
+    expect(downloads.openDownload).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Download history' })).toBeTruthy()
     fireEvent.click(await screen.findByRole('button', { name: 'Open report.pdf' }))
     await waitFor(() => { expect(downloads.openDownload).toHaveBeenCalledWith(DOWNLOAD.id) })
     fireEvent.click(screen.getByRole('button', { name: 'Remove report.pdf' }))
     await waitFor(() => { expect(downloads.removeDownload).toHaveBeenCalledWith(DOWNLOAD.id) })
     expect(screen.queryByRole('button', { name: 'Remove report.pdf' })).toBeNull()
+  })
+
+  it('shows reveal only for completed files with a native action and blocks repeated or read-only requests', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const pending = Promise.withResolvers<undefined>()
+    const downloads = {
+      pickDownloadDirectory: vi.fn(async () => null),
+      downloads: vi.fn(async () => [DOWNLOAD,
+        ...(['progressing', 'cancelled', 'interrupted'] as const).map(state => ({ ...DOWNLOAD, id: state, filename: state + '.pdf', state })),
+        { ...DOWNLOAD, id: 'no-path', filename: 'no-path.pdf', path: '' },
+      ]),
+      openDownload: vi.fn(async () => {}),
+      revealDownload: vi.fn(() => pending.promise),
+      removeDownload: vi.fn(async () => {}),
+      clearDownloads: vi.fn(async () => {}),
+    }
+    render(<NativeBrowserSettingsSection {...kit} t={makeTranslate(en)} renderSlot={vi.fn(() => null)}
+      agentControl annotationsAvailable={false} downloadManagement={downloads} useSnapshot={bindSnapshotSelector(settings.scope)}
+      save={(key, value) => settings.scope.set(key, value)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    const reveal = await screen.findByRole<HTMLButtonElement>('button', { name: 'Show in folder report.pdf' })
+    expect(screen.getAllByRole('button', { name: /^Show in folder /u })).toHaveLength(1)
+    fireEvent.click(reveal)
+    expect(reveal.disabled).toBe(true)
+    fireEvent.click(reveal)
+    expect(downloads.revealDownload).toHaveBeenCalledTimes(1)
+    pending.resolve(undefined)
+    await waitFor(() => { expect(reveal.disabled).toBe(false) })
+    settings.publish({ status: 'ready', value: SETTINGS, writable: false })
+    await waitFor(() => { expect(reveal.disabled).toBe(true) })
+    expect(downloads.openDownload).not.toHaveBeenCalled()
+  })
+
+  it('omits reveal for a native download manager without the capability', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const downloads = {
+      pickDownloadDirectory: vi.fn(async () => null), downloads: vi.fn(async () => [DOWNLOAD]),
+      openDownload: vi.fn(async () => {}), removeDownload: vi.fn(async () => {}), clearDownloads: vi.fn(async () => {}),
+    }
+    render(<NativeBrowserSettingsSection {...kit} t={makeTranslate(en)} renderSlot={vi.fn(() => null)}
+      agentControl annotationsAvailable={false} downloadManagement={downloads} useSnapshot={bindSnapshotSelector(settings.scope)}
+      save={(key, value) => settings.scope.set(key, value)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    await screen.findByRole('button', { name: 'Open report.pdf' })
+    expect(screen.queryByRole('button', { name: /^Show in folder /u })).toBeNull()
+  })
+
+  it('reports a failed reveal and keeps the download available for retry without opening it', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const downloads = {
+      pickDownloadDirectory: vi.fn(async () => null), downloads: vi.fn(async () => [DOWNLOAD]),
+      openDownload: vi.fn(async () => {}), removeDownload: vi.fn(async () => {}), clearDownloads: vi.fn(async () => {}),
+      revealDownload: vi.fn(async () => { throw new Error('The downloaded file is unavailable') }),
+    }
+    render(<NativeBrowserSettingsSection {...kit} t={makeTranslate(en)} renderSlot={vi.fn(() => null)}
+      agentControl annotationsAvailable={false} downloadManagement={downloads} useSnapshot={bindSnapshotSelector(settings.scope)}
+      save={(key, value) => settings.scope.set(key, value)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Show in folder report.pdf' }))
+    expect((await screen.findByRole('alert')).textContent).toContain('The downloaded file is unavailable')
+    expect(downloads.openDownload).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog', { name: 'Download history' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByRole('button', { name: 'Show in folder report.pdf' })
+    expect(downloads.downloads).toHaveBeenCalledTimes(2)
   })
 })

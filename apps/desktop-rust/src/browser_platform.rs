@@ -351,6 +351,7 @@ struct Signals {
     find_ready: Cell<bool>,
     find_failure: Cell<Option<i32>>,
     find_serial: Cell<u32>,
+    feedback_context: Cell<Option<i64>>,
     loading: Cell<bool>,
     blocked_host: Cell<bool>,
     blocked_host_request: Cell<bool>,
@@ -520,6 +521,7 @@ impl Tabs {
                     loading.find_ready.set(false);
                     loading.find_failure.set(None);
                     loading.find_serial.set(loading.find_serial.get().wrapping_add(1));
+                    loading.feedback_context.set(None);
                     #[cfg(windows)]
                     if agent { download_ui.cancel_agent(id); }
                 }
@@ -902,6 +904,7 @@ impl Tabs {
                     control::cancel_session_downloads(window.label(), page.agent_session.as_deref().unwrap());
                 }
                 page.signals.paused.set(paused);
+                if paused { agent::clear_feedback(page); }
             }
             #[cfg(windows)]
             Request::BeginAnnotation { tab } => {

@@ -16,6 +16,14 @@
   const observed = index => globalThis[stateKey]?.[index - indexBase]
   const fail = message => ({ success: false, message })
   const ok = message => ({ success: true, message })
+  const feedback = (kind, element, point) => {
+    if (typeof command.feedback !== 'function') return
+    const rect = element?.getBoundingClientRect()
+    const x = point?.[0] ?? (rect ? (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2 : undefined)
+    const y = point?.[1] ?? (rect ? (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2 : undefined)
+    try { command.feedback({ kind, ...(x === undefined ? {} : { x, y }) }) }
+    catch { /* A site can replace or reject decoration nodes after a successful action. */ }
+  }
   if (command.method === 'snapshot') {
     const found = elements()
     globalThis[stateKey] = found
@@ -50,6 +58,7 @@
     if (typeof direction !== 'boolean') return fail('Choose a scroll direction.')
     const distance = (direction ? 1 : -1) * pixels
     ;(element || window).scrollBy(horizontal ? distance : 0, horizontal ? 0 : distance)
+    feedback(horizontal ? direction ? 'right' : 'left' : direction ? 'down' : 'up', element)
     return ok('Scrolled')
   }
   if (command.method === 'hover_element') {
@@ -75,6 +84,7 @@
     for (const option of element.options) option.selected = option === options[0]
     element.dispatchEvent(new Event('input', { bubbles: true }))
     element.dispatchEvent(new Event('change', { bubbles: true }))
+    feedback('select', element)
     return ok('Selected option')
   }
   if (command.method === 'select_text') {
@@ -102,6 +112,8 @@
         selection.addRange(range)
       }
     }
+    feedback('select', coordinates.every(Number.isFinite) ? undefined : target(command),
+      coordinates.every(Number.isFinite) ? [command.endX, command.endY] : undefined)
     return ok('Selected text')
   }
   if (command.method === 'upload_input') {
@@ -114,7 +126,11 @@
     if (element instanceof HTMLInputElement && element.type === 'file') return fail('File selection is unavailable.')
     element.scrollIntoView({ block: 'center', inline: 'nearest' })
     if (!(element instanceof HTMLElement)) return fail('Choose an interactive page control.')
+    const rect = element.getBoundingClientRect()
+    const point = [(Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2,
+      (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2]
     element.click()
+    feedback('click', undefined, point)
     return ok('Clicked element')
   }
   if (command.method === 'input_text' || command.method === 'fill_fields') {
@@ -132,6 +148,7 @@
       Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, field.text)
       element.dispatchEvent(new Event('input', { bubbles: true }))
       element.dispatchEvent(new Event('change', { bubbles: true }))
+      feedback('type', element)
     }
     return ok('Entered text')
   }

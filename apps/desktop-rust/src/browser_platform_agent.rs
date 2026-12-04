@@ -43,9 +43,6 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.paused.get() {
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
-    if method == "press" {
-        return input::press(&browser, args);
-    }
     let frame = cdp(&browser, "Page.getFrameTree", json!({}))?;
     let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
         .ok_or("Browser document has closed")?;
@@ -60,10 +57,19 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.paused.get() {
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
+    page.signals.feedback_context.set(Some(context));
+    if method == "press" {
+        let value = input::press(&browser, args)?;
+        if page.signals.document.get() == document && !page.signals.paused.get() {
+            show_feedback(&browser, context, json!({"kind":"key"}));
+        }
+        return Ok(value);
+    }
     let mut command = args.as_object().cloned().unwrap_or_default();
     command.insert("method".into(), json!(method));
     command.insert("document".into(), json!(document));
-    let expression = format!("{}({})", include_str!("browser_agent_page.js"), Value::Object(command));
+    let expression = format!("{}(Object.assign({}, {{feedback: {}}}))", include_str!("browser_agent_page.js"),
+        Value::Object(command), include_str!("browser_agent_feedback.js"));
     let result = cdp(&browser, "Runtime.evaluate", json!({
         "expression": expression, "contextId": context, "returnByValue": true
     }))?;
@@ -72,9 +78,32 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     }
     let value = result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".to_string())?;
     if page.signals.paused.get() {
+        clear_feedback(page);
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
-    if method == "hover_element" { input::hover(&browser, value) } else { Ok(value) }
+    if method == "hover_element" {
+        let result = input::hover(&browser, value.clone())?;
+        if result["success"] == true && page.signals.document.get() == document && !page.signals.paused.get() {
+            show_feedback(&browser, context, json!({"kind":"hover","x":value["x"],"y":value["y"]}));
+        }
+        Ok(result)
+    } else { Ok(value) }
+}
+
+fn show_feedback(browser: &ICoreWebView2, context: i64, update: Value) {
+    let result = cdp(browser, "Runtime.evaluate", json!({
+        "expression":format!("{}({update})",include_str!("browser_agent_feedback.js")),
+        "contextId":context,"returnByValue":true,
+    }));
+    if result.is_err() { eprintln!("hydra desktop: Browser input feedback could not update"); }
+}
+
+pub(super) fn clear_feedback(page: &super::Page) {
+    let Some(context) = page.signals.feedback_context.take() else { return; };
+    // A navigation can destroy the isolated context before takeover clears its transient decoration.
+    if let Ok(browser) = unsafe { page.view.controller().CoreWebView2() } {
+        show_feedback(&browser, context, json!({"kind":"clear"}));
+    }
 }
 
 fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Value), String> {

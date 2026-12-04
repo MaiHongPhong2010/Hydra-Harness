@@ -9,7 +9,8 @@ const page = await readFile(new URL('../src/browser_agent_page.js', import.meta.
 function fixture(html, document = 1) {
   const dom = new JSDOM(html, { url: 'https://example.test/first', runScripts: 'outside-only' })
   const { window } = dom
-  window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 30 })
+  window.HTMLElement.prototype.getBoundingClientRect = () => ({ left: 10, top: 20, right: 110, bottom: 50, width: 100, height: 30 })
+  window.document.elementFromPoint = () => window.document.querySelector('button')
   window.HTMLElement.prototype.scrollIntoView = () => {}
   const find = window.eval(source)
   const perform = window.eval(page)
@@ -36,7 +37,7 @@ test('find returns bounded visible text and actionable refs without form values 
     window.document.querySelector('button').addEventListener('click', () => clicks++)
     const button = run({ method: 'find_element', text: 'Order completed' })
     assert.equal(run({ method: 'click_element', target: ref(button) }).success, true)
-    assert.equal(clicks, 1)
+    assert.equal(clicks, 0, 'Resolving a click must leave dispatch to native input')
   } finally { dom.window.close() }
 })
 

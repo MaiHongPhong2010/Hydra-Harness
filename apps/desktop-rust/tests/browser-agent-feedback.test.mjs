@@ -57,9 +57,9 @@ test('feedback follows successful actions, rejects invalid points, and expires w
     assert.equal(window.__hydraAgentFeedback, undefined)
     assert.equal(page({ method: 'click_element', target: '#missing', feedback: run }).success, false)
     assert.equal(window.__hydraAgentFeedback, undefined)
-    assert.equal(page({ method: 'click_element', target: 'button', feedback: run }).success, true)
+    assert.equal(page({ method: 'select_text', target: 'button', feedback: run }).success, true)
     assert.equal(window.__hydraAgentFeedback.marker.style.transform, 'translate(60px, 40px)')
-    assert.match(window.__hydraAgentFeedback.badge.textContent, /Click/)
+    assert.match(window.__hydraAgentFeedback.badge.textContent, /Select/)
     const before = page({ method: 'snapshot', document: 1 }).content
     assert.equal(before.includes('Agent'), false)
     expire()
@@ -68,7 +68,7 @@ test('feedback follows successful actions, rejects invalid points, and expires w
   } finally { dom.window.close() }
 })
 
-test('replacing a document removes feedback and a failed decoration cannot turn a completed click into failure', () => {
+test('replacing a document removes feedback and a failed decoration cannot turn a completed selection into failure', () => {
   const { dom, window, run, page } = fixture()
   try {
     run({ kind: 'click', x: 60, y: 40 })
@@ -77,6 +77,6 @@ test('replacing a document removes feedback and a failed decoration cannot turn 
     assert.equal(old.isConnected, false)
     run({ kind: 'clear' })
     window.document.documentElement.innerHTML = '<body><button>Replacement</button></body>'
-    assert.equal(page({ method: 'click_element', target: 'button', feedback: () => { throw new Error('detached document') } }).success, true)
+    assert.equal(page({ method: 'select_text', target: 'button', feedback: () => { throw new Error('detached document') } }).success, true)
   } finally { dom.window.close() }
 })

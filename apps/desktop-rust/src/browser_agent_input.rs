@@ -65,9 +65,14 @@ pub(super) fn press(
 ) -> Result<Value, String> {
     let mut event = key_event(args["key"].as_str().ok_or("Choose a supported page key")?)?;
     event["type"] = json!("keyDown");
-    super::cdp_with_dialog(browser, "Input.dispatchKeyEvent", event.clone(), signals)?;
+    let down = super::cdp_with_dialog(browser, "Input.dispatchKeyEvent", event.clone(), signals);
     event.as_object_mut().unwrap().remove("text");
     event["type"] = json!("keyUp");
+    if down.is_err() || signals.dialog.is_pending() {
+        let _ = super::queue_input_cleanup(browser, signals, "Input.dispatchKeyEvent", event);
+        down?;
+        return Ok(json!({"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}));
+    }
     super::cdp_with_dialog(browser, "Input.dispatchKeyEvent", event, signals)?;
     Ok(json!({"success":true,"message":"Pressed key"}))
 }

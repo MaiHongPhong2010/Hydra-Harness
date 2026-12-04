@@ -1,5 +1,5 @@
 //! A bounded in-page pointer gesture with cancellation and button cleanup.
-use super::{cdp_notify, cdp_with_dialog};
+use super::{cdp_with_dialog, queue_input_cleanup};
 use super::super::{Page, Signals, inflight};
 use serde_json::{json, Value};
 use std::{cell::RefCell, rc::Rc};
@@ -70,14 +70,14 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
             check()?;
             cdp_with_dialog(&browser, method, args, &page.signals)?;
             check()
-        }, |method, args| cdp_notify(&browser, method, args), |starting| {
+        }, |method, args| queue_input_cleanup(&browser, &page.signals, method, args), |starting| {
             check()?;
             evaluate(&browser, &page.signals, context, json!({"phase":if starting {"start"} else {"validate"},"document":document}))?;
             check()
         })
     })();
     let removed = unsafe { receiver.remove_DevToolsProtocolEventReceived(token) }.map_err(|error| error.to_string());
-    let _ = cdp_notify(&browser, "Runtime.evaluate", evaluation(context, json!({"phase":"clear"})));
+    let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", evaluation(context, json!({"phase":"clear"})));
     result?;
     removed?;
     check()?;
@@ -86,7 +86,7 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
 
 fn gesture(points: &Value, data: &Rc<RefCell<Option<Result<Value, String>>>>,
     mut send: impl FnMut(&str, Value) -> Result<(), String>,
-    mut cleanup: impl FnMut(&str, Value) -> Result<(), String>,
+    mut cleanup: impl FnMut(&'static str, Value) -> Result<(), String>,
     mut validate: impl FnMut(bool) -> Result<(), String>) -> Result<(), String> {
     let coordinate = |point: &str, axis: &str| points[point][axis].as_f64()
         .filter(|value| value.is_finite() && *value >= 0.0).ok_or("Invalid drag coordinates".to_string());

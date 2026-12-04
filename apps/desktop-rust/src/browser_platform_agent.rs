@@ -13,6 +13,8 @@ use wry::WebViewExtWindows;
 mod input;
 #[path = "browser_agent_drag.rs"]
 mod drag;
+#[path = "browser_agent_click.rs"]
+mod click;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -34,6 +36,19 @@ fn cdp_notify(browser: &ICoreWebView2, method: &str, args: Value) -> Result<(), 
             &HSTRING::from(method), &HSTRING::from(args.to_string()), &handler,
         )
     }.map_err(|error| error.to_string())
+}
+
+fn queue_input_cleanup(browser: &ICoreWebView2, signals: &super::Signals, method: &'static str, args: Value) -> Result<(), String> {
+    if !signals.dialog.is_pending() {
+        return cdp_notify(browser, method, args);
+    }
+    let browser = browser.clone();
+    signals.dialog.after_dialog(Box::new(move || {
+        if let Err(error) = cdp_notify(&browser, method, args) {
+            eprintln!("hydra desktop: Browser input cleanup could not queue: {error}");
+        }
+    }));
+    Ok(())
 }
 
 pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value, signals: &super::Signals) -> Result<Value, String> {
@@ -125,6 +140,13 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
     if page.signals.dialog.is_pending() { return Ok(value); }
+    if method == "click_element" {
+        let result = click::perform(page, &browser, context, value.clone())?;
+        if result["success"] == true && !page.signals.dialog.is_pending() && page.signals.document.get() == document && !page.signals.paused.get() {
+            show_feedback(&browser, &page.signals, context, json!({"kind":"click","x":value["x"],"y":value["y"]}));
+        }
+        return Ok(result);
+    }
     if method == "hover_element" {
         let result = input::hover(&browser, value.clone(), &page.signals)?;
         if result["success"] == true && page.signals.document.get() == document && !page.signals.paused.get() {
@@ -145,7 +167,7 @@ fn show_feedback(browser: &ICoreWebView2, signals: &super::Signals, context: i64
 pub(super) fn clear_feedback(page: &super::Page) {
     let Some(context) = page.signals.feedback_context.take() else { return; };
     if let Ok(browser) = unsafe { page.view.controller().CoreWebView2() } {
-        let _ = cdp_notify(&browser, "Runtime.evaluate", json!({
+        let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", json!({
             "expression":format!("{}({{kind:'clear'}})",include_str!("browser_agent_feedback.js")),
             "contextId":context,"returnByValue":true,
         }));

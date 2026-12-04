@@ -39,6 +39,7 @@ pub(super) struct State {
     active: Cell<bool>,
     pending: RefCell<Slot<Completion>>,
     wakeup: RefCell<Option<Box<dyn FnOnce()>>>,
+    after: RefCell<Vec<Box<dyn FnOnce()>>>,
 }
 
 impl State {
@@ -54,10 +55,24 @@ impl State {
     pub fn cancel(&self) {
         let pending = self.pending.borrow_mut().cancel();
         drop(pending);
+        self.flush_after_dialog();
     }
     pub fn wake_on_dialog(&self, wakeup: Option<Box<dyn FnOnce()>>) {
         *self.wakeup.borrow_mut() = wakeup;
     }
+    pub fn after_dialog(&self, cleanup: Box<dyn FnOnce()>) {
+        self.after.borrow_mut().push(cleanup);
+        self.flush_after_dialog();
+    }
+    fn flush_after_dialog(&self) {
+        flush_after_dialog(self.is_pending(), &self.after);
+    }
+}
+
+fn flush_after_dialog(pending: bool, after: &RefCell<Vec<Box<dyn FnOnce()>>>) {
+    if pending { return; }
+    let cleanups = std::mem::take(&mut *after.borrow_mut());
+    for cleanup in cleanups { cleanup(); }
 }
 
 fn target(page: &Page) -> Result<Target, String> {
@@ -133,27 +148,46 @@ fn handle_checked(page: &Page, args: &Value, ticket: Option<&str>) -> Result<Val
         .borrow_mut()
         .take(&target, ticket)
         .ok_or("No current JavaScript dialog in this Agent tab")?;
-    unsafe {
+    let decision = (|| -> windows::core::Result<()> { unsafe {
         if accept {
             if pending.kind == Kind::Prompt {
                 let text = text.unwrap_or(&pending.default_text);
                 pending
                     .completion
                     .args
-                    .SetResultText(&HSTRING::from(text.as_str()))
-                    .map_err(|error| error.to_string())?;
+                    .SetResultText(&HSTRING::from(text.as_str()))?;
             }
             pending
                 .completion
                 .args
-                .Accept()
-                .map_err(|error| error.to_string())?;
+                .Accept()?;
         }
-    }
+        Ok(())
+    } })();
     drop(pending);
+    page.signals.dialog.flush_after_dialog();
+    decision.map_err(|error| error.to_string())?;
     Ok(
         json!({"success":true,"message":if accept { "Accepted dialog" } else { "Dismissed dialog" }}),
     )
+}
+
+#[cfg(test)]
+mod cleanup_tests {
+    use super::*;
+
+    #[test]
+    fn input_cleanup_waits_for_dialog_decision_and_runs_once() {
+        let called = Rc::new(Cell::new(0));
+        let counter = Rc::clone(&called);
+        let pending: RefCell<Vec<Box<dyn FnOnce()>>> = RefCell::new(vec![Box::new(move || counter.set(counter.get()+1))]);
+        flush_after_dialog(true,&pending);
+        assert_eq!(called.get(),0);
+        flush_after_dialog(false,&pending);
+        assert_eq!(called.get(),1);
+        flush_after_dialog(false,&pending);
+        assert_eq!(called.get(),1);
+    }
 }
 
 pub(super) fn user_control(page: &Page, enabled: bool) {

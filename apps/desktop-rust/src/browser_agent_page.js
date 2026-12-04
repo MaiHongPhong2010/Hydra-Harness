@@ -63,9 +63,13 @@
     feedback(horizontal ? direction ? 'right' : 'left' : direction ? 'down' : 'up', element)
     return ok('Scrolled')
   }
-  if (command.method === 'hover_element') {
+  if (command.method === 'hover_element' || command.method === 'click_element') {
+    if (command.method === 'click_element') delete globalThis.__hydraBrowserClick
     const element = target(command)
     if (!usable(element)) return fail('Observe the page again and select a visible element.')
+    if (command.method === 'click_element' && (fileInput(element) || fileInput(element.closest('label')?.control))) {
+      return fail('File selection is unavailable. Use the approved upload tool.')
+    }
     element.scrollIntoView({ block: 'center', inline: 'nearest' })
     const rect = element.getBoundingClientRect()
     const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
@@ -74,6 +78,7 @@
     if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) || !hit || !(hit === element || element.contains(hit))) {
       return fail('The element is covered. Observe the page again.')
     }
+    if (command.method === 'click_element') globalThis.__hydraBrowserClick = { element, x, y, document: command.document }
     return { success: true, x, y }
   }
   if (command.method === 'select_option') {
@@ -121,19 +126,6 @@
   if (command.method === 'upload_input') {
     const element = observed(command.index)
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
-  }
-  if (command.method === 'click_element') {
-    const element = target(command)
-    if (!usable(element)) return fail('Observe the page again and select a visible element.')
-    if (element instanceof HTMLInputElement && element.type === 'file') return fail('File selection is unavailable.')
-    element.scrollIntoView({ block: 'center', inline: 'nearest' })
-    if (!(element instanceof HTMLElement)) return fail('Choose an interactive page control.')
-    const rect = element.getBoundingClientRect()
-    const point = [(Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2,
-      (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2]
-    element.click()
-    feedback('click', undefined, point)
-    return ok('Clicked element')
   }
   if (command.method === 'input_text' || command.method === 'fill_fields') {
     const fields = command.method === 'fill_fields' ? command.fields : [command]

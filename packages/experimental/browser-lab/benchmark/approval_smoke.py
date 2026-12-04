@@ -1,8 +1,8 @@
 """Test browser subagent approvals through the Desktop Host with a scripted local provider."""
 
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
-from ctypes import POINTER, WinDLL, byref, sizeof
+from contextlib import ExitStack, contextmanager
+from ctypes import POINTER, WinDLL, byref, cast, create_string_buffer, sizeof, c_ubyte
 from ctypes.wintypes import BOOL, DWORD, HANDLE, LPVOID
 from http.server import BaseHTTPRequestHandler
 from io import BytesIO
@@ -372,7 +372,7 @@ def mux(api):
 
 def worker_children(pid, renderer_only=False):
     check(type(pid) is int and pid > 0, "Expected an owned CEF worker PID")
-    command = f'Get-CimInstance Win32_Process -Filter "ParentProcessId = {pid}"'
+    command = f'Get-CimInstance Win32_Process -Filter "Name = \'hydra_cef_worker.exe\' AND ParentProcessId = {pid}"'
     if renderer_only:
         command += " | Where-Object { $_.CommandLine -match '(?:^|\\s)--type=renderer(?:\\s|$)' }"
     command += ' | Select-Object -ExpandProperty ProcessId'
@@ -381,46 +381,89 @@ def worker_children(pid, renderer_only=False):
     return {int(line) for line in result.stdout.splitlines() if line.strip()}
 
 
-def check_renderer_tokens(worker):
-    kernel, security = WinDLL("kernel32"), WinDLL("advapi32")
+@contextmanager
+def watch_processes(pids, terminate=False):
+    kernel = WinDLL("kernel32")
     kernel.OpenProcess.argtypes = [DWORD, BOOL, DWORD]
     kernel.OpenProcess.restype = HANDLE
     kernel.CloseHandle.argtypes = [HANDLE]
+    kernel.WaitForSingleObject.argtypes = [HANDLE, DWORD]
+    kernel.WaitForSingleObject.restype = DWORD
+    kernel.TerminateProcess.argtypes = [HANDLE, DWORD]
+    kernel.IsProcessInJob.argtypes = [HANDLE, HANDLE, POINTER(BOOL)]
+    access = 0x101000  # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION
+    if terminate:
+        access |= 0x0001  # PROCESS_TERMINATE
+    with ExitStack() as handles:
+        processes = {}
+        for pid in pids:
+            handle = kernel.OpenProcess(access, False, pid)
+            if handle:
+                handles.callback(kernel.CloseHandle, handle)
+                processes[pid] = handle
+        yield kernel, processes
+
+
+def wait_for_exit(kernel, processes):
+    deadline = time.monotonic() + 6
+    live = set(processes)
+    while live and time.monotonic() < deadline:
+        live = {pid for pid in live if kernel.WaitForSingleObject(processes[pid], 0) != 0}
+        if live:
+            time.sleep(.1)
+    check(not live, f"Old CEF processes survived shutdown: {live}")
+
+
+def check_renderer_tokens(worker):
+    security = WinDLL("advapi32")
     security.OpenProcessToken.argtypes = [HANDLE, DWORD, POINTER(HANDLE)]
     security.IsTokenRestricted.argtypes = [HANDLE]
     security.GetTokenInformation.argtypes = [HANDLE, DWORD, LPVOID, DWORD, POINTER(DWORD)]
-    inspected = 0
-    for renderer in worker_children(worker, renderer_only=True):
-        process = kernel.OpenProcess(0x1000, False, renderer)  # PROCESS_QUERY_LIMITED_INFORMATION
-        if not process:
-            continue
-        token = HANDLE()
-        try:
-            if not security.OpenProcessToken(process, 0x0008, byref(token)):  # TOKEN_QUERY
-                continue
-            container, length = DWORD(), DWORD()
-            app_container = security.GetTokenInformation(token, 29, byref(container), sizeof(container), byref(length)) and container.value
-            check(app_container or security.IsTokenRestricted(token), "A CEF renderer has an unrestricted primary token")
-            inspected += 1
-        finally:
-            if token:
+    security.GetSidSubAuthorityCount.argtypes = [LPVOID]
+    security.GetSidSubAuthorityCount.restype = POINTER(c_ubyte)
+    security.GetSidSubAuthority.argtypes = [LPVOID, DWORD]
+    security.GetSidSubAuthority.restype = POINTER(DWORD)
+    with watch_processes(worker_children(worker, renderer_only=True)) as (kernel, renderers):
+        check(renderers, "The approval fixture has no live CEF renderers")
+        for process in renderers.values():
+            in_job = BOOL()
+            check(kernel.IsProcessInJob(process, None, byref(in_job)) and in_job.value, "A CEF renderer is outside its job")
+            token = HANDLE()
+            check(security.OpenProcessToken(process, 0x0008, byref(token)), "Could not read the CEF renderer token")
+            try:
+                container, length = DWORD(), DWORD()
+                # TOKEN_INFORMATION_CLASS values TokenIsAppContainer and TokenIntegrityLevel.
+                check(security.GetTokenInformation(token, 29, byref(container), sizeof(container), byref(length)),
+                      "Could not read the renderer's AppContainer state")
+                check(container.value or security.IsTokenRestricted(token), "A CEF renderer has an unrestricted primary token")
+                security.GetTokenInformation(token, 25, None, 0, byref(length))
+                label = create_string_buffer(length.value)
+                check(security.GetTokenInformation(token, 25, label, len(label), byref(length)),
+                      "Could not read the renderer's integrity label")
+                sid = cast(label, POINTER(LPVOID))[0]
+                rid = security.GetSidSubAuthority(sid, security.GetSidSubAuthorityCount(sid)[0] - 1)[0]
+                check(rid <= 0x1000, f"A CEF renderer has integrity above Low: {rid}")
+            finally:
                 kernel.CloseHandle(token)
-            kernel.CloseHandle(process)
-    check(inspected > 0, "No live CEF renderer token could be inspected")
 
 
-def crash_worker(page):
+def crash_worker(page, renderer_only=False):
     pid = page.request("worker-pid")
     check_renderer_tokens(pid)
-    children = worker_children(pid)
+    children = worker_children(pid, renderer_only)
     check(children, "The crash fixture had no CEF helper process")
-    check(page.request("crash") == pid, "The crash did not stop the current worker")
-    deadline = time.monotonic() + 6
-    while children and time.monotonic() < deadline:
-        children &= worker_children(pid)
-        if children:
-            time.sleep(.1)
-    check(not children, f"Old CEF helper processes survived the crash: {children}")
+    with watch_processes(children if renderer_only else children | {pid}, terminate=renderer_only) as (kernel, processes):
+        check(children.intersection(processes), "No CEF helper process could be watched")
+        if renderer_only:
+            for handle in processes.values():
+                if kernel.WaitForSingleObject(handle, 0) == 258:  # WAIT_TIMEOUT
+                    check(kernel.TerminateProcess(handle, 1), "Could not stop the fixture renderer")
+        else:
+            check(pid in processes, "The CEF worker exited before the crash")
+            in_job = BOOL()
+            check(kernel.IsProcessInJob(processes[pid], None, byref(in_job)) and in_job.value, "The CEF worker is outside its job")
+            check(page.request("crash") == pid, "The crash did not stop the current worker")
+        wait_for_exit(kernel, processes)
     return pid
 
 
@@ -435,7 +478,7 @@ def run_case(api, page, pool, source, destination, mode, model_errors, frame=Fal
         check(destination.visits == visits + 1, "The user tab did not load its iframe")
         visits = destination.visits
     expect = {"deny-task": "Task blocked", "deny-origin": "Destination not visited", "approve": "Read destination",
-              "takeover": "Task cancelled", "crash": "Task cancelled"}
+              "takeover": "Task cancelled", "crash": "Task cancelled", "renderer-crash": "Task cancelled"}
     if frame:
         expect.update({"deny-origin": "Iframe not inspected", "approve": "Read iframe destination"})
     prompt = "Delegate the fixture iframe to the browser agent" if frame else "Delegate the fixture navigation to the browser agent"
@@ -463,11 +506,11 @@ def run_case(api, page, pool, source, destination, mode, model_errors, frame=Fal
                       "User navigation changed the tab assigned to the agent")
             if frame or direct:
                 answer(api, navigation, bystander, "allowed-once", accepted=False)
-            if mode in ("takeover", "crash"):
-                if mode == "crash":
-                    crashed = crash_worker(page)
-                else:
+            if mode in ("takeover", "crash", "renderer-crash"):
+                if mode == "takeover":
                     page.request("takeover")
+                else:
+                    crashed = crash_worker(page, renderer_only=mode == "renderer-crash")
                 while True:
                     resolved = event(stream, "approval/resolved", owner)["payload"]
                     if resolved["approvalId"] == payload["approvalId"]:
@@ -661,7 +704,7 @@ def main():
         model.errors, model.pause_action = [], False
         model.media_release = Event()
         with patch.dict(os.environ, HYDRA_CEF_LAB_FIXTURE_REDIRECT_ORIGIN=origin(destination),
-                        HYDRA_CEF_LAB_SMOKE_MEDIA="1", HYDRA_CEF_LAB_SMOKE_SITE_PERMISSIONS="1"):
+                        HYDRA_CEF_LAB_SMOKE_MEDIA="1", HYDRA_CEF_LAB_SMOKE_SITE_PERMISSIONS="1"), ExitStack() as shutdown:
             with desktop("cef-full", origin(source), False, origin(model)) as page, ThreadPoolExecutor(max_workers=1) as pool:
                 api = Hydra(page.request("host"))
                 api.call("settings.update", ns="browser-electron", patch={"browserPermissions": {"browsing": "ask"}})
@@ -675,6 +718,9 @@ def main():
                 run_case(api, page, pool, source, destination, "approve", model.errors, frame=True)
                 current = page.request("worker-pid")
                 check(current is not None and current != crashed, "The Browser panel did not recover on a new worker")
+                crashed = run_case(api, page, pool, source, destination, "renderer-crash", model.errors, frame=True)
+                run_case(api, page, pool, source, destination, "approve", model.errors, frame=True)
+                check(page.request("worker-pid") == crashed, "The Browser replaced its worker after a renderer failure")
                 api.call("settings.update", ns="browser-electron", patch={"browserPermissions": {"browsing": "allow"}})
                 for takeover in (False, True):
                     run_media_case(api, page, pool, source, model, takeover)
@@ -684,7 +730,11 @@ def main():
                 run_download_cases(api, page, pool, source, model)
                 run_screenshot_cases(api, page, pool, source, model.errors)
                 check(not model.errors, model.errors)
-                print("CEF navigation, file transfers, screenshot evidence, media and site approval, takeover, and worker crash recovery passed", flush=True)
+                pid = page.request("worker-pid")
+                kernel, processes = shutdown.enter_context(watch_processes(worker_children(pid) | {pid}))
+                check(pid in processes, "The worker exited before the clean shutdown check")
+            wait_for_exit(kernel, processes)
+    print("CEF approvals, screenshots, sandbox, renderer and worker recovery, and clean shutdown passed", flush=True)
 
 
 def run_media_case(api, page, pool, source, model, takeover):

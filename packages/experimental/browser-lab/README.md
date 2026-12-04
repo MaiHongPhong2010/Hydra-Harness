@@ -214,7 +214,7 @@ The measured run uses the credentials available to the isolated Host. BrowserGym
 
 ## Session isolation and approval checks
 
-Run `python packages/experimental/browser-lab/benchmark/context_smoke.py` and `python packages/experimental/browser-lab/benchmark/approval_smoke.py` from the checkout with the lab's Python environment and built Windows artifacts. Both exercise the actual Browser panel with loopback pages and a local scripted provider. The context check sends two sessions through the same tab and iframe and verifies that only the session that saved evidence can recall it. The approval check verifies that only the delegating session can answer, that takeover or worker exit withdraws the pending request, and that the Browser panel accepts a fresh task after a worker crash.
+Run `python packages/experimental/browser-lab/benchmark/context_smoke.py` and `python packages/experimental/browser-lab/benchmark/approval_smoke.py` from the checkout with the lab's Python environment and built Windows artifacts. Both exercise the actual Browser panel with loopback pages and a local scripted provider. The context check sends two sessions through the same tab and iframe and verifies that only the session that saved evidence can recall it. The approval check verifies that only the delegating session can answer, that takeover or a process failure withdraws the pending request, and that a fresh task works after a worker or renderer failure.
 
 Run `python packages/experimental/browser-lab/benchmark/scoped_readiness_smoke.py` to check page and cross-origin iframe updates. It verifies text waits beyond the preview, pending reads, expired refs, and actions on the assigned tab while another tab is selected.
 
@@ -236,7 +236,9 @@ Run `python packages/experimental/browser-lab/benchmark/wsl_transfer_smoke.py --
 
 The Host allows four seconds for the worker to close its browsers and leave the CEF message loop. Once the worker reports that it has entered CEF shutdown, the Host allows it up to ten seconds total from the shutdown request. The Desktop pumps window messages while the Host waits. A worker still running at its deadline is forcibly terminated and the Desktop reports the failed shutdown.
 
-The CEF browser process binds itself to a private Windows Job Object before starting Chromium. Its helpers inherit the job and are terminated if the browser process crashes. The approval smoke checks a live renderer token, crashes the worker during a pending iframe approval, waits for its helpers to exit, and reads the iframe in a fresh task on the replacement worker.
+The CEF browser process binds itself to a private Windows Job Object before starting Chromium. Its helpers inherit the job and are terminated if the browser process crashes. The approval smoke checks renderer job membership, restricted tokens, and Low or Untrusted integrity. It holds Windows process handles through renderer failure, worker failure, and normal shutdown to verify the observed processes have exited.
+
+The Windows `--smoke-browser` result includes the actual WebView2 scale before and after Desktop Zoom In. It checks the native Browser panel's physical dimensions against the renderer bounds after zoom and reset. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-device-scale-factor=1.5` for a test run at 150 percent.
 
 ## Model Experience
 

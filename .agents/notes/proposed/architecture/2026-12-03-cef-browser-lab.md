@@ -106,6 +106,8 @@ The CEF worker reports its shutdown phase over the existing Host pipe when its U
 
 The Windows CEF browser process binds itself to an anonymous kill-on-close Job Object before CEF initialization. The worker keeps the only non-inheritable handle until process exit so the OS terminates Chromium helpers if the root dies. Chromium retains its own nested sandbox jobs. The worker fails startup if Windows refuses the containment job.
 
+The approval smoke retains process handles from the active worker tree through shutdown so it can identify exited processes independently of PID reuse. A worker failure cancels the pending approval and the next Browser task starts a new worker. A renderer failure clears its document state and cancels the approval while the next task can use the same worker.
+
 The Desktop uses the shared atomic writer for CEF profile changes. It publishes through a same-directory rename and retries transient Windows replacement denials. This preserves the latest complete profile when a title, download or site update overlaps an open file handle.
 
 The CEF worker invokes Chromium's profile-wide BrowsingData API in a private page with only the `browsingData` extension permission. The removal includes sites whose tabs are closed, even after their history entries disappear. The page has no content scripts or web-accessible resources and stays outside the user and agent tab registry. On Windows its close callback posts to its hidden parent because CEF's default close notification targets the outer Desktop window. History clearing separately prunes each open tab's Chromium navigation entries and updates the controls while CEF's cached Back and Forward flags catch up.

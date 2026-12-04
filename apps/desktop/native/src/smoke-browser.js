@@ -18,6 +18,14 @@ void (async () => {
   }
   const findButton = (root, label) => [...(root?.querySelectorAll('button') ?? [])].find(element =>
     element.getAttribute('aria-label') === label || element.textContent.trim() === label)
+  const readLayout = async () => ({
+    bounds: document.querySelector('[aria-label="Browser page"]')?.getBoundingClientRect().toJSON(),
+    surface: await invoke('hydra-desktop:smoke-browser-surface'),
+    scale: window.devicePixelRatio,
+  })
+  const fits = ({ bounds, surface, scale }) => bounds !== undefined && surface.visible
+    && Math.abs(bounds.width * scale - surface.width) <= 3
+    && Math.abs(bounds.height * scale - surface.height) <= 3
   const openBrowserSettings = async () => {
     const editMenu = await waitFor(async () => findButton(document.querySelector('[aria-label="Application menu"]'), 'Edit'),
       'The Desktop Edit menu is missing')
@@ -39,14 +47,9 @@ void (async () => {
     if (opened.destination !== 'hydra' || opened.url !== fixture) throw new Error('The browser opened outside the Hydra panel')
     let layout
     const shown = await waitFor(async () => {
-      const bounds = document.querySelector('[aria-label="Browser page"]')?.getBoundingClientRect()
-      const surface = await invoke('hydra-desktop:smoke-browser-surface')
-      const scale = window.devicePixelRatio
       const title = dismissSetupDialog()
-      layout = { bounds: bounds?.toJSON(), surface, scale, modal: title, visibility: document.visibilityState }
-      if (bounds === undefined || !surface.visible) return false
-      if (Math.abs(bounds.width * scale - surface.width) > 3 || Math.abs(bounds.height * scale - surface.height) > 3) return false
-      return surface
+      layout = { ...await readLayout(), modal: title, visibility: document.visibilityState }
+      return fits(layout) && layout.surface
     }, 'The browser surface did not fill the renderer panel').catch(error => {
       throw new Error(`${error.message}: ${JSON.stringify(layout)}`)
     })
@@ -994,11 +997,15 @@ void (async () => {
       throw new Error(`${error.message}: ${JSON.stringify(restoration)}`)
     })
     const baseline = window.devicePixelRatio
+    const fittedScale = (expected, description) => waitFor(async () => {
+      const layout = await readLayout()
+      return Math.abs(layout.scale - expected) < 0.05 && fits(layout) && layout.scale
+    }, description)
     await window.hydraDesktop.chrome.dispatch('zoom-in')
-    await waitFor(async () => Math.abs(window.devicePixelRatio - baseline * 1.2) < 0.05, 'Desktop Zoom In did not change the WebView2 scale')
+    const zoomedScale = await fittedScale(baseline * 1.2, 'Browser panel did not fit after Desktop Zoom In')
     await window.hydraDesktop.chrome.dispatch('reset-zoom')
-    await waitFor(async () => Math.abs(window.devicePixelRatio - baseline) < 0.05, 'Desktop Actual Size did not restore the WebView2 scale')
-    window.ipc.postMessage(JSON.stringify({ channel: 'hydra-desktop:smoke-browser-result', ok: true, evidence: { ...acted, ...shown, modalHidesSurface: true, zoomReset: true } }))
+    const deviceScale = await fittedScale(baseline, 'Browser panel did not fit after Desktop Actual Size')
+    window.ipc.postMessage(JSON.stringify({ channel: 'hydra-desktop:smoke-browser-result', ok: true, evidence: { ...acted, ...shown, modalHidesSurface: true, zoomReset: true, deviceScale, zoomedScale } }))
   } catch (error) {
     window.ipc.postMessage(JSON.stringify({ channel: 'hydra-desktop:smoke-browser-result', ok: false, error: error.message }))
   }

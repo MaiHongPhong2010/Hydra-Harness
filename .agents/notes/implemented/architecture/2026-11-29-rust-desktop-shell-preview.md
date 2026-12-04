@@ -32,6 +32,8 @@ The Windows native folder chooser checks the foreground window handle when it cr
 
 The Windows Browser uses child WebView2 views with a persistent profile under the Hydra home. The child views have no shell bindings and block resource requests to the current Host port. The Windows smoke verifies native tab ownership and Host denial, then restarts with the same disposable home and reads the cookie written by the first launch.
 
+Windows stores at most 1,000 personal visits in the Rust Browser profile. A file lock serializes edits across windows and processes, and a unique temporary file replaces the ledger atomically. Agent tabs contribute no personal visits. The trusted Settings manager addresses records by ID and opens visits in its requesting window. History clearing removes saved records and leaves each open tab's Back and Forward entries available.
+
 The Windows supervisor carries Browser operations over the owned Host pipes. An Agent connection binds to the window that displays the owning session. Personal tabs use the persistent profile. Agent tabs use a separate private profile for their session, and the owning agent is gated while the user has taken over the tab. Standalone Web and Headless use separate Playwright Chromium contexts through the same Host permission service. The legacy provider supplies migration fixtures without participating in the default CLI composition.
 
 The in-app picker's Open action supersedes a pending preview and validates the selected or typed path before adopting it. The Host's returned directory becomes the workspace target. A failed lookup shows the path error and disables Open until a new choice so that it cannot open the previously listed directory. Enter navigates the directory browser.

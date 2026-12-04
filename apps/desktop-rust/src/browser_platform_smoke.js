@@ -202,6 +202,44 @@
       finish('ok')
       return
     }
+    if (cookiePhase === 'history') {
+      const history = api.history
+      if (!history) throw new Error('The Browser history bridge is missing')
+      const before = await history.list()
+      const saved = before.find(entry => entry.url === first)
+      if (!saved || before.some(entry => new URL(entry.url).origin === owner.origin)) {
+        throw new Error('Personal Browser visits did not persist across restarts')
+      }
+      await history.open(saved.id)
+      await active(first, 'Hydra fixture first')
+      await history.remove(saved.id)
+      if ((await history.list()).some(entry => entry.id === saved.id)) throw new Error('The removed visit survived')
+      window.dispatchEvent(new Event('hydra:open-settings'))
+      const settings = await until('Settings dialog', () => [...document.querySelectorAll('[role="dialog"]')]
+        .find(node => node.querySelector('nav')))
+      ;[...settings.querySelectorAll('nav button')].find(button => button.textContent.trim() === 'Browser').click()
+      const manage = await until('Browsing history manager', () => [...settings.querySelectorAll('[aria-labelledby="settings-browser-title"] button')]
+        .find(button => button.textContent.trim() === 'Manage'
+          && button.parentElement?.parentElement?.textContent.includes('Browsing history')))
+      manage.click()
+      const manager = await until('History entries', () => [...document.querySelectorAll('[role="dialog"]')]
+        .find(node => node.textContent.includes('Search browsing history') && node.querySelector('li')))
+      const count = (await history.list()).length
+      ;[...manager.querySelectorAll('button')].find(button => button.getAttribute('aria-label')?.startsWith('Remove ')).click()
+      await until('removed history row', async () => (await history.list()).length === count - 1)
+      const clearHistory = await until('enabled Clear history command', () => [...manager.querySelectorAll('button:not(:disabled)')]
+        .find(button => button.textContent.trim() === 'Clear saved browsing history'))
+      clearHistory.click()
+      const confirmation = await until('Clear history confirmation', () => [...document.querySelectorAll('[role="dialog"]')]
+        .find(node => node.querySelector('input[type="checkbox"]')))
+      confirmation.querySelector('input[type="checkbox"]').click()
+      const confirmClear = await until('acknowledged Clear history command', () => [...confirmation.querySelectorAll('button:not(:disabled)')]
+        .find(button => button.textContent.trim() === 'Clear saved browsing history'))
+      confirmClear.click()
+      await until('cleared Browser visit history', async () => (await history.list()).length === 0)
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'read') {
       const persisted = new URL(first)
       persisted.searchParams.set('cookie', 'read')

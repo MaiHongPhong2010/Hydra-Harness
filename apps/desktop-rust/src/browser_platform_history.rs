@@ -1,0 +1,134 @@
+//! Bounded personal Browser visits shared by the trusted desktop windows.
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{io, path::PathBuf};
+use tauri::Url;
+
+const MAX_VISITS: usize = 1000;
+const MAX_BYTES: u64 = 4 * 1024 * 1024;
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Visit {
+    id: String,
+    url: String,
+    title: String,
+    visited_at: String,
+}
+
+#[derive(Clone)]
+pub(super) struct History {
+    directory: PathBuf,
+    host: Url,
+}
+
+impl History {
+    pub(super) fn new(directory: PathBuf, host: Url) -> Self {
+        Self { directory, host }
+    }
+
+    fn address(&self, input: &str) -> io::Result<Url> {
+        let mut url = Url::parse(input).map_err(io::Error::other)?;
+        if !super::allowed(&url, &self.host, None) {
+            return Err(io::Error::other("The visit cannot be opened in the Browser"));
+        }
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        url.set_fragment(None);
+        if url.as_str().len() > 8192 {
+            return Err(io::Error::other("The visit address is too long"));
+        }
+        Ok(url)
+    }
+
+    pub(super) fn record(&self, url: &str, title: &str) -> io::Result<()> {
+        let Ok(url) = self.address(url) else { return Ok(()) };
+        self.edit(|entries| {
+            let title = title.chars().take(512).collect::<String>();
+            let title = if title.trim().is_empty() { url.as_str().into() } else { title };
+            let entry = Visit {
+                id: entries.first().filter(|entry| entry.url == url.as_str())
+                    .map_or_else(|| uuid::Uuid::new_v4().to_string(), |entry| entry.id.clone()),
+                url: url.into(),
+                title,
+                visited_at: super::agent::timestamp(),
+            };
+            if entries.first().is_some_and(|prior| prior.url == entry.url) {
+                entries[0] = entry;
+            } else {
+                entries.insert(0, entry);
+            }
+            entries.truncate(MAX_VISITS);
+        })
+    }
+
+    pub(super) fn list(&self) -> io::Result<Value> {
+        Ok(serde_json::to_value(self.read()?)?)
+    }
+
+    pub(super) fn url(&self, id: &str) -> io::Result<Url> {
+        let entry = self.read()?.into_iter().find(|entry| entry.id == id)
+            .ok_or_else(|| io::Error::other("The visit is no longer in Browser history"))?;
+        self.address(&entry.url)
+    }
+
+    pub(super) fn remove(&self, id: &str) -> io::Result<()> {
+        self.edit(|entries| entries.retain(|entry| entry.id != id))
+    }
+
+    pub(super) fn clear(&self) -> io::Result<()> {
+        self.edit(Vec::clear)
+    }
+
+    fn read(&self) -> io::Result<Vec<Visit>> {
+        let entries: Vec<Visit> = super::store::read(&self.directory, "visits.json", MAX_BYTES)?;
+        if entries.len() > MAX_VISITS {
+            return Err(io::Error::other("The Browser visit history contains too many entries"));
+        }
+        Ok(entries)
+    }
+
+    fn edit(&self, change: impl FnOnce(&mut Vec<Visit>)) -> io::Result<()> {
+        super::store::update(&self.directory, "visits.json", MAX_BYTES, change)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_personal_visits_across_instances_and_rejects_the_host() {
+        let root = tempfile::tempdir().unwrap();
+        let host = Url::parse("http://127.0.0.1:3030/").unwrap();
+        let history = History::new(root.path().to_owned(), host.clone());
+        history.record("https://name:secret@example.test/first#fragment", "First").unwrap();
+        history.record("https://example.test/first", "Reloaded").unwrap();
+        history.record(host.as_str(), "Host").unwrap();
+        history.record("file:///private", "File").unwrap();
+        let entries = history.list().unwrap();
+        assert_eq!(entries.as_array().unwrap().len(), 1);
+        assert_eq!(entries[0]["url"], "https://example.test/first");
+        assert_eq!(entries[0]["title"], "Reloaded");
+        let reopened = History::new(root.path().to_owned(), host);
+        let id = entries[0]["id"].as_str().unwrap();
+        assert_eq!(reopened.url(id).unwrap().as_str(), "https://example.test/first");
+        reopened.remove(id).unwrap();
+        assert!(history.list().unwrap().as_array().unwrap().is_empty());
+        history.record("https://example.test/second", "Second").unwrap();
+        reopened.clear().unwrap();
+        assert!(history.url(id).is_err());
+        assert!(history.list().unwrap().as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn serializes_concurrent_writers_and_retains_both_visits() {
+        let root = tempfile::tempdir().unwrap();
+        let history = History::new(root.path().to_owned(), Url::parse("http://127.0.0.1:3030/").unwrap());
+        let other = history.clone();
+        let write = std::thread::spawn(move || other.record("https://example.test/a", "A").unwrap());
+        history.record("https://example.test/b", "B").unwrap();
+        write.join().unwrap();
+        assert_eq!(history.list().unwrap().as_array().unwrap().len(), 2);
+    }
+}

@@ -31,6 +31,16 @@
       void request({ kind: 'bounds', bounds })
         .catch(error => console.warn('Hydra browser placement:', error))
     },
+    ...(typeof browserHistory !== 'undefined' && browserHistory ? {
+      history: Object.freeze({
+        list: () => invoke({ kind: 'visits' }),
+        open: id => request({ kind: 'openVisit', id }).then(() => {
+          window.dispatchEvent(new Event('hydra:open-native-browser'))
+        }),
+        remove: id => invoke({ kind: 'removeVisit', id }),
+        clear: () => invoke({ kind: 'clearVisits' }),
+      }),
+    } : {}),
     ...(browserManagement ? {
       pickDownloadDirectory: () => invoke({ kind: 'pickDownloadDirectory' }),
       downloads: () => invoke({ kind: 'downloads' }),

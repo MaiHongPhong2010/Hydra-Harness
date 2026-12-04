@@ -26,6 +26,12 @@ mod agent;
 #[cfg(windows)]
 #[path = "browser_platform_annotation.rs"]
 mod annotation;
+#[cfg(windows)]
+#[path = "browser_platform_history.rs"]
+mod history;
+#[cfg(windows)]
+#[path = "browser_platform_store.rs"]
+mod store;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -39,6 +45,8 @@ pub struct Browser {
     profile: PathBuf,
     #[cfg(windows)]
     http: reqwest::Client,
+    #[cfg(windows)]
+    visits: history::History,
 }
 
 pub(crate) fn fixture_url() -> Result<Url, Box<dyn std::error::Error>> {
@@ -83,6 +91,8 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
     app.manage(Browser {
         host: host.clone(),
         fixture,
+        #[cfg(windows)]
+        visits: history::History::new(profile.clone(), host.clone()),
         profile,
         #[cfg(windows)]
         http: reqwest::Client::builder()
@@ -110,7 +120,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         include_str!("browser_bridge.js"),
@@ -195,6 +206,14 @@ pub enum Request {
     CancelAnnotation { ticket: String },
     #[cfg(windows)]
     SmokeAnnotationGesture { region: bool },
+    #[cfg(windows)]
+    Visits,
+    #[cfg(windows)]
+    OpenVisit { id: String },
+    #[cfg(windows)]
+    RemoveVisit { id: String },
+    #[cfg(windows)]
+    ClearVisits,
 }
 
 #[derive(Default)]
@@ -323,6 +342,10 @@ impl Tabs {
         let host = browser.host.clone();
         let fixture = browser.fixture.clone();
         let agent = session.is_some();
+        #[cfg(windows)]
+        let visits = (!agent).then(|| browser.visits.clone());
+        #[cfg(windows)]
+        let visit_title = Rc::clone(&signals);
         // Build directly through Wry so website pages inherit no Tauri initialization scripts.
         let view = WebViewBuilder::new_with_web_context(context)
             .with_incognito(agent || browser.fixture.is_some())
@@ -344,10 +367,18 @@ impl Tabs {
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_download_started_handler(|_, _| false)
             .with_document_title_changed_handler(move |value| *title.title.borrow_mut() = value)
-            .with_on_page_load_handler(move |event, _| {
+            .with_on_page_load_handler(move |event, url| {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
+                }
+                #[cfg(windows)]
+                if matches!(event, PageLoadEvent::Finished) {
+                    if let Some(visits) = &visits {
+                        if let Err(error) = visits.record(&url, &visit_title.title.borrow()) {
+                            eprintln!("hydra desktop: could not save Browser history ({:?})", error.kind());
+                        }
+                    }
                 }
             })
             .build_as_child(window)
@@ -452,6 +483,26 @@ impl Tabs {
                 let Ok(url) = browser.address(&url) else {
                     return Ok(Value::Null);
                 };
+                self.add(window, browser, Some(url), None)?;
+            }
+            #[cfg(windows)]
+            Request::Visits => return Ok(browser.visits.list()?),
+            #[cfg(windows)]
+            Request::RemoveVisit { id } => {
+                browser.visits.remove(&id)?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::ClearVisits => {
+                browser.visits.clear()?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::OpenVisit { id } => {
+                let url = browser.visits.url(&id)?;
+                if !allowed(&url, &browser.host, browser.fixture.as_ref()) {
+                    return Err("The visit cannot be opened in this Browser".into());
+                }
                 self.add(window, browser, Some(url), None)?;
             }
             Request::Navigate { tab, url } => {

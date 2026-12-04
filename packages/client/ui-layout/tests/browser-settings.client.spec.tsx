@@ -594,6 +594,12 @@ describe('Browser settings registration', () => {
   })
 
   it('exposes the Windows Agent settings without requiring profile managers', async () => {
+    const history = {
+      list: vi.fn(async () => [HISTORY]),
+      open: vi.fn(async () => {}),
+      remove: vi.fn(async () => {}),
+      clear: vi.fn(async () => {}),
+    }
     window.hydraBrowser = {
       basicNavigation: true,
       bindSession: vi.fn(),
@@ -601,6 +607,7 @@ describe('Browser settings registration', () => {
       openLink: vi.fn(),
       setControlsFocus: vi.fn(),
       setBounds: vi.fn(),
+      history,
     }
     const desktop = await bench()
     await desktop.ctx.plugin({ inject: [...inject], apply }).await()
@@ -614,6 +621,13 @@ describe('Browser settings registration', () => {
     const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
     expect(injected.agentControl).toBe(true)
     expect(injected.management).toBeUndefined()
+    expect(await injected.history?.visits()).toEqual([HISTORY])
+    await injected.history?.openVisit(HISTORY.id)
+    await injected.history?.removeVisit(HISTORY.id)
+    await injected.history?.clearVisits()
+    expect(history.open).toHaveBeenCalledWith(HISTORY.id)
+    expect(history.remove).toHaveBeenCalledWith(HISTORY.id)
+    expect(history.clear).toHaveBeenCalledOnce()
   })
 
   it('registers only on desktop and injects settings, picker, and native management callbacks', async () => {

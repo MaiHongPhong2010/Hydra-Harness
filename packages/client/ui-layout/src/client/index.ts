@@ -303,6 +303,7 @@ export function apply(ctx: ClientContext): void {
   }, HistoryPreferenceRow))
   const browser = desktop.hydraDesktop?.browser
   const nativeBrowser = window.hydraBrowser
+  const nativeHistory = nativeBrowser?.history
   const nativeManagement = nativeBrowser?.basicNavigation ? undefined : nativeBrowser
   const nativeAgentControl = typeof nativeBrowser?.bindSession === 'function'
   const t = ctx.locale.bind('settings.browser')
@@ -360,6 +361,12 @@ export function apply(ctx: ClientContext): void {
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
         annotationsAvailable: nativeBrowser?.annotations !== undefined,
+        ...(nativeHistory === undefined ? {} : { history: {
+          visits: () => nativeHistory.list(),
+          openVisit: id => nativeHistory.open(id),
+          removeVisit: id => nativeHistory.remove(id),
+          clearVisits: () => nativeHistory.clear(),
+        } }),
         ...(nativeManagement === undefined ? {} : { management: {
           pickDownloadDirectory: () => nativeManagement.pickDownloadDirectory(),
           downloads: () => nativeManagement.downloads(),

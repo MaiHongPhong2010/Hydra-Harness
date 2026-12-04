@@ -296,6 +296,12 @@ export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<Brow
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
   annotationsAvailable: boolean
+  history?: {
+    visits(): Promise<BrowserHistoryEntry[]>
+    openVisit(id: string): Promise<void>
+    removeVisit(id: string): Promise<void>
+    clearVisits(): Promise<void>
+  }
   management?: Pick<Extract<NativeBrowserApi, { basicNavigation?: false }>,
     'clearData' | 'visits' | 'openVisit' | 'removeVisit' | 'clearVisits' | 'downloads'
     | 'removeDownload' | 'openDownload' | 'clearDownloads' | 'pickDownloadDirectory'>
@@ -305,7 +311,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, management, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, management, history, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -360,6 +366,9 @@ export function NativeBrowserSettingsSection({
           choices={screenshotChoices} disabled={disabled} a11y={a11y}
           onChange={(value) => { void applyChange(() => save('annotationScreenshots', value)) }} />}
       </Row>}
+      {history !== undefined && management === undefined && <HistoryManagerRow kind="visits" t={t}
+        disabled={disabled} list={() => history.visits()} openEntry={entry => history.openVisit(entry.id)}
+        remove={id => history.removeVisit(id)} clear={() => history.clearVisits()} />}
       {management !== undefined && <>
         <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly
           clear={scope => applyChange(() => management.clearData(scope))} />

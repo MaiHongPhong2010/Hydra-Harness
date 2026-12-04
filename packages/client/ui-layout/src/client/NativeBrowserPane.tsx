@@ -53,6 +53,13 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'setMuted'; tab: number; muted: boolean }
 
 interface NativeBrowserNavigation {
+  /** Saved personal visits in the native Browser profile. */
+  history?: {
+    list(): Promise<BrowserHistoryEntry[]>
+    open(id: string): Promise<void>
+    remove(id: string): Promise<void>
+    clear(): Promise<void>
+  }
   /** Bind Agent actions to the conversation displayed by this window. */
   bindSession?(session: string | null): Promise<void>
   /**

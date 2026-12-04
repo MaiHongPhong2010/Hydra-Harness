@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -47,7 +48,7 @@ const server = createServer((req, res) => {
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const phases = process.platform === 'win32' ? ['write', 'read', 'annotation'] : ['']
+  const phases = process.platform === 'win32' ? ['write', 'read', 'annotation', 'history'] : ['']
   for (const phase of process.argv.includes('--annotation-only') ? ['annotation'] : phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
@@ -74,5 +75,5 @@ try {
   server.close()
   server.closeAllConnections()
   // WebView2 can finish writing the disposable profile after the shell exits.
-  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  await rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
 }

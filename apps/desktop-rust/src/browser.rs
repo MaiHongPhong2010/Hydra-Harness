@@ -13,11 +13,10 @@ mod uploads;
 mod visit_history;
 mod website_menu;
 
-use crate::sign_in::{external_destination_allowed, external_link};
+use crate::sign_in::{browser_link_opens_in_system, external_destination_allowed, external_link};
 use std::{
     cell::RefCell,
     collections::HashMap,
-    net::IpAddr,
     os::unix::fs::DirBuilderExt,
     path::PathBuf,
     rc::Rc,
@@ -441,50 +440,6 @@ pub(crate) fn zoom_focused_page(
         }
         true
     })
-}
-
-fn destination_field(url: &Url) -> &'static str {
-    if url.host_str().is_some_and(|host| {
-        host == "localhost"
-            || host
-                .trim_matches(['[', ']'])
-                .parse::<IpAddr>()
-                .is_ok_and(|ip| ip.is_loopback())
-    }) {
-        "localDestination"
-    } else {
-        "webDestination"
-    }
-}
-
-impl Browser {
-    async fn settings(&self, host: &Url) -> Result<Value, String> {
-        let reply = self.http.post(host.join("api/settings.describe").map_err(|error| error.to_string())?)
-            .json(&json!({
-                "type": "client-request", "rpcId": "desktop-browser-settings", "method": "settings.describe", "payload": {},
-            }))
-            .send().await.and_then(reqwest::Response::error_for_status)
-            .map_err(|_| "Could not read Browser settings from the Host")?
-            .json::<Value>().await.map_err(|_| "The Host returned invalid Browser settings")?;
-        if reply["rpcId"] != "desktop-browser-settings" || reply["result"]["ok"] != true {
-            return Err("The Host did not return Browser settings".into());
-        }
-        reply
-            .pointer("/result/value/namespaces")
-            .and_then(Value::as_array)
-            .and_then(|rows| rows.iter().find(|row| row["ns"] == "browser-electron"))
-            .and_then(|row| row.get("value"))
-            .cloned()
-            .ok_or_else(|| "Browser settings are unavailable".into())
-    }
-
-    async fn opens_in_system(&self, host: &Url, target: &Url) -> Result<bool, String> {
-        match self.settings(host).await?[destination_field(target)].as_str() {
-            Some("hydra") => Ok(false),
-            Some("system") => Ok(true),
-            _ => Err("The Browser link destination is unavailable".into()),
-        }
-    }
 }
 
 impl Tabs {
@@ -1145,7 +1100,7 @@ pub async fn native_browser(
     if let Request::OpenLink { url } = &request {
         let url = external_link(url, &host)?;
         if crate::sign_in::is_supported_authorization(&url)
-            || state.opens_in_system(&host, &url).await?
+            || browser_link_opens_in_system(&state.http, &host, &url).await?
         {
             crate::sign_in::launch_system_browser(url).await?;
             return Ok(Value::Null);
@@ -1428,26 +1383,6 @@ mod tests {
         )
         .is_err());
         assert!(serde_json::from_value::<Request>(json!({"kind": "clearData"})).is_err());
-    }
-
-    #[test]
-    fn chooses_local_destination_for_legacy_loopback_hosts() {
-        for url in ["http://localhost:8080", "http://127.1.2.3", "http://[::1]"] {
-            assert_eq!(
-                destination_field(&Url::parse(url).unwrap()),
-                "localDestination"
-            );
-        }
-        for url in [
-            "https://example.test",
-            "https://localhost.example.test",
-            "http://192.168.0.1",
-        ] {
-            assert_eq!(
-                destination_field(&Url::parse(url).unwrap()),
-                "webDestination"
-            );
-        }
     }
 
     #[test]

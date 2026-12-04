@@ -351,17 +351,16 @@ export function NativeBrowserSettingsSection({
           a11y={a11y} onChange={(value) => { changePolicy('browsing', value) }} />}
       </Row>
     </Group>}
-    {annotationsAvailable && <Group title={t('browser.general')}>
-      <Row title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={disabled}>
+    <Group title={t('browser.general')}>
+      <DestinationRows settings={settings} disabled={disabled}
+        save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
+      {annotationsAvailable && <Row
+        title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={disabled}>
         {a11y => <SelectControl value={settings.annotationScreenshots ?? DEFAULT_SETTINGS.annotationScreenshots}
           choices={screenshotChoices} disabled={disabled} a11y={a11y}
           onChange={(value) => { void applyChange(() => save('annotationScreenshots', value)) }} />}
-      </Row>
-    </Group>}
-    {management !== undefined && <>
-      <Group title={t('browser.general')}>
-        <DestinationRows settings={settings} disabled={disabled}
-          save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
+      </Row>}
+      {management !== undefined && <>
         <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly
           clear={scope => applyChange(() => management.clearData(scope))} />
         <HistoryManagerRow kind="visits" t={t} disabled={disabled} list={management.visits}
@@ -370,28 +369,28 @@ export function NativeBrowserSettingsSection({
           {a11y => <SelectControl value={permissions.uploads} choices={transferPolicies}
             disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('uploads', value) }} />}
         </Row>
-      </Group>
-      <Group title={t('browser.downloads')}>
-        <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
-          {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
-            disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
-        </Row>
-        <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
-          {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
-            void applyChange(async () => {
-              const path = await management.pickDownloadDirectory()
-              if (path !== null) await save('downloadDirectory', path)
-            })
-          }} />}
-        </Row>
-        <Row title={t('browser.askWhereToSave')} description={t('browser.askWhereToSaveDescription')} disabled={disabled}>
-          {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
-            onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
-        </Row>
-        <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={management.downloads}
-          openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
-      </Group>
-    </>}
+      </>}
+    </Group>
+    {management !== undefined && <Group title={t('browser.downloads')}>
+      <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
+          disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
+      </Row>
+      <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
+        {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
+          void applyChange(async () => {
+            const path = await management.pickDownloadDirectory()
+            if (path !== null) await save('downloadDirectory', path)
+          })
+        }} />}
+      </Row>
+      <Row title={t('browser.askWhereToSave')} description={t('browser.askWhereToSaveDescription')} disabled={disabled}>
+        {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
+      </Row>
+      <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={management.downloads}
+        openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
+    </Group>}
     <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
   </section>
 }

@@ -573,6 +573,26 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
+  it('edits each link destination without profile management', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: { ...SETTINGS }, writable: true })
+    const save = vi.fn(async () => {})
+    render(<NativeBrowserSettingsSection {...kit} agentControl annotationsAvailable useSnapshot={bindSnapshotSelector(settings.scope)}
+      renderSlot={() => null} t={makeTranslate(en)} save={save} />)
+    const general = screen.getByRole('heading', { name: 'General' }).parentElement!
+    expect(within(general).getByRole<HTMLSelectElement>('combobox', { name: 'Annotation screenshots' }).value).toBe('include')
+    const web = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Web URL and link open destination' })
+    const local = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Local URL open destination' })
+    expect(web.value).toBe('hydra')
+    expect(local.value).toBe('hydra')
+    fireEvent.change(web, { target: { value: 'system' } })
+    await waitFor(() => { expect(save).toHaveBeenCalledWith('webDestination', 'system') })
+    await waitFor(() => { expect(local.disabled).toBe(false) })
+    fireEvent.change(local, { target: { value: 'system' } })
+    await waitFor(() => { expect(save).toHaveBeenCalledWith('localDestination', 'system') })
+    expect(screen.queryByRole('button', { name: 'Download history Manage' })).toBeNull()
+  })
+
   it('exposes the Windows Agent settings without requiring profile managers', async () => {
     window.hydraBrowser = {
       basicNavigation: true,

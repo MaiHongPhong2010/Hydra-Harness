@@ -14,6 +14,11 @@ const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
 const visited = new Set()
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.pathname === '/system-route') {
+    visited.add(url.pathname)
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Hydra system destination fixture</title><p>System Browser route verified</p>')
+    return
+  }
   if (url.pathname !== '/first' && url.pathname !== '/second') {
     res.writeHead(404).end()
     return
@@ -61,7 +66,7 @@ try {
     process.stderr.write(stderr)
     assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
   }
-  assert.deepEqual(visited, new Set(['/first', '/second']))
+  assert.deepEqual(visited, new Set(process.platform === 'win32' ? ['/first', '/second', '/system-route'] : ['/first', '/second']))
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   throw error

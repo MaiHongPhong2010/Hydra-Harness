@@ -37,6 +37,8 @@ pub struct Browser {
     host: Url,
     fixture: Option<Url>,
     profile: PathBuf,
+    #[cfg(windows)]
+    http: reqwest::Client,
 }
 
 pub(crate) fn fixture_url() -> Result<Url, Box<dyn std::error::Error>> {
@@ -82,6 +84,12 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         host: host.clone(),
         fixture,
         profile,
+        #[cfg(windows)]
+        http: reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(5))
+            .build()?,
     });
     Ok(())
 }
@@ -612,6 +620,16 @@ pub async fn native_browser(
 ) -> Result<Value, String> {
     if !session_windows::trusted(&window, &browser.host) {
         return Err("Browser controls are unavailable to this window".into());
+    }
+    #[cfg(windows)]
+    if let Request::OpenLink { url } = &request {
+        let target = crate::sign_in::external_link(url, &browser.host)?;
+        if crate::sign_in::is_supported_authorization(&target)
+            || crate::sign_in::browser_link_opens_in_system(&browser.http, &browser.host, &target).await?
+        {
+            crate::sign_in::launch_system_browser(target).await?;
+            return Ok(Value::Null);
+        }
     }
     #[cfg(windows)]
     let policy = if matches!(&request, Request::BeginAnnotation { .. }) {

@@ -3,6 +3,41 @@ use std::{io, net::IpAddr};
 #[cfg(not(windows))]
 use std::process::{Command, Stdio};
 use tauri::{Manager, Url};
+use serde_json::{json, Value};
+
+pub(crate) fn browser_destination_field(url: &Url) -> &'static str {
+    if url.host_str().is_some_and(|host| {
+        host.eq_ignore_ascii_case("localhost")
+            || host.trim_matches(['[', ']']).parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    }) {
+        "localDestination"
+    } else {
+        "webDestination"
+    }
+}
+
+pub(crate) async fn browser_link_opens_in_system(client: &reqwest::Client, host: &Url, target: &Url) -> Result<bool, String> {
+    let reply = client
+        .post(host.join("api/settings.describe").map_err(|error| error.to_string())?)
+        .json(&json!({
+            "type": "client-request", "rpcId": "desktop-browser-settings", "method": "settings.describe", "payload": {},
+        }))
+        .send().await.and_then(reqwest::Response::error_for_status)
+        .map_err(|_| "Could not read Browser settings from the Host")?
+        .json::<Value>().await.map_err(|_| "The Host returned invalid Browser settings")?;
+    if reply["rpcId"] != "desktop-browser-settings" || reply["result"]["ok"] != true {
+        return Err("The Host did not return Browser settings".into());
+    }
+    let value = reply.pointer("/result/value/namespaces").and_then(Value::as_array)
+        .and_then(|rows| rows.iter().find(|row| row["ns"] == "browser-electron"))
+        .and_then(|row| row.get("value"))
+        .and_then(|settings| settings.get(browser_destination_field(target)));
+    match value.and_then(Value::as_str) {
+        Some("hydra") => Ok(false),
+        Some("system") => Ok(true),
+        _ => Err("The Browser link destination is unavailable".into()),
+    }
+}
 
 pub(crate) fn external_destination_allowed(url: &Url, host: &Url) -> bool {
     let Some(domain) = url.host_str() else {
@@ -177,6 +212,45 @@ pub(crate) fn open_system_target(target: &std::ffi::OsStr) -> io::Result<()> {
 mod tests {
     use super::*;
     const CALLBACK: &str = "http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback";
+
+    #[test]
+    fn chooses_the_saved_destination_for_each_link_class() {
+        for url in ["http://localhost:8080", "http://127.1.2.3", "http://[::1]"] {
+            assert_eq!(browser_destination_field(&Url::parse(url).unwrap()), "localDestination");
+        }
+        for url in ["https://example.test", "https://localhost.example.test", "http://192.168.0.1"] {
+            assert_eq!(browser_destination_field(&Url::parse(url).unwrap()), "webDestination");
+        }
+    }
+
+    #[test]
+    fn reads_the_selected_link_class_from_the_live_host() {
+        use std::{io::{Read, Write}, net::TcpListener, thread};
+        for (target, setting, expected) in [
+            ("https://example.test", "webDestination", Ok(true)),
+            ("http://127.1.2.3", "localDestination", Ok(true)),
+            ("https://example.test", "localDestination", Ok(false)),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let host = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+            let server = thread::spawn(move || {
+                let (mut connection, _) = listener.accept().unwrap();
+                connection.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+                let mut request = [0; 4096];
+                let count = connection.read(&mut request).unwrap();
+                assert!(String::from_utf8_lossy(&request[..count]).starts_with("POST /api/settings.describe "));
+                let mut settings = json!({"webDestination":"hydra","localDestination":"hydra"});
+                settings[setting] = json!("system");
+                let body = json!({"rpcId":"desktop-browser-settings","result":{"ok":true,
+                    "value":{"namespaces":[{"ns":"browser-electron","value":settings}]}}}).to_string();
+                write!(connection, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+            });
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            assert_eq!(runtime.block_on(browser_link_opens_in_system(&client, &host, &Url::parse(target).unwrap())), expected);
+            server.join().unwrap();
+        }
+    }
 
     #[test]
     fn only_routes_external_absolute_http_links() {

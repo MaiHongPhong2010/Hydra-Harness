@@ -26,6 +26,8 @@ Web Search uses its own Settings section and the existing settings and credentia
 
 The desktop registers Browser settings when its bridge exposes profile management or session-bound Agent tabs. A Windows WebView2 Browser exposes the Host's Agent control and Browsing policy without requiring a history or download manager. URL destinations, annotation screenshots, model-history access, Full CDP, Password Manager, and Contact Info require their corresponding Host or native capabilities. The vault managers enable when the preload exposes their methods and Electron reports secure storage available. Passwords never cross the renderer boundary.
 
+Native Windows and Linux link dispatch read the current Host settings for every clicked link. The two URL destination fields are available with native Agent tabs even when Browser profile managers are absent. The native dispatcher validates the HTTP(S) target before choosing the saved local or web destination. Supported account authorization flows use the system browser, and a system handoff preserves the Hydra tab inventory.
+
 ## Alternatives considered
 
 **Render Browser settings in every Web client.** Rejected because a normal Web client has no embedded desktop browser, so the page would advertise an unavailable capability.

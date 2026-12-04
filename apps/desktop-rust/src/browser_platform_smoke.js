@@ -80,11 +80,45 @@
           return namespaces.find(item => item.ns === 'browser-electron')?.value?.controlEnabled === false
         })
       }
+      const destination = label => [...dialog.querySelectorAll('select')]
+        .find(select => document.getElementById(select.getAttribute('aria-labelledby'))?.textContent === label)
+      const web = await until('Web link destination setting', () => destination('Web URL and link open destination'))
+      const local = await until('Local link destination setting', () => destination('Local URL open destination'))
+      if (web.value !== (enabled ? 'hydra' : 'system') || local.value !== 'hydra') {
+        throw new Error('The saved link destinations did not persist')
+      }
+      if (enabled) {
+        for (const [select, name] of [[web, 'webDestination'], [local, 'localDestination']]) {
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, 'system')
+          select.dispatchEvent(new Event('change', { bubbles: true }))
+          await until(name + ' saved to Host', async () => {
+            const { namespaces } = await rpc('settings.describe', {})
+            return namespaces.find(item => item.ns === 'browser-electron')?.value?.[name] === 'system'
+          })
+          await until(name + ' no longer busy', () => !select.disabled)
+        }
+      }
       const close = [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close')
       if (!close) throw new Error('Settings Close button is missing')
       close.click()
     }
     const snapshot = () => api.request({ kind: 'state' })
+    if (cookiePhase === 'write') {
+      const before = await snapshot()
+      if (await api.openLink(new URL('system-route', fixture).href)) {
+        throw new Error('The system destination opened a Hydra tab')
+      }
+      if (JSON.stringify((await snapshot()).tabs) !== JSON.stringify(before.tabs)) {
+        throw new Error('The system destination changed Hydra tabs')
+      }
+      await rpc('settings.update', { ns: 'browser-electron', patch: { localDestination: 'hydra' } })
+      if (!await api.openLink(new URL('first', fixture).href)) {
+        throw new Error('The local Hydra destination followed the web system preference')
+      }
+      const routed = await snapshot()
+      await api.request({ kind: 'close', tab: routed.active })
+      if ((await snapshot()).tabs.length !== before.tabs.length) throw new Error('The local route retained its test tab')
+    }
     if (cookiePhase === 'agent') {
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)

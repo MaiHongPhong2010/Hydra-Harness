@@ -1,4 +1,4 @@
-# Connection-bound Windows Agent downloads
+# Agent Note: Connection-bound Windows Agent downloads
 
 Status: proposed
 
@@ -28,6 +28,10 @@ Keep user downloads on the existing native chooser path. Agent approval uses the
 
 Run the private permission-state tests, including consumed, repeated, refused, revoked and wrong-connection receipts. Run the assembled Host/child permission tests with live controlEnabled propagation. A native loopback-only fixture must prove Ask allow and deny, Block independently of Browsing, Allow, exact background tab targeting while a personal tab is selected, document/origin replacement, takeover during approval and transfer, disconnect and control/policy changes before publication. It must compare exact file bytes, receipt outcomes, duplicate-file preservation and temporary-file cleanup, and replay existing manual downloads unchanged. Keep this proposed until native compilation and that runtime evidence exist.
 
+## Risks
+
+WebView2 can begin or complete a download after the tool call returns. The connection and document checks must still hold when the user answers and when the temporary file is published. Approval timeouts, missing ownership and interrupted transfers can leave a download pending or require temporary-file cleanup.
+
 ## Source checkpoint
 
-The dedicated [Agent download runner](../../../../apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs) drives a built Host and native executable against synthetic loopback pages. It holds the model turn open while the owning chat handles the download. Thirteen cases cover Allow, Ask, rejection, Block, background targeting, duplicate preservation, document replacement, takeover, control and policy changes, and turn cancellation. Syntax and diff checks pass. Native compilation, unit execution and GUI acceptance remain pending.
+The dedicated [Agent download runner](../../../../apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs) drives a built Host and native executable against synthetic loopback pages. It holds the model turn open while the owning chat handles the download. Thirteen cases cover Allow, Ask, rejection, Block, background targeting, duplicate preservation, document replacement, takeover, control and policy changes, and turn cancellation. The five native permission-state tests and focused Host service and settings tests passed. Acceptance in the integrated WebView2 window remains pending.

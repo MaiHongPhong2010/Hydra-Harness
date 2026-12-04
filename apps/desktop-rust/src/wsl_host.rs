@@ -29,9 +29,14 @@ const SMOKE_BOOTSTRAP: &str = include_str!("wsl_smoke_bootstrap.js");
 const PREFLIGHT: &str = "console.log(instance);";
 const START: &str = r#"
 command -v node >/dev/null || { echo 'Node is unavailable in this WSL distro' >&2; exit 1; }
-entry=$(command -v hydra) || { echo 'Hydra is unavailable in this WSL distro' >&2; exit 1; }
 bootstrap=$1
 shift
+if [ "$1" = "--hydra-cli-entry" ]; then
+    entry=$2
+    shift 2
+else
+    entry=$(command -v hydra) || { echo 'Hydra is unavailable in this WSL distro' >&2; exit 1; }
+fi
 unset NODE_OPTIONS
 exec node --input-type=module --eval "$bootstrap" -- "$entry" "$@" web --no-open --host 127.0.0.1 --port 0
 "#;
@@ -90,7 +95,7 @@ pub(crate) fn launch(
     let files_worker = tauri::async_runtime::block_on(crate::wsl_files::Helper::discover(&executable, distro))?;
     let instance = uuid::Uuid::new_v4().simple().to_string();
     let token = browser_pipe::new_token();
-    let mut command = launch_command(&executable, distro, &instance, "");
+    let mut command = launch_command(&executable, distro, &instance, "", None);
     command.args(["--hydra-browser-pipe", &token]);
     let (host, address, port) = Host::start_with_browser(command, token)?;
     let client = client()?;
@@ -156,16 +161,22 @@ async fn capture(mut command: Command) -> io::Result<Vec<u8>> {
     result
 }
 
-pub fn smoke(distro: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
+pub fn smoke(distro: &OsStr, entry: Option<&OsStr>) -> Result<(), Box<dyn std::error::Error>> {
     let distro = distro_name(distro)?;
+    let entry = entry.map(smoke_cli_entry).transpose()?;
     let instance = uuid::Uuid::new_v4().simple().to_string();
     let profile = format!("/tmp/hydra-wsl-smoke-{}", uuid::Uuid::new_v4());
     let workspace_name = "Workspace # tiếng Việt";
-    let (mut host, address) = launch_process(
-        &wsl_executable()?, distro, &instance, Some((&profile, workspace_name)),
-    )?;
+    let token = browser_pipe::new_token();
+    let mut command = launch_command(&wsl_executable()?, distro, &instance, SMOKE_BOOTSTRAP, entry);
+    command.args(["--hydra-browser-pipe", &token, &profile, workspace_name]);
+    let (mut host, address, mut browser) = Host::start_with_browser(command, token)?;
     let workspace = format!("{profile}/{workspace_name}");
-    tauri::async_runtime::block_on(check_workspace(address, &instance, distro, &workspace))?;
+    tauri::async_runtime::block_on(async {
+        check_workspace(address, &instance, distro, &workspace).await?;
+        check_browser_pipe(&mut browser, &instance).await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    })?;
     let status = host.stop()?;
     if !status.success() {
         return Err(io::Error::other(format!("Hydra WSL Host stopped with {status}")).into());
@@ -174,7 +185,20 @@ pub fn smoke(distro: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
     if std::path::Path::new(&profile_share).try_exists()? {
         return Err(io::Error::other("The disposable WSL profile still exists after shutdown").into());
     }
-    println!("hydra desktop rust: WSL Host served its renderer, registered a shared workspace and shut down cleanly");
+    println!("hydra desktop rust: WSL Host served its renderer, registered a shared workspace, exchanged authenticated Browser frames and shut down cleanly");
+    Ok(())
+}
+
+async fn check_browser_pipe(port: &mut browser_pipe::Port, instance: &str) -> io::Result<()> {
+    if !port.replies.send(json!({ "type": "hydra-wsl-smoke-ping", "instance": instance })) {
+        return Err(io::Error::other("The WSL Browser pipe could not send a fixture request"));
+    }
+    let reply = tokio::time::timeout(Duration::from_secs(10), port.incoming.recv())
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "The WSL Browser pipe did not answer"))?;
+    if reply != Some(json!({ "type": "hydra-wsl-smoke-pong", "instance": instance })) {
+        return Err(io::Error::other("The WSL Browser pipe returned an invalid fixture response"));
+    }
     Ok(())
 }
 
@@ -298,25 +322,27 @@ async fn check_renderer(
     Err(io::Error::other("Windows loopback did not serve the Hydra renderer").into())
 }
 
-fn launch_process(
+fn launch_command(
     executable: &Path,
     distro: &str,
     instance: &str,
-    smoke: Option<(&str, &str)>,
-) -> io::Result<(Host, SocketAddrV4)> {
-    let fixture = if smoke.is_some() { SMOKE_BOOTSTRAP } else { "" };
-    let mut command = launch_command(executable, distro, instance, fixture);
-    if let Some((profile, workspace)) = smoke {
-        command.args([profile, workspace]);
-    }
-    Host::start(command)
-}
-
-fn launch_command(executable: &Path, distro: &str, instance: &str, fixture: &str) -> Command {
+    fixture: &str,
+    entry: Option<&str>,
+) -> Command {
     let bootstrap = format!("{BOOTSTRAP}\n{fixture}\n{}", crate::host::NODE_BOOTSTRAP);
     let mut command = in_distribution(executable, distro);
-    command.args(["hydra-desktop", &bootstrap, instance]);
+    command.args(["hydra-desktop", &bootstrap]);
+    if let Some(entry) = entry {
+        command.args(["--hydra-cli-entry", entry]);
+    }
+    command.arg(instance);
     command
+}
+
+fn smoke_cli_entry(value: &OsStr) -> io::Result<&str> {
+    value.to_str()
+        .filter(|path| path.starts_with('/') && path.len() > 1 && !path.chars().any(char::is_control))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "The WSL smoke CLI entry must be an absolute Linux path"))
 }
 
 fn in_distribution(executable: &Path, distro: &str) -> Command {
@@ -354,6 +380,15 @@ fn distro_name(value: &OsStr) -> io::Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn smoke_accepts_an_absolute_linux_cli_entry_with_spaces_and_unicode() {
+        let path = "/tmp/Hydra thử nghiệm/lib/bin.js";
+        assert_eq!(smoke_cli_entry(OsStr::new(path)).unwrap(), path);
+        for invalid in ["", "/", "--exec", "./bin.js", "C:\\Release\\bin.js", "/tmp/new\nline"] {
+            assert!(smoke_cli_entry(OsStr::new(invalid)).is_err(), "{invalid:?}");
+        }
+    }
 
     #[test]
     fn accepts_one_distro_name_and_rejects_option_like_or_invalid_names() {

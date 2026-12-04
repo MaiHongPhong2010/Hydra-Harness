@@ -652,9 +652,17 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(all(feature = "desktop", windows))]
     if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl")) {
-        let distro = args.next().filter(|_| args.len() == 0).ok_or_else(||
-            io::Error::new(io::ErrorKind::InvalidInput, "expected --smoke-wsl <distro>"))?;
-        wsl_host::smoke(&distro)?;
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput,
+            "expected --smoke-wsl <distro> [--cli-entry <absolute Linux path>]");
+        let distro = args.next().ok_or_else(invalid)?;
+        let entry = match args.next().as_deref() {
+            None => None,
+            Some(flag) if flag == std::ffi::OsStr::new("--cli-entry") => {
+                Some(args.next().filter(|_| args.len() == 0).ok_or_else(invalid)?)
+            }
+            _ => return Err(invalid().into()),
+        };
+        wsl_host::smoke(&distro, entry.as_deref())?;
         return Ok(());
     }
     #[cfg(all(feature = "desktop", windows))]
@@ -699,7 +707,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Run hydra desktop --install-shortcut to add Windows Desktop and Start Menu shortcuts.");
             println!("Run hydra desktop --wsl <distro> to open Desktop with a WSL Host.");
             println!("Run hydra desktop --native to open Desktop in the Windows environment for this launch.");
-            println!("Run hydra desktop --smoke-wsl <distro> to test a WSL Host with a temporary profile.");
+            println!("Run hydra desktop --smoke-wsl <distro> [--cli-entry <absolute Linux path>] to smoke-test a WSL Host.");
         }
         println!("Usage: hydra-desktop-rust [--smoke | --smoke-window | --smoke-session-window | --smoke-terminal-window | --smoke-files-window | --smoke-general | --smoke-appearance | --smoke-notifications | --smoke-hotkeys | --smoke-zoom | --smoke-picker | --smoke-browser]");
         #[cfg(all(feature = "terminal", windows))]

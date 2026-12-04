@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 
-const entry = fileURLToPath(new URL('../../cli/lib/bin.js', import.meta.url))
+const entry = process.env.HYDRA_TEST_CLI_ENTRY ?? fileURLToPath(new URL('../../cli/lib/bin.js', import.meta.url))
 const supervisor = await readFile(new URL('../src/host.rs', import.meta.url), 'utf8')
 const wsl = await readFile(new URL('../src/wsl_host.rs', import.meta.url), 'utf8')
 const prelude = await readFile(new URL('../src/wsl_host_bootstrap.js', import.meta.url), 'utf8')
@@ -46,13 +46,16 @@ try {
     NODE_OPTIONS: '--hydra-fixture-invalid-option',
     DISPLAY: ':97', WAYLAND_DISPLAY: 'wayland-0', SSH_CONNECTION: '', SSH_TTY: '',
   }
-  const run = (isolated = true) => {
+  const run = (isolated = true, explicitEntry) => {
     const instance = randomUUID().replaceAll('-', '')
+    const bridgeToken = explicitEntry === undefined ? undefined : randomUUID().replaceAll('-', '').repeat(2)
     const child = spawn('/bin/sh', [
       '-c', start, 'hydra-desktop', [prelude, ...(isolated ? [smoke] : []), bootstrap].join('\n'),
-      instance, ...(isolated ? [profile, workspaceName] : []),
+      ...(explicitEntry === undefined ? [] : ['--hydra-cli-entry', explicitEntry]), instance,
+      ...(bridgeToken === undefined ? [] : ['--hydra-browser-pipe', bridgeToken]),
+      ...(isolated ? [profile, workspaceName] : []),
     ], { cwd: root, env, stdio: ['pipe', 'pipe', 'pipe'], signal })
-    return { child, instance }
+    return { child, instance, bridgeToken }
   }
 
   const legacy = join(root, 'legacy-bin.js')
@@ -102,7 +105,9 @@ try {
   assert.equal(await readFile(sentinel, 'utf8'), 'existing')
   await rm(profile, { recursive: true })
 
-  await withHost(run(), async address => {
+  await rm(binary)
+  await symlink(legacy, binary)
+  await withHost(run(true, entry), async address => {
     await access(join(profile, 'profiles', 'web'))
     await assert.rejects(access(persistent), { code: 'ENOENT' })
     await assert.rejects(access(originalHome), { code: 'ENOENT' })
@@ -116,6 +121,8 @@ try {
     await register(address, workspace)
   })
   await assert.rejects(access(profile), { code: 'ENOENT' })
+  await rm(binary)
+  await symlink(entry, binary)
 
   const savedWorkspace = join(home, workspaceName)
   const existing = join(persistent, 'existing-profile-data.txt')
@@ -146,7 +153,7 @@ try {
   })
   assert.equal(await readFile(existing, 'utf8'), 'prior profile')
   await assert.rejects(access(originalHome), { code: 'ENOENT' })
-  console.log('WSL preflight verified the installed runtime without booting a profile; Host, workspace and terminal checks passed')
+  console.log('WSL preflight, explicit CLI entry, authenticated Browser pipe, Host, workspace and terminal checks passed')
 } finally {
   await rm(root, { recursive: true, force: true })
 }
@@ -161,23 +168,34 @@ async function register(address, path) {
   return id
 }
 
-async function withHost({ child, instance }, verify) {
+async function withHost({ child, instance, bridgeToken }, verify) {
   const errors = readFileFromStream(child.stderr)
   const exit = once(child, 'close')
   try {
     const stdout = createInterface({ input: child.stdout })
+    const prefix = 'HYDRA_DESKTOP_BRIDGE:'
     let address
+    let pong = bridgeToken === undefined
+    if (bridgeToken !== undefined) {
+      const ping = (token, candidate) => JSON.stringify({ token, message: { type: 'hydra-wsl-smoke-ping', instance: candidate } }) + '\n'
+      child.stdin.write(ping('f'.repeat(64), instance) + ping(bridgeToken, 'wrong-instance') + ping(bridgeToken, instance))
+    }
     for await (const line of stdout) {
       const match = /^hydra web: (http:\/\/127\.0\.0\.1:\d+)$/u.exec(line)
-      if (match) {
-        address = match[1]
-        break
+      if (match) address = match[1]
+      if (line.startsWith(prefix)) {
+        assert.deepEqual(JSON.parse(line.slice(prefix.length)), {
+          token: bridgeToken,
+          message: { type: 'hydra-wsl-smoke-pong', instance },
+        })
+        pong = true
       }
+      if (address && pong) break
     }
-    if (!address) {
+    if (!address || !pong) {
       child.stdin.destroy()
       await exit
-      assert.fail('no Host ready address: ' + await errors)
+      assert.fail('The Host did not announce readiness and the expected Browser response: ' + await errors)
     }
     const proof = await fetch(address + proofPath, { signal, redirect: 'error' })
     assert.equal(proof.status, 204)

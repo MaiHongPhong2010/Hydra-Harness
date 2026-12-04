@@ -284,10 +284,7 @@ pub(super) fn attach(
                             && current(&owner, tab, document, &signals, revision)
                             && sites::can_request(&profile, &top, permission).unwrap_or(false)
                         {
-                            if unsafe {
-                                decision.args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)
-                            }
-                            .is_ok()
+                            if decision.args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW).is_ok()
                             {
                                 signals.permission_used.set(true);
                             }

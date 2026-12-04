@@ -17,7 +17,7 @@ use tauri::Manager;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(super) enum Zoom { In, Out, Reset }
+pub(crate) enum Zoom { In, Out, Reset }
 
 pub(super) fn zoom(view: &WebView, action: Zoom) -> windows::core::Result<()> {
     unsafe {

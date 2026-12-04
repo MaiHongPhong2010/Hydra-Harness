@@ -25,13 +25,19 @@ pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<
 }
 
 pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value, signals: &super::Signals) -> Result<Value, String> {
-    cdp_wait(browser, method, args, Some(&signals.dialog))
+    cdp_wait(browser, method, args, Some(signals))
 }
 
-fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, dialog: Option<&super::dialog::State>) -> Result<Value, String> {
+fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>) -> Result<Value, String> {
+    if let Some(signals)=signals { super::inflight::check(signals)?; }
+    let dialog=signals.map(|signals|&signals.dialog);
     let opened = || json!({"result":{"value":{"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}}});
     if dialog.is_some_and(|dialog| dialog.is_pending()) { return Ok(opened()); }
     let (send, receive) = sync_channel(1);
+    if let Some(signals)=signals {
+        let send=send.clone();
+        super::inflight::wake_on_revoke(signals,Some(Box::new(move |error| {let _=send.try_send(Err(error));})));
+    }
     if let Some(dialog) = dialog {
         let send = send.clone();
         dialog.wake_on_dialog(Some(Box::new(move || { let _ = send.try_send(Ok(opened().to_string())); })));
@@ -50,6 +56,10 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, dialog: Option<&
         webview2_com::wait_with_pump(receive).map_err(|error| error.to_string())?
     })();
     if let Some(dialog) = dialog { dialog.wake_on_dialog(None); }
+    if let Some(signals)=signals {
+        super::inflight::wake_on_revoke(signals,None);
+        super::inflight::check(signals)?;
+    }
     let result = result?;
     serde_json::from_str(&result).map_err(|error| error.to_string())
 }
@@ -121,9 +131,13 @@ fn show_feedback(browser: &ICoreWebView2, signals: &super::Signals, context: i64
 
 pub(super) fn clear_feedback(page: &super::Page) {
     let Some(context) = page.signals.feedback_context.take() else { return; };
+    if page.signals.dialog.is_pending() { return; }
     // A navigation can destroy the isolated context before takeover clears its transient decoration.
     if let Ok(browser) = unsafe { page.view.controller().CoreWebView2() } {
-        show_feedback(&browser, &page.signals, context, json!({"kind":"clear"}));
+        let _=cdp(&browser, "Runtime.evaluate", json!({
+            "expression":format!("{}({{kind:'clear'}})",include_str!("browser_agent_feedback.js")),
+            "contextId":context,"returnByValue":true,
+        }));
     }
 }
 

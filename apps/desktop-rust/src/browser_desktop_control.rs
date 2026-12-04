@@ -88,6 +88,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 return;
             };
             if let Some(existing) = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id)) {
+                super::inflight::disconnect(&existing.window,&existing.session,id);
                 existing.uploads.set(false);
                 existing.downloads.close();
                 close(replies, id);
@@ -107,13 +108,18 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
             if let Some(connection) = connection {
+                super::inflight::disconnect(&connection.window,&connection.session,id);
                 connection.uploads.set(false);
                 connection.downloads.close();
                 if let Some(window) = app.get_webview_window(&connection.window) {
-                    let _ = with_tabs(&window, |tabs, _| {
-                        remove_session(tabs, &connection.session);
-                        tabs.sync_visibility(&window).map_err(|error| error.to_string())
+                    let label=window.label().to_owned();
+                    let action:Box<dyn FnOnce()>=Box::new(move || {
+                        let _ = with_tabs(&window, |tabs, _| {
+                            remove_session(tabs, &connection.session);
+                            tabs.sync_visibility(&window).map_err(|error| error.to_string())
+                        });
                     });
+                    if let Err(action)=super::inflight::defer(&label,action) {action();}
                 }
             }
             close(replies, id);
@@ -127,6 +133,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             match call["method"].as_str() {
                 Some("browser_permission_response") => { connection.downloads.respond(&call["args"]); return; }
                 Some("cancel_browser_call") => {
+                    super::inflight::cancel(&connection.window,&connection.session,id,call.pointer("/args/id").and_then(Value::as_u64));
                     connection.downloads.cancel(None);
                     if let Some(request) = call["id"].as_u64() {
                         send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
@@ -139,6 +146,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             let Some(window) = app.get_webview_window(&connection.window)
                 .filter(|window| session_windows::trusted(window, session_windows::host_url(app)))
             else {
+                super::inflight::disconnect(&connection.window,&connection.session,id);
                 CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
                 connection.downloads.close();
                 close(replies, id);
@@ -154,7 +162,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 if tabs.session.as_deref() != Some(&connection.session) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
                 }
-                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, method, &call["args"]);
+                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, id, request, method, &call["args"]);
                 tabs.sync_visibility(&window).map_err(|error| error.to_string())?;
                 result
             });
@@ -172,7 +180,7 @@ fn uploads_allowed(settings: &Value) -> bool {
     matches!(settings["uploadPolicy"].as_str(), Some("allow" | "ask"))
 }
 
-fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>,
+fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>, connection:&str,call:u64,
     method: &str, args: &Value) -> Result<Value, String> {
     let owned = |page: &super::Page| page.agent_session.as_deref() == Some(session);
     if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
@@ -208,6 +216,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     if !owned(page) {
         return Err("Agent Browser tab has closed".into());
     }
+    super::inflight::bind(window.label(),session,connection,call,target,Rc::clone(&page.signals))?;
     let current_url = Url::parse(&page.view.url().map_err(|error| error.to_string())?)
         .map_err(|error| error.to_string())?;
     if !matches!(method, "navigate" | "close_tab") && !browser.site_allowed(&current_url) {

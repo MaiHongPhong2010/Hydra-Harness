@@ -157,8 +157,7 @@ fn handle_checked(page: &Page, args: &Value, ticket: Option<&str>) -> Result<Val
 }
 
 pub(super) fn user_control(page: &Page, enabled: bool) {
-    page.signals.paused.set(enabled);
-    page.signals.dialog.cancel();
+    if page.signals.paused.replace(enabled)!=enabled { page.signals.dialog.cancel(); }
 }
 
 pub(super) fn attach(

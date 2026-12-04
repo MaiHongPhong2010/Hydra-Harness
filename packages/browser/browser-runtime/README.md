@@ -16,6 +16,8 @@ Windows Agent downloads use the owning conversation's Downloads approval and nat
 
 Windows `browser_handle_dialog` accepts or dismisses the assigned tab's current JavaScript alert, confirm or prompt. Prompt text is limited to 4096 bytes. Pending dialogs appear in metadata-only and full observations and mark the page unsettled. Other page actions are rejected until the dialog is answered or dismissed by navigation, takeover or cleanup. The existing Browsing permission and ownership checks also apply to dialog decisions.
 
+Desktop cancellation identifies the active native call by its private connection and request id. Takeover or cancellation during a native protocol wait withdraws that call's authority before another input step. Deferred Browser controls refresh from the restored tab inventory, while late replies and cancellation cannot authorize a replacement call.
+
 ## Model Experience
 
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.

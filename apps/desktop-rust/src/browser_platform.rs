@@ -27,6 +27,9 @@ mod agent;
 #[path = "browser_platform_dialog.rs"]
 mod dialog;
 #[cfg(windows)]
+#[path = "browser_platform_inflight.rs"]
+mod inflight;
+#[cfg(windows)]
 #[path = "browser_vault.rs"]
 mod vault;
 #[cfg(windows)]
@@ -180,6 +183,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
 
 pub(crate) fn forget_window(label: &str) {
     #[cfg(windows)]
+    inflight::close_window(label);
+    #[cfg(windows)]
     permissions::cancel(label);
     #[cfg(windows)]
     control::forget_window(label);
@@ -192,6 +197,11 @@ pub(crate) fn forget_window(label: &str) {
 }
 
 pub(crate) fn close_all() {
+    #[cfg(windows)]
+    {
+        let labels=WINDOWS.with_borrow(|windows|windows.keys().cloned().collect::<Vec<_>>());
+        for label in labels {inflight::close_window(&label);}
+    }
     let windows = WINDOWS.with_borrow_mut(std::mem::take);
     #[cfg(windows)]
     for label in windows.keys() { permissions::cancel(label); }
@@ -1148,8 +1158,21 @@ pub async fn native_browser(
     let owner = window.clone();
     window
         .run_on_main_thread(move || {
-            let result = dispatch(&owner, request, #[cfg(windows)] policy);
-            let _ = send.send(result);
+            if !session_windows::trusted(&owner,&owner.state::<Browser>().host) {
+                let _=send.send(Err("Browser controls are unavailable to this window".into()));
+                return;
+            }
+            #[cfg(windows)]
+            inflight::intercept_ui(owner.label(), &request);
+            let label=owner.label().to_owned();
+            let action:Box<dyn FnOnce()>=Box::new(move || {
+                let result = dispatch(&owner, request, #[cfg(windows)] policy);
+                let _ = send.send(result);
+            });
+            #[cfg(windows)]
+            match inflight::defer(&label,action) { Ok(())=>{}, Err(action)=>action() }
+            #[cfg(not(windows))]
+            { let _=label; action(); }
         })
         .map_err(|error| error.to_string())?;
     receive
@@ -1158,6 +1181,9 @@ pub async fn native_browser(
 }
 
 fn dispatch(owner: &WebviewWindow, request: Request, #[cfg(windows)] policy: Option<annotation::ScreenshotPolicy>) -> Result<Value, String> {
+    if !session_windows::trusted(owner,&owner.state::<Browser>().host) {
+        return Err("Browser controls are unavailable to this window".into());
+    }
     with_tabs(owner, |tabs, browser| tabs.dispatch(owner, browser, request, #[cfg(windows)] policy).map_err(|error| error.to_string()))
 }
 
@@ -1167,7 +1193,7 @@ fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> 
     if owner.get_webview_window(label).is_none() {
         return Err("Browser window has closed".into());
     }
-    // WebView2 creation pumps native messages. Own the tabs outside the registry until it returns.
+    // WebView2 creation and protocol waits pump native messages while this call owns the tabs.
     let mut tabs = WINDOWS
         .with_borrow_mut(|windows| {
             windows
@@ -1176,7 +1202,18 @@ fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> 
                 .take()
         })
         .ok_or("Browser window is busy")?;
+    #[cfg(windows)]
+    let lease=match inflight::WindowLease::new(label) {
+        Ok(lease)=>lease,
+        Err(error)=>{
+            WINDOWS.with_borrow_mut(|windows|{if let Some(slot)=windows.get_mut(label) {*slot=Some(tabs);}});
+            return Err(error);
+        }
+    };
     let result = run(&mut tabs, &browser);
+    #[cfg(windows)]
+    let result=result.and_then(|value| {inflight::check_window(label)?; Ok(value)});
+    let closed=owner.get_webview_window(label).is_none();
     let removed = WINDOWS.with_borrow_mut(|windows| {
         if let Some(slot) = windows.get_mut(label) {
             *slot = Some(tabs);
@@ -1186,6 +1223,10 @@ fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> 
         }
     });
     drop(removed);
+    #[cfg(windows)]
+    // Deferred UI requests need the restored inventory before they acknowledge state.
+    drop(lease);
+    if closed || owner.get_webview_window(label).is_none() { return Err("Browser window has closed".into()); }
     result
 }
 

@@ -57,6 +57,33 @@
       window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' }))
       return false
     })
+    if (cookiePhase === 'write' || cookiePhase === 'read') {
+      window.dispatchEvent(new Event('hydra:open-settings'))
+      const dialog = await until('Settings dialog', () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+        .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === 'Settings'))
+      const browserSection = await until('Browser Settings item', () => [...dialog.querySelectorAll('nav button')]
+        .find(button => button.textContent.trim() === 'Browser'))
+      const navigation = [...dialog.querySelectorAll('nav button')].map(button => button.textContent.trim())
+      const index = navigation.indexOf('Browser')
+      if (navigation[index - 1] !== 'Personalization' || navigation[index + 1] !== 'Models') {
+        throw new Error('Browser Settings is out of order')
+      }
+      browserSection.click()
+      const control = () => [...dialog.querySelectorAll('[aria-labelledby="settings-browser-title"] [role="switch"]')]
+        .find(button => document.getElementById(button.getAttribute('aria-labelledby'))?.textContent === 'Agent browser control')
+      const enabled = cookiePhase === 'write'
+      await until('persisted Agent browser control', () => control()?.getAttribute('aria-checked') === String(enabled))
+      if (enabled) {
+        control().click()
+        await until('Agent browser control saved to Host', async () => {
+          const { namespaces } = await rpc('settings.describe', {})
+          return namespaces.find(item => item.ns === 'browser-electron')?.value?.controlEnabled === false
+        })
+      }
+      const close = [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close')
+      if (!close) throw new Error('Settings Close button is missing')
+      close.click()
+    }
     const snapshot = () => api.request({ kind: 'state' })
     if (cookiePhase === 'agent') {
       const sessionId = owner.searchParams.get('session')

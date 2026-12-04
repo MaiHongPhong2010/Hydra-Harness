@@ -15,14 +15,14 @@ import type {} from '@hydraharness/harness-client-locale/client'
 import type { PanelActions } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import { NativeBrowserSettingsSection, BrowserSection } from './BrowserSection.tsx'
-import type { NativeBrowserSettingsInjected, BrowserSectionInjected, BrowserSettings } from './BrowserSection.tsx'
+import type { NativeBrowserSettings, NativeBrowserSettingsInjected, BrowserSectionInjected, BrowserSettings } from './BrowserSection.tsx'
 import { en as browserEn } from './browser-locales.ts'
 import type { BrowserKey } from './browser-locales.ts'
 import type { DesktopBrowserApi } from './DesktopBrowserPanel.tsx'
 import { createLayoutStore } from './stores.ts'
 import { LayoutController } from './service.ts'
 import { ThemePresenter } from './theme-presenter.ts'
-import { BROWSER_SETTINGS_NAMESPACE, DESKTOP_PREFERENCES_NAMESPACE, type NativeBrowserPreferences, type DesktopPreferences } from '../preferences.ts'
+import { BROWSER_SETTINGS_NAMESPACE, DESKTOP_PREFERENCES_NAMESPACE, type DesktopPreferences } from '../preferences.ts'
 import { DesktopPreferencesController } from './DesktopPreferencesController.ts'
 import { DesktopPreferenceRow, type DesktopPreferenceRowInjected } from './DesktopPreferenceRow.tsx'
 import { HistoryPreferenceRow } from './HistoryPreferenceRow.tsx'
@@ -302,7 +302,9 @@ export function apply(ctx: ClientContext): void {
     }, hooks: { history } }),
   }, HistoryPreferenceRow))
   const browser = desktop.hydraDesktop?.browser
-  const nativeBrowser = window.hydraBrowser?.basicNavigation ? undefined : window.hydraBrowser
+  const nativeBrowser = window.hydraBrowser
+  const nativeManagement = nativeBrowser?.basicNavigation ? undefined : nativeBrowser
+  const nativeAgentControl = typeof nativeBrowser?.bindSession === 'function'
   const t = ctx.locale.bind('settings.browser')
   const browserSection = {
     name: 'settings.section',
@@ -312,7 +314,7 @@ export function apply(ctx: ClientContext): void {
     locale: 'settings.browser',
     children: { 'settings.browser.item': { kind: 'list', scope: 'root' } },
   } as const
-  if (hasBrowserManagement(browser) || nativeBrowser !== undefined) {
+  if (hasBrowserManagement(browser) || nativeManagement !== undefined || nativeAgentControl) {
     ctx.effect(() => ctx.locale.register('settings.browser', { en: browserEn }), 'ui-layout: Browser settings dictionaries')
   }
   if (hasBrowserManagement(browser)) {
@@ -350,22 +352,25 @@ export function apply(ctx: ClientContext): void {
       hooks: { snapshot: scope },
     })
     ctx.slots.inject('settings.section', () => ctx.slots.register({ ...browserSection, inject: injected }, BrowserSection))
-  } else if (nativeBrowser !== undefined) {
-    const scope = ctx.settingsScope.bind<NativeBrowserPreferences>({ namespace: BROWSER_SETTINGS_NAMESPACE })
+  } else if (nativeManagement !== undefined || nativeAgentControl) {
+    const scope = ctx.settingsScope.bind<NativeBrowserSettings>({ namespace: BROWSER_SETTINGS_NAMESPACE })
     ctx.slots.inject('settings.section', () => ctx.slots.register({
       ...browserSection,
       inject: (): NativeBrowserSettingsInjected => ({
         hooks: { snapshot: scope },
-        pickDirectory: () => nativeBrowser.pickDownloadDirectory(),
-        downloads: () => nativeBrowser.downloads(),
-        openDownload: id => nativeBrowser.openDownload(id),
-        removeDownload: id => nativeBrowser.removeDownload(id),
-        clearDownloads: () => nativeBrowser.clearDownloads(),
-        visits: () => nativeBrowser.visits(),
-        openVisit: id => nativeBrowser.openVisit(id),
-        removeVisit: id => nativeBrowser.removeVisit(id),
-        clearVisits: () => nativeBrowser.clearVisits(),
-        clearData: scope => nativeBrowser.clearData(scope),
+        agentControl: nativeAgentControl,
+        ...(nativeManagement === undefined ? {} : { management: {
+          pickDownloadDirectory: () => nativeManagement.pickDownloadDirectory(),
+          downloads: () => nativeManagement.downloads(),
+          openDownload: id => nativeManagement.openDownload(id),
+          removeDownload: id => nativeManagement.removeDownload(id),
+          clearDownloads: () => nativeManagement.clearDownloads(),
+          visits: () => nativeManagement.visits(),
+          openVisit: id => nativeManagement.openVisit(id),
+          removeVisit: id => nativeManagement.removeVisit(id),
+          clearVisits: () => nativeManagement.clearVisits(),
+          clearData: scope => nativeManagement.clearData(scope),
+        } }),
         save: async (key, value) => {
           if (!scope.getSnapshot().writable) throw new Error('Settings are read only')
           await scope.set(key, value)

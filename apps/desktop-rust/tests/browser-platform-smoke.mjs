@@ -67,5 +67,6 @@ try {
 } finally {
   server.close()
   server.closeAllConnections()
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+  // WebView2 can finish writing the disposable profile after the shell exits.
+  rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }

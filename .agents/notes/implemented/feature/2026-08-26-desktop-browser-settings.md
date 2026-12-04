@@ -22,7 +22,7 @@ The page reaches this controller only through narrow preload and validated deskt
 
 Web Search uses its own Settings section and the existing settings and credential services. [Independent provider selection](2026-09-07-web-search-provider-selection.md) owns its controls, migration, and routing. The Web app protects the core browser and web Host rows from in-app disablement; model-facing tools remain scoped to agent presets.
 
-The page is registered only when the desktop preload exposes `hydraDesktop.browser`. URL destinations, annotation screenshots, model-history access, Full CDP, Password Manager, and Contact Info are Host/native-backed controls. The two managers enable only when the current preload exposes their management methods and Electron reports secure storage available; otherwise they remain disabled and all vault operations fail closed. Passwords never cross the renderer boundary.
+The desktop registers Browser settings when its bridge exposes profile management or session-bound Agent tabs. A Windows WebView2 Browser exposes the Host's Agent control and Browsing policy without requiring a history or download manager. URL destinations, annotation screenshots, model-history access, Full CDP, Password Manager, and Contact Info require their corresponding Host or native capabilities. The vault managers enable when the preload exposes their methods and Electron reports secure storage available. Passwords never cross the renderer boundary.
 
 ## Alternatives considered
 

@@ -8,6 +8,7 @@ import type {
 import type { SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
 import type { BrowserDestinations, NativeBrowserPreferences } from '../preferences.ts'
 import type { BrowserKey } from './browser-locales.ts'
+import type { NativeBrowserApi } from './NativeBrowserPane.tsx'
 import type {
   BrowserAnnotationScreenshots, BrowserAutofillStatus, BrowserContact, BrowserContactFields,
   BrowserClearDataScope, BrowserContactInput, BrowserContactMetadata, BrowserDestination, BrowserDownloadEntry,
@@ -288,30 +289,26 @@ function ClearDataRows({ t, unavailable, busy, savedOnly = false, clear }: {
   </>
 }
 
-/** The Host settings and picker available to the native Rust Browser. */
+/** Agent control is exposed by the Host connected to a session-aware Browser. */
+export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled'>>
+
+/** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
-  clearData(scope: BrowserClearDataScope): Promise<void>
-  visits(): Promise<BrowserHistoryEntry[]>
-  openVisit(id: string): Promise<void>
-  removeVisit(id: string): Promise<void>
-  clearVisits(): Promise<void>
-  downloads(): Promise<BrowserDownloadEntry[]>
-  removeDownload(id: string): Promise<void>
-  openDownload(id: string): Promise<void>
-  clearDownloads(): Promise<void>
-  save<K extends keyof NativeBrowserPreferences>(key: K, value: NativeBrowserPreferences[K]): Promise<void>
-  pickDirectory(): Promise<string | null>
-  hooks: { snapshot: HostObservable<SettingsScopeSnapshot<NativeBrowserPreferences>> }
+  agentControl: boolean
+  management?: Pick<Extract<NativeBrowserApi, { basicNavigation?: false }>,
+    'clearData' | 'visits' | 'openVisit' | 'removeVisit' | 'clearVisits' | 'downloads'
+    | 'removeDownload' | 'openDownload' | 'clearDownloads' | 'pickDownloadDirectory'>
+  save<K extends keyof NativeBrowserSettings>(key: K, value: NativeBrowserSettings[K]): Promise<void>
+  hooks: { snapshot: HostObservable<SettingsScopeSnapshot<NativeBrowserSettings>> }
 }
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, pickDirectory, downloads, removeDownload, openDownload, clearDownloads,
-  visits, openVisit, removeVisit, clearVisits, clearData, t, renderSlot,
+  useSnapshot, save, agentControl, management, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
-  const settings: NativeBrowserPreferences = snapshot.value ?? DEFAULT_SETTINGS
+  const settings = snapshot.value ?? DEFAULT_SETTINGS
   const permissions = settings.browserPermissions ?? {
     browsing: settings.navigationPolicy, downloads: settings.downloadPolicy, uploads: settings.uploadPolicy,
   }
@@ -331,44 +328,57 @@ export function NativeBrowserSettingsSection({
     { value: 'allow', label: t('browser.alwaysAllow') },
     { value: 'block', label: t('browser.block') },
   ]
-  const changePolicy = (kind: 'downloads' | 'uploads', value: BrowserPolicy) => {
+  const changePolicy = (kind: keyof typeof permissions, value: BrowserPolicy) => {
     void applyChange(() => save('browserPermissions', { ...permissions, [kind]: value }))
   }
   return <section className={css.section} aria-labelledby="settings-browser-title" aria-busy={busy}>
     <h2 id="settings-browser-title" className={css.title}>{t('browser.title')}</h2>
     {snapshot.status === 'unavailable' && <p className={css.unavailable} role="status">{t('browser.unavailable')}</p>}
     {error !== undefined && <p className={css.error} role="alert">{error}</p>}
-    <Group title={t('browser.general')}>
-      <DestinationRows settings={settings} disabled={disabled}
-        save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
-      <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly clear={scope => applyChange(() => clearData(scope))} />
-      <HistoryManagerRow kind="visits" t={t} disabled={disabled} list={visits}
-        openEntry={entry => openVisit(entry.id)} remove={removeVisit} clear={clearVisits} />
-      <Row title={t('browser.uploadPolicy')} description={t('browser.filePickerPolicyDescription')} disabled={disabled}>
-        {a11y => <SelectControl value={permissions.uploads} choices={transferPolicies}
-          disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('uploads', value) }} />}
+    {agentControl && <Group title={t('browser.globalPermissions')}>
+      <Row title={t('browser.agentControl')} description={t('browser.controlDescription')} disabled={disabled}>
+        {a11y => <Toggle checked={settings.controlEnabled ?? DEFAULT_SETTINGS.controlEnabled} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('controlEnabled', value)) }} />}
       </Row>
-    </Group>
-    <Group title={t('browser.downloads')}>
-      <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
-        {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
-          disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
+      <Row title={t('browser.browsing')} description={t('browser.browsingDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={permissions.browsing} choices={transferPolicies} disabled={disabled}
+          a11y={a11y} onChange={(value) => { changePolicy('browsing', value) }} />}
       </Row>
-      <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
-        {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
-          void applyChange(async () => {
-            const path = await pickDirectory()
-            if (path !== null) await save('downloadDirectory', path)
-          })
-        }} />}
-      </Row>
-      <Row title={t('browser.askWhereToSave')} description={t('browser.askWhereToSaveDescription')} disabled={disabled}>
-        {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
-          onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
-      </Row>
-      <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={downloads}
-        openEntry={entry => openDownload(entry.id)} remove={removeDownload} clear={clearDownloads} />
-    </Group>
+    </Group>}
+    {management !== undefined && <>
+      <Group title={t('browser.general')}>
+        <DestinationRows settings={settings} disabled={disabled}
+          save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
+        <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly
+          clear={scope => applyChange(() => management.clearData(scope))} />
+        <HistoryManagerRow kind="visits" t={t} disabled={disabled} list={management.visits}
+          openEntry={entry => management.openVisit(entry.id)} remove={management.removeVisit} clear={management.clearVisits} />
+        <Row title={t('browser.uploadPolicy')} description={t('browser.filePickerPolicyDescription')} disabled={disabled}>
+          {a11y => <SelectControl value={permissions.uploads} choices={transferPolicies}
+            disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('uploads', value) }} />}
+        </Row>
+      </Group>
+      <Group title={t('browser.downloads')}>
+        <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
+          {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
+            disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
+        </Row>
+        <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
+          {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
+            void applyChange(async () => {
+              const path = await management.pickDownloadDirectory()
+              if (path !== null) await save('downloadDirectory', path)
+            })
+          }} />}
+        </Row>
+        <Row title={t('browser.askWhereToSave')} description={t('browser.askWhereToSaveDescription')} disabled={disabled}>
+          {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
+            onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
+        </Row>
+        <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={management.downloads}
+          openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
+      </Group>
+    </>}
     <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
   </section>
 }

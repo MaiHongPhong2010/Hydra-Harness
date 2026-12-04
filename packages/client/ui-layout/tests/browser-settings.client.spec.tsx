@@ -8,9 +8,9 @@ import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { ThemeRuntime, type ThemeSettings } from '@hydraharness/harness-client-ui-theme/client'
 import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 import { apply, inject } from '@hydraharness/harness-client-ui-layout/client'
-import { BrowserSection } from '../src/client/BrowserSection.tsx'
+import { BrowserSection, NativeBrowserSettingsSection } from '../src/client/BrowserSection.tsx'
 import type {
-  BrowserSectionInjected, BrowserSectionProps, BrowserSettings,
+  BrowserSectionInjected, BrowserSectionProps, BrowserSettings, NativeBrowserSettingsInjected,
 } from '../src/client/BrowserSection.tsx'
 import type {
   BrowserContact, BrowserContactInput, BrowserContactMetadata, BrowserDownloadEntry, BrowserHistoryEntry,
@@ -109,6 +109,7 @@ type NativeCallbacks = Pick<BrowserSectionInjected,
 afterEach(() => {
   cleanup()
   delete window.hydraDesktop
+  delete window.hydraBrowser
 })
 
 function nativeCallbacks(overrides: Partial<NativeCallbacks> = {}): NativeCallbacks {
@@ -572,6 +573,29 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
+  it('exposes the Windows Agent settings without requiring profile managers', async () => {
+    window.hydraBrowser = {
+      basicNavigation: true,
+      bindSession: vi.fn(),
+      request: vi.fn(),
+      openLink: vi.fn(),
+      setControlsFocus: vi.fn(),
+      setBounds: vi.fn(),
+    }
+    const desktop = await bench()
+    await desktop.ctx.plugin({ inject: [...inject], apply }).await()
+    declareSettings(desktop.slots)
+
+    expect(desktop.bind).toHaveBeenCalledWith({ namespace: 'browser-electron' })
+    const entry = desktop.slots.entries('settings.section')[0]!
+    expect(entry.component).toBe(NativeBrowserSettingsSection)
+    expect(entry.options).toMatchObject({ id: 'browser', order: 5 })
+    expect(resolveSlotLabel(entry.options.label)).toBe('Browser')
+    const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
+    expect(injected.agentControl).toBe(true)
+    expect(injected.management).toBeUndefined()
+  })
+
   it('registers only on desktop and injects settings, picker, and native management callbacks', async () => {
     const web = await bench()
     await web.ctx.plugin({ inject: [...inject], apply }).await()

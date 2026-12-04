@@ -14,6 +14,8 @@ When the Electron preload exposes the embedded browser, this desktop feature own
 
 On Linux, the Rust desktop contributes link destinations, download policy and location, the manual file-picker policy, managers for browsing and download history, and the shared `settings.browser.item` slot. Its Host stores the preferences under `browser-electron`. Updating a file transfer policy preserves the other policies that Electron reads when it next opens the profile. The managers read Rust's Browser profile and open visits or completed downloads by entry ID. The shared clear-data control submits the chosen scope after acknowledgement.
 
+On Windows, a native Browser with Agent tabs contributes **Settings → Browser** with the Agent browser control switch and the Browsing approval policy. The Host persists both preferences under `browser-electron`. Changing Browsing preserves the saved upload and download policies.
+
 The Linux Browser pane renders the shared bookmark list from Rust and refreshes it after a native bookmark change. Tab and bookmark icons use the PNG data supplied by Rust. Opening a bookmark uses its record ID and the active tab, while saving checks the pane's observed tab and address against the live page.
 
 The Linux find bar sends the query and previous or next action to the active native tab. Search results belong to the reported document and query. Closing the bar or leaving a tab clears its highlights. When WebKit displays a network error, the Browser pane reports the failure and keeps Reload available for the attempted address. The error document cannot be bookmarked or searched.

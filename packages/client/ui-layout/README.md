@@ -16,6 +16,8 @@ On Linux, the Rust desktop contributes link destinations, download policy and lo
 
 On Windows, a native Browser with Agent tabs contributes **Settings → Browser** with Agent browser control, the Browsing approval policy, and Annotation screenshots. The Host persists the preferences under `browser-electron`. The Uploads policy appears when that Browser advertises approved Agent file selection through its Windows connection. Changing either approval policy preserves the other saved browser policies.
 
+Native Browser page controls use an independent capability for Find in page, per-tab zoom and mute. This allows Windows to expose implemented page actions without requiring every profile manager. The tab inventory supplies acknowledged zoom, audio, match counts and favicon data.
+
 The native Browser's Web URL and Local URL destination controls route clicked links to a new Hydra tab or the system browser. Loopback addresses use Local URL, and other HTTP(S) addresses use Web URL. Account authorization links open in the system browser.
 
 When the native Browser exposes saved personal visits, the Browsing history manager searches those visits and opens, removes, or clears them by record ID. The manager is available independently of download and profile-data controls. A session-aware Windows Browser also exposes the separate History policy for agent queries; blocking model access preserves the personal manager.

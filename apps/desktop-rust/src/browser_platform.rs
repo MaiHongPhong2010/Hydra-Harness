@@ -56,6 +56,9 @@ mod page_menu;
 #[cfg(windows)]
 #[path = "browser_platform_permissions.rs"]
 mod permissions;
+#[cfg(windows)]
+#[path = "browser_platform_page.rs"]
+mod page_controls;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -152,7 +155,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; const browserAgentUploads = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {}; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; const browserAgentUploads = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),
@@ -244,6 +248,14 @@ pub enum Request {
     Back { tab: u32 },
     Forward { tab: u32 },
     Reload { tab: u32 },
+    #[cfg(windows)]
+    Find { tab: u32, query: String },
+    #[cfg(windows)]
+    FindStep { tab: u32, backwards: bool },
+    #[cfg(windows)]
+    PageZoom { tab: u32, action: page_controls::Zoom },
+    #[cfg(windows)]
+    SetMuted { tab: u32, muted: bool },
     Bounds { bounds: Bounds },
     #[cfg(windows)]
     BindSession { session: Option<String> },
@@ -319,6 +331,12 @@ struct Tabs {
 #[derive(Default)]
 struct Signals {
     title: RefCell<String>,
+    favicon: RefCell<Option<String>>,
+    favicon_serial: Cell<u32>,
+    find_query: RefCell<String>,
+    find_ready: Cell<bool>,
+    find_failure: Cell<Option<i32>>,
+    find_serial: Cell<u32>,
     loading: Cell<bool>,
     blocked_host: Cell<bool>,
     blocked_host_request: Cell<bool>,
@@ -481,6 +499,11 @@ impl Tabs {
                 if matches!(event, PageLoadEvent::Started) {
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
                     loading.permission_used.set(false);
+                    *loading.favicon.borrow_mut() = None;
+                    loading.find_query.borrow_mut().clear();
+                    loading.find_ready.set(false);
+                    loading.find_failure.set(None);
+                    loading.find_serial.set(loading.find_serial.get().wrapping_add(1));
                 }
                 #[cfg(windows)]
                 if matches!(event, PageLoadEvent::Finished) {
@@ -498,6 +521,10 @@ impl Tabs {
             .map_err(|error| error.to_string())?;
         #[cfg(windows)]
         permissions::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent)?;
+        #[cfg(windows)]
+        page_controls::attach(&view, Rc::clone(&signals)).map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        page_controls::shortcuts(&view, window.clone(), id).map_err(|error| error.to_string())?;
         #[cfg(windows)]
         downloads::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent, Rc::clone(&self.downloads))?;
         if let Some(url) = url {
@@ -544,21 +571,26 @@ impl Tabs {
     }
 
     fn snapshot(&self, window: &WebviewWindow) -> Result<Value, Box<dyn std::error::Error>> {
-        let rows = self.pages.iter().filter(|page| self.is_visible(page)).map(|page| {
+        let rows = self.pages.iter().filter(|page| self.is_visible(page)).map(|page| -> Result<Value, Box<dyn std::error::Error>> {
             let url = page.view.url()?;
             #[cfg(windows)]
             let url = page.signals.source.borrow().as_ref().map_or(url.clone(), |source| source.url.clone());
+            #[cfg(windows)]
+            let controls = page_controls::state(&page.view, &page.signals)?;
+            #[cfg(target_os = "macos")]
+            let controls = json!({"zoomPercent":100,"muted":false,"playingAudio":false,"find":null});
             Ok(json!({
                 "id": page.id, "url": if url == "about:blank" { "" } else { &url },
                 "title": page.signals.title.borrow().as_str(),
                 "loading": page.signals.loading.get(), "loadFailed": false,
-                "zoomPercent": 100, "muted": false, "playingAudio": false,
+                "favicon":page.signals.favicon.borrow().as_deref(),
+                "zoomPercent":controls["zoomPercent"],"muted":controls["muted"],"playingAudio":controls["playingAudio"],
                 "canGoBack": page.view.can_go_back()?, "canGoForward": page.view.can_go_forward()?,
-                "document": page.signals.document.get(), "find": null, "blockedHost": page.signals.blocked_host.get(),
+                "document": page.signals.document.get(), "find":controls["find"], "blockedHost": page.signals.blocked_host.get(),
                 "blockedHostRequest": page.signals.blocked_host_request.get(),
                 "agent": page.agent_session.is_some(), "agentPaused": page.signals.paused.get(),
             }))
-        }).collect::<Result<Vec<Value>, wry::Error>>()?;
+        }).collect::<Result<Vec<Value>, Box<dyn std::error::Error>>>()?;
         let placement = match self.active {
             Some(tab) if self.bounds.rect(window)?.is_some() => {
                 let rect = self.view(tab)?.bounds()?;
@@ -669,6 +701,26 @@ impl Tabs {
                 #[cfg(windows)]
                 self.cancel_stale_annotation();
                 return self.snapshot(window);
+            }
+            #[cfg(windows)]
+            Request::Find { tab, query } => {
+                self.require_manual(tab)?;
+                let page = &self.pages[self.index(tab)?];
+                page_controls::find(&page.view, Rc::clone(&page.signals), query)?;
+            }
+            #[cfg(windows)]
+            Request::FindStep { tab, backwards } => {
+                self.require_manual(tab)?;
+                page_controls::step(self.view(tab)?, backwards)?;
+            }
+            #[cfg(windows)]
+            Request::PageZoom { tab, action } => {
+                self.require_manual(tab)?;
+                page_controls::zoom(self.view(tab)?, action)?;
+            }
+            #[cfg(windows)]
+            Request::SetMuted { tab, muted } => {
+                page_controls::mute(self.view(tab)?, muted)?;
             }
             Request::Bounds { bounds } => {
                 self.bounds = bounds;
@@ -797,6 +849,7 @@ impl Tabs {
                     return Err("Select an Agent tab".into());
                 }
                 if !paused {
+                    page_controls::find(&page.view, Rc::clone(&page.signals), String::new())?;
                     *page.signals.agent_origin.borrow_mut() = Url::parse(&page.view.url()?).ok()
                         .map(|url| url.origin().ascii_serialization());
                 }

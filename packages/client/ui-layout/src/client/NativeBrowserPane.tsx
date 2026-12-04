@@ -55,6 +55,8 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'setMuted'; tab: number; muted: boolean }
 
 interface NativeBrowserNavigation {
+  /** Find, page zoom, tab audio and favicon state supplied by the native runtime. */
+  pageControls?: true
   /** Manage exact-origin access rules enforced by the native Browser. */
   siteSettings?: NativeSiteSettingsApi
 
@@ -161,6 +163,7 @@ interface Props {
  * @returns trusted tab strip, address form and page viewport.
  */
 export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
+  const pageControls = !api.basicNavigation || api.pageControls === true
   const [state, setState] = useState<BrowserState>({ active: null, tabs: [] })
   const [address, setAddress] = useState('')
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
@@ -182,7 +185,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const annotations = api.annotations
   const menuTab = active ? state.tabs.find(entry => entry.id === tabMenu?.tab) : undefined
   const bookmarked = bookmarks.some(entry => entry.url === tab?.url)
-  const findTab = findOpen && active && tab?.url && !tab.loading && !tab.loadFailed ? tab.id : undefined
+  const manualPage = !tab?.agent || tab.agentPaused === true
+  const findTab = findOpen && active && manualPage && tab?.url && !tab.loading && !tab.loadFailed ? tab.id : undefined
   const query = findText.trim()
   const matches = tab?.find?.query === query ? tab.find : null
   const matchLabel = query === '' ? '0/0' : matches === null ? '…'
@@ -383,7 +387,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     { id: 'new', label: 'New tab', ...(!api.basicNavigation ? { hint: 'Ctrl+T' } : {}) },
     { id: 'reload', label: 'Reload tab', ...(!api.basicNavigation ? { hint: 'Ctrl+R' } : {}) },
     { id: 'duplicate', label: 'Duplicate tab' },
-    ...(!api.basicNavigation ? [{ id: 'setMuted', label: menuTab.muted ? 'Unmute tab' : 'Mute tab' }] : []),
+    ...(pageControls ? [{ id: 'setMuted', label: menuTab.muted ? 'Unmute tab' : 'Mute tab' }] : []),
     { type: 'separator', id: 'close-separator' },
     { id: 'close', label: 'Close tab', ...(!api.basicNavigation ? { hint: 'Ctrl+W' } : {}) },
     { id: 'closeOthers', label: 'Close other tabs', disabled: state.tabs.length === 1 },
@@ -410,6 +414,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   }
 
   const openFind = () => {
+    if (!manualPage) return
     setFindOpen(true)
     findField.current?.focus()
     findField.current?.select()
@@ -421,10 +426,10 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   }
 
   useEffect(() => {
-    if (!active || api.basicNavigation) return
+    if (!active || !pageControls) return
     window.addEventListener('hydra:find-page', openFind)
     return () => { window.removeEventListener('hydra:find-page', openFind) }
-  }, [active, api])
+  }, [active, api, pageControls])
 
   useEffect(() => {
     if (!findOpen || !active) return
@@ -475,7 +480,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
             {entry.favicon && <img className={css.nativeFavicon} src={entry.favicon} alt="" />}
             <span className={css.nativeBrowserLabel}>{label}</span>
           </button>
-          {!api.basicNavigation && <button className={`${css.tabClose} ${css.tabMute}`} type="button"
+          {pageControls && <button className={`${css.tabClose} ${css.tabMute}`} type="button"
             aria-label={`${entry.muted ? 'Unmute' : 'Mute'} browser tab ${label}`}
             title={entry.muted ? 'Unmute tab' : 'Mute tab'} data-audible={entry.playingAudio || undefined} data-muted={entry.muted || undefined}
             onClick={() => { void act({ kind: 'setMuted', tab: entry.id, muted: !entry.muted }) }}>
@@ -536,17 +541,17 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
         aria-pressed={bookmarked} disabled={!tab?.url || tab.loading || tab.loadFailed} onClick={() => { bookmarkRequest(!bookmarked) }}>
         <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
       </button>}
-      {!api.basicNavigation && <button ref={findToggle} className={css.iconButton} type="button" aria-label="Find in page" title="Find in page (Ctrl+F)"
-        aria-expanded={findOpen} disabled={!tab?.url || tab.loadFailed} onClick={findOpen ? closeFind : openFind}>
+      {pageControls && <button ref={findToggle} className={css.iconButton} type="button" aria-label="Find in page" title="Find in page (Ctrl+F)"
+        aria-expanded={findOpen} disabled={!manualPage || !tab?.url || tab.loadFailed} onClick={findOpen ? closeFind : openFind}>
         <IconSearchOutline16 size={14} />
       </button>}
-      {!api.basicNavigation && tab !== undefined && <div className={css.pageZoom} role="group" aria-label="Browser page zoom">
+      {pageControls && tab !== undefined && <div className={css.pageZoom} role="group" aria-label="Browser page zoom">
         <button type="button" className={css.iconButton} title="Zoom out (Ctrl+-)" aria-label="Zoom out browser page"
-          disabled={tab.zoomPercent <= 30} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'out' }) }}>−</button>
+          disabled={!manualPage || tab.zoomPercent <= 30} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'out' }) }}>−</button>
         <button type="button" className={css.pageZoomReset} title="Reset page zoom (Ctrl+0)" aria-label="Reset browser page zoom"
-          onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'reset' }) }}>{tab.zoomPercent}%</button>
+          disabled={!manualPage} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'reset' }) }}>{tab.zoomPercent}%</button>
         <button type="button" className={css.iconButton} title="Zoom in (Ctrl+=)" aria-label="Zoom in browser page"
-          disabled={tab.zoomPercent >= 300} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'in' }) }}>+</button>
+          disabled={!manualPage || tab.zoomPercent >= 300} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'in' }) }}>+</button>
       </div>}
     </form>
     {bookmarks.length > 0 && <div className={css.nativeBookmarks} role="group" aria-label="Browser bookmarks">

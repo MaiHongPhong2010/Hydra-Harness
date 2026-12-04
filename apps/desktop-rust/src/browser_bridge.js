@@ -17,6 +17,7 @@
       }),
     } : {}),
     ...(typeof browserAgentUploads !== 'undefined' && browserAgentUploads ? { agentUploads: true } : {}),
+    ...(typeof browserPageControls !== 'undefined' && browserPageControls ? { pageControls: true } : {}),
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
     } : {}),

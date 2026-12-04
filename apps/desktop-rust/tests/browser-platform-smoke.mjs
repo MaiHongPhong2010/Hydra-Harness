@@ -33,6 +33,10 @@ const server = createServer((req, res) => {
       }</script>`)
     return
   }
+  if (url.pathname === '/page-icon.png') {
+    res.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQ0AAAAASUVORK5CYII=', 'base64'))
+    return
+  }
   if (url.pathname === '/file') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="report.txt"' })
       .end('Browser download fixture bytes\n')
@@ -126,7 +130,8 @@ const server = createServer((req, res) => {
   const page = cookie === 'read' ? 'cookie ' + (cookiePersisted ? 'persisted' : 'missing')
     : resource ? 'resource' : probe ? 'probe' : url.pathname.slice(1)
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`
-    <!doctype html><title>Hydra Browser fixture</title>
+    <!doctype html><title>Hydra Browser fixture</title><link rel="icon" href="/page-icon.png">
+    <p>Hydra page needle. Hydra page needle. Hydra page needle.</p>
     <p>Native Browser fixture</p><a id="download" href="/file">Download fixture</a>
     <script>
       const hasBridge = ['__TAURI__', '__TAURI_INTERNALS__', 'ipc', 'hydraTerminal', 'hydraFiles', 'hydraBrowser']
@@ -142,6 +147,7 @@ try {
   await once(server, 'listening')
   const isolated = process.argv.includes('--permissions-only') ? 'permissions'
     : process.argv.includes('--annotation-only') ? 'annotation'
+    : process.argv.includes('--page-controls-only') ? 'page-controls'
     : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
       : process.argv.includes('--data-only') ? 'data'
       : process.argv.includes('--data-all-only') ? 'data-all'

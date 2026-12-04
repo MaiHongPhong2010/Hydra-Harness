@@ -347,7 +347,7 @@ fn open_window(
             if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
                 let browser_fixture = smoke == Some(WindowSmoke::Browser)
                     && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(),
-                        Ok("annotation" | "quick-annotation" | "downloads" | "data-all" | "page-menu"
+                        Ok("annotation" | "quick-annotation" | "downloads" | "data-all" | "page-menu" | "page-controls"
                             | "sites-write" | "sites-read" | "vault-write" | "vault-read" | "permissions"));
                 browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos") || browser_fixture)?;
             }

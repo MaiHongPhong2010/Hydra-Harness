@@ -76,6 +76,39 @@ afterEach(() => {
 })
 
 describe('DesktopBrowserPanel', () => {
+  it('offers native Find, zoom and mute independently of profile management', async () => {
+    stubPanelObservers()
+    const tab = {
+      id: 17, url: 'https://example.invalid/', title: 'Page fixture', loading: false, loadFailed: false,
+      canGoBack: false, canGoForward: false, zoomPercent: 100, muted: false, playingAudio: true,
+      document: 1, find: null as { query: string; count: number; index: number; limited: boolean } | null,
+    }
+    const request = vi.fn<NonNullable<typeof window.hydraBrowser>['request']>(async (action) => {
+      if (action.kind === 'find') tab.find = action.query ? { query: action.query, count: 2, index: 1, limited: false } : null
+      if (action.kind === 'pageZoom') tab.zoomPercent = 110
+      if (action.kind === 'setMuted') tab.muted = action.muted
+      return { active: tab.id, tabs: [{ ...tab }] }
+    })
+    window.hydraBrowser = {
+      basicNavigation: true, pageControls: true, request, openLink: async () => false,
+      setBounds: vi.fn(), setControlsFocus: async () => {},
+    }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    act(() => { window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' })) })
+    fireEvent.click(await view.findByRole('button', { name: 'Zoom in browser page' }))
+    await waitFor(() => { expect(view.getByRole('button', { name: 'Reset browser page zoom' }).textContent).toBe('110%') })
+    fireEvent.click(view.getByRole('button', { name: 'Mute browser tab Page fixture' }))
+    await view.findByRole('button', { name: 'Unmute browser tab Page fixture' })
+    fireEvent.click(view.getByRole('button', { name: 'Find in page' }))
+    fireEvent.change(await view.findByRole('textbox', { name: 'Find in page' }), { target: { value: 'needle' } })
+    await waitFor(() => { expect(view.getByRole('status', { name: 'Find results' }).textContent).toBe('1/2') })
+    fireEvent.click(view.getByRole('button', { name: 'Next match' }))
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'findStep', tab: tab.id, backwards: false }) })
+    fireEvent.click(view.getByRole('button', { name: 'Close find bar' }))
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'find', tab: tab.id, query: '' }) })
+    expect(view.queryByRole('button', { name: 'Bookmark this page' })).toBeNull()
+  })
+
   it('opens the native Browser in navigation mode and submits the address through its owned tab', async () => {
     stubPanelObservers()
     const tab = {

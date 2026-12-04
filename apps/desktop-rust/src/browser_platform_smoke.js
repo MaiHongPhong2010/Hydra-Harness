@@ -362,6 +362,46 @@
       finish('ok')
       return
     }
+    if (cookiePhase === 'page-controls') {
+      if (!api.pageControls) throw new Error('Native page controls are unavailable')
+      await enter(first)
+      await active(first, 'Hydra fixture first')
+      const source = (await snapshot()).active
+      const row = async id => (await snapshot()).tabs.find(tab => tab.id === id)
+      await until('Chromium PNG favicon', async () => (await row(source)).favicon?.startsWith('data:image/png;base64,'))
+      await click('Zoom in browser page')
+      await until('page zoom acknowledgement', async () => (await row(source)).zoomPercent === 110)
+      await click('Find in page')
+      const find = await until('Find text', () => document.querySelector('input[aria-label="Find in page"]'))
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(find, 'Hydra page needle')
+      find.dispatchEvent(new Event('input', { bubbles: true }))
+      await until('native Find match count', async () => {
+        const result = (await row(source)).find
+        return result?.count === 3 && result.index === 1
+      })
+      await click('Next match')
+      await until('native Find next', async () => (await row(source)).find?.index === 2)
+      await click('Previous match')
+      await until('native Find previous', async () => (await row(source)).find?.index === 1)
+      await click('Close find bar')
+      await until('native Find stopped', async () => (await row(source)).find === null)
+      await api.request({ kind: 'setMuted', tab: source, muted: true })
+      if (!(await row(source)).muted) throw new Error('Native tab mute did not acknowledge')
+      await click('New browser tab')
+      await enter(second)
+      await active(second, 'Hydra fixture second')
+      const other = (await snapshot()).active
+      await api.request({ kind: 'setMuted', tab: other, muted: false })
+      await api.request({ kind: 'pageZoom', tab: other, action: 'reset' })
+      if (!(await row(source)).muted || (await row(source)).zoomPercent !== 110 || (await row(other)).muted) {
+        throw new Error('Page controls changed an unrelated tab')
+      }
+      await api.request({ kind: 'select', tab: source })
+      await api.request({ kind: 'pageZoom', tab: source, action: 'reset' })
+      if ((await row(source)).zoomPercent !== 100) throw new Error('Native page zoom did not reset')
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'sites-write' || cookiePhase === 'sites-read') {
       const site = new URL(fixture).origin
       const settings = async () => {

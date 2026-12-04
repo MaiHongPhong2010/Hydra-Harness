@@ -1,9 +1,10 @@
 'use strict'
 
 const { spawn } = require('node:child_process')
+const { readFile } = require('node:fs/promises')
 const { createRequire } = require('node:module')
 const { dirname, isAbsolute, posix } = require('node:path')
-const { pathToFileURL } = require('node:url')
+const { fileURLToPath, pathToFileURL } = require('node:url')
 const { createWorkspaceFiles } = require('./workspace-files.cjs')
 const { createDesktopTerminals } = require('./desktop-terminals.cjs')
 const { createNativeBrowser } = require('./native-browser.cjs')
@@ -13,6 +14,16 @@ const { createNativeEnvironment } = require('./native-environment.cjs')
 
 const [, , entry, ...args] = process.argv
 if (entry === undefined) throw new Error('Desktop Host entry is missing')
+
+async function readWslBrowserLab(path) {
+  if (!isAbsolute(path) || path.includes('\0')) throw new Error('The Windows CEF Browser lab overlay requires an absolute path')
+  const rows = JSON.parse(await readFile(path, 'utf8'))
+  const plugin = rows?.[0]?.insert?.[0]
+  if (!Array.isArray(rows) || plugin?.id !== 'browser-lab' || typeof plugin.name !== 'string') {
+    throw new Error('The Windows CEF Browser lab overlay is missing its packaged plugin')
+  }
+  return { rows, source: await readFile(fileURLToPath(plugin.name), 'utf8') }
+}
 
 function openWorkspacePath(path, reveal) {
   const command = process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open'
@@ -42,8 +53,8 @@ async function main() {
     throw new Error('The CEF Browser lab requires an absolute Windows x64 worker path')
   }
   const native = environment.selection.value === 'native'
-  const labPatch = labExecutable === undefined ? undefined : native
-    ? process.env.HYDRA_DESKTOP_CEF_LAB_PATCH : process.env.HYDRA_DESKTOP_CEF_LAB_WSL_PATCH
+  const nativeLabPatch = labExecutable === undefined ? undefined : process.env.HYDRA_DESKTOP_CEF_LAB_PATCH
+  const labPatch = native ? nativeLabPatch : labExecutable === undefined ? undefined : process.env.HYDRA_DESKTOP_CEF_LAB_WSL_PATCH
   const wslLabHome = labExecutable !== undefined && !native ? process.env.HYDRA_DESKTOP_CEF_LAB_WSL_HOME : undefined
   if (labPatch !== undefined && (labPatch.includes('\0')
     || (native ? !isAbsolute(labPatch) : !posix.isAbsolute(labPatch) || posix.normalize(labPatch) !== labPatch))) {
@@ -301,7 +312,11 @@ async function main() {
     })()
   })
   const browserBackend = labExecutable === undefined ? 'electron' : 'cef'
-  if (!native) { environment.startRemote({ patch: labPatch, browserBackend, labHome: wslLabHome }); return }
+  if (!native) {
+    const browserLab = labPatch === undefined && nativeLabPatch !== undefined ? await readWslBrowserLab(nativeLabPatch) : undefined
+    environment.startRemote({ patch: labPatch, browserBackend, labHome: wslLabHome, browserLab })
+    return
+  }
   process.env.HYDRA_DESKTOP_BROWSER_BACKEND = browserBackend
   process.argv = labPatch === undefined ? [process.execPath, entry, ...args]
     : [process.execPath, entry, args[0], '--patch', labPatch, ...args.slice(1)]

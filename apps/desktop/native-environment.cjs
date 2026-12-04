@@ -50,9 +50,9 @@ async function createNativeEnvironment(post) {
     }
   }
 
-  function startRemote({ patch, browserBackend, labHome }) {
+  function startRemote({ patch, browserBackend, labHome, browserLab }) {
     const runtime = browserBackend === 'cef' ? { ...selection, home: labHome ?? `${selection.home}-cef-lab` } : selection
-    remote = launchWslHost(runtime, spawn, line => process.stdout.write(`${line}\n`), { patch, browserBackend })
+    remote = launchWslHost(runtime, spawn, line => process.stdout.write(`${line}\n`), { patch, browserBackend, browserLab })
     remote.stderr.pipe(process.stderr, { end: false })
     const closed = Promise.withResolvers()
     remote.once('error', error => process.stderr.write(`desktop WSL Host: ${error.message}\n`))

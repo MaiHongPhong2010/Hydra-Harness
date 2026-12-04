@@ -281,13 +281,18 @@ def desktop(distro, root, home, node, windows_cli, cli, site, model_origin):
     (home / "desktop-electron").mkdir()
     settings = home / "desktop-electron" / "environment.json"
     settings.write_text(json.dumps({"active": chosen, "requested": chosen, "clean": True}), encoding="utf-8")
+    overlay = home / "cef-lab.patch.yml"
+    plugin = (HERE.parent / "lib/index.js").resolve(strict=True)
+    overlay.write_text(json.dumps([{"insert": [{"id": "browser-lab", "name": plugin.as_uri(), "config": {
+        "database": str(home / "browser-memory.sqlite"), "observationMode": "delta", "memory": True,
+    }}]}]), encoding="utf-8")
     pipe = r"\\.\pipe\hydra-browser-lab-" + secrets.token_hex(16)
     token = secrets.token_hex(32)
     env = {**os.environ, "HYDRA_HOME": str(home), "HYDRA_AGENTS_HOME": str(home / "agents"),
            "HYDRA_TELEMETRY_DISABLED": "1", "WSLENV": "HYDRA_TELEMETRY_DISABLED/u:DEEPSEEK_API_KEY/u:DEEPSEEK_BASE_URL/u",
            "DEEPSEEK_API_KEY": "local-cef-wsl-fixture", "DEEPSEEK_BASE_URL": model_origin,
            "HYDRA_DESKTOP_CEF_LAB_WORKER": str(CEF_BUILD / "debug/build/hydra_cef_worker.exe"),
-           "HYDRA_DESKTOP_CEF_LAB_WSL_HOME": chosen["home"], "HYDRA_DESKTOP_CEF_LAB_WSL_PATCH": f"{root}/browser.patch.json",
+           "HYDRA_DESKTOP_CEF_LAB_WSL_HOME": chosen["home"], "HYDRA_DESKTOP_CEF_LAB_PATCH": str(overlay),
            "HYDRA_CEF_LAB_BENCHMARK_DRIVER": str(HERE / "desktop-pipe.mjs"), "HYDRA_CEF_LAB_LIFECYCLE_SMOKE": "1",
            "HYDRA_CEF_LAB_FIXTURE_ORIGIN": site, "HYDRA_CEF_LAB_PIPE": pipe, "HYDRA_CEF_LAB_PIPE_TOKEN": token,
            "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
@@ -317,6 +322,8 @@ def desktop(distro, root, home, node, windows_cli, cli, site, model_origin):
                     app.kill()
                     raise
             check(json.loads(settings.read_text(encoding="utf-8"))["clean"], "The WSL environment did not record clean shutdown")
+            temporary = wsl(distro, "/usr/bin/find", chosen["home"], "-maxdepth", "1", "-name", ".cef-bootstrap-*")
+            check(not temporary, "The WSL Host retained the staged Browser lab after shutdown")
 
 
 def transfer(api, page, pool, site, operation, paths, expected):
@@ -513,10 +520,6 @@ def main():
         install_args = ["--no-audit", "--no-fund", "--package-lock=false", "--fetch-retries=0"]
         wsl(args.distro, "/usr/bin/npm", "install", "--prefix", prefix, *install_args,
             linux_path(args.distro, archive), timeout=150)
-        plugin = f"{cli}/cef-lab-fixture.mjs"
-        wsl(args.distro, "tee", plugin, data=(HERE.parent / "lib/index.js").read_bytes())
-        patch = [{"insert": [{"id": "browser-lab", "name": "file://" + plugin, "config": {"database": f"{root}/host/memory.sqlite"}}]}]
-        wsl(args.distro, "tee", f"{root}/browser.patch.json", data=json.dumps(patch).encode())
         wsl(args.distro, "tee", linux_file, data=WSL_BYTES)
         with windows_fixture_home() as home, serving(Fixture) as site, serving(Fixture) as frame_site:
             consumer = home / "consumer"
@@ -537,6 +540,7 @@ def main():
                     if not args.downloads_only:
                         policy_transition(api, page, pool, site, frame_site)
                         installed_actions(api, page, site)
+                        wsl(args.distro, "/usr/bin/test", "-f", f"{root}/host/browser-memory.sqlite")
                         transfer(api, page, pool, site, "upload", [linux_file], "Completed WSL upload")
                         check(site.uploads == [WSL_BYTES], "The WSL single file did not reach CEF byte for byte")
                         print("CEF uploaded the WSL filesystem fixture via a Windows path", flush=True)

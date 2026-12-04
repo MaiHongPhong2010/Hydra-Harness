@@ -1,6 +1,6 @@
 /** Clean-shutdown environment switching and owned-pipe authentication. */
 import { createRequire } from 'node:module'
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -21,7 +21,11 @@ interface Launcher {
 const { createEnvironmentLauncher, launchWslHost } = createRequire(import.meta.url)('../environment-launcher.cjs') as {
   createEnvironmentLauncher: (options: object) => Launcher
   launchWslHost: (selection: object, spawn: (command: string, args: readonly string[], options: object) => EventEmitter,
-    onLine: (line: string) => void, options?: { patch?: string; browserBackend?: 'cef' | 'electron' }) => EventEmitter
+    onLine: (line: string) => void, options?: {
+      patch?: string
+      browserBackend?: 'cef' | 'electron'
+      browserLab?: { rows: unknown[]; source: string }
+    }) => EventEmitter
 }
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
@@ -93,9 +97,47 @@ describe('Desktop environment launcher', () => {
     const lines: string[] = []
     const port = launchWslHost({ distro: 'Ubuntu', node: '/usr/bin/node', entry, home: '/tmp/hydra' },
       (_command, args) => spawn(process.execPath, args.slice(-3), { cwd: root, windowsHide: true, stdio: 'pipe' }),
-      line => lines.push(line), { patch, browserBackend: 'cef' })
+      line => lines.push(line), { patch, browserBackend: 'cef', browserLab: { rows: [], source: '' } })
     expect(await once(port, 'close')).toEqual([exitCode, null])
     expect(lines).toEqual(exitCode === 0
       ? [JSON.stringify({ args: ['web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'], browserBackend: 'cef' })] : [])
+  })
+
+  it('loads the staged CEF plugin with the installed CLI peers and retains only profile data', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'hydra-environment-'))
+    roots.push(root)
+    const cli = join(root, 'consumer')
+    const peer = join(cli, 'node_modules', '@hydraharness', 'test-peer')
+    const home = join(root, 'profile')
+    const fixture = join(cli, 'web.mjs')
+    await mkdir(peer, { recursive: true })
+    await writeFile(join(peer, 'package.json'), '{"type":"module","exports":"./index.js"}')
+    await writeFile(join(peer, 'index.js'), 'export const peer = "installed CLI peer";\n')
+    await writeFile(fixture, `import { readFile, writeFile } from 'node:fs/promises'
+const rows = JSON.parse(await readFile(process.argv[process.argv.indexOf('--patch') + 1], 'utf8'))
+const entry = rows[0].insert[0]
+const { peer } = await import(entry.name)
+await writeFile(entry.config.database, 'memory')
+console.log(JSON.stringify({ config: entry.config, peer, browser: rows[1].config }))
+process.stdin.destroy()
+`)
+    const posixPath = (path: string) => process.platform === 'win32' ? path.slice(2).replaceAll('\\', '/') : path
+    const browser = { readinessTimeoutMs: 321 }
+    const config = { database: 'C:/unused/browser-memory.sqlite', observationMode: 'full', memory: false, model: 'fixture:model' }
+    const lines: string[] = []
+    const port = launchWslHost({ distro: 'Ubuntu', node: '/usr/bin/node', entry: posixPath(fixture), home: posixPath(home) },
+      (_command, args) => spawn(process.execPath, args.slice(-3), { cwd: root, windowsHide: true, stdio: 'pipe' }),
+      line => lines.push(line), { browserBackend: 'cef', browserLab: {
+        rows: [{ insert: [{ id: 'browser-lab', name: 'file:///C:/unused/browser-lab.mjs', config }] },
+          { id: 'browser-electron', config: browser }],
+        source: 'export { peer } from "@hydraharness/test-peer";\n',
+      } })
+    expect(await once(port, 'close')).toEqual([0, null])
+    expect(lines.map(line => JSON.parse(line) as unknown)).toEqual([{
+      config: { ...config, database: join(posixPath(home), 'browser-memory.sqlite') },
+      peer: 'installed CLI peer',
+      browser,
+    }])
+    expect(await readdir(home)).toEqual(['browser-memory.sqlite'])
   })
 })

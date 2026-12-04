@@ -222,7 +222,7 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
-  it.each([true, false])('offers native history only for the Rust stdio Browser connection (%s)', async (desktop) => {
+  it.each([true, false])('offers native history and uploads only for the Rust stdio Browser connection (%s)', async (desktop) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', desktop ? '1' : '')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', desktop ? 'stdio' : '')
     const ctx = new Context()
@@ -230,6 +230,7 @@ describe('BrowserSessionService', () => {
       await ctx.plugin(MemorySettings)
       const fiber = await ctx.plugin(BrowserRuntime, { show: false })
       expect(ctx.browsers.supportedTools?.has('browser_history_search')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_upload_file')).toBe(desktop)
       await fiber.dispose()
     } finally {
       vi.unstubAllEnvs()

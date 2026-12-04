@@ -30,6 +30,9 @@ mod vault;
 #[path = "browser_platform_data.rs"]
 mod data;
 #[cfg(windows)]
+#[path = "browser_platform_upload.rs"]
+mod upload;
+#[cfg(windows)]
 #[path = "browser_platform_annotation.rs"]
 mod annotation;
 #[cfg(windows)]

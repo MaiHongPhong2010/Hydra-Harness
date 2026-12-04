@@ -377,7 +377,7 @@ function stateTabId(action: BrowserAction): number | undefined {
 function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean): Pick<
   BrowserSettings,
   'webDestination' | 'localDestination' | 'annotationScreenshots'
-  | 'downloadDirectory' | 'askWhereToSave' | 'navigationPolicy' | 'downloadPolicy' | 'fullCdpAccess'
+  | 'downloadDirectory' | 'askWhereToSave' | 'navigationPolicy' | 'downloadPolicy' | 'uploadPolicy' | 'fullCdpAccess'
 > & { fullCdpAccessAllowed: boolean } {
   return {
     webDestination: settings.webDestination,
@@ -387,6 +387,7 @@ function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean
     askWhereToSave: settings.askWhereToSave,
     navigationPolicy: settings.browserPermissions?.browsing ?? settings.navigationPolicy,
     downloadPolicy: settings.browserPermissions?.downloads ?? settings.downloadPolicy,
+    uploadPolicy: settings.browserPermissions?.uploads ?? settings.uploadPolicy,
     fullCdpAccess: settings.fullCdpAccess,
     fullCdpAccessAllowed,
   }
@@ -534,7 +535,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
         const target = await child.call('get_upload_target', {
           ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId },
-        }) as { origin?: unknown; tabId?: unknown }
+        }) as { origin?: unknown; tabId?: unknown; document?: unknown }
         if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
           throw new BrowserError('browser upload target is unavailable', 'BROWSER_POLICY_DENIED')
         }
@@ -547,6 +548,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         }
         execution.signal?.throwIfAborted()
         Object.assign(args, { expectedOrigin: target.origin, tabId: target.tabId })
+        if (Number.isSafeInteger(target.document)) Object.assign(args, { expectedDocument: target.document })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
       const result = method === 'get_browser_state'
@@ -1173,6 +1175,6 @@ const CORE_BROWSER_TOOLS = new Set([
   'browser_screenshot', 'browser_take_screenshot',
 ])
 
-const DESKTOP_BROWSER_TOOLS = new Set([...CORE_BROWSER_TOOLS, 'browser_history_search'])
+const DESKTOP_BROWSER_TOOLS = new Set([...CORE_BROWSER_TOOLS, 'browser_history_search', 'browser_upload_file'])
 
 export default BrowserSessionService

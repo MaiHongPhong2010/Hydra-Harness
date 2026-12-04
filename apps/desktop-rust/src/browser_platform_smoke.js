@@ -187,6 +187,39 @@
       await api.request({ kind: 'close', tab: routed.active })
       if ((await snapshot()).tabs.length !== before.tabs.length) throw new Error('The local route retained its test tab')
     }
+    if (cookiePhase === 'uploads') {
+      const sessionId = owner.searchParams.get('session')
+      await api.bindSession(sessionId)
+      await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      const approvals = new Set()
+      const run = async (policy, goal, answer, reject = false) => {
+        await rpc('settings.update', { ns: 'browser-electron',
+          patch: { browserPermissions: { browsing: 'allow', downloads: 'block', uploads: policy } } })
+        await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: goal }] })
+        await until(answer, () => {
+          const button = [...document.querySelectorAll('[data-approval-key] button')]
+            .find(button => button.textContent.trim() === (reject ? 'Reject' : 'Allow once'))
+          if (button) {
+            const key = button.closest('[data-approval-key]').getAttribute('data-approval-key')
+            if (!approvals.has(key)) {
+              approvals.add(key)
+              button.click()
+            }
+          }
+          return document.body.innerText.includes(answer)
+        })
+      }
+      await run('ask', 'Test the approved native upload and its old input.', 'Hydra upload fixture finished')
+      if (approvals.size !== 2) throw new Error('The file selections did not each request approval')
+      await run('block', 'Test the blocked native upload.', 'Hydra upload blocked')
+      if (approvals.size !== 2) throw new Error('A blocked upload prompted for approval')
+      await run('allow', 'Test the allowed native upload.', 'Hydra upload allowed')
+      if (approvals.size !== 2) throw new Error('An allowed upload prompted for approval')
+      await run('ask', 'Test the rejected native upload.', 'Hydra upload rejected', true)
+      if (approvals.size !== 3) throw new Error('The rejected upload did not request approval')
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'agent') {
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)

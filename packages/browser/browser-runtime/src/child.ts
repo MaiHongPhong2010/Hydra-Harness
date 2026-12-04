@@ -88,6 +88,8 @@ export interface LaunchOptions {
   readonly navigationPolicy?: 'allow' | 'ask' | 'block' | undefined
   /** Default decision before a website download starts. */
   readonly downloadPolicy?: 'allow' | 'ask' | 'block' | undefined
+  /** Default decision for Host-approved local file selection. */
+  readonly uploadPolicy?: 'allow' | 'ask' | 'block' | undefined
   /** Explicit Electron binary; omitted resolves the `electron` package. */
   readonly electronPath?: string | undefined
   /** Test seam standing in for the real Electron spawn. */
@@ -221,6 +223,7 @@ export async function launchManagedBrowser(
     ...options.askWhereToSave === undefined ? {} : { askWhereToSave: options.askWhereToSave },
     ...options.navigationPolicy === undefined ? {} : { navigationPolicy: options.navigationPolicy },
     ...options.downloadPolicy === undefined ? {} : { downloadPolicy: options.downloadPolicy },
+    ...options.uploadPolicy === undefined ? {} : { uploadPolicy: options.uploadPolicy },
   }
   const bridgeMode = process.env.HYDRA_DESKTOP_BROWSER_BRIDGE
   const bridge = bridgeMode === 'parent-port' || bridgeMode === 'stdio' ? desktopParentPort() : undefined

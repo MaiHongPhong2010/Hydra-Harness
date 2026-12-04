@@ -7,9 +7,10 @@
   }
   const label = element => String(element.getAttribute('aria-label') || element.labels?.[0]?.innerText
     || element.placeholder || element.innerText || element.title || '').trim().replace(/\s+/g, ' ').slice(0, 160)
+  const fileInput = element => element instanceof HTMLInputElement && element.type === 'file'
   const elements = () => Array.from(document.querySelectorAll(
     'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[contenteditable=true]'
-  )).filter(visible).slice(0, maxElements)
+  )).filter(element => visible(element) || fileInput(element)).slice(0, maxElements)
   const stateKey = '__hydraBrowserElements'
   const indexBase = command.document * maxElements
   const observed = index => globalThis[stateKey]?.[index - indexBase]
@@ -44,6 +45,10 @@
   }
   const usable = element => element?.isConnected && visible(element)
     && !element.disabled && !element.readOnly
+  if (command.method === 'upload_input') {
+    const element = observed(command.index)
+    return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
+  }
   if (command.method === 'click_element') {
     const element = target(command)
     if (!usable(element)) return fail('Observe the page again and select a visible element.')

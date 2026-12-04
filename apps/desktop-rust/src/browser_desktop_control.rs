@@ -2,7 +2,7 @@
 use super::{Browser, Tabs, WINDOWS, agent, with_tabs};
 use crate::{browser_pipe::{Port, Replies}, session_windows};
 use serde_json::{Value, json};
-use std::{cell::RefCell, collections::HashMap};
+use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
 #[derive(Clone)]
@@ -10,6 +10,7 @@ struct Connection {
     window: String,
     session: String,
     replies: Replies,
+    uploads: Rc<Cell<bool>>,
 }
 
 thread_local! {
@@ -45,6 +46,7 @@ pub(super) fn forget_window(label: &str) {
         if connection.window != label {
             return true;
         }
+        connection.uploads.set(false);
         close(&connection.replies, id);
         false
     }));
@@ -85,12 +87,14 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             };
             CONNECTIONS.with_borrow_mut(|connections| connections.insert(id.into(), Connection {
                 window: window.label().into(), session: session.into(), replies: replies.clone(),
+                uploads: Rc::new(Cell::new(uploads_allowed(&frame["settings"]))),
             }));
             send(replies, id, json!({"event":"ready"}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
             if let Some(connection) = connection {
+                connection.uploads.set(false);
                 if let Some(window) = app.get_webview_window(&connection.window) {
                     let _ = with_tabs(&window, |tabs, _| {
                         remove_session(tabs, &connection.session);
@@ -114,11 +118,16 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 close(replies, id);
                 return;
             };
+            if method == "configure_browser" {
+                connection.uploads.set(uploads_allowed(&call["args"]));
+                send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
+                return;
+            }
             let result = with_tabs(&window, |tabs, browser| {
                 if tabs.session.as_deref() != Some(&connection.session) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
                 }
-                let result = action(tabs, &window, browser, &connection.session, method, &call["args"]);
+                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, method, &call["args"]);
                 tabs.sync_visibility(&window).map_err(|error| error.to_string())?;
                 result
             });
@@ -132,11 +141,12 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
     }
 }
 
-fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str,
+fn uploads_allowed(settings: &Value) -> bool {
+    matches!(settings["uploadPolicy"].as_str(), Some("allow" | "ask"))
+}
+
+fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>,
     method: &str, args: &Value) -> Result<Value, String> {
-    if method == "configure_browser" {
-        return Ok(Value::Null);
-    }
     let owned = |page: &super::Page| page.agent_session.as_deref() == Some(session);
     if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
         return Err("The user took over this Browser. Wait for them to return control.".into());
@@ -177,6 +187,22 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         return Err("The site is blocked in Browser settings".into());
     }
     let status = match method {
+        "get_upload_target" => {
+            if !uploads.get() {
+                return Err("Uploads are unavailable or blocked in Browser settings".into());
+            }
+            let url = agent_url(browser, &page.view.url().map_err(|error| error.to_string())?)?;
+            if page.signals.loading.get() {
+                return Err("The page is still loading. Observe the upload input again.".into());
+            }
+            json!({"origin":url.origin().ascii_serialization(),"tabId":target,"document":page.signals.document.get()})
+        }
+        "upload_file" => {
+            if !uploads.get() {
+                return Err("Uploads are unavailable or blocked in Browser settings".into());
+            }
+            super::upload::perform(page, target, uploads, args)?
+        }
         "switch_to_tab" => {
             tabs.agent_tabs.insert(session.into(), target);
             tabs.active = Some(target);
@@ -242,4 +268,19 @@ fn success(message: &str) -> Value {
 fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
     Url::parse(address).ok().filter(|url| super::allowed(url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(url))
         .ok_or_else(|| "This address cannot be opened in the embedded browser".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uploads_require_an_explicit_host_policy() {
+        assert!(!uploads_allowed(&Value::Null));
+        assert!(!uploads_allowed(&json!({})));
+        assert!(!uploads_allowed(&json!({"uploadPolicy":"block"})));
+        assert!(!uploads_allowed(&json!({"uploadPolicy":"unsupported"})));
+        assert!(uploads_allowed(&json!({"uploadPolicy":"ask"})));
+        assert!(uploads_allowed(&json!({"uploadPolicy":"allow"})));
+    }
 }

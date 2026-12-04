@@ -6,6 +6,8 @@ The Browser service owns approval checks and the lifetime of each connection. Th
 
 On Windows Rust Desktop, `browser_history_search` searches the personal Browser ledger after both Browsing permission and the separate History policy allow it. History defaults to asking for approval of the exact query. Each result contains only a matching URL, title, and visit time, with at most 20 results. The service rechecks current policies after asynchronous preparation and before releasing results. Cancellation withholds the reply. The native connection verifies the requesting chat and window and rejects searches while its Agent tabs are under user control. Standalone Web and Headless do not expose this tool.
 
+Windows Desktop selects an approved local file through an observed HTML file input, including a hidden chooser input. The Host resolves the file before requesting Uploads approval and binds the decision to the tab, document and origin. Desktop rechecks the input and file before selecting it. Use an absolute path readable by Windows. The file input's form still controls submission.
+
 ## Model Experience
 
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.
@@ -16,5 +18,5 @@ Tool schemas remain stable while the provider remains selected. Browser observat
 
 ## Known Limitations and Deferred Work
 
-- The default Browser provider supports the core actions. Diagnostic tools, file transfer, and PageAgent are outside this provider's tool set.
+- Standalone Web and Headless support the core Browser actions. Their diagnostic, file transfer, and PageAgent operations remain pending.
 - Chromium profiles start with fresh cookies.

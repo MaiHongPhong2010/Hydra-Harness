@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{fs::OpenOptions, io::{self, Read}, os::windows::fs::{MetadataExt, OpenOptionsExt}, path::Path};
 use windows_sys::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_OPEN_REPARSE_POINT};
 
-pub(super) fn rows(directory: &Path, section: &str, limit: usize) -> io::Result<Option<Vec<Value>>> {
+fn document(directory: &Path) -> io::Result<Option<Value>> {
     const MAX_BYTES: u64 = 16 * 1024 * 1024;
     let file = match OpenOptions::new().read(true).custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
         .open(directory.join("browser-management.json")) {
@@ -20,12 +20,28 @@ pub(super) fn rows(directory: &Path, section: &str, limit: usize) -> io::Result<
     if bytes.len() as u64 > MAX_BYTES { return Err(io::Error::other("Electron Browser metadata is too large")); }
     let document: Value = serde_json::from_slice(&bytes)?;
     if !document.is_object() { return Err(io::Error::other("Invalid Electron Browser metadata")); }
+    Ok(Some(document))
+}
+
+pub(super) fn rows(directory: &Path, section: &str, limit: usize) -> io::Result<Option<Vec<Value>>> {
+    let Some(document) = document(directory)? else { return Ok(None); };
     let rows = match document.get(section) {
         None => Vec::new(),
         Some(Value::Array(rows)) => rows.iter().take(limit).cloned().collect(),
         Some(_) => return Err(io::Error::other("Invalid Electron Browser metadata section")),
     };
     Ok(Some(rows))
+}
+
+/// Electron stores exact-origin Site settings as an object, independently of its array ledgers.
+pub(super) fn entries(directory: &Path, section: &str, limit: usize) -> io::Result<Option<Vec<(String, Value)>>> {
+    let Some(document) = document(directory)? else { return Ok(None); };
+    let entries = match document.get(section) {
+        None => Vec::new(),
+        Some(Value::Object(entries)) => entries.iter().take(limit).map(|(key, value)| (key.clone(), value.clone())).collect(),
+        Some(_) => return Err(io::Error::other("Invalid Electron Browser metadata section")),
+    };
+    Ok(Some(entries))
 }
 
 /// Electron writes UTC Date.toISOString timestamps with millisecond precision.

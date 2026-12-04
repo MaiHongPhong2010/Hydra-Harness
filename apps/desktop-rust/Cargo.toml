@@ -17,6 +17,11 @@ path = "src/bin/files-worker.rs"
 required-features = ["files-worker"]
 
 [[test]]
+name = "browser-site-migration"
+path = "tests/browser-site-migration.rs"
+required-features = ["desktop"]
+
+[[test]]
 name = "browser-download-observation-state"
 path = "tests/browser-download-observation-state.rs"
 required-features = ["desktop"]

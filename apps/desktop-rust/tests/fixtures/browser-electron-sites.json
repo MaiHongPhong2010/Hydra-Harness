@@ -1,0 +1,19 @@
+{
+  "history": [],
+  "downloads": [],
+  "sites": {
+    "https://blocked.example.test": {
+      "access": "block",
+      "media": "block"
+    },
+    "https://consent.example.test": {
+      "access": "allow",
+      "media": "allow"
+    },
+    "https://blocked.example.test:8443": {
+      "access": "allow",
+      "media": "block"
+    }
+  },
+  "bookmarks": []
+}

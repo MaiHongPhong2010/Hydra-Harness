@@ -27,9 +27,11 @@ pub(crate) struct Site {
 }
 
 #[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Records {
     sites: Vec<Site>,
+    #[serde(default)]
+    electron_imported: bool,
 }
 
 fn canonical(input: &str) -> io::Result<String> {
@@ -43,12 +45,93 @@ fn canonical(input: &str) -> io::Result<String> {
 
 fn records(directory: &Path) -> io::Result<Records> {
     let rows: Records = store::read(directory, FILE, MAX_BYTES)?;
-    if rows.sites.len() > MAX_SITES || rows.sites.iter().any(|site| {
-        canonical(&site.origin).ok().as_deref() != Some(&site.origin)
-    }) {
-        return Err(io::Error::other("The Browser site settings file is invalid"));
-    }
+    validate(&rows)?;
     Ok(rows)
+}
+
+fn validate(rows: &Records) -> io::Result<()> {
+    if rows.sites.len() > MAX_SITES
+        || rows
+            .sites
+            .iter()
+            .any(|site| canonical(&site.origin).ok().as_deref() != Some(&site.origin))
+    {
+        return Err(io::Error::other(
+            "The Browser site settings file is invalid",
+        ));
+    }
+    Ok(())
+}
+
+/// Startup imports compatible exact-origin choices before pages can navigate.
+pub(super) fn migrate(directory: &Path, electron: Option<&Path>) -> io::Result<()> {
+    let Some(electron) = electron else {
+        return Ok(());
+    };
+    if records(directory)?.electron_imported {
+        return Ok(());
+    }
+    let imported = match imported(electron) {
+        Ok(Some(imported)) => imported,
+        Ok(None) => return Ok(()),
+        Err(error) => {
+            eprintln!(
+                "hydra desktop: Electron Site settings import pending ({:?})",
+                error.kind()
+            );
+            return Ok(());
+        }
+    };
+    merge(directory, imported)
+}
+
+fn imported(electron: &Path) -> io::Result<Option<Vec<Site>>> {
+    let Some(entries) = super::legacy::entries(electron, "sites", MAX_SITES)? else {
+        return Ok(None);
+    };
+    #[derive(Deserialize)]
+    struct LegacySite {
+        access: Access,
+        media: Access,
+    }
+    let mut imported = entries
+        .into_iter()
+        .filter_map(|(origin, row)| {
+            if canonical(&origin).ok().as_deref() != Some(origin.as_str()) {
+                return None;
+            }
+            let rule: LegacySite = serde_json::from_value(row).ok()?;
+            Some(Site {
+                origin,
+                access: rule.access,
+                media: rule.media,
+                location: Access::Block,
+                notifications: Access::Block,
+            })
+        })
+        .collect::<Vec<_>>();
+    imported.sort_by_key(|site| site.access != Access::Block);
+    Ok(Some(imported))
+}
+
+fn merge(directory: &Path, imported: Vec<Site>) -> io::Result<()> {
+    store::try_update::<Records>(directory, FILE, MAX_BYTES, |rows| {
+        validate(rows)?;
+        if rows.electron_imported {
+            return Ok(());
+        }
+        rows.electron_imported = true;
+        let mut bytes = serde_json::to_vec(rows)?.len();
+        for site in imported {
+            if rows.sites.len() >= MAX_SITES { break; }
+            if rows.sites.iter().any(|row| row.origin == site.origin) { continue; }
+            let extra = serde_json::to_vec(&site)?.len() + usize::from(!rows.sites.is_empty());
+            if bytes + extra >= MAX_BYTES as usize { continue; }
+            bytes += extra;
+            rows.sites.push(site);
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn list(directory: &Path) -> io::Result<Vec<Site>> {
@@ -57,25 +140,29 @@ pub(super) fn list(directory: &Path) -> io::Result<Vec<Site>> {
 
 pub(super) fn set(directory: &Path, mut site: Site) -> io::Result<()> {
     site.origin = canonical(&site.origin)?;
-    records(directory)?;
-    let mut full = false;
-    store::update::<Records>(directory, FILE, MAX_BYTES, |rows| {
+    store::try_update::<Records>(directory, FILE, MAX_BYTES, |rows| {
+        validate(rows)?;
         if let Some(existing) = rows.sites.iter_mut().find(|row| row.origin == site.origin) {
             *existing = site;
         } else if rows.sites.len() < MAX_SITES {
             rows.sites.push(site);
         } else {
-            full = true;
+            return Err(io::Error::other(
+                "The Browser supports up to 500 site overrides",
+            ));
         }
-    })?;
-    if full { return Err(io::Error::other("The Browser supports up to 500 site overrides")); }
-    Ok(())
+        Ok(())
+    })
 }
 
 pub(super) fn remove(directory: &Path, origin: &str) -> io::Result<()> {
     let origin = canonical(origin)?;
-    records(directory)?;
-    store::update::<Records>(directory, FILE, MAX_BYTES, |rows| rows.sites.retain(|site| site.origin != origin))
+    store::try_update::<Records>(directory, FILE, MAX_BYTES, |rows| {
+        validate(rows)?;
+        rows.sites.retain(|site| site.origin != origin);
+        rows.electron_imported = true;
+        Ok(())
+    })
 }
 
 pub(super) fn allowed(directory: &Path, url: &Url) -> io::Result<bool> {
@@ -175,3 +262,7 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "browser_platform_site_migration_tests.rs"]
+mod migration_tests;

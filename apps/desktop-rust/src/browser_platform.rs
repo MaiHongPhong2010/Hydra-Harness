@@ -151,6 +151,8 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
             .join("desktop-electron"))
     };
     #[cfg(windows)]
+    sites::migrate(&profile, electron.as_deref())?;
+    #[cfg(windows)]
     let downloads = std::sync::Arc::new(downloads::History::new(profile.clone()).with_electron(electron.clone(), host.clone()));
     #[cfg(windows)]
     downloads.recover()?;

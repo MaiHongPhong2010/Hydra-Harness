@@ -9,6 +9,13 @@
   const annotationEvent = 'hydra:native-browser-annotation'
   Object.defineProperty(window, 'hydraBrowser', { value: Object.freeze({
     request,
+    ...(typeof browserSiteSettings !== 'undefined' && browserSiteSettings ? {
+      siteSettings: Object.freeze({
+        list: () => invoke({ kind: 'sites' }),
+        save: site => invoke({ kind: 'setSite', site }),
+        remove: origin => invoke({ kind: 'removeSite', origin }),
+      }),
+    } : {}),
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
     } : {}),

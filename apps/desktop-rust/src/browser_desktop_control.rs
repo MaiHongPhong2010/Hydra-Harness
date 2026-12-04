@@ -171,6 +171,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     if !owned(page) {
         return Err("Agent Browser tab has closed".into());
     }
+    let current_url = Url::parse(&page.view.url().map_err(|error| error.to_string())?)
+        .map_err(|error| error.to_string())?;
+    if !matches!(method, "navigate" | "close_tab") && !browser.site_allowed(&current_url) {
+        return Err("The site is blocked in Browser settings".into());
+    }
     let status = match method {
         "switch_to_tab" => {
             tabs.agent_tabs.insert(session.into(), target);
@@ -235,6 +240,6 @@ fn success(message: &str) -> Value {
 }
 
 fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
-    Url::parse(address).ok().filter(|url| super::allowed(url, &browser.host, browser.fixture.as_ref()))
+    Url::parse(address).ok().filter(|url| super::allowed(url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(url))
         .ok_or_else(|| "This address cannot be opened in the embedded browser".into())
 }

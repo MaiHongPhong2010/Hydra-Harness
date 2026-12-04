@@ -174,6 +174,72 @@
     }
     const first = new URL('first', fixture).href
     const second = new URL('second', fixture).href
+    if (cookiePhase === 'sites-write' || cookiePhase === 'sites-read') {
+      const site = new URL(fixture).origin
+      const settings = async () => {
+        window.dispatchEvent(new Event('hydra:open-settings'))
+        const dialog = await until('Settings dialog', () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+          .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === 'Settings'))
+        ;(await until('Browser section', () => [...dialog.querySelectorAll('nav button')]
+          .find(button => button.textContent.trim() === 'Browser'))).click()
+        await until('native Site permissions', () => dialog.querySelector('[aria-label="Site permissions"]'))
+        return dialog
+      }
+      const closeSettings = dialog => [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close').click()
+      const edit = async access => {
+        const dialog = await settings()
+        const permissions = dialog.querySelector('[aria-label="Site permissions"]')
+        const row = [...permissions.querySelectorAll('li')].find(row => row.textContent.includes(site))
+        ;[...(row ?? permissions).querySelectorAll('button')].find(button => button.textContent.trim() === (row ? 'Edit' : '+ Add')).click()
+        const form = await until('site editor', () => document.querySelector('#native-browser-site'))
+        const input = form.querySelector('input')
+        if (!row) {
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, site + '/normalized?private=x')
+          input.dispatchEvent(new Event('input', { bubbles: true }))
+        }
+        const select = form.querySelector('select:not(:disabled)')
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(select, access)
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+        const modal = form.closest('[role="dialog"]')
+        ;[...modal.querySelectorAll('button')].find(button => button.textContent.trim() === 'Save').click()
+        await until('saved site rule', async () => {
+          const entries = await api.siteSettings.list()
+          return entries.length === 1 && entries[0].origin === site && entries[0].access === access && !document.querySelector('#native-browser-site')
+        })
+        closeSettings(dialog)
+      }
+      if (cookiePhase === 'sites-write') {
+        await edit('block')
+        await enter(first)
+        await until('blocked manual destination', () => [...document.querySelectorAll('[role="alert"]')]
+          .some(node => node.textContent.includes('address cannot be opened')))
+        await edit('allow')
+        await enter(first)
+        await active(first, 'Hydra fixture first')
+        const opened = (await snapshot()).active
+        await edit('block')
+        const preserved = await snapshot()
+        if (preserved.active !== opened || !preserved.tabs.some(tab => tab.id === opened && tab.url === first)) {
+          throw new Error('Saving Block replaced an open user tab')
+        }
+        await click('Reload browser page')
+        await until('blocked reload', () => [...document.querySelectorAll('[role="alert"]')]
+          .some(node => node.textContent.includes('address cannot be opened')))
+      } else {
+        const entries = await api.siteSettings.list()
+        if (entries.length !== 1 || entries[0].origin !== site || entries[0].access !== 'block') throw new Error('Site rule did not persist')
+        const dialog = await settings()
+        const remove = dialog.querySelector('[aria-label="Remove ' + site + '"]')
+        if (!remove) throw new Error('Saved site rule is missing from Settings')
+        remove.click()
+        await until('removed site rule', async () => (await api.siteSettings.list()).length === 0)
+        closeSettings(dialog)
+        await enter(first)
+        await active(first, 'Hydra fixture first')
+      }
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'data') {
       const seed = first + '?data=seed'
       const inspect = first + '?data=inspect'

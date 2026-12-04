@@ -30,6 +30,8 @@ The desktop registers Browser settings when its bridge exposes profile managemen
 
 Native Windows and Linux link dispatch read the current Host settings for every clicked link. The two URL destination fields are available with native Agent tabs even when Browser profile managers are absent. The native dispatcher validates the HTTP(S) target before choosing the saved local or web destination. Supported account authorization flows use the system browser, and a system handoff preserves the Hydra tab inventory.
 
+Windows WebView2 keeps up to 500 exact-origin access overrides in its Rust Browser profile. Top-level navigation and scoped agent dispatch read those rules before accessing a site. Block applies to future entry, reload, Back and Forward destinations and scoped agent operations. Saving a rule preserves open user documents and their subresource behavior. Allow preserves the Host's approval and tab-ownership checks. The reserved Host-port resource guard remains independent. The Windows manager rejects media grants while the native permission handler denies them.
+
 ## Alternatives considered
 
 **Render Browser settings in every Web client.** Rejected because a normal Web client has no embedded desktop browser, so the page would advertise an unavailable capability.

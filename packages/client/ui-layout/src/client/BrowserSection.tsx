@@ -16,6 +16,7 @@ import type {
   BrowserNativeSettings, BrowserPolicy, BrowserSitePermission,
 } from './DesktopBrowserPanel.tsx'
 import css from './BrowserSection.module.css'
+import { NativeSiteSettings, type NativeSiteSettingsApi } from './NativeSiteSettings.tsx'
 
 /** Durable values consumed by the Browser settings surface. */
 export interface BrowserSettings extends BrowserNativeSettings {
@@ -297,6 +298,7 @@ export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<Brow
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
+  sites?: NativeSiteSettingsApi
   data?: NativeBrowserApi['data']
   annotationsAvailable: boolean
   history?: {
@@ -314,7 +316,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -416,6 +418,7 @@ export function NativeBrowserSettingsSection({
       <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={management.downloads}
         openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
     </Group>}
+    {sites !== undefined && <NativeSiteSettings api={sites} disabled={disabled} t={t} />}
     <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
   </section>
 }

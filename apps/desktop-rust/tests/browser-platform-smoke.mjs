@@ -91,9 +91,10 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const isolated = process.argv.includes('--annotation-only') ? 'annotation'
-    : process.argv.includes('--data-only') ? 'data' : undefined
-  const phases = isolated ? [isolated]
-    : process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data'] : ['']
+    : process.argv.includes('--data-only') ? 'data'
+      : process.argv.includes('--sites-only') ? 'sites' : undefined
+  const phases = isolated === 'sites' ? ['sites-write', 'sites-read'] : isolated ? [isolated]
+    : process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data', 'sites-write', 'sites-read'] : ['']
   for (const phase of phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
@@ -112,7 +113,7 @@ try {
     process.stderr.write(stderr)
     assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
   }
-  const expected = new Set(isolated === 'data' ? ['/first'] : ['/first', '/second'])
+  const expected = new Set(isolated === 'data' || isolated === 'sites' ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
   assert.deepEqual(visited, expected)
 } catch (error) {

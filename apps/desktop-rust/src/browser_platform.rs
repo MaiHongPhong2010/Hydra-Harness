@@ -35,6 +35,9 @@ mod history;
 #[cfg(windows)]
 #[path = "browser_platform_store.rs"]
 mod store;
+#[cfg(windows)]
+#[path = "browser_platform_sites.rs"]
+mod sites;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -123,7 +126,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),
@@ -202,6 +206,12 @@ pub enum Request {
     BindSession { session: Option<String> },
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
+    #[cfg(windows)]
+    Sites,
+    #[cfg(windows)]
+    SetSite { site: sites::Site },
+    #[cfg(windows)]
+    RemoveSite { origin: String },
     #[cfg(windows)]
     ClearData { scope: data::Scope },
     #[cfg(windows)]
@@ -307,9 +317,16 @@ fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> win
 }
 
 impl Browser {
+    fn site_allowed(&self, url: &Url) -> bool {
+        #[cfg(windows)]
+        return sites::allowed(&self.profile, url).unwrap_or(false);
+        #[cfg(target_os = "macos")]
+        return true;
+    }
+
     fn address(&self, input: &str) -> Result<Url, &'static str> {
         let url = crate::browser_address::parse(input)?;
-        allowed(&url, &self.host, self.fixture.as_ref())
+        (allowed(&url, &self.host, self.fixture.as_ref()) && self.site_allowed(&url))
             .then_some(url)
             .ok_or("This address cannot be opened in the embedded browser")
     }
@@ -347,6 +364,8 @@ impl Tabs {
         let blocked = Rc::clone(&signals);
         let host = browser.host.clone();
         let fixture = browser.fixture.clone();
+        #[cfg(windows)]
+        let site_profile = browser.profile.clone();
         let agent = session.is_some();
         #[cfg(windows)]
         let visits = (!agent).then(|| browser.visits.clone());
@@ -365,6 +384,10 @@ impl Tabs {
                 };
                 if host_destination(&url, &host) {
                     blocked.blocked_host.set(true);
+                }
+                #[cfg(windows)]
+                if !sites::allowed(&site_profile, &url).unwrap_or(false) {
+                    return false;
                 }
                 allowed(&url, &host, fixture.as_ref()) && (!agent || blocked.paused.get()
                     || blocked.agent_origin.borrow().as_deref() == Some(url.origin().ascii_serialization().as_str()))
@@ -473,6 +496,18 @@ impl Tabs {
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
             #[cfg(windows)]
+            Request::Sites => return Ok(serde_json::to_value(sites::list(&browser.profile)?)?),
+            #[cfg(windows)]
+            Request::SetSite { site } => {
+                sites::set(&browser.profile, site)?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::RemoveSite { origin } => {
+                sites::remove(&browser.profile, &origin)?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
             Request::ClearData { scope: data::Scope::History } => {
                 browser.visits.clear()?;
                 return Ok(Value::Null);
@@ -577,7 +612,11 @@ impl Tabs {
             }
             Request::Back { tab } => { self.require_manual(tab)?; self.view(tab)?.go_back()?; }
             Request::Forward { tab } => { self.require_manual(tab)?; self.view(tab)?.go_forward()?; }
-            Request::Reload { tab } => { self.require_manual(tab)?; self.view(tab)?.reload()?; }
+            Request::Reload { tab } => {
+                self.require_manual(tab)?;
+                browser.address(&self.view(tab)?.url()?)?;
+                self.view(tab)?.reload()?;
+            }
             #[cfg(windows)]
             Request::BindSession { session } => {
                 self.session = session.filter(|id| session_windows::valid_session_id(id));

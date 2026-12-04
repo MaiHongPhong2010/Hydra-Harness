@@ -7,6 +7,7 @@ import {
 } from '@hydraharness/harness-client-ui-primitives'
 import type { BrowserClearDataScope, BrowserDownloadEntry, BrowserHistoryEntry, DesktopBrowserBounds } from './DesktopBrowserPanel.tsx'
 import css from './DesktopBrowserPanel.module.css'
+import type { NativeSiteSettingsApi } from './NativeSiteSettings.tsx'
 
 interface NativeTab {
   id: number
@@ -53,6 +54,8 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'setMuted'; tab: number; muted: boolean }
 
 interface NativeBrowserNavigation {
+  /** Manage exact-origin access rules enforced by the native Browser. */
+  siteSettings?: NativeSiteSettingsApi
   /** Supported profile data scopes are cleared after the Settings confirmation. */
   data?: {
     scopes: readonly BrowserClearDataScope[]

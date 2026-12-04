@@ -1948,6 +1948,17 @@ const cssSelectorPage = `<!doctype html><title>Browser CSS selector fixture</tit
         if (event.isTrusted) document.querySelector('#receipt').textContent = label;
       });
     }
+    if (location.pathname === '/css-pseudos') {
+      const hidden = button.cloneNode(true);
+      hidden.hidden = true;
+      inner.prepend(hidden);
+      const alternative = inner.querySelector('.alternative');
+      alternative.textContent = 'Confirm selector again';
+      alternative.style.display = 'block';
+      alternative.addEventListener('click', event => {
+        if (event.isTrusted) document.querySelector('#receipt').textContent = 'Trusted alternate click';
+      });
+    }
     const closed = document.createElement('div');
     closed.attachShadow({ mode: 'closed' }).innerHTML = '<button data-key="quoted > +">Closed selector</button>';
     outer.querySelector('.card').append(closed);
@@ -1969,6 +1980,23 @@ async function verifyCssSelectors(child, address, tabId, userTabId) {
     assert.match(state.content, new RegExp(text, 'u'))
     assert.equal(state.tabId, tabId)
     if (userTabId !== undefined) assert.equal(state.activeTabId, userTabId)
+  }
+  if (new URL(address).pathname === '/css-pseudos') {
+    const visibleButtons = `${base} button:visible`
+    await click('hover_element', `${visibleButtons}[data-key]`)
+    await receipt('Trusted selector hover')
+    await click('click_element', `${visibleButtons}:text-is("Confirm selector")`)
+    await receipt('Trusted selector click')
+    await click('click_element', `:nth-match(${visibleButtons}:has-text("confirm selector"), 2)`)
+    await receipt('Trusted alternate click')
+    await click('click_element', `${visibleButtons}:text("confirm selector"):above(.alternative)`)
+    await receipt('Trusted selector click')
+    if (userTabId !== undefined) {
+      await assert.rejects(child.call('click_element', { target: visibleButtons }), /one live control/)
+      await assert.rejects(child.call('click_element', { target: `:light(${visibleButtons})` }), /one live control/)
+      await assert.rejects(child.call('click_element', { target: `${visibleButtons}:text-matches("^Confirm")` }), /CSS selector|reference expired/i)
+    }
+    return { visible: true, exactText: true, ordinal: true, layout: true }
   }
   await click('hover_element', target)
   await receipt('Trusted selector hover')
@@ -2145,7 +2173,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       remoteOrigin = `http://127.0.0.1:${other.address().port}`
     }
     fixture = createServer(async (request, response) => {
-      if (request.url === '/css-selectors') {
+      if (request.url === '/css-selectors' || request.url === '/css-pseudos') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(cssSelectorPage)
         return
       }
@@ -3261,11 +3289,15 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       const cssSelectors = process.env.HYDRA_CEF_LAB_SMOKE_CSS_SELECTORS === '1'
         ? await verifyCssSelectors(child, new URL('/css-selectors', url).href, tab.id, otherTabId)
         : undefined
+      const cssPseudos = process.env.HYDRA_CEF_LAB_SMOKE_CSS_PSEUDOS === '1'
+        ? await verifyCssSelectors(child, new URL('/css-pseudos', url).href, tab.id, otherTabId)
+        : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
         ...(waitTiming === undefined ? {} : { waitTiming }),
         ...(scrollRouting === undefined ? {} : { scrollRouting }),
         ...(scrollPanes === undefined ? {} : { scrollPanes }),
         ...(cssSelectors === undefined ? {} : { cssSelectors }),
+        ...(cssPseudos === undefined ? {} : { cssPseudos }),
         ...(otherTabId === undefined ? {} : { userTabId: otherTabId, tabAssignment: true, popupTabId, screenshots, agentDialogs }),
         ...(uploads ? { agentUploads: true } : {}), ...(downloads ? { agentDownloads: true } : {}), ...(drops ? { agentDrops: true } : {}),
         ...saveAsResult,

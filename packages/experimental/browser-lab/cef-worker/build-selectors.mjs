@@ -27,9 +27,10 @@ const start = renderer.indexOf(exportsLine)
 if (start < 0) throw new Error('The generated Playwright renderer exports changed')
 const entry = join(output, 'selectors.mjs')
 await writeFile(entry, renderer.slice(start + exportsLine.length) + `
-const structuralPseudos = new Set(['not', 'is', 'where', 'has', 'scope']);
+const selectorFunctions = new Set(customCSSNames);
+selectorFunctions.delete('text-matches');
 export function uniqueOpenSelector(css) {
-  const { selector } = parseCSS(css, structuralPseudos);
+  const { selector } = parseCSS(css, selectorFunctions);
   const matches = new SelectorEvaluatorImpl().query({ scope: document, pierceShadow: true }, selector);
   return { ambiguous: matches.length > 1, element: matches.length === 1 ? matches[0] : null };
 }

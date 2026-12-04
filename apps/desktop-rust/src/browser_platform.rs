@@ -65,6 +65,9 @@ mod permissions;
 #[cfg(windows)]
 #[path = "browser_platform_page.rs"]
 mod page_controls;
+#[cfg(windows)]
+#[path = "browser_shortcut.rs"]
+mod shortcut;
 
 #[cfg(windows)]
 #[path = "browser_platform_bookmarks.rs"]
@@ -187,7 +190,7 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserBookmarks = {windows}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserKeyboardShortcuts = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserBookmarks = {windows}; {} }}",
         include_str!("browser_bridge.js"),
         windows = cfg!(windows),
     )
@@ -870,6 +873,8 @@ impl Tabs {
                         .or_else(|| self.pages.last())
                         .map(|page| page.id);
                 }
+                #[cfg(windows)]
+                self.select_remaining();
             }
             Request::Duplicate { tab } => {
                 #[cfg(windows)]
@@ -1256,6 +1261,67 @@ fn manual_download_owner(owner: &WebviewWindow, tab: u32, document: u32) -> bool
                     && page.signals.document.get() == document)
         })
     }))
+}
+
+#[cfg(windows)]
+fn shortcut_target(label: &str, tab: u32) -> Option<shortcut::Target> {
+    WINDOWS.with(|windows| {
+        let windows = windows.try_borrow().ok()?;
+        let tabs = windows.get(label)?.as_ref()?;
+        let page = &tabs.pages[tabs.index(tab).ok()?];
+        (tabs.active == Some(tab) && tabs.bounds.visible && tabs.bounds.present && !tabs.bounds.tab_menu_open)
+            .then(|| shortcut::Target { tab, document: page.signals.document.get(), session: tabs.session.clone() })
+    })
+}
+
+#[cfg(windows)]
+fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shortcut::Action) -> Result<(), String> {
+    use shortcut::Action;
+    use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC;
+    if !session_windows::trusted(window, &window.state::<Browser>().host) { return Err("Browser shortcut window is unavailable".into()); }
+    with_tabs(window, |tabs, browser| {
+        let active = tabs.active.ok_or("The Browser shortcut tab has closed")?;
+        let page = &tabs.pages[tabs.index(active)?];
+        let current = shortcut::Target {tab:active,document:page.signals.document.get(),session:tabs.session.clone()};
+        if !target.current(&current, tabs.bounds.rect(window).map_err(|error| error.to_string())?.is_some(), tabs.require_manual(active).is_ok()) {
+            return Err("The Browser shortcut tab, document or conversation changed".into());
+        }
+        let request = match action {
+            Action::New => Some(Request::New),
+            Action::Close => Some(Request::Close {tab:active}),
+            Action::Cycle {backwards} => {
+                let ids=tabs.pages.iter().filter(|page|tabs.is_visible(page)).map(|page|page.id).collect::<Vec<_>>();
+                shortcut::cycle(&ids,active,backwards).map(|tab|Request::Select {tab})
+            }
+            Action::Bookmark => {
+                let url=page.view.url().map_err(|error|error.to_string())?;
+                let saved=browser.bookmarks.list().map_err(|error|error.to_string())?.as_array()
+                    .is_some_and(|entries|entries.iter().any(|entry|entry["url"]==url));
+                Some(Request::SetBookmark {tab:active,url,saved:!saved})
+            }
+            Action::Address | Action::Find => {
+                let event=if action==Action::Address {"hydra:focus-browser-address"} else {"hydra:find-page"};
+                window.with_webview(|shell| unsafe {let _=shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}).map_err(|error|error.to_string())?;
+                window.eval(format!("window.dispatchEvent(new Event({event:?}))")).map_err(|error|error.to_string())?;
+                None
+            }
+            Action::ZoomIn | Action::ZoomOut | Action::ZoomReset => {
+                let zoom=match action {Action::ZoomIn=>page_controls::Zoom::In,Action::ZoomOut=>page_controls::Zoom::Out,_=>page_controls::Zoom::Reset};
+                page_controls::zoom(&page.view,zoom).map_err(|error|error.to_string())?;
+                None
+            }
+        };
+        if let Some(request)=request {tabs.dispatch(window,browser,request,None).map_err(|error|error.to_string())?;}
+        if action==Action::New || (action==Action::Close && tabs.active.is_none()) {
+            window.with_webview(|shell| unsafe {let _=shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}).map_err(|error|error.to_string())?;
+            if action==Action::New {window.eval("window.dispatchEvent(new Event('hydra:focus-browser-address'))").map_err(|error|error.to_string())?;}
+        } else if matches!(action,Action::Close|Action::Cycle {..}) {
+            if let Some(tab)=tabs.active {tabs.view(tab)?.focus().map_err(|error|error.to_string())?;}
+        }
+        let event=if tabs.pages.iter().any(|page|tabs.is_visible(page)) {"hydra:browser-tab-state-changed"} else {"hydra:browser-tabs-empty"};
+        window.eval(format!("window.dispatchEvent(new Event({event:?}))")).map_err(|error|error.to_string())?;
+        Ok(())
+    })
 }
 
 #[cfg(windows)]

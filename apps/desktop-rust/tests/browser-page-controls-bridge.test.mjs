@@ -22,3 +22,13 @@ for (const enabled of [undefined, false, true]) {
     }
   })
 }
+
+for (const enabled of [undefined, false, true]) {
+  test(`Browser keyboard ownership requires its Windows capability (${String(enabled)})`, () => {
+    const window = {}
+    runInNewContext(source, { window, browserManagement: false,
+      ...(enabled === undefined ? {} : { browserKeyboardShortcuts: enabled }),
+    })
+    assert.equal(window.hydraBrowser.keyboardShortcuts, enabled === true ? true : undefined)
+  })
+}

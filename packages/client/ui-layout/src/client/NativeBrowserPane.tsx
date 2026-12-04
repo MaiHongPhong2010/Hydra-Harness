@@ -60,6 +60,8 @@ type Request = { kind: 'state' | 'new' }
 interface NativeBrowserNavigation {
   /** Find, page zoom, tab audio and favicon state supplied by the native runtime. */
   pageControls?: true
+  /** Browser-owned keyboard actions in the Windows page and its focused controls. */
+  keyboardShortcuts?: true
   /** Personal bookmarks available independently of other profile managers. */
   bookmarks?: NativeBrowserManagement['bookmarks']
   /** Remove a bookmark from the shared personal profile. */
@@ -467,6 +469,23 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
 
   const status = state.uploadStatus ?? state.downloadStatus
   return <div className={css.nativeBrowser} ref={pane}
+    data-native-browser-shortcuts={active && api.keyboardShortcuts ? true : undefined}
+    onKeyDownCapture={(event) => {
+      if (!active || !api.keyboardShortcuts || !event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
+      const key = event.key.toLowerCase()
+      if (key !== 'tab' && (event.shiftKey || !['t', 'w', 'l', 'd'].includes(key))) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat) return
+      if (key === 'l') { field.current?.focus(); field.current?.select(); return }
+      if (key === 't') { editing.current = false; void act({ kind: 'new' }); return }
+      if (tab === undefined) return
+      if (key === 'w') { editing.current = false; void act({ kind: 'close', tab: tab.id }); return }
+      if (key === 'd') { if (manualPage) bookmarkRequest(!bookmarked); return }
+      const index = state.tabs.findIndex(entry => entry.id === tab.id)
+      const next = state.tabs[(index + state.tabs.length + (event.shiftKey ? -1 : 1)) % state.tabs.length]
+      if (next !== undefined) { editing.current = false; void act({ kind: 'select', tab: next.id }) }
+    }}
     onFocus={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) reportFocus(true) }}
     onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) reportFocus(false) }}>
     <div className={css.nativeBrowserTabs} aria-label="Browser tabs">

@@ -10,6 +10,10 @@ The Windows Browser navigation bridge cannot advertise all Linux profile manager
 
 An optional `pageControls` capability enables the shared Find, zoom and mute controls. Windows executes Find through `ICoreWebView2Find`, zoom through the page controller, and audio through `ICoreWebView2_8`. The native tab inventory supplies the acknowledged values. Accelerator callbacks defer COM work until after returning and verify the originating tab is still visible and under manual control.
 
+The Windows `keyboardShortcuts` capability assigns Ctrl+T/W/L, Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+D to the website and its focused Browser controls. Native callbacks capture the originating tab, document and bound conversation before leaving the key event. Deferred execution rechecks that observation, visibility and manual control before using the native tab registry. Cycling excludes other conversations' hidden Agent tabs. Closing a tab chooses a remaining visible tab; closing the final visible tab notifies the shell to close the panel. Repeated key-down events cannot create, close, cycle or bookmark multiple times, while zoom retains repetition.
+
+The shared Browser pane marks its active Windows controls and handles their tab keys through the acknowledged inventory. The desktop window-close bridge yields Ctrl+W only inside that marker, and AppFrame yields Ctrl+T there. Other controls retain the existing window close and panel toggle behavior. Website callbacks return before focus changes or other COM operations; page-to-shell address focus uses the native shell controller.
+
 Find generations discard completion from earlier queries or documents. Website favicons use the WebView2 PNG renderer and a 64 KiB bound. The shell receives a data URL, never an external favicon URL. Document and favicon generations reject late image callbacks.
 
 ## Alternatives considered
@@ -18,6 +22,10 @@ Find generations discard completion from earlier queries or documents. Website f
 
 **Read text with injected page scripts and fetch favicon URLs in the shell.** Native Find handles Chromium text search and highlighting. Native favicon rendering avoids trusting website-selected image URLs in the Host renderer.
 
+**Handle website keys in the shell DOM.** A separate website WebView does not bubble keyboard events into the shell. Native controller callbacks preserve window ownership and do not give website scripts access to privileged tab controls.
+
 ## Consequences
 
 Find uses the installed WebView2 Find interface and reports a native error if the runtime lacks it. Zoom applies to the requested controller independently of shell zoom. Agent tabs require takeover before Find and zoom can change the page. The native `--page-controls-only` scenario exercises Find counts and navigation, zoom reset, mute isolation and PNG favicons. Playback hardware and actual audible output require a separate runtime check.
+
+Pure Rust checks cover key modifiers, queued-action invalidation and visible-tab cycling. Bridge and component tests cover the Windows capability, address focus, toolbar tab actions, and preservation of desktop close/toggle behavior outside Browser controls. These tests do not establish physical WebView2 keyboard delivery.

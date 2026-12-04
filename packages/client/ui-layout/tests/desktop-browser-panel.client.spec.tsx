@@ -76,6 +76,48 @@ afterEach(() => {
 })
 
 describe('DesktopBrowserPanel', () => {
+  it('keeps Windows Browser toolbar shortcuts within its native tab inventory', async () => {
+    stubPanelObservers()
+    const makeTab = (id: number) => ({ id, url: `https://example.test/${id}`, title: `Page ${id}`,
+      canGoBack: false, canGoForward: false, loading: false, loadFailed: false,
+      zoomPercent: 100, muted: false, playingAudio: false, document: id, find: null })
+    let tabs = [makeTab(9), makeTab(11)]
+    let selected = 9
+    const request = vi.fn<NonNullable<typeof window.hydraBrowser>['request']>(async (action) => {
+      if (action.kind === 'new') { selected = 13; tabs.push(makeTab(selected)) }
+      if (action.kind === 'select') selected = action.tab
+      if (action.kind === 'close') { tabs = tabs.filter(tab => tab.id !== action.tab); selected = tabs[0]?.id ?? 0 }
+      return { active: selected || null, tabs: [...tabs] }
+    })
+    window.hydraBrowser = { basicNavigation: true, keyboardShortcuts: true, request, openLink: async () => false,
+      setBounds: vi.fn(), setControlsFocus: async () => {}, bookmarks: async () => [] }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    act(() => { window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' })) })
+    const address = await view.findByRole<HTMLInputElement>('textbox', { name: 'Browser address' })
+    await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
+    const key = (value: string, extra = {}) => fireEvent.keyDown(address, { key: value, ctrlKey: true, ...extra })
+    key('Tab', { shiftKey: true })
+    await waitFor(() => { expect(address.value).toBe('https://example.test/11') })
+    key('Tab')
+    await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
+    key('d')
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'setBookmark', tab: 9, url: 'https://example.test/9', saved: true }) })
+    address.blur()
+    key('l')
+    expect(document.activeElement).toBe(address)
+    expect(address.selectionStart).toBe(0)
+    expect(address.selectionEnd).toBe(address.value.length)
+    const before = request.mock.calls.length
+    for (const extra of [{ altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) key('t', extra)
+    expect(request.mock.calls.length).toBe(before)
+    key('t')
+    await waitFor(() => { expect(address.value).toBe('https://example.test/13') })
+    key('w')
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'close', tab: 13 }) })
+    await waitFor(() => { expect(view.getAllByRole('button', { name: /^Close browser tab / })).toHaveLength(2) })
+    expect(view.getByRole('textbox', { name: 'Browser address' })).toBe(address)
+  })
+
   it('offers native Find, zoom and mute independently of profile management', async () => {
     stubPanelObservers()
     const tab = {

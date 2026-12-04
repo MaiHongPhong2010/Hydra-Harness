@@ -67,6 +67,7 @@ for (const [platform, mac] of [['Windows', false], ['macOS', true]]) {
     dispatch({ shiftKey: true }, false)
     dispatch({ altKey: true }, false)
     dispatch({ key: 'o' }, false)
+    if (!mac) dispatch({ target: { closest: selector => selector === '[data-native-browser-shortcuts]' } }, false)
     assert.deepEqual(calls, [['closeShortcut', false], ['closeShortcut', true]])
   })
 }

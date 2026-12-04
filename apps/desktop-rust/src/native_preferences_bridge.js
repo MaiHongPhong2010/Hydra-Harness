@@ -48,6 +48,7 @@
       }
       if (event.shiftKey || event.metaKey !== mac || event.ctrlKey === mac) return
       if (key !== 'w' && key !== 'q') return
+      if (!mac && key === 'w' && event.target?.closest?.('[data-native-browser-shortcuts]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
       if (!event.repeat) {

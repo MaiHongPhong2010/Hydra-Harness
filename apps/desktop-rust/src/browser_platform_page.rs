@@ -108,10 +108,10 @@ pub(super) fn step(view: &WebView, backwards: bool) -> windows::core::Result<()>
 pub(super) fn shortcuts(view: &WebView, window: tauri::WebviewWindow, tab: u32) -> windows::core::Result<()> {
     use webview2_com::{AcceleratorKeyPressedEventHandler, Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN,
-        COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
+        COREWEBVIEW2_PHYSICAL_KEY_STATUS,
     }};
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetKeyState, VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN, VK_OEM_PLUS, VK_OEM_MINUS,
+        GetKeyState, VK_CONTROL, VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN,
     };
     let app = window.app_handle().clone();
     let label = window.label().to_owned();
@@ -120,19 +120,16 @@ pub(super) fn shortcuts(view: &WebView, window: tauri::WebviewWindow, tab: u32) 
             let Some(args) = args else { return Ok(()); };
             let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
             let mut key = 0;
+            let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
             args.KeyEventKind(&mut kind)?;
             args.VirtualKey(&mut key)?;
+            args.PhysicalKeyStatus(&mut status)?;
             let down = |key| GetKeyState(i32::from(key)) < 0;
-            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || !down(VK_CONTROL)
-                || down(VK_MENU) || down(VK_LWIN) || down(VK_RWIN) { return Ok(()); }
-            let action = match key as u16 {
-                key if key == u16::from(b'F') && !down(VK_SHIFT) => "find",
-                VK_OEM_PLUS => "in",
-                VK_OEM_MINUS if !down(VK_SHIFT) => "out",
-                key if key == u16::from(b'0') && !down(VK_SHIFT) => "reset",
-                _ => return Ok(()),
-            };
+            if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN { return Ok(()); }
+            let Some(action)=super::shortcut::action(key,down(VK_CONTROL),down(VK_SHIFT),down(VK_MENU),down(VK_LWIN)||down(VK_RWIN)) else {return Ok(());};
             args.SetHandled(true)?;
+            if status.WasKeyDown.as_bool() && !action.repeatable() {return Ok(());}
+            let Some(target)=super::shortcut_target(&label,tab) else {return Ok(());};
             let app = app.clone();
             let label = label.clone();
             // WebView2 prohibits reentrant COM calls from synchronous accelerator callbacks.
@@ -140,21 +137,7 @@ pub(super) fn shortcuts(view: &WebView, window: tauri::WebviewWindow, tab: u32) 
                 let owner = app.clone();
                 let _ = app.run_on_main_thread(move || {
                     let Some(window) = owner.get_webview_window(&label) else { return; };
-                    let result = super::with_tabs(&window, |tabs, _| {
-                        if tabs.active != Some(tab) || tabs.bounds.rect(&window).map_err(|error| error.to_string())?.is_none() {
-                            return Err("The Browser shortcut tab is no longer visible".into());
-                        }
-                        tabs.require_manual(tab)?;
-                        if action == "find" {
-                            window.eval("window.dispatchEvent(new Event('hydra:find-page'))").map_err(|error| error.to_string())?;
-                            window.with_webview(|shell| { let _ = shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC); })
-                                .map_err(|error| error.to_string())?;
-                        } else {
-                            let action = match action { "in" => Zoom::In, "out" => Zoom::Out, _ => Zoom::Reset };
-                            zoom(tabs.view(tab)?, action).map_err(|error| error.to_string())?;
-                        }
-                        Ok(())
-                    });
+                    let result = super::apply_shortcut(&window,target,action);
                     if let Err(error) = result { eprintln!("hydra desktop: Browser shortcut rejected: {error}"); }
                 });
             });

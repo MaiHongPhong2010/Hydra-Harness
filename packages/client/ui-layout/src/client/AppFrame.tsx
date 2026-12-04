@@ -372,6 +372,7 @@ export function AppFrame({
     if (!rustDesktop) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat || !event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key.toLowerCase() !== 't') return
+      if (event.target instanceof Element && event.target.closest('[data-native-browser-shortcuts]')) return
       event.preventDefault()
       event.stopPropagation()
       toggleBrowser()

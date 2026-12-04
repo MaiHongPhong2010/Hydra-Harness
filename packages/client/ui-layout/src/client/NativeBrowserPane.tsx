@@ -53,6 +53,11 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'setMuted'; tab: number; muted: boolean }
 
 interface NativeBrowserNavigation {
+  /** Supported profile data scopes are cleared after the Settings confirmation. */
+  data?: {
+    scopes: readonly BrowserClearDataScope[]
+    clear(scope: BrowserClearDataScope): Promise<void>
+  }
   /** Saved personal visits in the native Browser profile. */
   history?: {
     list(): Promise<BrowserHistoryEntry[]>

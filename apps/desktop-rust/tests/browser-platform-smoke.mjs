@@ -13,8 +13,18 @@ import { promisify } from 'node:util'
 assert.ok(['darwin', 'win32'].includes(process.platform), 'Use browser-smoke.py on Linux')
 const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
 const visited = new Set()
+let cachedResource = 0
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.pathname === '/cached-resource') {
+    res.writeHead(200, { 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain' })
+      .end(String(++cachedResource))
+    return
+  }
+  if (url.pathname === '/fixture-sw.js') {
+    res.writeHead(200, { 'Content-Type': 'text/javascript' }).end('')
+    return
+  }
   if (url.pathname === '/system-route') {
     visited.add(url.pathname)
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Hydra system destination fixture</title><p>System Browser route verified</p>')
@@ -29,6 +39,38 @@ const server = createServer((req, res) => {
   const probe = Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535
   const resource = probe && url.searchParams.has('resource')
   const cookie = url.searchParams.get('cookie')
+  const data = url.searchParams.get('data')
+  if (data === 'seed') res.setHeader('Set-Cookie', 'fixture-data=present; Path=/; HttpOnly')
+  if (data !== null) {
+    const cookiePresent = (req.headers.cookie ?? '').split('; ').includes('fixture-data=present')
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(`
+      <!doctype html><title>Data fixture loading</title><script>
+      (async () => {
+        const seed = ${data === 'seed'}
+        if (seed) {
+          localStorage.setItem('fixture-data', 'present');
+          await new Promise((resolve, reject) => {
+            const open = indexedDB.open('fixture-data');
+            open.onupgradeneeded = () => open.result.createObjectStore('values');
+            open.onsuccess = () => { open.result.close(); resolve(); };
+            open.onerror = reject;
+          });
+          const cache = await caches.open('fixture-data');
+          await cache.put('/fixture-cache-item', new Response('present'));
+          await navigator.serviceWorker.register('/fixture-sw.js');
+          await navigator.serviceWorker.ready;
+        }
+        const resource = await (await fetch('/cached-resource')).text();
+        const stored = localStorage.getItem('fixture-data') === 'present';
+        const databases = await indexedDB.databases();
+        const indexed = databases.some(database => database.name === 'fixture-data');
+        const cached = (await caches.keys()).includes('fixture-data');
+        const workers = (await navigator.serviceWorker.getRegistrations()).length > 0;
+        document.title = 'Data ' + [seed || ${cookiePresent}, stored, indexed, cached, workers, resource].join(' ');
+      })().catch(error => document.title = 'Data fixture failed ' + error.name);
+      </script>`)
+    return
+  }
   if (cookie === 'write') res.setHeader('Set-Cookie', 'hydra-browser=keep; Path=/; Max-Age=3600; SameSite=Lax')
   const cookiePersisted = (req.headers.cookie ?? '').split('; ').includes('hydra-browser=keep')
   const page = cookie === 'read' ? 'cookie ' + (cookiePersisted ? 'persisted' : 'missing')
@@ -48,8 +90,9 @@ const server = createServer((req, res) => {
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const phases = process.platform === 'win32' ? ['write', 'read', 'annotation', 'history'] : ['']
-  for (const phase of process.argv.includes('--annotation-only') ? ['annotation'] : phases) {
+  const phases = process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data'] : ['']
+  const annotationOnly = process.argv.includes('--annotation-only')
+  for (const phase of annotationOnly ? ['annotation'] : phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
         cwd: fileURLToPath(new URL('../../..', import.meta.url)),
@@ -67,7 +110,9 @@ try {
     process.stderr.write(stderr)
     assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
   }
-  assert.deepEqual(visited, new Set(process.platform === 'win32' ? ['/first', '/second', '/system-route'] : ['/first', '/second']))
+  const expected = new Set(['/first', '/second'])
+  if (process.platform === 'win32' && !annotationOnly) expected.add('/system-route')
+  assert.deepEqual(visited, expected)
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   throw error

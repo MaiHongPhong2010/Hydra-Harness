@@ -2,8 +2,8 @@
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
-  const until = async (label, check) => {
-    for (let attempt = 0; attempt < 160; attempt++) {
+  const until = async (label, check, timeout = 8_000) => {
+    for (let attempt = 0; attempt < timeout / 50; attempt++) {
       const result = await check()
       if (result) return result
       await new Promise(resolve => setTimeout(resolve, 50))
@@ -152,6 +152,55 @@
     }
     const first = new URL('first', fixture).href
     const second = new URL('second', fixture).href
+    if (cookiePhase === 'data') {
+      const seed = first + '?data=seed'
+      const inspect = first + '?data=inspect'
+      await enter(seed)
+      await active(seed, 'Data true true true true true 1')
+      const clear = async scope => {
+        window.dispatchEvent(new Event('hydra:open-settings'))
+        const dialog = await until('Settings dialog', () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+          .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === 'Settings'))
+        const button = await until('Browser Settings item', () => [...dialog.querySelectorAll('nav button')]
+          .find(button => button.textContent.trim() === 'Browser'))
+        button.click()
+        const section = await until('Browser data section', () => dialog.querySelector('[aria-labelledby="settings-browser-title"]'))
+        const choice = [...section.querySelectorAll('select')].find(node =>
+          document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Data to clear')
+        if (!choice || [...choice.options].map(option => option.value).join() !== 'site-data,cache') {
+          throw new Error('The Windows Browser advertised unsupported data scopes')
+        }
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(choice, scope)
+        choice.dispatchEvent(new Event('change', { bubbles: true }))
+        ;[...section.querySelectorAll('button')].find(node => node.textContent.trim() === 'Clear browsing data').click()
+        const confirmation = await until('clear-data acknowledgement', () => [...document.querySelectorAll('[role="dialog"]')]
+          .find(node => node.querySelector('input[type="checkbox"]')))
+        const confirm = [...confirmation.querySelectorAll('button')].find(node => node.textContent.trim() === 'Clear browsing data')
+        if (!confirm?.disabled) throw new Error('Clearing data did not require acknowledgement')
+        confirmation.querySelector('input[type="checkbox"]').click()
+        await until('enabled clear-data confirmation', () => !confirm.disabled)
+        confirm.click()
+        await until('clear-data completion', () => {
+          const error = section.querySelector('[role="alert"]')
+          if (error) throw new Error('Clear browsing data: ' + error.textContent)
+          return !confirmation.isConnected
+        }, 25_000)
+        const close = [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === 'Close')
+        close.click()
+      }
+      await clear('cache')
+      await enter(inspect)
+      await active(inspect, 'Data true true true false true 2')
+      await clear('site-data')
+      await enter(inspect)
+      await active(inspect, 'Data false false false false false 2')
+      const current = (await snapshot()).active
+      await api.request({ kind: 'close', tab: current })
+      await clear('cache')
+      if ((await snapshot()).tabs.length !== 0) throw new Error('Clearing data opened a visible Browser tab')
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'annotation') {
       if (!api.annotations) throw new Error('The native annotation bridge is missing')
       await api.bindSession(owner.searchParams.get('session'))

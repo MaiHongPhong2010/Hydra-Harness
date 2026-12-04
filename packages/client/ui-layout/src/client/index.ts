@@ -360,6 +360,7 @@ export function apply(ctx: ClientContext): void {
       inject: (): NativeBrowserSettingsInjected => ({
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
+        ...(nativeBrowser?.data === undefined ? {} : { data: nativeBrowser.data }),
         annotationsAvailable: nativeBrowser?.annotations !== undefined,
         ...(nativeHistory === undefined ? {} : { history: {
           visits: () => nativeHistory.list(),

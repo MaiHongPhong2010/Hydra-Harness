@@ -24,6 +24,9 @@ pub(crate) mod control;
 #[path = "browser_platform_agent.rs"]
 mod agent;
 #[cfg(windows)]
+#[path = "browser_platform_data.rs"]
+mod data;
+#[cfg(windows)]
 #[path = "browser_platform_annotation.rs"]
 mod annotation;
 #[cfg(windows)]
@@ -120,7 +123,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),
@@ -198,6 +202,8 @@ pub enum Request {
     BindSession { session: Option<String> },
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
+    #[cfg(windows)]
+    ClearData { scope: data::Scope },
     #[cfg(windows)]
     BeginAnnotation { tab: u32 },
     #[cfg(windows)]
@@ -466,6 +472,21 @@ impl Tabs {
         #[cfg(windows)] policy: Option<annotation::ScreenshotPolicy>,
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
+            #[cfg(windows)]
+            Request::ClearData { scope } => {
+                if let Some(page) = self.pages.iter().find(|page| page.agent_session.is_none()) {
+                    data::clear(&page.view, scope)?;
+                } else {
+                    let context = self.context.get_or_insert_with(|| WebContext::new(Some(browser.profile.clone())));
+                    let view = WebViewBuilder::new_with_web_context(context)
+                        .with_incognito(browser.fixture.is_some())
+                        .with_visible(false)
+                        .with_focused(false)
+                        .build_as_child(window)?;
+                    data::clear(&view, scope)?;
+                }
+                return Ok(Value::Null);
+            }
             Request::State => {
                 #[cfg(windows)]
                 self.cancel_stale_annotation();

@@ -573,6 +573,27 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
+  it('offers only supported native data scopes and waits for acknowledgement', async () => {
+    const scope = stubSettingsScope<BrowserSettings>()
+    scope.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const clear = vi.fn(async () => {})
+    render(<NativeBrowserSettingsSection {...kit} renderSlot={vi.fn(() => null)} t={makeTranslate(en)}
+      agentControl={false} annotationsAvailable={false} useSnapshot={bindSnapshotSelector(scope.scope)} save={vi.fn()}
+      data={{ scopes: ['site-data', 'cache'], clear }} />)
+    const choices = screen.getByRole('combobox', { name: en['browser.clearScope'] })
+    expect(within(choices).getAllByRole('option').map(option => option.getAttribute('value')))
+      .toEqual(['site-data', 'cache'])
+    fireEvent.change(choices, { target: { value: 'cache' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Browsing data Clear browsing data' }))
+    const dialog = screen.getByRole('dialog', { name: en['browser.clearTitle'] })
+    const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: en['browser.clearData'] })
+    expect(confirm.disabled).toBe(true)
+    expect(clear).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('checkbox', { name: en['browser.clearAcknowledge'] }))
+    fireEvent.click(confirm)
+    await waitFor(() => { expect(clear).toHaveBeenCalledExactlyOnceWith('cache') })
+  })
+
   it('edits each link destination without profile management', async () => {
     const settings = stubSettingsScope<BrowserSettings>()
     settings.publish({ status: 'ready', value: { ...SETTINGS }, writable: true })

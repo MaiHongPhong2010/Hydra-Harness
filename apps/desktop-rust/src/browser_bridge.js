@@ -12,6 +12,12 @@
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
     } : {}),
+    ...(typeof browserData !== 'undefined' && browserData ? {
+      data: Object.freeze({
+        scopes: Object.freeze(['site-data', 'cache']),
+        clear: scope => request({ kind: 'clearData', scope }),
+      }),
+    } : {}),
     ...(typeof browserAnnotation !== 'undefined' && browserAnnotation ? {
       annotations: Object.freeze({
         begin: tab => request({ kind: 'beginAnnotation', tab }),

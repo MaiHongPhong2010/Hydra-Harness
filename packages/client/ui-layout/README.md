@@ -20,6 +20,8 @@ The native Browser's Web URL and Local URL destination controls route clicked li
 
 When the native Browser exposes saved personal visits, the Browsing history manager searches those visits and opens, removes, or clears them by record ID. The manager is available independently of download and profile-data controls.
 
+The Windows Browser's data-clearing capability contributes **Data to clear** and the acknowledged **Clear browsing data** action. **Site data** clears cookies, DOM storage, Cache Storage, and service worker registrations in the personal Browser profile. **Cached files** clears HTTP disk cache and Cache Storage. Saved passwords, permission settings, browsing-history records, and download-history records remain in their owning stores. Other clear-data scopes appear when their native manager supplies them.
+
 The Linux Browser pane renders the shared bookmark list from Rust and refreshes it after a native bookmark change. Tab and bookmark icons use the PNG data supplied by Rust. Opening a bookmark uses its record ID and the active tab, while saving checks the pane's observed tab and address against the live page.
 
 The Linux find bar sends the query and previous or next action to the active native tab. Search results belong to the reported document and query. Closing the bar or leaving a tab clears its highlights. When WebKit displays a network error, the Browser pane reports the failure and keeps Reload available for the attempted address. The error document cannot be bookmarked or searched.

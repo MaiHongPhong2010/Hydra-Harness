@@ -245,23 +245,25 @@ function DestinationRows({ settings, disabled, save, t }: {
   </>
 }
 
-function ClearDataRows({ t, unavailable, busy, savedOnly = false, clear }: {
+function ClearDataRows({ t, unavailable, busy, savedOnly = false, scopes, clear }: {
   t: BrowserSectionProps['t']
   unavailable: boolean
   busy: boolean
   savedOnly?: boolean
+  scopes?: readonly BrowserClearDataScope[]
   clear: (scope: BrowserClearDataScope) => Promise<boolean>
 }) {
   const [open, setOpen] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
-  const [scope, setScope] = useState<BrowserClearDataScope>('all')
-  const choices: readonly Choice<BrowserClearDataScope>[] = [
+  const [scope, setScope] = useState<BrowserClearDataScope>(scopes?.[0] ?? 'all')
+  const allChoices: readonly Choice<BrowserClearDataScope>[] = [
     { value: 'all', label: t(savedOnly ? 'browser.clearAllSavedData' : 'browser.clearAllData') },
     { value: 'history', label: t(savedOnly ? 'browser.clearSavedHistoryOnly' : 'browser.clearHistoryOnly') },
     { value: 'site-data', label: t('browser.clearSiteDataOnly') },
     { value: 'cache', label: t('browser.clearCacheOnly') },
     { value: 'downloads', label: t('browser.clearDownloadsOnly') },
   ]
+  const choices = scopes === undefined ? allChoices : allChoices.filter(choice => scopes.includes(choice.value))
   const selected = choices.find(choice => choice.value === scope)?.label ?? scope
   const close = () => { setOpen(false); setAcknowledged(false) }
   const disabled = unavailable || busy
@@ -295,6 +297,7 @@ export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<Brow
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
+  data?: NativeBrowserApi['data']
   annotationsAvailable: boolean
   history?: {
     visits(): Promise<BrowserHistoryEntry[]>
@@ -311,7 +314,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, management, history, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -360,6 +363,9 @@ export function NativeBrowserSettingsSection({
     <Group title={t('browser.general')}>
       <DestinationRows settings={settings} disabled={disabled}
         save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
+      {data !== undefined && management === undefined && <ClearDataRows
+        t={t} unavailable={unavailable} busy={busy} scopes={data.scopes}
+        clear={scope => applyChange(() => data.clear(scope))} />}
       {annotationsAvailable && <Row
         title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={disabled}>
         {a11y => <SelectControl value={settings.annotationScreenshots ?? DEFAULT_SETTINGS.annotationScreenshots}

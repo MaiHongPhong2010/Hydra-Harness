@@ -41,6 +41,7 @@ pub struct Environment {
     pub(crate) home: PathBuf,
     executable: PathBuf,
     process: OwnedHandle,
+    pub(crate) files_worker: Option<crate::wsl_files::Helper>,
 }
 
 impl Environment {
@@ -86,6 +87,7 @@ pub(crate) fn launch(
 ) -> Result<(Host, SocketAddrV4, Environment, browser_pipe::Port), Box<dyn std::error::Error>> {
     let distro = distro_name(distro)?;
     let executable = wsl_executable()?;
+    let files_worker = crate::wsl_files::Helper::configured(&executable, distro)?;
     let instance = uuid::Uuid::new_v4().simple().to_string();
     let token = browser_pipe::new_token();
     let mut command = launch_command(&executable, distro, &instance, "");
@@ -104,6 +106,7 @@ pub(crate) fn launch(
         home,
         executable,
         process: host.process_handle()?,
+        files_worker,
     };
     Ok((host, address, environment, port))
 }

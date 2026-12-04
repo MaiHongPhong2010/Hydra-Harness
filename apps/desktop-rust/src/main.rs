@@ -19,6 +19,8 @@ mod environment_ipc;
 mod files;
 #[cfg(feature = "desktop")]
 mod files_ipc;
+#[cfg(feature = "desktop")]
+mod files_request;
 mod host;
 #[cfg(all(feature = "desktop", target_os = "macos"))]
 mod macos_quit;
@@ -46,6 +48,8 @@ mod startup;
 mod windows_identity;
 #[cfg(all(feature = "desktop", windows))]
 mod wsl_host;
+#[cfg(all(feature = "desktop", windows))]
+mod wsl_files;
 #[cfg(all(feature = "desktop", any(windows, test)))]
 mod wsl_share;
 #[cfg(all(feature = "desktop", any(windows, target_os = "macos")))]

@@ -18,6 +18,7 @@ use std::{
 use std::io::Write;
 
 #[cfg(windows)]
+#[path = "files/windows.rs"]
 mod windows;
 
 pub const MAX_TEXT_BYTES: usize = 1_000_000;

@@ -1,15 +1,15 @@
 //! Workspace file commands for trusted Hydra WebViews.
 use crate::{
     files::{normalize_lines, validate_text, WorkspaceFiles},
+    files_request::Request,
     terminal_ipc::TerminalIpc,
 };
-use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 #[cfg(target_os = "linux")]
 use tauri::Url;
@@ -20,38 +20,14 @@ pub struct FilesIpc(Arc<Runtime>);
 struct Runtime {
     node: PathBuf,
     formatter: PathBuf,
-    mutations: Mutex<()>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum EntryKind {
-    File,
-    Directory,
-}
-
-#[derive(Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
-pub enum Request {
-    Root,
-    List { path: PathBuf },
-    Search { query: String },
-    Read { path: PathBuf },
-    Create { parent_path: PathBuf, name: String, entry_kind: EntryKind },
-    Rename { path: PathBuf, new_name: String },
-    Move { path: PathBuf, destination_directory: PathBuf },
-    Delete { path: PathBuf },
-    Save { path: PathBuf, content: String, expected_version: String },
-    Format { path: PathBuf, content: String },
-    OpenSystem { path: PathBuf },
-    Reveal { path: PathBuf },
+    mutations: tokio::sync::Mutex<()>,
 }
 
 #[cfg(any(windows, test))]
 impl Request {
     fn map_paths(mut self, mut convert: impl FnMut(&Path) -> io::Result<PathBuf>) -> io::Result<Self> {
         match &mut self {
-            Self::Root | Self::Search { .. } => {}
+            Self::Root {} | Self::Search { .. } => {}
             Self::Create { parent_path, .. } => *parent_path = convert(parent_path)?,
             Self::Move { path, destination_directory } => {
                 *path = convert(path)?;
@@ -131,7 +107,7 @@ pub fn initialize(
     app.manage(FilesIpc(Arc::new(Runtime {
         node,
         formatter: lib.join("../config/desktop-format.mjs"),
-        mutations: Mutex::new(()),
+        mutations: tokio::sync::Mutex::new(()),
     })));
     Ok(())
 }
@@ -165,6 +141,16 @@ pub async fn files_operation(
     check_window()?;
     let runtime = Arc::clone(&state.0);
     #[cfg(windows)]
+    if let Some(environment) = window.try_state::<crate::wsl_host::Environment>() {
+        if !matches!(request, Request::Format { .. } | Request::OpenSystem { .. } | Request::Reveal { .. }) {
+            let helper = environment.files_worker.clone().ok_or_else(||
+                "WSL Files requires the Linux helper. Set HYDRA_DESKTOP_WSL_FILES_WORKER in the Desktop environment to its absolute Linux path, then restart Hydra.".to_owned())?;
+            let _mutation = if request.mutates() { Some(runtime.mutations.lock().await) } else { None };
+            check_window()?;
+            return helper.execute(root, request).await.map_err(|error| error.to_string());
+        }
+    }
+    #[cfg(windows)]
     let wsl = window.try_state::<crate::wsl_host::Environment>().map(|state| state.distro.clone());
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(windows)]
@@ -173,7 +159,7 @@ pub async fn files_operation(
                 let path = path.to_str().ok_or_else(|| io::Error::other("Invalid Linux path"))?;
                 crate::wsl_share::windows_path(&distro, path).map(PathBuf::from)
             };
-            let root_only = matches!(request, Request::Root);
+            let root_only = matches!(request, Request::Root {});
             let mut result = runtime.execute(convert(&root)?, request.map_paths(convert)?)?;
             map_wsl_result(&distro, root_only, &mut result)?;
             return Ok(result);
@@ -186,29 +172,13 @@ pub async fn files_operation(
 
 impl Runtime {
     fn execute(&self, root: PathBuf, request: Request) -> io::Result<Value> {
-        let _mutation = if matches!(request, Request::Create { .. } | Request::Rename { .. } |
-            Request::Move { .. } | Request::Delete { .. } | Request::Save { .. }) {
-            Some(self.mutations.lock().map_err(|_| io::Error::other("workspace mutations unavailable"))?)
+        let _mutation = if request.mutates() {
+            Some(self.mutations.blocking_lock())
         } else {
             None
         };
         let files = WorkspaceFiles::open(root)?;
         let result = match request {
-            Request::Root => serde_json::to_value(&files.root),
-            Request::List { path } => serde_json::to_value(files.list(&path)?),
-            Request::Search { query } => serde_json::to_value(files.search(&query)?),
-            Request::Read { path } => serde_json::to_value(files.read(&path)?),
-            Request::Create { parent_path, name, entry_kind } =>
-                serde_json::to_value(files.create(&parent_path, &name, matches!(entry_kind, EntryKind::Directory))?),
-            Request::Rename { path, new_name } => serde_json::to_value(files.rename(&path, &new_name)?),
-            Request::Move { path, destination_directory } =>
-                serde_json::to_value(files.move_entry(&path, &destination_directory)?),
-            Request::Delete { path } => {
-                files.delete(&path)?;
-                Ok(json!({ "path": path }))
-            }
-            Request::Save { path, content, expected_version } =>
-                serde_json::to_value(files.save(&path, &content, &expected_version)?),
             Request::Format { path, content } => {
                 validate_text(&content)?;
                 files.read(&path)?;
@@ -224,6 +194,7 @@ impl Runtime {
                 reveal(&path, &files.root)?;
                 Ok(Value::Bool(true))
             }
+            request => return request.execute(&files),
         };
         result.map_err(io::Error::other)
     }

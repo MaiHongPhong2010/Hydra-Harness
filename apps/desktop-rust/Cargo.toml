@@ -8,6 +8,18 @@ publish = false
 default = []
 desktop = ["dep:tauri", "dep:tauri-build", "terminal", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:gtk", "dep:javascriptcore", "dep:webkit2gtk", "dep:ashpd", "dep:futures-util", "dep:soup3", "dep:tauri-plugin-global-shortcut", "dep:tokio", "dep:windows-sys", "dep:windows", "dep:webview2-com", "dep:base64", "dep:rfd", "dep:dispatch2", "dep:objc2", "dep:objc2-app-kit", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications", "dep:objc2-service-management", "dep:winreg", "dep:uuid", "dep:wry"]
 terminal = ["dep:portable-pty"]
+files-worker = ["dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:uuid"]
+files-worker-client = ["files-worker", "dep:tokio", "tokio/rt", "dep:windows-sys"]
+
+[[bin]]
+name = "hydra-files-worker"
+path = "src/bin/files-worker.rs"
+required-features = ["files-worker"]
+
+[[test]]
+name = "files-worker-client"
+path = "tests/files-worker-client.rs"
+required-features = ["files-worker-client"]
 
 [dependencies]
 portable-pty = { version = "0.9.0", optional = true }
@@ -17,7 +29,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 tauri-plugin-global-shortcut = { version = "2.4.1", optional = true }
 cap-std = { version = "4.0.3", optional = true }
-tokio = { version = "1", features = ["io-util", "process", "sync", "time"], optional = true }
+tokio = { version = "1", features = ["io-util", "macros", "process", "sync", "time"], optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]

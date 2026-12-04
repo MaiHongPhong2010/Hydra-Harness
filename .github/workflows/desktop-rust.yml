@@ -81,9 +81,16 @@ jobs:
           rustup toolchain install "stable-${{ matrix.target }}" --profile minimal &&
           cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}" &&
           cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop --target "${{ matrix.target }}"
+      - name: Build and verify the Linux Files helper without GUI dependencies
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
+          cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --no-default-features --features files-worker --bin hydra-files-worker --target "${{ matrix.target }}"
+          HYDRA_FILES_WORKER="$GITHUB_WORKSPACE/apps/desktop-rust/target/${{ matrix.target }}/release/hydra-files-worker" node apps/desktop-rust/tests/files-worker.mjs
       - name: Archive and extract release executable
         run: >-
-          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop-rust/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" &&
+          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop-rust/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" ${{ runner.os == 'Linux' && 'hydra-files-worker' || '' }} &&
           mkdir "${{ env.DESKTOP_STAGE }}" &&
           tar -xzf "${{ env.DESKTOP_ARCHIVE }}" -C "${{ env.DESKTOP_STAGE }}"
       - name: Verify extracted release with the Rust-only CLI

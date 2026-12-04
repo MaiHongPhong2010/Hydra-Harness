@@ -302,6 +302,7 @@ export interface NativeBrowserSettingsInjected {
   autofill?: BrowserAutofillManagement
   data?: NativeBrowserApi['data']
   annotationsAvailable: boolean
+  downloadManagement?: NonNullable<NativeBrowserApi['downloadManagement']>
   history?: {
     visits(): Promise<BrowserHistoryEntry[]>
     openVisit(id: string): Promise<void>
@@ -317,7 +318,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, autofill, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, autofill, downloadManagement, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -336,6 +337,7 @@ export function NativeBrowserSettingsSection({
     finally { setBusy(false) }
   }
   const disabled = unavailable || busy
+  const downloads = downloadManagement ?? management
   const transferPolicies: readonly Choice<BrowserPolicy>[] = [
     { value: 'ask', label: t('browser.requiresApproval') },
     { value: 'allow', label: t('browser.alwaysAllow') },
@@ -399,7 +401,7 @@ export function NativeBrowserSettingsSection({
         </Row>
       </>}
     </Group>
-    {management !== undefined && <Group title={t('browser.downloads')}>
+    {downloads !== undefined && <Group title={t('browser.downloads')}>
       <Row title={t('browser.downloadPolicy')} description={t('browser.downloadPolicyDescription')} disabled={disabled}>
         {a11y => <SelectControl value={permissions.downloads} choices={transferPolicies}
           disabled={disabled} a11y={a11y} onChange={(value) => { changePolicy('downloads', value) }} />}
@@ -407,7 +409,7 @@ export function NativeBrowserSettingsSection({
       <Row title={t('browser.location')} description={settings.downloadDirectory || t('browser.locationDescription')} disabled={disabled}>
         {a11y => <Action label={t('browser.change')} a11y={a11y} disabled={disabled} onClick={() => {
           void applyChange(async () => {
-            const path = await management.pickDownloadDirectory()
+            const path = await downloads.pickDownloadDirectory()
             if (path !== null) await save('downloadDirectory', path)
           })
         }} />}
@@ -416,8 +418,8 @@ export function NativeBrowserSettingsSection({
         {a11y => <Toggle checked={settings.askWhereToSave} disabled={disabled} a11y={a11y}
           onChange={(value) => { void applyChange(() => save('askWhereToSave', value)) }} />}
       </Row>
-      <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={management.downloads}
-        openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
+      <HistoryManagerRow kind="downloads" t={t} disabled={disabled} list={downloads.downloads}
+        openEntry={entry => downloads.openDownload(entry.id)} remove={downloads.removeDownload} clear={downloads.clearDownloads} />
     </Group>}
     {sites !== undefined && <NativeSiteSettings api={sites} disabled={disabled} t={t} />}
     {autofill !== undefined && <AutofillManagers {...autofill} unavailable={unavailable} t={t} />}

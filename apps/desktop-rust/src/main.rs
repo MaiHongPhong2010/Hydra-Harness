@@ -345,9 +345,10 @@ fn open_window(
                 && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"))?;
             #[cfg(any(windows, target_os = "macos"))]
             if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
-                let annotation_fixture = smoke == Some(WindowSmoke::Browser)
-                    && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(), Ok("annotation" | "quick-annotation"));
-                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos") || annotation_fixture)?;
+                let browser_fixture = smoke == Some(WindowSmoke::Browser)
+                    && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(),
+                        Ok("annotation" | "quick-annotation" | "downloads" | "sites-write" | "sites-read" | "vault-write" | "vault-read"));
+                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos") || browser_fixture)?;
             }
             #[cfg(windows)]
             if let Some(port) = browser_port {

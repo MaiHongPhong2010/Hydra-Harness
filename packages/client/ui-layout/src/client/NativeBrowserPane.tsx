@@ -109,6 +109,9 @@ interface NativeBrowserNavigation {
   }
   /** Feed native selections into the current chat's draft attachments. */
   onAnnotation?(listener: (annotation: unknown) => void): () => void
+  /** Download choices and receipts owned by the personal Browser profile. */
+  downloadManagement?: Pick<NativeBrowserManagement,
+    'pickDownloadDirectory' | 'downloads' | 'openDownload' | 'removeDownload' | 'clearDownloads'>
 }
 
 interface NativeBrowserManagement {

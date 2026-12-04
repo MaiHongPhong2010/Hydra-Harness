@@ -308,6 +308,98 @@
       finish('ok')
       return
     }
+    if (cookiePhase === 'downloads') {
+      const native = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
+      const history = () => api.downloadManagement.downloads()
+      const directory = await native({ kind: 'smokeDownloadDirectory' })
+      await rpc('settings.update', { ns: 'browser-electron', patch: {
+        downloadDirectory: directory, askWhereToSave: false,
+        browserPermissions: { browsing: 'ask', uploads: 'block', downloads: 'allow' },
+      } })
+      await enter(first)
+      await active(first, 'Hydra fixture first')
+      await native({ kind: 'smokeDownloadClick' })
+      await until('first completed download', async () => {
+        const state = await snapshot()
+        if (state.downloadStatus && state.downloadStatus !== 'Download completed') throw new Error(state.downloadStatus)
+        return (await history()).filter(entry => entry.state === 'completed').length === 1
+      })
+      // DOM clicks have no user gesture; a fresh native tab keeps Chromium's automatic-download denial intact.
+      const nextDownloadTab = async label => {
+        const url = first + '?download=' + label
+        const created = await api.request({ kind: 'new' })
+        const target = created.active
+        if (!target) throw new Error('The download fixture tab was not created')
+        await api.request({ kind: 'navigate', tab: target, url })
+        await until('download fixture ' + label, async () => {
+          const state = await snapshot()
+          const page = state.tabs.find(page => page.id === target)
+          return state.active === target && page?.url === url && !page.loading && page.title === 'Hydra fixture first'
+        })
+      }
+      await nextDownloadTab('duplicate')
+      await native({ kind: 'smokeDownloadClick' })
+      await until('second completed download', async () => {
+        const state = await snapshot()
+        if (state.downloadStatus && state.downloadStatus !== 'Download completed') throw new Error(state.downloadStatus)
+        return (await history()).filter(entry => entry.state === 'completed').length === 2
+      })
+      const entries = await history()
+      if (entries[0].path === entries[1].path || !entries.every(entry => entry.path.startsWith(directory))) {
+        throw new Error('The Browser download destination or duplicate filename is wrong')
+      }
+      await rpc('settings.update', { ns: 'browser-electron', patch: {
+        browserPermissions: { browsing: 'ask', uploads: 'block', downloads: 'ask' },
+      } })
+      await nextDownloadTab('approval')
+      await native({ kind: 'smokeDownloadClick', cancelDialog: 'approval' })
+      await until('cancelled native download approval', async () => (await history()).filter(entry => entry.state === 'cancelled').length === 1)
+      await rpc('settings.update', { ns: 'browser-electron', patch: {
+        askWhereToSave: true, browserPermissions: { browsing: 'ask', uploads: 'block', downloads: 'allow' },
+      } })
+      await nextDownloadTab('save')
+      await native({ kind: 'smokeDownloadClick', cancelDialog: 'save' })
+      await until('cancelled native Save As', async () => (await history()).filter(entry => entry.state === 'cancelled').length === 2)
+      await rpc('settings.update', { ns: 'browser-electron', patch: {
+        askWhereToSave: false,
+        browserPermissions: { browsing: 'ask', uploads: 'block', downloads: 'block' },
+      } })
+      await nextDownloadTab('block')
+      await native({ kind: 'smokeDownloadClick' })
+      await until('blocked download receipt', async () => (await history()).filter(entry => entry.state === 'cancelled').length === 3)
+      window.dispatchEvent(new Event('hydra:open-settings'))
+      const dialogs = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+      const title = node => node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent
+      const settings = await until('Downloads Settings dialog', () => dialogs().find(node => title(node) === 'Settings'))
+      const browserSection = await until('Downloads Browser Settings item', () => [...settings.querySelectorAll('nav button')]
+        .find(button => button.textContent.trim() === 'Browser'))
+      browserSection.click()
+      const rowButton = label => [...settings.querySelectorAll('button')].find(button => !button.disabled
+        && button.getAttribute('aria-labelledby')?.split(' ').some(id => document.getElementById(id)?.textContent === label))
+      const saveAs = await until('native Save As Settings switch', () => rowButton('Ask where to save downloads'))
+      if (saveAs.getAttribute('aria-checked') !== 'false') throw new Error('The Save As preference was not restored')
+      saveAs.click()
+      await until('native Save As Settings acknowledgement', async () => {
+        const { namespaces } = await rpc('settings.describe', {})
+        return namespaces.find(item => item.ns === 'browser-electron')?.value?.askWhereToSave === true
+      })
+      ;(await until('Download history Settings control', () => rowButton('Download history'))).click()
+      const manager = await until('Download history manager', () => dialogs().find(node => title(node) === 'Download history'))
+      const remove = await until('download receipt Remove action', () => manager.querySelector('button[aria-label="Remove report.txt"]:not(:disabled)'))
+      remove.click()
+      await until('native receipt removal acknowledgement', async () => (await history()).length === entries.length + 2)
+      const clear = [...manager.querySelectorAll('button')].find(button => button.textContent.trim() === 'Clear download history')
+      if (!clear) throw new Error('The download history Clear action is missing')
+      clear.click()
+      const confirmation = await until('download history clear acknowledgement', () => dialogs().find(node => title(node) === 'Clear download history'))
+      const confirm = [...confirmation.querySelectorAll('button')].find(button => button.textContent.trim() === 'Clear download history')
+      if (!confirm?.disabled) throw new Error('Clearing download history did not require acknowledgement')
+      confirmation.querySelector('[role="checkbox"], input[type="checkbox"]').click()
+      ;(await until('acknowledged download history Clear action', () => confirm.disabled ? null : confirm)).click()
+      await until('native receipt clear acknowledgement', async () => (await history()).length === 0)
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'data') {
       const seed = first + '?data=seed'
       const inspect = first + '?data=inspect'

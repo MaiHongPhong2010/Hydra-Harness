@@ -803,4 +803,29 @@ describe('Browser settings registration', () => {
     await expect(injected.autofillStatus()).resolves.toEqual({ available: false })
     await expect(injected.logins()).rejects.toThrow('secure autofill storage is unavailable')
   })
+
+  it('renders Windows download controls and awaits native history operations', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const downloads = {
+      pickDownloadDirectory: vi.fn(async () => 'D:\\fixture downloads'),
+      downloads: vi.fn(async () => [DOWNLOAD]),
+      openDownload: vi.fn(async () => {}),
+      removeDownload: vi.fn(async () => {}),
+      clearDownloads: vi.fn(async () => {}),
+    }
+    render(<NativeBrowserSettingsSection {...kit} t={makeTranslate(en)} renderSlot={vi.fn(() => null)}
+      agentControl annotationsAvailable={false} downloadManagement={downloads} useSnapshot={bindSnapshotSelector(settings.scope)}
+      save={(key, value) => settings.scope.set(key, value)} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Location Change' }))
+    await waitFor(() => { expect(settings.set).toHaveBeenCalledWith('downloadDirectory', 'D:\\fixture downloads') })
+    fireEvent.click(screen.getByRole('switch', { name: 'Ask where to save downloads' }))
+    await waitFor(() => { expect(settings.set).toHaveBeenCalledWith('askWhereToSave', true) })
+    fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Open report.pdf' }))
+    await waitFor(() => { expect(downloads.openDownload).toHaveBeenCalledWith(DOWNLOAD.id) })
+    fireEvent.click(screen.getByRole('button', { name: 'Remove report.pdf' }))
+    await waitFor(() => { expect(downloads.removeDownload).toHaveBeenCalledWith(DOWNLOAD.id) })
+    expect(screen.queryByRole('button', { name: 'Remove report.pdf' })).toBeNull()
+  })
 })

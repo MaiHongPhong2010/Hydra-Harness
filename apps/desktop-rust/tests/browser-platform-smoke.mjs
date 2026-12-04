@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -16,6 +16,11 @@ const visited = new Set()
 let cachedResource = 0
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.pathname === '/file') {
+    res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="report.txt"' })
+      .end('Browser download fixture bytes\n')
+    return
+  }
   if (url.pathname === '/cached-resource') {
     res.writeHead(200, { 'Cache-Control': 'public, max-age=3600', 'Content-Type': 'text/plain' })
       .end(String(++cachedResource))
@@ -77,7 +82,7 @@ const server = createServer((req, res) => {
     : resource ? 'resource' : probe ? 'probe' : url.pathname.slice(1)
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`
     <!doctype html><title>Hydra Browser fixture</title>
-    <p>Native Browser fixture</p>
+    <p>Native Browser fixture</p><a id="download" href="/file">Download fixture</a>
     <script>
       const hasBridge = ['__TAURI__', '__TAURI_INTERNALS__', 'ipc', 'hydraTerminal', 'hydraFiles', 'hydraBrowser']
         .some(name => name in window)
@@ -94,7 +99,8 @@ try {
     : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
       : process.argv.includes('--data-only') ? 'data'
       : process.argv.includes('--sites-only') ? 'sites'
-        : process.argv.includes('--autofill-only') ? 'autofill' : undefined
+        : process.argv.includes('--autofill-only') ? 'autofill'
+          : process.argv.includes('--downloads-only') ? 'downloads' : undefined
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
     : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
       : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read'] : ['']
@@ -122,7 +128,12 @@ try {
       }
     }
   }
-  const expected = new Set(isolated === 'data' || isolated === 'sites' ? ['/first'] : ['/first', '/second'])
+  if (isolated === 'downloads') {
+    const downloads = join(profile, 'saved-downloads')
+    assert.deepEqual(readdirSync(downloads).sort(), ['report (1).txt', 'report.txt'])
+    for (const file of readdirSync(downloads)) assert.equal(readFileSync(join(downloads, file), 'utf8'), 'Browser download fixture bytes\n')
+  }
+  const expected = new Set(['data', 'sites', 'downloads'].includes(isolated) ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
   if (isolated !== 'autofill') assert.deepEqual(visited, expected)
 } catch (error) {

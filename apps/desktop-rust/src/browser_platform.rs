@@ -41,6 +41,9 @@ mod store;
 #[cfg(windows)]
 #[path = "browser_platform_sites.rs"]
 mod sites;
+#[cfg(windows)]
+#[path = "browser_platform_downloads.rs"]
+mod downloads;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -56,6 +59,8 @@ pub struct Browser {
     http: reqwest::Client,
     #[cfg(windows)]
     visits: history::History,
+    #[cfg(windows)]
+    downloads: std::sync::Arc<downloads::History>,
 }
 
 pub(crate) fn fixture_url() -> Result<Url, Box<dyn std::error::Error>> {
@@ -97,11 +102,17 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         })
         .to_string(),
     )?;
+    #[cfg(windows)]
+    let downloads = std::sync::Arc::new(downloads::History::new(profile.clone()));
+    #[cfg(windows)]
+    downloads.recover()?;
     app.manage(Browser {
         host: host.clone(),
         fixture,
         #[cfg(windows)]
         visits: history::History::new(profile.clone(), host.clone()),
+        #[cfg(windows)]
+        downloads,
         profile,
         #[cfg(windows)]
         http: reqwest::Client::builder()
@@ -129,7 +140,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),
@@ -144,11 +156,19 @@ pub(crate) fn forget_window(label: &str) {
     #[cfg(windows)]
     control::forget_window(label);
     let removed = WINDOWS.with_borrow_mut(|windows| windows.remove(label));
+    #[cfg(windows)]
+    if let Some(Some(tabs)) = &removed {
+        tabs.downloads.cancel(None);
+    }
     drop(removed);
 }
 
 pub(crate) fn close_all() {
     let windows = WINDOWS.with_borrow_mut(std::mem::take);
+    #[cfg(windows)]
+    for tabs in windows.values().filter_map(Option::as_ref) {
+        tabs.downloads.cancel(None);
+    }
     drop(windows);
 }
 
@@ -240,6 +260,20 @@ pub enum Request {
     ClearVisits,
     #[cfg(windows)]
     SmokeQuickAnnotation { tab: u32, zoom: bool },
+    #[cfg(windows)]
+    PickDownloadDirectory,
+    #[cfg(windows)]
+    Downloads,
+    #[cfg(windows)]
+    OpenDownload { id: String },
+    #[cfg(windows)]
+    RemoveDownload { id: String },
+    #[cfg(windows)]
+    ClearDownloads,
+    #[cfg(windows)]
+    SmokeDownloadDirectory,
+    #[cfg(windows)]
+    SmokeDownloadClick { #[serde(rename = "cancelDialog")] cancel_dialog: Option<String> },
 }
 
 #[derive(Default)]
@@ -257,6 +291,8 @@ struct Tabs {
     annotation: Option<annotation::Pending>,
     #[cfg(windows)]
     quick_annotation: Option<annotation::QuickSelection>,
+    #[cfg(windows)]
+    downloads: Rc<downloads::Ui>,
 }
 
 #[derive(Default)]
@@ -383,6 +419,7 @@ impl Tabs {
         let visits = (!agent).then(|| browser.visits.clone());
         #[cfg(windows)]
         let visit_title = Rc::clone(&signals);
+        let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
         // Build directly through Wry so website pages inherit no Tauri initialization scripts.
         let view = WebViewBuilder::new_with_web_context(context)
             .with_incognito(agent || browser.fixture.is_some())
@@ -406,7 +443,7 @@ impl Tabs {
             })
             .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
             .with_permission_handler(|_| PermissionResponse::Deny)
-            .with_download_started_handler(|_, _| false)
+            .with_download_started_handler(|_, _| cfg!(windows))
             .with_document_title_changed_handler(move |value| *title.title.borrow_mut() = value)
             .with_on_page_load_handler(move |event, url| {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
@@ -427,11 +464,12 @@ impl Tabs {
         #[cfg(windows)]
         protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        downloads::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent, Rc::clone(&self.downloads))?;
         if let Some(url) = url {
             view.load_url(url.as_str())
                 .map_err(|error| error.to_string())?;
         }
-        let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
         let page = Page { id, view, signals, agent_session: session.map(str::to_owned),
             _agent_context: agent_context };
         #[cfg(windows)]
@@ -491,8 +529,11 @@ impl Tabs {
             }
             _ => None,
         };
-        Ok(json!({ "active": self.active, "tabs": rows, "placement": placement,
-            "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
+        #[cfg(windows)]
+        let download_status = self.downloads.status.borrow().clone();
+        #[cfg(target_os = "macos")]
+        let download_status: Option<String> = None;
+        Ok(json!({ "active": self.active, "tabs": rows, "placement": placement, "downloadStatus":download_status, "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
     }
 
     fn is_visible(&self, page: &Page) -> bool {
@@ -524,6 +565,30 @@ impl Tabs {
             }
             #[cfg(windows)]
             Request::Autofill { .. } => unreachable!("vault requests execute outside the UI thread"),
+            #[cfg(windows)]
+            Request::PickDownloadDirectory | Request::Downloads | Request::OpenDownload { .. }
+                | Request::RemoveDownload { .. } | Request::ClearDownloads | Request::SmokeDownloadDirectory => {
+                return Err("Download management requires the native Host command".into());
+            }
+            #[cfg(windows)]
+            Request::SmokeDownloadClick { cancel_dialog } => {
+                let fixture = browser.fixture.as_ref().ok_or("The download fixture is unavailable")?;
+                let tab = self.active.ok_or("The Browser fixture tab is missing")?;
+                let page = &self.pages[self.index(tab)?];
+                if page.agent_session.is_some() || Url::parse(&page.view.url()?)?.origin() != fixture.origin() {
+                    return Err("The download click requires its owned fixture".into());
+                }
+                if let Some(dialog) = cancel_dialog {
+                    let title = match dialog.as_str() {
+                        "approval" => "Allow download?",
+                        "save" => "Save download",
+                        _ => return Err("The download fixture dialog is invalid".into()),
+                    };
+                    downloads::cancel_fixture_dialog(window, title)?;
+                }
+                page.view.evaluate_script("document.getElementById('download').click()")?;
+                return Ok(Value::Null);
+            }
             #[cfg(windows)]
             Request::ClearData { scope: data::Scope::History } => {
                 browser.visits.clear()?;
@@ -593,6 +658,8 @@ impl Tabs {
             }
             Request::Close { tab } => {
                 let index = self.index(tab)?;
+                #[cfg(windows)]
+                self.downloads.cancel(Some(tab));
                 self.pages.remove(index);
                 if self.active == Some(tab) {
                     self.active = self
@@ -609,6 +676,10 @@ impl Tabs {
             Request::CloseOthers { tab } => {
                 self.index(tab)?;
                 let session = self.bound_session().map(str::to_owned);
+                #[cfg(windows)]
+                for page in self.pages.iter().filter(|page| page.id != tab && page.agent_session.is_none()) {
+                    self.downloads.cancel(Some(page.id));
+                }
                 self.pages.retain(|page| page.id == tab
                     || page.agent_session.as_deref().is_some_and(|owner| Some(owner) != session.as_deref()));
                 self.active = Some(tab);
@@ -616,6 +687,10 @@ impl Tabs {
             Request::CloseRight { tab } => {
                 let index = self.index(tab)?;
                 let session = self.bound_session().map(str::to_owned);
+                #[cfg(windows)]
+                for page in self.pages.iter().skip(index + 1).filter(|page| page.agent_session.is_none()) {
+                    self.downloads.cancel(Some(page.id));
+                }
                 let mut pos = 0;
                 self.pages.retain(|page| {
                     let keep = pos <= index
@@ -798,6 +873,30 @@ pub async fn native_browser(
     } else {
         None
     };
+    #[cfg(windows)]
+    {
+        match &request {
+            Request::SmokeDownloadDirectory => {
+                if browser.fixture.is_none() { return Err("The download fixture is unavailable".into()) }
+                return Ok(json!(fixture_home().map_err(|error| error.to_string())?.join("saved-downloads")));
+            }
+            Request::Downloads => return browser.downloads.list().map_err(|error| error.to_string()),
+            Request::RemoveDownload { id } => return browser.downloads.remove(id).map(|_| Value::Null).map_err(|error| error.to_string()),
+            Request::ClearDownloads => return browser.downloads.clear().map(|_| Value::Null).map_err(|error| error.to_string()),
+            Request::OpenDownload { id } => return browser.downloads.open(id).map(|_| Value::Null).map_err(|error| error.to_string()),
+            Request::PickDownloadDirectory => {
+                let settings = downloads::settings(&browser.host).await?;
+                let (send, receive) = tokio::sync::oneshot::channel();
+                let owner = window.clone();
+                window.run_on_main_thread(move || {
+                    let result = downloads::pick_directory(&owner, &settings);
+                    let _ = send.send(result);
+                }).map_err(|error| error.to_string())?;
+                return receive.await.map_err(|_| "The download folder chooser was interrupted".to_string())?;
+            }
+            _ => {}
+        }
+    }
     let (send, receive) = tokio::sync::oneshot::channel();
     let owner = window.clone();
     window
@@ -841,4 +940,18 @@ fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> 
     });
     drop(removed);
     result
+}
+
+#[cfg(windows)]
+fn manual_download_owner(owner: &WebviewWindow, tab: u32, document: u32) -> bool {
+    if !session_windows::trusted(owner, &owner.state::<Browser>().host) {
+        return false;
+    }
+    WINDOWS.with(|windows| windows.try_borrow().ok().is_some_and(|windows| {
+        windows.get(owner.label()).and_then(Option::as_ref).is_some_and(|tabs| {
+            tabs.active == Some(tab) && tabs.bounds.visible && tabs.bounds.present
+                && tabs.pages.iter().any(|page| page.id == tab && page.agent_session.is_none()
+                    && page.signals.document.get() == document)
+        })
+    }))
 }

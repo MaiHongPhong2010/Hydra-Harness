@@ -51,6 +51,15 @@
         return () => window.removeEventListener(annotationEvent, receive)
       },
     } : {}),
+    ...(typeof browserDownloads !== 'undefined' && browserDownloads ? {
+      downloadManagement: Object.freeze({
+        pickDownloadDirectory: () => invoke({ kind: 'pickDownloadDirectory' }),
+        downloads: () => invoke({ kind: 'downloads' }),
+        openDownload: id => invoke({ kind: 'openDownload', id }),
+        removeDownload: id => invoke({ kind: 'removeDownload', id }),
+        clearDownloads: () => invoke({ kind: 'clearDownloads' }),
+      }),
+    } : {}),
     openLink: url => request({ kind: 'openLink', url }).then(state => state !== null),
     setControlsFocus: focused => browserManagement ? request({ kind: 'focusControls', focused }) : Promise.resolve(),
     setBounds: bounds => {

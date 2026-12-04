@@ -307,6 +307,8 @@ export function apply(ctx: ClientContext): void {
   const nativeManagement = nativeBrowser?.basicNavigation ? undefined : nativeBrowser
   const nativeAgentControl = typeof nativeBrowser?.bindSession === 'function'
   const nativeAutofill = nativeBrowser?.autofill
+
+  const nativeDownloads = nativeBrowser?.downloadManagement
   const t = ctx.locale.bind('settings.browser')
   const browserSection = {
     name: 'settings.section',
@@ -380,6 +382,13 @@ export function apply(ctx: ClientContext): void {
           openVisit: id => nativeHistory.open(id),
           removeVisit: id => nativeHistory.remove(id),
           clearVisits: () => nativeHistory.clear(),
+        } }),
+        ...(nativeDownloads === undefined ? {} : { downloadManagement: {
+          pickDownloadDirectory: () => nativeDownloads.pickDownloadDirectory(),
+          downloads: () => nativeDownloads.downloads(),
+          openDownload: id => nativeDownloads.openDownload(id),
+          removeDownload: id => nativeDownloads.removeDownload(id),
+          clearDownloads: () => nativeDownloads.clearDownloads(),
         } }),
         ...(nativeManagement === undefined ? {} : { management: {
           pickDownloadDirectory: () => nativeManagement.pickDownloadDirectory(),

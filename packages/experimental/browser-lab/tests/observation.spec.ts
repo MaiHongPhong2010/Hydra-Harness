@@ -1,0 +1,252 @@
+/** Real worker-format captures exercise ref lifetime and persistent recall. */
+
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import { describe, expect, it } from 'vitest'
+import { BrowserMemory, type MemoryScope } from '../src/memory.ts'
+import { Observations, projectPage } from '../src/observation.ts'
+
+function page(amount = '17', node = 10, settled = true, document = 2) {
+  return projectPage({ tabId: 1, document, url: 'http://shop.test/orders?token=secret', title: 'Orders', settled, nodes: [
+    { nodeId: 'root', role: { value: 'main' }, name: { value: 'Order summary' }, childIds: ['amount', 'details'] },
+    { nodeId: 'amount', role: { value: 'status' }, name: { value: `Total is ${amount}` } },
+    { nodeId: 'details', backendDOMNodeId: node, role: { value: 'button' }, name: { value: 'Open details' } },
+  ] }, 'Read order total')
+}
+
+describe('Browser lab observation', () => {
+  it('emits only changed regions, issues refs from a complete read, and strips URL secrets', () => {
+    const state = new Observations()
+    const first = state.publish(page())
+    const ref = first.regions.flatMap(region => region.text).find(entry => entry.role === 'button')?.ref
+    expect(ref).toBeDefined()
+    expect(first.url).toBe('http://shop.test/orders')
+    expect(state.target(ref!, page())).toBe(10)
+    expect(state.publish(page()).status).toBe('unchanged')
+    const second = state.publish(page('19'))
+    expect(second.status).toBe('changed')
+    expect(JSON.stringify(second.regions)).toContain('Total is 19')
+    expect(JSON.stringify(second.regions)).not.toContain('Open details')
+    expect(() => state.target(ref!, page('19'))).toThrow('expired')
+    const refreshed = second.refUpdates?.[ref!]
+    expect(refreshed).toBeDefined()
+    expect(refreshed).not.toBe(ref)
+    expect(state.target(refreshed!, page('19'))).toBe(10)
+    expect(state.publish(page('19', 11)).refUpdates).toBeUndefined()
+  })
+
+  it('rejects a replacement with identical text and resets the diff after an unfinished load', () => {
+    const state = new Observations()
+    const original = state.publish(page())
+    const ref = original.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    expect(() => state.target(ref!, page('17', 11))).toThrow('expired')
+    expect(state.publish(page('17', 11, false)).status).toBe('pending')
+    expect(state.publish(page('17', 11, true, 3)).status).toBe('full')
+  })
+
+  it('rejects a control reference from another session on the same tab and document', () => {
+    const samePage = page()
+    const original = new Observations().publish(samePage)
+    const second = new Observations()
+    const current = second.publish(samePage)
+    const getRef = (capture: typeof original) => capture.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    expect(second.target(getRef(current)!, samePage)).toBe(10)
+    expect(() => second.target(getRef(original)!, samePage)).toThrow('expired')
+  })
+
+  it('expires old refs when an action encounters pending state before it is published', () => {
+    const state = new Observations()
+    const ready = page()
+    const original = state.publish(ready)
+    const ref = original.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    expect(ref).toBeDefined()
+    expect(() => state.target(ref!, page('17', 10, false))).toThrow('expired')
+    expect(() => state.target(ref!, ready)).toThrow('expired')
+    const next = state.publish(ready)
+    expect(next.status).toBe('full')
+    const fresh = next.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    expect(fresh).not.toBe(ref)
+    expect(state.target(fresh!, ready)).toBe(10)
+  })
+
+  it('issues selection-only refs for matched text and expires one when its backing node is replaced', () => {
+    const state = new Observations()
+    const capture = (id: number, scope?: string) => projectPage({ tabId: 1, document: 2, url: 'http://shop.test/', settled: true, nodes: [
+      { nodeId: 'quote', backendDOMNodeId: id, matched: true, role: { value: 'StaticText' }, name: { value: 'Invoice terms' } },
+      { nodeId: 'context', backendDOMNodeId: 9, matched: false, role: { value: 'StaticText' }, name: { value: 'Nearby price' } },
+    ] }, 'Read invoice terms', scope)
+    expect(state.publish(capture(7)).regions[0]?.text.every(entry => entry.selectionRef === undefined)).toBe(true)
+    const first = capture(7, 'invoice')
+    const text = state.publish(first).regions[0]?.text ?? []
+    const ref = text.find(entry => entry.text === 'Invoice terms')?.selectionRef
+    expect(ref).toBeDefined()
+    expect(text.find(entry => entry.text === 'Nearby price')?.selectionRef).toBeUndefined()
+    expect(state.target(ref!, first, true)).toBe(7)
+    expect(() => state.target(ref!, first)).toThrow('select_text')
+    expect(() => state.target(ref!, capture(8, 'invoice'), true)).toThrow('expired')
+  })
+
+  it('publishes iframe owners and expires references when the frame view changes', () => {
+    const state = new Observations()
+    const raw = { tabId: 1, document: 2, url: 'http://shop.test/orders', settled: true, nodes: [
+      { nodeId: 'owner', backendDOMNodeId: 9, role: { value: 'Iframe' }, name: { value: 'Order form' } },
+    ] }
+    const first = projectPage({ ...raw, frame: 10 }, 'Read order form')
+    const second = projectPage({ ...raw, frame: 11 }, 'Read order form')
+    const observation = state.publish(first)
+    const entry = observation.regions[0]?.text[0]
+    expect(observation.frame).toBe(10)
+    expect(entry).toMatchObject({ role: 'iframe', text: 'Order form' })
+    expect(state.target(entry!.ref!, first)).toBe(9)
+    expect(() => state.target(entry!.ref!, second)).toThrow('expired')
+    expect(state.publish(second)).toMatchObject({ status: 'full', frame: 11 })
+  })
+
+  it('reports a dialog without exposing its default response or keeping page references active', () => {
+    const state = new Observations()
+    const original = state.publish(page())
+    const ref = original.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    const withDialog = projectPage({ tabId: 1, document: 3, url: 'http://shop.test/orders', title: 'Orders', nodes: [],
+      dialog: { id: 7, kind: 'prompt', origin: 'http://shop.test', message: 'Verify password=private-value', defaultPrompt: 'secret-default' },
+    }, 'Read order total')
+    expect(() => state.targetDialog('d7', withDialog)).toThrow('expired')
+    const opened = state.publish(withDialog)
+    expect(opened.status).toBe('dialog')
+    const { ref: dialogRef, ...details } = opened.dialog!
+    expect(details).toEqual({ kind: 'prompt', origin: 'http://shop.test/', message: 'Verify [redacted]' })
+    expect(opened.regions).toEqual([])
+    expect(state.targetDialog(dialogRef, withDialog)).toBe(7)
+    const second = new Observations()
+    second.publish(withDialog)
+    expect(() => second.targetDialog(dialogRef, withDialog)).toThrow('expired')
+    expect(() => state.target(ref!, withDialog)).toThrow('expired')
+    expect(state.publish(page('17', 10, true, 3)).status).toBe('full')
+  })
+
+  it('marks output truncation and never publishes an unbounded Unicode snapshot', () => {
+    const state = new Observations()
+    const raw = {
+      tabId: 1, document: 2, url: 'http://shop.test/', title: 'Page', settled: true,
+      nodes: Array.from({ length: 170 }, (_, index) => ({
+        nodeId: `${index}`, backendDOMNodeId: index + 1, role: { value: 'button' },
+        name: { value: `${index} ${'界'.repeat(210)}` },
+      })),
+    }
+    const result = state.publish(projectPage(raw, 'Read'))
+    expect(result.truncated).toBe(true)
+    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8_000)
+  })
+
+  it('budgets replacement refs with the delta and renews only previously delivered refs', () => {
+    const state = new Observations()
+    const controls = Array.from({ length: 150 }, (_, index) => ({
+      nodeId: `${index}`, backendDOMNodeId: index + 20, role: { value: 'button' }, name: { value: `Open order ${index}` },
+    }))
+    const capture = (label: string, truncated = false) => {
+      const details = label === 'Settled' ? Array.from({ length: 18 }, (_, index) => ({
+        nodeId: `detail-${index}`, role: { value: 'StaticText' }, name: { value: `Update ${index} ${'界'.repeat(90)}` },
+      })) : []
+      return projectPage({ tabId: 1, document: 2, url: 'http://shop.test/', settled: true, truncated, nodes: [
+        { nodeId: 'status', role: { value: 'status' }, name: { value: label }, childIds: details.map(node => node.nodeId) },
+        ...details, ...controls,
+      ] }, 'Read status')
+    }
+    const first = state.publish(capture('Starting'))
+    expect(first.truncated).toBe(true)
+    const emitted = new Set(first.regions.flatMap(region => region.text.flatMap(item => item.ref === undefined ? [] : [item.ref])))
+    const second = state.publish(capture('Settled'))
+    const updated = Object.entries(second.refUpdates ?? {})
+    expect(updated.length).toBeGreaterThan(0)
+    expect(updated.length).toBeLessThan(emitted.size)
+    expect(updated.every(([old, replacement]) => emitted.has(old) && old !== replacement)).toBe(true)
+    expect(second.truncated).toBe(true)
+    expect(Buffer.byteLength(JSON.stringify(second))).toBeLessThanOrEqual(8_000)
+    expect(state.publish(capture('Partial', true)).refUpdates).toBeUndefined()
+  })
+})
+
+describe('Browser lab memory', () => {
+  const scope = { workspace: 'w1', profile: 'p1', sessionId: 'session-1' as MemoryScope['sessionId'] }
+
+  it('reopens a durable store and recalls only current evidence in the owning partition', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
+    const path = join(folder, 'memory.sqlite')
+    const original = page()
+    let store = new BrowserMemory(path)
+    try {
+      for (const region of original.regions) store.save(scope, original, region.key, ['click Open details'])
+      store.close()
+      store = new BrowserMemory(path)
+      const recalled = store.recall(scope, original, 'total')
+      expect(recalled).toHaveLength(1)
+      expect(recalled[0]?.excerpt).toContain('Total is 17')
+      expect(recalled[0]?.steps).toEqual(['click Open details'])
+      expect(store.recall({ ...scope, workspace: 'w2' }, original, 'total')).toEqual([])
+      expect(store.recall({ ...scope, profile: 'p2' }, original, 'total')).toEqual([])
+      const second = { ...scope, sessionId: 'session-2' as MemoryScope['sessionId'] }
+      expect(store.recall(second, original, 'total')).toEqual([])
+      for (const region of original.regions) store.save(second, original, region.key, ['Inspect stock'])
+      expect(store.recall(scope, page('19'), 'total')).toEqual([])
+      expect(store.recall(scope, original, 'total')).toEqual([])
+      expect(store.recall(second, original, 'total')[0]?.steps).toEqual(['Inspect stock'])
+      const revised = page('19')
+      for (const region of revised.regions) store.save(scope, revised, region.key)
+      expect(store.recall(scope, revised, 'total')[0]?.excerpt).toContain('Total is 19')
+      store.forget(scope, 'http://shop.test')
+      expect(store.recall(scope, revised, 'total')).toEqual([])
+      expect(store.recall(second, original, 'total')).toEqual([])
+    } finally {
+      store.close()
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it.each([1, 2])('retains v%i evidence for site deletion without assigning it to any session', async (version) => {
+    const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
+    const path = join(folder, 'memory.sqlite')
+    const original = page()
+    const region = original.regions.find(block => block.entries.some(entry => entry.text === 'Total is 17'))!
+    try {
+      const legacy = new DatabaseSync(path)
+      try {
+        legacy.exec(`
+          CREATE TABLE browser_memory (
+            id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, profile TEXT NOT NULL, origin TEXT NOT NULL,
+            url TEXT NOT NULL, region TEXT NOT NULL, fingerprint TEXT NOT NULL, excerpt TEXT NOT NULL,
+            verified_at TEXT NOT NULL ${version === 2 ? ", steps TEXT NOT NULL DEFAULT '[]'" : ''},
+            UNIQUE(workspace, profile, origin, url, region)
+          );
+          CREATE VIRTUAL TABLE browser_memory_search USING fts5(excerpt, content='browser_memory', content_rowid='id');
+          CREATE TRIGGER browser_memory_insert AFTER INSERT ON browser_memory BEGIN
+            INSERT INTO browser_memory_search(rowid, excerpt) VALUES(new.id, new.excerpt);
+          END;
+          CREATE TRIGGER browser_memory_delete AFTER DELETE ON browser_memory BEGIN SELECT 1; END;
+          CREATE TRIGGER browser_memory_update AFTER UPDATE ON browser_memory BEGIN SELECT 1; END;
+          PRAGMA user_version = ${version};
+        `)
+        legacy.prepare(`INSERT INTO browser_memory(workspace, profile, origin, url, region, fingerprint, excerpt, verified_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`).run(scope.workspace, scope.profile, 'http://shop.test', original.url,
+          region.key, region.fingerprint, 'Total is 17', '2026-12-03T00:00:00Z')
+      } finally {
+        legacy.close()
+      }
+      const store = new BrowserMemory(path)
+      const inspect = new DatabaseSync(path, { readOnly: true })
+      try {
+        expect(store.recall(scope, original, 'total')).toEqual([])
+        expect(inspect.prepare('SELECT session_id FROM browser_memory').get()?.session_id).toBe('')
+        expect(store.save(scope, original, region.key)?.excerpt).toContain('Total is 17')
+        expect(store.recall(scope, original, 'total')).toHaveLength(1)
+        store.forget(scope, 'http://shop.test')
+        expect(inspect.prepare('SELECT count(*) AS count FROM browser_memory').get()?.count).toBe(0)
+      } finally {
+        inspect.close()
+        store.close()
+      }
+    } finally {
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+})

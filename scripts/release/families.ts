@@ -354,6 +354,9 @@ class HydraFamily extends ReleaseFamily {
    */
   validatePayload(member: ReleaseMember, files: readonly string[]): void {
     validateTarballPayload(files, member.name)
+    if (member.name === '@hydraharness/harness-desktop' && !files.includes('package/bin/hydra-desktop.exe')) {
+      throw new Error('the Hydra Desktop tarball is missing the Windows x64 executable')
+    }
   }
 
   readonly installedEntry = { packageName: '@hydraharness/harness', binPath: 'lib/bin.js' }

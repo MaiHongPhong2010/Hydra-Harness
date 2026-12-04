@@ -239,6 +239,30 @@ Types: [TokenUsage](subsystems/llm-streaming.md)
 
 Source: [`packages/core/session/src/types.ts:294`](../packages/core/session/src/types.ts)
 
+### `browser/*`
+
+<a id="browserpage-agent-navigation--log-only"></a>
+
+#### `browser/page-agent-navigation` — log-only
+
+```ts persistence-catalog
+/** Resolution of a CEF PageAgent navigation question for a specific tab and origin. */
+'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
+```
+
+Source: [`packages/browser/browser-electron/src/page-agent-llm.ts:17`](../packages/browser/browser-electron/src/page-agent-llm.ts)
+
+<a id="browserpage-agent-request--log-only"></a>
+
+#### `browser/page-agent-request` — log-only
+
+```ts persistence-catalog
+/** Exact normalized model input of an explicit CEF PageAgent step. */
+'browser/page-agent-request': Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort' | 'messages' | 'system' | 'tools'> & { tabId: number }
+```
+
+Source: [`packages/browser/browser-electron/src/page-agent-llm.ts:15`](../packages/browser/browser-electron/src/page-agent-llm.ts)
+
 ### `command/*`
 
 <a id="commanddone--log-only"></a>

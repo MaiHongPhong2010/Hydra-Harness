@@ -42,8 +42,8 @@ interface Vault {
 interface SafeStorageLike {
   isEncryptionAvailable(): boolean
   getSelectedStorageBackend(): string
-  encryptString(value: string): Buffer
-  decryptString(value: Buffer): string
+  encryptString(value: string): Buffer | Promise<Buffer>
+  decryptString(value: Buffer): string | Promise<string>
 }
 
 interface VaultModule {
@@ -91,9 +91,15 @@ afterEach(async () => {
 })
 
 describe('autofill vault', () => {
-  it('encrypts the complete payload and returns passwords only through main-only resolution', async () => {
+  it.each(['synchronous', 'asynchronous'])('encrypts the complete payload with a %s provider', async (mode) => {
     const { filename } = await location()
-    const safeStorage = new FakeSafeStorage()
+    const crypto = new FakeSafeStorage()
+    const safeStorage: SafeStorageLike = mode === 'asynchronous' ? {
+      isEncryptionAvailable: () => crypto.isEncryptionAvailable(),
+      getSelectedStorageBackend: () => crypto.getSelectedStorageBackend(),
+      encryptString: async value => crypto.encryptString(value),
+      decryptString: async value => crypto.decryptString(value),
+    } : crypto
     const vault = createAutofillVault({ filename, safeStorage })
     const login = await vault.saveLogin({
       origin: 'https://example.test/login?from=settings', username: 'person@example.test', password: 'correct horse',

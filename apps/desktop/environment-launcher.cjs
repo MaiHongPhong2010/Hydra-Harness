@@ -21,10 +21,14 @@ import(require('node:url').pathToFileURL(bridge).href).then(module=>{if(module.D
 console.log('HYDRA_PREFLIGHT:'+JSON.stringify({node:process.execPath,nodeVersion:process.versions.node,entry:binary,home:require('node:os').homedir()+'/.hydra/desktop-host',bridgeVersion:module.DESKTOP_BRIDGE_VERSION}));});`
 const bootstrapCode = `const readline=require('node:readline');const input=readline.createInterface({input:process.stdin});input.once('line',line=>{input.close();
 const spec=JSON.parse(line);if(typeof spec.entry!=='string'||!spec.entry.startsWith('/')||typeof spec.home!=='string'||!spec.home.startsWith('/')||!/^[a-f0-9]{64}$/.test(spec.token))throw Error('Invalid Desktop launch');
+if(spec.patch!==undefined&&(typeof spec.patch!=='string'||!spec.patch.startsWith('/')||spec.patch.includes(String.fromCharCode(0))||require('node:path').posix.normalize(spec.patch)!==spec.patch))throw Error('Invalid WSL Host patch');
+if(spec.browserBackend!=='electron'&&spec.browserBackend!=='cef')throw Error('Invalid Desktop browser backend');
 process.env.HYDRA_HOME=spec.home;process.env.HYDRA_DESKTOP_BROWSER_BRIDGE='stdio';process.env.HYDRA_DESKTOP_BRIDGE_TOKEN=spec.token;
-process.argv=[process.execPath,spec.entry,'web','--no-open','--host','127.0.0.1','--port','0'];import(require('node:url').pathToFileURL(spec.entry).href).catch(error=>{console.error(error.message);process.exit(1)});});`
+process.env.HYDRA_DESKTOP_BROWSER_BACKEND=spec.browserBackend;
+process.argv=[process.execPath,spec.entry,'web',...(spec.patch===undefined?[]:['--patch',spec.patch]),'--no-open','--host','127.0.0.1','--port','0'];
+import(require('node:url').pathToFileURL(spec.entry).href).catch(error=>{console.error(error.message);process.exit(1)});});`
 
-/** Electron owns launcher choice; each Host retains its own Hydra home. */
+/** Stores the Desktop environment selection and resolves its Host and filesystem paths. */
 function createEnvironmentLauncher({ storePath, platform = process.platform, run = runCommand }) {
   let record = { active: native(), requested: native(), clean: true }
   let active = native()
@@ -62,7 +66,7 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
   async function probe(distro) {
     if (!/^[^\0\r\n\\/:]{1,128}$/u.test(distro)) throw new Error('Invalid WSL distro')
-    const output = await run('wsl.exe', ['--distribution', distro, '--exec', 'sh', '-lc', `node -e ${quote(probeCode)} "$(command -v hydra)"`])
+    const output = await run('wsl.exe', ['--distribution', distro, '--exec', 'sh', '-c', `export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; node -e ${quote(probeCode)} "$(command -v hydra)"`])
     const line = output.split(/\r?\n/u).find(value => value.startsWith('HYDRA_PREFLIGHT:'))
     if (line === undefined) throw new Error('This distro needs Node and a Hydra artifact with Desktop bridge version 1')
     const details = JSON.parse(line.slice('HYDRA_PREFLIGHT:'.length))
@@ -97,10 +101,10 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
   return { initialize, status, select, active: () => ({ ...active }),
     cleanShutdown: () => { const write = tail.then(() => persist({ ...record, clean: true })); tail = write.catch(() => {}); return write },
-    nativePath(path) {
+    async nativePath(path) {
       if (active.value === 'native') return path
       if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || posix.normalize(path) !== path) throw new Error('Invalid Linux filesystem path')
-      return `\\\\wsl.localhost\\${active.distro}${path.replace(/\//gu, '\\')}`
+      return (await run('wsl.exe', ['--distribution', active.distro, '--exec', 'wslpath', '-a', '-w', path])).replace(/\r?\n$/u, '')
     },
     async hostPath(path) {
       if (active.value === 'native') return path
@@ -113,8 +117,8 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
 }
 
-/** Adapt only this owned WSL child's pipes to Electron's utility-process message interface. */
-function launchWslHost(selection, spawn, onLine) {
+/** Exposes authenticated messages from the owned WSL Host's stdio pipes. */
+function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron' } = {}) {
   const token = randomBytes(32).toString('hex')
   const child = spawn('wsl.exe', ['--distribution', selection.distro, '--exec', selection.node, '--expose-internals', '-e', bootstrapCode], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const messages = new EventEmitter()
@@ -126,7 +130,7 @@ function launchWslHost(selection, spawn, onLine) {
     try { frame = JSON.parse(line.slice(PREFIX.length)) } catch { return }
     if (frame?.token === token && typeof frame.message === 'object' && frame.message !== null) messages.emit('message', frame.message)
   })
-  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token }) + '\n')
+  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token, patch, browserBackend }) + '\n')
   child.postMessage = message => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify({ token, message }) + '\n') }
   const originalOn = child.on.bind(child)
   child.on = (event, listener) => { if (event === 'message') messages.on(event, listener); else originalOn(event, listener); return child }

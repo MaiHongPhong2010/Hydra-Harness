@@ -1,0 +1,257 @@
+# Hydra Desktop Browser lab
+
+The Windows x64 lab embeds a sandboxed Rust/CEF browser in the Hydra Desktop Browser panel. Each `browser_task` creates a fresh child linked to the Hydra session that delegated it and reports the assigned tab ID. Only that child receives `browser_tab`, which reads versioned accessibility observations, accepts references issued in the child session, and checks recalled evidence against the live page. The user can select or open another tab while the child works on the assigned page. Hydra logs tool results in their respective sessions.
+
+## Windows preview archive
+
+Extract the Windows x64 preview to a writable folder with a short path. With Node.js 24 x64 on PATH and the Microsoft Edge WebView2 Runtime installed, run `./Launch-Hydra.ps1` from the extracted folder. The preview uses its own profile inside the extracted application. Sign in to model providers from Accounts for that profile.
+
+To pack a preview, build the Desktop executable and the lab plugin, use the release packer to produce the bundled Hydra npm tarball with the Windows x64 Desktop executable, and run `./packages/experimental/browser-lab/build-cef.ps1 -Release`. Pass the tarball and a new ZIP path to `pack-preview.ps1 -CliArchive <path> -Destination <path>`. Verify startup and normal exit from an extracted copy with `./Launch-Hydra.ps1 -Smoke`.
+
+## Run on Windows x64
+
+Run from the Hydra checkout in x64 Developer PowerShell with Rust MSVC, CMake and Ninja on `PATH`. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock`.
+
+```powershell
+pnpm run build:lib:host
+pnpm run build:lib:client
+pnpm run build:web
+cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir .hydra-build/desktop-native
+./packages/experimental/browser-lab/build-cef.ps1
+Start-Process -Wait .hydra-build/desktop-native/release/hydra-desktop.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab --smoke-browser'
+Start-Process .hydra-build/desktop-native/release/hydra-desktop.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab'
+```
+
+The direct Rust launcher finds Node on `PATH` and uses the built Hydra Host from the checkout. Explicit launch paths and `HYDRA_DESKTOP_*` overrides take precedence. The Rust CEF worker owns the browser and Chromium subprocesses. Native mode uses one Node Host for model calls, approvals, session logs, and plugin execution. WSL mode also runs the selected Linux Hydra Host.
+
+Open an HTTP(S) page in the Browser panel before delegating. After applying the Browsing policy, `browser_task` claims the requested `tabId` or the tab selected at that moment. The subagent receives that ID before its first page read and keeps it for the task. The tab strip marks the agent's tab while you switch between pages. Opening an address while viewing the agent's tab creates a new tab. Back, Forward, Reload, and Stop loading apply to the selected user tab. **Stop and take over** or closing the agent's tab revokes the task's lease. The lab keeps its profile and memory under `.hydra-build/cef-lab/hydra-home`. To run the Electron baseline from the lab launcher, set `HYDRA_CEF_LAB_BACKEND=electron` in the launch environment.
+
+With a chat open, choose **Annotate** from the toolbar or page context menu, then click an element or drag a region. **Quick annotate** in the page context menu selects the element at the pointer. Hydra adds the selection to that chat's draft. Browser settings control whether to include a cropped screenshot. Escape, switching chats or tabs, and loss of user control cancel the selection. Set `HYDRA_CEF_LAB_SMOKE_ANNOTATION=1` to exercise the Windows annotation flows.
+
+Use **Find in page** or Ctrl+F to search the selected website, including its rendered frames. Enter and Shift+Enter move between matches, and Escape clears the search. The zoom percentage opens the website's zoom controls. Ctrl+plus, Ctrl+minus, and Ctrl+0 also change website zoom. Zoom is unavailable on a host while the agent is using another tab on that host. Set `HYDRA_CEF_LAB_SMOKE_PAGE_CONTROLS=1` and run the Windows Browser smoke with `--smoke-browser --smoke-browser-keyboard` to test these controls.
+
+While the website has keyboard focus, F5 and Ctrl+R reload the user tab. Shift+F5 and Ctrl+Shift+R reload it and bypass the HTTP cache. Ctrl+L selects the current address. If the agent owns the visible tab, submitting an address opens it in a new user tab. Set `HYDRA_CEF_LAB_SMOKE_PAGE_SHORTCUTS=1` to test these keys with the Windows Browser keyboard smoke.
+
+Use the star or Ctrl+D to save or remove the HTTP(S) address in the tab under your control. **Bookmarks** shows the saved pages and their remove buttons. Opening a saved page uses the Browser panel's user navigation route and creates a new user tab when the selected tab belongs to the agent. Browser access rules still apply to requests from the agent. Set `HYDRA_CEF_LAB_SMOKE_BOOKMARKS=1` and run the Windows Browser smoke with `--smoke-browser --smoke-browser-keyboard` to test these controls.
+
+**Page actions** and the page context menu offer **Print** and **View page source** for the tab under your control. **Page actions → Save as PDF** asks where to save the current page and writes the PDF directly from CEF. Ctrl+P opens the Windows print dialog. Ctrl+U opens Chromium's source view in a separate tab, where Ctrl+F searches the markup. Opening an HTTP(S) address from a source view creates a new website tab. Set `HYDRA_CEF_LAB_SMOKE_DOCUMENT_TOOLS=1` with `--smoke-browser` to check Page actions and cancel the native print dialog even when it opens in the background. Set `HYDRA_CEF_LAB_SMOKE_SAVE_PDF=1` to also check direct PDF export, or `HYDRA_CEF_LAB_SMOKE_PRINT_PDF=1` to also print through **Microsoft Print to PDF**. Add `--smoke-browser-keyboard` to exercise the shortcuts and context menu.
+
+When Hydra exits during Print, the worker dismisses the selector if Windows exposes one new printer frame and one new modal proxy owned by the Hydra window that opened it. Set `HYDRA_CEF_LAB_SMOKE_SHUTDOWN_WITH_PRINT=selector` with the document-tools smoke to verify the Hydra Print command. Use `page-selector` to verify a page that calls `window.print()`.
+
+With the print smoke enabled, set `HYDRA_CEF_LAB_SMOKE_SHUTDOWN_WITH_PRINT=1` to close Desktop while the Windows **Save Print Output As** dialog is open and verify normal worker exit.
+
+The page context menu offers **Back**, **Forward**, and **Reload** for the displayed user tab, including on links inside iframes. It can open HTTP(S) links and images in new tabs or copy their addresses. **Save image as** uses the Browser download policy and configured destination. On selected page text, the menu can copy the selection or search Google in a new tab. Editable fields retain Chromium's editing menu. Set `HYDRA_CEF_LAB_SMOKE_CONTEXT_MENU=1` and run the Windows Browser smoke with `--smoke-browser --smoke-browser-keyboard` to keep the test window above other applications. The fixture selects **Copy** and checks the trusted Chromium copy event while canceling its clipboard write. Set `HYDRA_CEF_LAB_SMOKE_CONTEXT_COPY_RECEIPT=1` to include the synthetic link and image UTF-16 payloads in the smoke result for an isolated clipboard round trip. Set `HYDRA_CEF_LAB_SMOKE_CONTEXT_SEARCH=1` to send a synthetic query to Google and verify the new tab.
+
+Use **Developer Tools** in **Page actions**, F12, or Ctrl+Shift+I to toggle the selected website's detached DevTools window. **Inspect** in the page context menu opens DevTools at the element under the pointer. Assigning a tab to the browser agent closes that tab's DevTools window before the task starts. Set `HYDRA_CEF_LAB_SMOKE_DEVTOOLS=1` to test these commands with the Windows Browser keyboard smoke.
+
+Right-click a website tab or press Shift+F10 on its tab button to open its actions. The menu can reload the tab, open a copy of its address in a new tab, mute or unmute audio, and close tabs to its right or all other tabs. Bulk close skips the agent's assigned tab. Ctrl+T and Ctrl+W open and close user tabs. While the website has keyboard focus, Ctrl+Tab and Ctrl+Shift+Tab cycle forward and backward, and Ctrl+1 through Ctrl+9 select by position. Viewing the agent's tab leaves its assignment in place. Closing the selected tab moves to the nearest user tab on the right, then on the left. If only the assigned tab remains, it stays visible and the agent keeps control. Set `HYDRA_CEF_LAB_SMOKE_TAB_MENU=1` to test the menu or `HYDRA_CEF_LAB_SMOKE_TAB_SHORTCUTS=1` to test tab switching with `--smoke-browser --smoke-browser-keyboard`.
+
+Website tabs show the favicon supplied by Chromium. Bookmarks retain the icon captured when you save them. A page or bookmark with an unavailable icon uses a globe. Set `HYDRA_CEF_LAB_SMOKE_FAVICON=1` with `--smoke-browser` to check both surfaces.
+
+Choose **Site information** next to the address field to see the visible tab's origin and main document connection. CEF reports an HTTPS connection only when the current navigation entry contains a TLS connection. The card closes when the displayed page changes. You can read it on the agent's tab while the task keeps control.
+
+Set `HYDRA_CEF_LAB_SMOKE_TAB_MENU=1` to test the card against loopback pages. Also set `HYDRA_CEF_LAB_SMOKE_TLS_URL` to a reachable HTTPS page to exercise the encrypted connection label.
+
+Each `browser_task` opens a fresh child session with its delegated goal, assigned tab, and scoped `browser_tab` tool. The child keeps its own observations and tool results. Recall can reuse revalidated evidence saved by earlier browser tasks in the same parent session. The parent receives the child's structured result and evidence.
+
+Scoped `observe` and `find` return `pending` without page content while the assigned document or requested iframe is loading, busy, or lacks usable accessibility content. A text wait ignores matches until its document is ready. Any pending observation or action check retires earlier refs. The next settled observation issues fresh refs.
+
+A changed observation issues current refs in the changed regions. Its optional `refUpdates` object maps an earlier ref to the current ref for a previously displayed control in an unchanged region. Use the replacement before acting. If the output budget omits a replacement you need, observe that region again.
+
+The browser child uses the delegating session's provider and model by default. To select another model from the same provider, set `HYDRA_CEF_LAB_MODEL` to its Hydra model ID before starting Desktop with `--cef-lab`. Desktop writes the value to the `browser-lab` plugin's `model` field.
+
+For a WSL Host, install a compatible Hydra CLI and build the Browser lab plugin in that distro. Set `HYDRA_DESKTOP_CEF_LAB_WSL_PATCH` in the Windows launch environment to the overlay's absolute Linux path. In the overlay, point the `browser-lab` plugin entry at its built `file:///` URL and set `database` to an absolute Linux path in the lab. Use the plugin's `model` field to change the WSL browser child's model. The WSL Host stores lab sessions under `~/.hydra/desktop-host-cef-lab`. Set `HYDRA_DESKTOP_CEF_LAB_WSL_HOME` to an absolute Linux path to give another lab run its own Host state. The Windows CEF worker owns the Browser panel, tabs, and its separate profile.
+
+With a WSL Host, provide absolute Linux paths for uploads and file drops, including paths under `/mnt/c`. Hydra shows the approved Linux paths in the delegating session. After approval, Desktop translates the paths for the Windows worker and checks that each file is still readable at its approved location.
+
+Downloads can save to a Linux directory or a Windows-mounted directory. CEF writes to the configured location through Windows and the WSL Browser reply returns the completed path in Linux form. Desktop resolves Windows volume GUID aliases when configuring download directories.
+
+To verify a packed Windows build, pass `--cef-browser-smoke` with the absolute path to the built lab worker. The check installs Hydra into a temporary prefix and exercises tab assignment and clean shutdown from the installed CLI.
+
+```powershell
+$cefWorker = (Resolve-Path '.hydra-build/cef-lab/debug/build/hydra_cef_worker.exe').Path
+pnpm run release:verify-packed-install --family hydra --from dist/npm --desktop-smoke --cef-browser-smoke $cefWorker
+```
+
+CEF applies Browsing permissions to top-level links, form submissions, redirect destinations, popups, and Back and Forward between HTTP(S) origins. When Browsing is set to Ask, a scoped task asks before claiming the tab. Cross-origin requests that require approval ask separately in the delegating Hydra session. CEF holds the original network request while approval is pending. Back and Forward apply this decision before selecting a Chromium history entry, including cached entries. Changing the source page, blocking the target site, or taking over cancels the pending approval. An approved agent popup opens in a background tab and the agent retains its assigned tab. Set `HYDRA_CEF_LAB_SMOKE_NAVIGATION=1` for a Windows `--smoke-browser` run that checks these behaviors against loopback origins.
+
+The standard `browser_tabs`, `browser_open_tab`, `browser_switch_tab`, and `browser_close_tab` tools manage CEF tabs by ID. An explicit open or select changes the standard agent's target. When the user is viewing a different tab from the agent, it stays selected. A denied new-tab navigation closes the failed tab and restores the prior agent target when available. The final tab stays open. A `browser_task` child stays on its assigned tab for the entire task.
+
+Standard CEF snapshots compare settled accessibility controls in the assigned document. A compact action can report shown, hidden, expanded, collapsed, changed, and newly focused controls along with its structural diff. Reloading the same address starts a fresh snapshot. A truncated tree uses the full snapshot format with a truncation notice, and `browser_snapshot` can read a narrower target. Run `python packages/experimental/browser-lab/benchmark/compact_state_smoke.py` with the built Windows artifacts to check this through a scripted Hydra session.
+
+CEF applies `browser-electron.readinessTimeoutMs` when a standard read or PageAgent action waits for page readiness. The worker checks native loading, stable accessibility content, and busy document or live regions. An unchanged settled observation can return immediately. A dialog returns immediately for a decision. When the deadline expires, the worker returns live metadata with `settled: false` and clears the old action indexes. Takeover cancels the read. Run `python packages/experimental/browser-lab/benchmark/readiness_smoke.py` with the built Windows artifacts to exercise a delayed shell, a busy region, timeout, and takeover.
+
+The Host's `browser-electron.experimentalScriptExecution` config defaults to off. When enabled, `browser_execute_javascript` and `browser_evaluate` run in an isolated world with access to the page DOM. `browser_execute_page_javascript` runs with the page's own globals. All three use the standard agent's assigned HTTP(S) document and require its Browsing permission. Inputs and returned text are bounded. The function body receives `signal` for cooperative cancellation when the call is stopped, the user takes over, the document changes, or Browser settings block it. Browser task children use structured operations. For a local lab run, set `HYDRA_CEF_LAB_EXPERIMENTAL_SCRIPT_EXECUTION=1` before starting Desktop with `--cef-lab`.
+
+The explicit `browser_page_agent_run`, `browser_page_agent_status`, and `browser_page_agent_stop` tools use the Rust PageAgent loop in the CEF worker. Each run stays on one tab in the owning Hydra session. PageAgent can follow an observed hyperlink through `open_link_by_index` and continue from a fresh snapshot of the authorized destination. Every observation issues its own indexes. An unrelated document replacement ends the run. When an allowed dialog opens, the worker cancels the previous model call and offers a response tied to that dialog. The Host starts the run under the Browsing policy, calls the session's selected model, and records its input. A destination that requires approval prompts the owning chat and records the decision. Stop the task through its tool or the Browser panel to release the tab and cancel pending work.
+
+An explicit PageAgent run keeps the provider, model, and reasoning effort from its starting Hydra request. A later model selection applies to the next run. Each PageAgent request records its pinned selection in the owning session.
+
+PageAgent uses the compact observation on pages without an iframe. When an iframe is visible in the accessibility tree, a bounded snapshot includes permitted embedded documents. The same numeric indexes target observed iframe controls for clicking, typing, selecting options, and scrolling. Loading an iframe in the assigned document pauses the next observation until the Browser settles. A replaced iframe expires its controls. Run `python packages/experimental/browser-lab/benchmark/page_agent_smoke.py --frames-only` to verify nested iframe actions and tab isolation.
+
+The active CEF connection applies Host Browsing and Downloads updates before later agent requests. The full PageAgent smoke covers a cross-origin iframe opened after changing Browsing from Ask to Allow.
+
+PageAgent accepts a single `AgentOutput` tool call or a text reply consisting of a complete JSON object or JSON code block. An invalid reply or one with multiple actions ends the run and releases the assigned tab. Run `python packages/experimental/browser-lab/benchmark/page_agent_smoke.py` to exercise both response forms with the built Windows artifacts.
+
+Camera and microphone requests use the exact requesting HTTP(S) origin, including for an embedded frame. A stored site rule applies immediately. An undecided site asks the controlling Hydra session while the agent owns the tab. **Allow once** covers the current request. **Always allow** and **Block** persist in Browser settings. Replacing the frame or taking over cancels a pending decision. A new block reloads documents that received access and waits for their replacement before reporting success. CEF denies display capture. Set `HYDRA_CEF_LAB_SMOKE_MEDIA=1` for the Windows smoke with synthetic camera and microphone devices.
+
+Location and notification requests from an assigned top-level site ask the delegating Hydra session when the Browser profile has no decision. **Allow this site** and **Block this site** save an exact-origin decision in Browser settings. **Dismiss** leaves the site setting as it is. Replacing the document, closing its tab, or taking over withdraws a pending question. Browser settings can grant, block, or reset either permission. CEF offers profile-level decisions for these permissions. Set `HYDRA_CEF_LAB_SMOKE_SITE_PERMISSIONS=1` for the Windows smoke with a synthetic location.
+
+`browser_type`, `browser_select_option`, `browser_fill`, and `browser_fill_form` accept a numeric index from the main-document state, a ref from an explicit observation, an exact field name in the main document, or a unique CSS selector. Chain CSS selectors with ` >> ` to address an embedded form, for example `#payment >> #address >> input[name="city"]`. A batch in an iframe uses the authorized document and stops if that document is replaced. Same-origin frames inherit the page's browsing permission. Action on a cross-origin frame that is already loaded checks that origin separately. In an agent-controlled tab, new cross-origin iframes load when their site policy permits browsing without a prompt. A site block takes precedence. Set `HYDRA_CEF_LAB_SMOKE_FRAME_FORMS=1` for the Windows iframe smoke.
+
+`browser_click` and `browser_hover` accept the same CSS chains, observed main-document refs, or exact control names. Cross-origin selectors check browsing permission at each iframe. Pointer actions check for a covered or replaced control before dispatch. `browser_scroll` and `browser_scroll_horizontally` accept the viewport or an observed scrollable element.
+
+Agent pointer events use Chromium viewport coordinates in the assigned tab. The Windows pointer stays available while the user selects another tab. Right-click delivers the website event on the assigned tab while the native Browser menu remains closed. Set `HYDRA_CEF_LAB_SMOKE_AGENT_POINTER=1` with `--smoke-browser` to test this route.
+
+`browser_press` and `browser_press_key` send keys and modifier chords to the focused main document. Named keys are case-insensitive and include Electron names such as `num7`, `numadd`, `Plus`, `PrintScreen`, and `MediaPlayPause`. Keypad events preserve their DOM location and insert text into focused inputs. To send keys inside an iframe, use its `browser_tab` view.
+
+Use `browser_tab` with `operation: 'press'`, the key in `value`, and an optional current control `ref`. With a ref, CEF focuses that control in the assigned tab and verifies focus before sending the key. Pass an observed `frame` ID to target an iframe. Without a ref, the key goes to the current focus within the requested document.
+
+`browser_click_at` uses CSS pixels in the assigned tab's viewport and supports left, middle, and right buttons with a click count from one to three. Coordinate hit tests follow the iframe under the pointer and can request approval for that origin. `browser_select_text` accepts the same element targets as click or a pair of viewport points in one document. It reports the actual selection. Password fields are excluded from readable text selection.
+
+With `browser_tab`, use `operation: 'click'`, a current `ref`, and optional `button` and `clickCount` fields to click a control in the assigned page or an observed iframe. Buttons and click counts have the same options as `click_at`. CEF rechecks the control after moving its tab-local pointer and stops if the hover changed or covered the target.
+
+`browser_resize` sets the assigned tab's emulated viewport in CSS pixels. Each dimension accepts integers from 1 to 8,192. The Browser panel keeps its size and the selected user tab. Releasing the assigned tab restores its native viewport and expires refs issued at the emulated size.
+
+For responsive tasks, call `browser_tab` with `operation: 'resize'`, `width`, and `height`. Omit `frame`. The child receives an action receipt and a fresh observation at the requested size. Use the new refs and capture a fresh screenshot before using image coordinates. The assigned tab returns to its regular viewport on task completion or **Stop and take over**.
+
+`browser_wait` waits on the assigned tab. `browser_wait_for` checks case-sensitive text in the assigned main document's settled accessibility data before formatting the preview. Confirming that text disappeared requires a complete capture. Taking over or closing the assigned tab cancels the wait.
+
+`browser_snapshot` can limit the tree to a ref or a unique CSS selector and a depth. With `boxes`, it includes element rectangles in the tab viewport's CSS pixels, including rectangles mapped from embedded renderers. `browser_find` returns matching nodes, their descendants, and the nearest enclosing iframe when applicable. It accepts case-insensitive text or an ECMAScript regular expression. Network URL filters use the same regex syntax. Each regex evaluation has a 500 ms deadline and can be cancelled on navigation, tab closure, or takeover.
+
+Automatic snapshots and searches inspect iframe documents available under the site's browsing policy and mark unavailable contents. An explicitly targeted CSS chain can request cross-origin approval. An iframe with an inherited origin, such as a same-origin `srcdoc`, uses its parent's authorization. Sandboxed frames with opaque origins appear as unavailable boundaries. Standard click, hover and form tools accept `e…` refs for the main document and `f…e…` refs for iframes from the latest explicit snapshot or search. Password values are redacted before rendering and searching.
+
+The browser child uses `browser_tab` with `operation: 'fill'` and `fields: [{ ref, value }]`. To work in an iframe, call `inspect_frame` with its observed ref and pass the returned `frame` ID to later calls. Repeat inside that view for a nested iframe. Each child can open up to 16 views. View IDs and control refs expire when their document is replaced or the task loses the tab. Iframe views support focused observations, deltas, click, hover, drag, text input, key presses, scrolling, form fill, dialog replies, evidence and recall. Main-document actions omit `frame`.
+
+Use `browser_tab` with `operation: 'find'` and either a case-insensitive text `query` or an ECMAScript `regex`. The worker searches the assigned document and returns bounded matching accessibility nodes with nearby context and usable refs. To search an iframe, pass its observed `frame` ID. The results report `matches` and mark truncated scans or output. Click and hover can bring an observed control into view. Actions recheck refs within the current search. Call `observe` without a region to return to a general observation. Run the same search before recalling evidence saved from its results.
+
+Use `browser_tab` with `operation: 'select_text'` and a control `ref` or a `selectionRef` returned by `find`. Pass the observed `frame` ID for iframe text. The child receives the selected text with recognized credentials redacted and a `truncated` flag when the response reaches its limit. CEF rejects replaced refs and keeps password fields unreadable. Text selection refs expire with the observation and only authorize selection.
+
+Use `browser_tab` with `operation: 'drag'`, `ref` for the source control and `targetRef` for the destination. Both refs must come from the child's current observation of the same document. Pass its `frame` ID when dragging inside an iframe. The result includes the action receipt and page changes to verify the drop. HTML drag data stays in the assigned tab.
+
+Use `browser_tab` with `operation: 'drop'` and the destination `ref`. Supply MIME types and text in `data`, or absolute local paths in `filePaths`. Pass `frame` for a MIME-only drop inside an observed iframe. A file drop targets the main document and uses the Browser Uploads policy in the delegating session. When approval is required, Hydra asks for each file before delivering any of them. Replacing the target or taking over invalidates the pending drop.
+
+Use `browser_tab` with `operation: 'wait_for'` to wait for case-sensitive `text` to appear or `textGone` to disappear. When both are provided both must match. Pass the observed `frame` ID to wait inside an iframe. Use `seconds` alone for a timed pause, or add it to a condition to set a deadline of up to ten seconds. The worker returns the matching observation with the action result. Confirming that text disappeared requires a complete accessibility snapshot. A dialog interrupts a text wait and returns its reference. Taking over the tab or closing it cancels the wait.
+
+Use `browser_tab` with `operation: 'navigate'` and an absolute HTTP(S) `url` to open a page or an in-page anchor in the assigned tab. Omit `frame`. The result includes a navigation receipt and a bounded observation. Origin decisions, including redirect decisions, go to the session that delegated the task. The user can switch to another tab while the assigned tab waits for approval. Taking over cancels that approval.
+
+Use `browser_tab` with `operation: 'scroll'` and `value` set to `up`, `down`, `left`, or `right`. Supply a positive `pixels` distance for horizontal scroll or precise vertical scroll. Without a vertical distance the worker scrolls approximately one viewport. To scroll a nested area, supply the current `ref` of a control inside it. The worker scrolls the nearest ancestor with overflow in that direction. Omit `ref` to scroll the document. Pass `frame` to scroll inside an observed iframe.
+
+Use `browser_tab` with `operation: 'upload'`, the current file input `ref`, and the requested absolute local `filePath`. Pass the observed `frame` ID for an iframe input. Hydra applies Browser Uploads in the delegating session. Approval identifies the resolved file, the input's origin, the tab, and the iframe when present. CEF selects the file in that input and returns an action receipt with a bounded observation. Verify submission from the page. Takeover cancels pending approval, and replacing the input or iframe requires a fresh observation and approval.
+
+Use `browser_tab` with `operation: 'download'` and the current `ref` of a download control. The action clicks the control in the assigned document and waits up to ten seconds for new download receipts. A `progressing` receipt can be read or waited on with `operation: 'downloads'` and its `downloadId`. A `completed` receipt confirms the save, and `path` gives its local destination when available. Downloads policy decisions use the delegating session. The task starts with the configured save directory and Save As preference. The Desktop retains download history, and `browser_tab` reads at most eight receipts from its current assignment.
+
+Fill validates all refs before sending the batch, returns the action result with one post-action observation, and accepts up to 16 fields. Use option labels for native selects and `true` or `false` for checkboxes. A failed field or an opened page dialog stops the batch. Earlier edits stay in the page. Enter passwords manually when working with a scoped browser child. Set `HYDRA_CEF_LAB_SMOKE_FORMS=1` for the Windows form smoke.
+
+The standard `browser_screenshot` and `browser_take_screenshot` tools capture a viewport, full document, or CSS-pixel crop from the visible agent tab. The capture expires when the tab, document, or visible viewport changes during capture. Hydra saves the bounded PNG through its existing attachment or file output.
+
+Use `browser_tab` with `operation: 'screenshot'` to capture the assigned tab while the user is viewing another tab. Select the viewport, `fullPage`, or a `clip` in viewport CSS pixels. The delegating session owns any Browsing approval. The child receives a small receipt with its screenshot ID, source, capture time, and dimensions. It can include up to four IDs in `screenshotIds` on completion. The parent tool result presents the saved PNG attachments and sends their receipts as text to the model.
+
+Add `includeImage: true` to send a PNG to the child model for visual work. The configured child model must support image input. Use `operation: 'click_at'` with the latest `screenshotId` and the `x` and `y` positions in image pixels. To select text by image coordinates, use `operation: 'select_text'`, `screenshotId`, `startX`, `startY`, `endX`, and `endY`. Omit `ref` and `frame` for image selection. Both endpoints must be visible in the viewport and belong to the same document, which can be an authorized iframe. CEF rechecks the viewport, image pixels, and targets before dispatching tab-local pointer events. Sending a pointer action to CEF consumes its screenshot ID.
+
+JavaScript alerts, confirmations, prompts, and leave-page confirmations belong to the tab that opened them. Select that tab to respond from the Browser panel. `browser_handle_dialog` and the scoped browser subagent can answer dialogs on their assigned tab while another tab is visible. The child receives a bounded message and an expiring dialog reference. Choosing to stay preserves the page and unsaved input. Read the retained page again to obtain fresh refs.
+
+Set `HYDRA_CEF_LAB_SMOKE_DIALOGS=1` for a `--smoke-browser` run that exercises page dialogs through the private worker and the rendered Browser panel.
+
+`browser_console_messages`, `browser_network_requests`, and `browser_network_request` read bounded DevTools diagnostics from the assigned tab. The browser subagent can read the same diagnostics through `browser_tab`. Capture starts when the agent claims the tab and ends on release. Requests and redirect hops have stable indexes within that assignment. Network reads expose retained headers and request or response bodies, with credential headers redacted. A body can expire from Chromium before its metadata does. Set `HYDRA_CEF_LAB_SMOKE_DIAGNOSTICS=1` for a Windows `--smoke-browser` run that exercises these reads and checks their tab and assignment scope.
+
+Full CDP tools require a backend that exposes raw DevTools commands. The CEF lab reports Full CDP as unavailable and retains the Browser profile's saved Electron preference. The page's Developer Tools and the scoped diagnostics remain available.
+
+The standard `browser_upload_file` tool selects an approved local file for an observed file input in the assigned tab's main HTTP(S) document. Hydra applies its upload policy before sending the path to CEF. Each approval applies once to the observed input, document and URL. Navigation or replacement of the input invalidates it. The page handles the selected file and any subsequent form submission.
+
+Set `HYDRA_CEF_LAB_SMOKE_UPLOADS=1` for a `--smoke-browser` run that checks delivery of a local fixture file and rejects expired approvals.
+
+The visible user-controlled tab opens a Windows picker for single files, multiple files, and folders. Chromium shows its folder upload confirmation after a directory is picked. The worker checks that the same page and tab still own the selection before delivering paths to Chromium. The picker runs on a separate thread so the agent can continue using its assigned tab. Set `HYDRA_CEF_LAB_SMOKE_FILE_PICKER=1` and run the lab with `--smoke-browser` to exercise the Windows picker. The smoke opens the fixture control through Chromium and answers the real dialog with temporary files.
+
+Windows file drops are admitted when the drag enters the visible user-controlled HTTP(S) tab. Websites can receive one or more files through a file input or their own drop handler. The same tab accepts manual drops after **Stop and take over** returns it to the user. Set `HYDRA_CEF_LAB_SMOKE_OS_DROP=1` and use `--smoke-browser --smoke-browser-keyboard` to verify the Windows OLE path with temporary files.
+
+`browser_drag` dispatches a Chromium pointer gesture between two observed controls in the assigned tab. `browser_drop` drops MIME-typed text or approved local files onto an observed control in the assigned tab's main document. A file-drop approval binds the page and destination control. CEF checks the control again during the drop and aborts if the page or control changes. Set `HYDRA_CEF_LAB_SMOKE_DROP=1` for the Windows gesture smoke.
+
+CEF applies the Browser download policy before choosing a save path for HTTP(S) attachments and files generated by a page. An agent download that requires approval sends the filename and origin to Hydra. For `data:` and same-origin `blob:` downloads, the approval and Downloads list use the initiating page's origin. Navigation, takeover, or switching the policy to Block cancels a pending approval. Downloads use the configured directory or the Windows Downloads folder and choose a free filename. Save As opens in the Desktop window and keeps the download tied to its originating tab. Downloads opens a completed file with its Windows file association and removes entries without deleting their files.
+
+Set `HYDRA_CEF_LAB_SMOKE_DOWNLOADS=1` for a `--smoke-browser` run that exercises pending, approved, and cancelled downloads and the Downloads list.
+
+Set `HYDRA_CEF_LAB_SMOKE_SAVE_AS=1` for a Windows `--smoke-browser` run that cancels a native Save As dialog and then saves under a different name. Also set `HYDRA_CEF_LAB_SMOKE_OPEN_DOWNLOAD=1` to verify the saved fixture in its associated editor.
+
+With the Save As smoke enabled, set `HYDRA_CEF_LAB_SMOKE_SHUTDOWN_WITH_SAVE_AS=1` to leave the dialog open through Desktop shutdown. The smoke requires a normal worker exit, a cancelled download record, and an empty destination.
+
+Set `HYDRA_CEF_LAB_SMOKE_TAKEOVER_WITH_SAVE_AS=1` with the Save As smoke to issue **Stop and take over** while the agent's save dialog is open. The smoke verifies cancellation, user control of the released tab, and a successful save by the next agent on the same worker.
+
+In **Settings → Browser → Download history**, **Show in folder** selects the completed file in Windows File Explorer. Set `HYDRA_CEF_LAB_SMOKE_DOWNLOADS=1` and `HYDRA_CEF_LAB_SMOKE_REVEAL_DOWNLOAD=1` with `--smoke-browser` to verify the selection using a temporary folder.
+
+## Data
+
+Run `node packages/experimental/browser-lab/import-profile.mjs <absolute-electron-profile> [absolute-cef-profile]` to initialize compatible HTTP(S) history, site rules, and bookmarks from the Electron management JSON. The default destination is the Native lab profile under `desktop-cef-lab/native`. To import for a WSL Host, pass its Windows-side CEF profile directory, such as `desktop-cef-lab/wsl%3AKali` under the lab home for the `Kali` distribution. Pass the full absolute path. The importer removes fragments from history addresses and collapses consecutive visits that become the same address. Bookmarks keep their full addresses.
+
+History and site rules initialize together. Bookmarks initialize separately, so a profile with history can still import bookmarks before its first bookmark edit. To merge into a CEF profile already in use, append `--merge-existing`. The importer stages one snapshot and the next CEF Desktop Host startup applies it before loading the profile. Existing CEF entries and per-origin decisions take precedence. The merger skips duplicates and fills the remaining capacity. A completed import stays recorded when entries are later removed. Sign in manually in CEF.
+
+The bookmark importer preserves small inline PNG favicons. Imported bookmarks whose icon was a website URL use the globe.
+
+CEF records visited HTTP(S) pages and in-page navigation in the profile history. Stored URLs omit fragments. Settings can remove entries or clear history. The standard history-search tool uses Hydra's browsing and history-access approvals.
+
+**Clear Browser data** in Settings applies to the CEF profile. **Site data** clears cookies, local storage, IndexedDB, site file systems, and service worker registrations. Chromium cancels Background Fetch jobs for the deleted registrations, including jobs from closed tabs. **Cache** clears the HTTP cache and Cache Storage. **History** clears the Browser ledger and each open tab's Back and Forward history. **Downloads** clears download records and preserves the files. **All** combines those scopes and clears Chromium's form history. Hydra site rules remain in the profile. Set `HYDRA_CEF_LAB_SMOKE_PROFILE_DATA=1` for a Windows smoke with synthetic site data and a streaming Background Fetch fixture.
+
+Manage saved logins and contacts in Browser settings. The CEF profile stores both in a separate vault protected by Windows DPAPI for the current user. Open the page context menu to fill a login for the exact site or confirm sharing a contact with that site. Only the visible user-controlled tab's main document can receive Autofill. Set `HYDRA_CEF_LAB_SMOKE_AUTOFILL=1` for the Windows Browser smoke with fixture credentials.
+
+`node packages/experimental/browser-lab/forget-site.mjs <absolute-workspace> <site-url>` removes retained evidence for the site across all sessions in the workspace. Memory stores bounded excerpts and action labels from successful tasks after a final live fingerprint check. A fresh observation supplies the references for any new action. Evidence stored without a session ID remains eligible for site deletion only.
+
+## BrowserGym
+
+Install `benchmark/requirements.txt` in a Python 3.10 environment. Use a MiniWoB++ checkout at `7fd85d71a4b60325c6585396ec4f48377d049838`. The benchmark serves fixtures on loopback and invokes each task's `setup` and `validate` against the actual Desktop Browser tab. The built-in driver uses an isolated Hydra home per variant and a fresh parent session for each MiniWoB episode. Each recall fixture seed uses a separate parent session for its initial visit and follow-ups. The driver attributes tokens and page reads to the current visit and its new children.
+
+```powershell
+python packages/experimental/browser-lab/benchmark/bench.py --miniwob <checkout> --output <pilot.jsonl> --smoke
+python packages/experimental/browser-lab/benchmark/bench.py --miniwob <checkout> --output <agent-pilot.jsonl> --agent-smoke
+python packages/experimental/browser-lab/benchmark/bench.py --miniwob <checkout> --output <measured.jsonl> --model <provider:model>
+python packages/experimental/browser-lab/benchmark/report.py <measured.jsonl>
+```
+
+The measured run uses the credentials available to the isolated Host. BrowserGym scores actual page state. CEF uses the visible Electron page viewport from the paired episode. The experiment allows agent browsing on the owned fixture site and blocks file transfers. The report sums provider-reported input tokens by agent, counts model tool requests that read or interact with the page, and includes failed and timed-out episodes in latency and completion. A scripted pilot or incomplete token accounting cannot pass the performance gate. The report compares 40 MiniWoB episodes per backend and separately compares CEF delta with memory enabled and disabled on five seeds each for a cold session, an unchanged return visit, and a changed return visit.
+
+## Session isolation and approval checks
+
+Run `python packages/experimental/browser-lab/benchmark/context_smoke.py` and `python packages/experimental/browser-lab/benchmark/approval_smoke.py` from the checkout with the lab's Python environment and built Windows artifacts. Both exercise the actual Browser panel with loopback pages and a local scripted provider. The context check sends two sessions through the same tab and iframe and verifies that only the session that saved evidence can recall it. The approval check verifies that only the delegating session can answer, that takeover or worker exit withdraws the pending request, and that the Browser panel accepts a fresh task after a worker crash.
+
+Run `python packages/experimental/browser-lab/benchmark/scoped_readiness_smoke.py` to check page and cross-origin iframe updates. It verifies text waits beyond the preview, pending reads, expired refs, and actions on the assigned tab while another tab is selected.
+
+Run `python packages/experimental/browser-lab/benchmark/pointer_ref_smoke.py` to verify right, middle, and double clicks on observed controls. It checks ref updates across status deltas, hover replacement, tab isolation, and the Windows pointer while the child acts.
+
+Run `python packages/experimental/browser-lab/benchmark/vision_smoke.py` to exercise child PNG input, a canvas click, and selection from a cropped image of an iframe. It checks stale images, input token reuse, and ranges that cross documents.
+
+Run `python packages/experimental/browser-lab/benchmark/find_smoke.py` to exercise scoped search and selection on a background page and a cross-origin iframe. It checks offscreen clicks, replaced refs, reverified recall, text beyond the accessibility preview, and password redaction.
+
+Run `python packages/experimental/browser-lab/benchmark/viewport_smoke.py` to exercise responsive layout changes on an assigned background tab. It checks the screenshot dimensions, expired input refs, the visible user tab's dimensions, and viewport restoration on completion and takeover.
+
+Run `python packages/experimental/browser-lab/benchmark/drop_smoke.py` to exercise MIME drops in a cross-origin iframe and approved file drops in the assigned background tab. It checks individual approvals, the delivered file bytes, target replacement, and takeover.
+
+Run `python packages/experimental/browser-lab/benchmark/key_smoke.py` to exercise ref-targeted keys in the assigned background tab and a cross-origin iframe. It covers focus redirection, stale refs, and a return from iframe focus to a main-document control.
+
+Run `python packages/experimental/browser-lab/benchmark/frame_upload_smoke.py` to exercise uploads in a cross-origin iframe and an inline frame with an inherited origin. It checks the approval destination, actual file contents, input and iframe replacement, and takeover.
+
+Run `python packages/experimental/browser-lab/benchmark/wsl_transfer_smoke.py --archive <current-bundled-cli-tarball> --distro <distro>` to exercise the installed WSL Host. The fixture installs the same CLI archive in temporary Windows and WSL prefixes, starts the packaged Rust shell, and loads the local Browser lab plugin and CEF worker. It verifies an active PageAgent run crossing an Ask-to-Allow Browsing update, PageAgent model routing, refreshed delta refs, upload, mixed file drops, and download receipts for Linux, mounted Windows, and Windows volume paths. Add `--downloads-only` to run the download cases.
+
+The Host allows four seconds for the worker to close its browsers and leave the CEF message loop. Once the worker reports that it has entered CEF shutdown, the Host allows it up to ten seconds total from the shutdown request. The Desktop pumps window messages while the Host waits. A worker still running at its deadline is forcibly terminated and the Desktop reports the failed shutdown.
+
+The CEF browser process binds itself to a private Windows Job Object before starting Chromium. Its helpers inherit the job and are terminated if the browser process crashes. The approval smoke checks a live renderer token, crashes the worker during a pending iframe approval, waits for its helpers to exit, and reads the iframe in a fresh task on the replacement worker.
+
+## Model Experience
+
+### Browser task results
+
+#### What the model sees
+
+`browser_task` returns the assigned tab ID, task status, summary, and bounded evidence citations to the parent. Each delegation starts a fresh child conversation with the literal goal and tab ID. The child uses the browser persona and scoped tool results. Hydra excludes workspace instructions, dynamic runtime context, and inline session reference expansion from the child conversation. Iframe evidence uses the embedded document URL. An explicit `recall` retrieves evidence from earlier tasks in the same delegating Hydra session, workspace, profile, and site when the live source still matches.
+
+#### Token effect
+
+Delta mode sends a bounded initial observation and then sends relevant changes. Recall returns at most three excerpts per request. A console or network read returns up to 8,000 characters of diagnostic text to the child without taking an accessibility observation. The child observations stay in the child transcript.
+
+#### KV Cache effect
+
+Tool results append to the receiving session. The parent and browser subagent have separate request prefixes.
+
+## Known Limitations and Deferred Work
+
+- The CEF worker runs on Windows x64. Packed installs load the privately built worker and lab plugin when CEF is selected.
+- The profile data helper uses Chromium's unpacked extension loader, which takes a comma-separated path list. Its build directory must have a comma-free path.
+- Electron ships as the default backend. A model-driven comparison must show at least 20% fewer total input tokens and 10% lower median time, with a completion loss of at most five percentage points.

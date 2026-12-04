@@ -58,7 +58,9 @@ const localArtifactDirs = new Set(['node_modules'])
 const appPackageFiles: Readonly<Record<string, readonly string[]>> = {
   '@hydraharness/harness': ['lib/*.js', 'config'],
   '@hydraharness/harness-desktop': [
-    'main.cjs', 'preload.cjs', 'native-preferences.cjs', 'environment-launcher.cjs',
+    'main.cjs', 'preload.cjs', 'workspace-files.cjs', 'desktop-terminals.cjs',
+    'native-launcher.cjs', 'native-host.cjs', 'native-browser.cjs', 'native-bookmarks.cjs', 'native-profile-import.cjs', 'native-browser-worker.cjs', 'native-browser-smoke.cjs', 'native-environment.cjs',
+    'bin/hydra-desktop.exe', 'native-preferences.cjs', 'environment-launcher.cjs',
     'windows-identity.cjs', 'assets', 'tests/snapshots',
   ],
   // The Web build emits sourcemaps for browser debugging; publishing them is

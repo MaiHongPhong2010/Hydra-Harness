@@ -2,11 +2,10 @@
 
 const { once } = require('node:events')
 const { spawn } = require('node:child_process')
-const { randomUUID } = require('node:crypto')
 const { existsSync } = require('node:fs')
-const { glob, mkdir, mkdtemp, open, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } = require('node:fs/promises')
+const { mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } = require('node:fs/promises')
 const { tmpdir } = require('node:os')
-const { basename, dirname, isAbsolute, join, relative, resolve, sep } = require('node:path')
+const { dirname, isAbsolute, join, relative, resolve, sep } = require('node:path')
 const { createInterface } = require('node:readline')
 const { setTimeout: delay } = require('node:timers/promises')
 const { stripVTControlCharacters } = require('node:util')
@@ -14,7 +13,7 @@ const { app, BrowserWindow, dialog, globalShortcut, ipcMain, nativeImage, native
 const { createNativePreferences } = require('./native-preferences.cjs')
 const { createEnvironmentLauncher, launchWslHost } = require('./environment-launcher.cjs')
 const { APP_ID: DESKTOP_APP_ID, windowAppDetails } = require('./windows-identity.cjs')
-const nodePty = require('node-pty')
+const { createDesktopTerminals } = require('./desktop-terminals.cjs')
 
 const CLI_ENTRY = process.env.HYDRA_DESKTOP_CLI_ENTRY || join(require.resolve('@hydraharness/harness/package.json'), '..', 'lib', 'bin.js')
 const BROWSER_ENTRY = join(require.resolve('@hydraharness/harness-browser-electron/package.json'), '..', 'electron-app', 'main.cjs')
@@ -25,9 +24,7 @@ const SMOKE_FILES = process.argv.includes('--smoke-files')
 const SMOKE_GENERAL = process.argv.includes('--smoke-general')
 const SMOKE = process.argv.includes('--smoke') || SMOKE_ZOOM || SMOKE_WORKSPACE_SETTINGS || SMOKE_FILES || SMOKE_GENERAL
 const HOST_READY_TIMEOUT_MS = 90_000
-const HOST_REQUEST_TIMEOUT_MS = 15_000
 const HOST_SHUTDOWN_TIMEOUT_MS = 7_000
-const MAX_EDITABLE_FILE_BYTES = 1_000_000
 const HOST_URL = /^hydra web: (http:\/\/127\.0\.0\.1:\d+)$/u
 const CHROME_EXECUTE_ACTIONS = new Set([
   'undo', 'redo', 'cut', 'copy', 'paste', 'delete', 'selectAll',
@@ -63,9 +60,28 @@ let browser
 let browserWindow
 let browserConnection
 let browserBounds = { x: 0, y: 0, width: 0, height: 0, visible: false, present: true }
-const terminals = new Map()
-const terminalTails = new Map()
-const fileSaveTails = new Map()
+const { createWorkspaceFiles } = require('./workspace-files.cjs')
+const {
+  hostRequest, registeredWorkspaceRoot, confinedPath, listFiles, searchFiles, readWorkspaceFile,
+  createWorkspaceEntry, renameWorkspaceEntry, moveWorkspaceEntry, deleteWorkspaceEntry,
+  revealWorkspaceEntry, saveWorkspaceFile, formatWorkspaceFile,
+} = createWorkspaceFiles({
+  hostOrigin: () => hostBaseUrl,
+  environmentLauncher,
+  reveal: path => shell.showItemInFolder(path),
+})
+
+const {
+  terminals, terminalTails, terminalSize, terminalKey, queueTerminal, startTerminal, stopTerminal,
+} = createDesktopTerminals({
+  registeredWorkspaceRoot,
+  confinedPath,
+  terminalShell: () => nativePreferences.terminalShell(),
+  sendTerminalEvent(key, event, owner) {
+    if (owner === undefined || owner.isDestroyed()) return
+    owner.send('hydra-desktop:terminal-event', { terminalId: key.slice(key.indexOf(':') + 1), event })
+  },
+})
 
 function panelShortcut(input) {
   if (input.type !== 'keyDown' || !input.control || input.meta) return undefined
@@ -152,8 +168,8 @@ async function handleBrowserMessage(message) {
     await browser.cancelRequests()
     if (previous !== undefined && previous !== message.connectionId) postBrowser(previous, 'hydra-browser-close')
     if (browserConnection !== message.connectionId) return
-    const settings = typeof message.settings === 'object' && message.settings !== null ? nativeBridgePaths(message.settings) : {}
     try {
+      const settings = typeof message.settings === 'object' && message.settings !== null ? await nativeBridgePaths(message.settings) : {}
       await browser.command('configure_browser', settings)
     } catch (error) {
       postBrowser(message.connectionId, 'hydra-browser-error', { error: String(error) })
@@ -181,18 +197,18 @@ async function handleBrowserMessage(message) {
   if (message.type !== 'hydra-browser-line' || message.connectionId !== browserConnection || typeof message.line !== 'string') return
   const request = parseBrowserLine(message.line)
   if (request === undefined) return
-  const reply = await browser.request(nativeBridgePaths(request))
+  const reply = await browser.request(await nativeBridgePaths(request))
   if (reply !== undefined) {
     postBrowser(message.connectionId, 'hydra-browser-line', { line: JSON.stringify(reply) })
   }
 }
 
 const bridgePathKeys = new Set(['path', 'filePath', 'directory', 'userDataDir', 'downloadDirectory', 'cwd', 'root', 'parentPath', 'oldPath', 'newPath', 'destinationDirectory'])
-function nativeBridgePaths(value, key) {
+async function nativeBridgePaths(value, key) {
   if (environmentLauncher.active().value === 'native') return value
   if (typeof value === 'string' && bridgePathKeys.has(key) && value.startsWith('/')) return environmentLauncher.nativePath(value)
-  if (Array.isArray(value)) return value.map(item => nativeBridgePaths(item))
-  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([field, item]) => [field, nativeBridgePaths(item, field)]))
+  if (Array.isArray(value)) return Promise.all(value.map(item => nativeBridgePaths(item)))
+  if (typeof value === 'object' && value !== null) return Object.fromEntries(await Promise.all(Object.entries(value).map(async ([field, item]) => [field, await nativeBridgePaths(item, field)])))
   return value
 }
 async function hostBridgePaths(value, key) {
@@ -211,7 +227,7 @@ async function handleNativeRequest(message) {
       value = selected.canceled ? null : await environmentLauncher.hostPath(selected.filePaths[0])
     } else {
       if (typeof message.path !== 'string' || message.path.length > 32768 || message.path.includes('\0')) throw new Error('Invalid native filesystem path')
-      const path = environmentLauncher.active().value === 'native' ? message.path : environmentLauncher.nativePath(message.path)
+      const path = await environmentLauncher.nativePath(message.path)
       if (!isAbsolute(path)) throw new Error('Native file targets must be absolute')
       await stat(path)
       if (message.operation === 'open-text' && process.platform === 'win32') {
@@ -422,399 +438,10 @@ function overlayColor(value) {
   return undefined
 }
 
-function terminalSize(value) {
-  if (typeof value !== 'object' || value === null) return undefined
-  const cols = Number(value.cols)
-  const rows = Number(value.rows)
-  if (!Number.isInteger(cols) || cols < 2 || cols > 500) return undefined
-  if (!Number.isInteger(rows) || rows < 1 || rows > 200) return undefined
-  return { cols, rows }
-}
-
-function sendTerminalEvent(key, value, owner) {
-  if (owner === undefined || owner.isDestroyed()) return
-  owner.send('hydra-desktop:terminal-event', { terminalId: key.slice(key.indexOf(':') + 1), event: value })
-}
-
-function terminalKey(event, value) {
-  const id = terminalId(value)
-  return id === undefined ? undefined : `${event.sender.id}:${id}`
-}
-
-function terminalId(value) {
-  if (value === 'bottom' || value === 'right') return value
-  if (typeof value !== 'string') return undefined
-  const match = /^(?:right|bottom|term)(?:-[1-9]\d{0,15})+$/.exec(value)
-  if (match === null) return undefined
-  const parts = value.split('-').slice(1)
-  return parts.every(part => Number.isSafeInteger(Number(part))) ? value : undefined
-}
-
-/** Serialize each PTY's start and stop so closing during startup cannot orphan its process. */
-async function queueTerminal(id, operation) {
-  const previous = terminalTails.get(id) ?? Promise.resolve()
-  const current = previous.catch(() => {}).then(operation)
-  terminalTails.set(id, current)
-  try {
-    return await current
-  } finally {
-    if (terminalTails.get(id) === current) terminalTails.delete(id)
-  }
-}
-
-function releaseTerminal(id, instance) {
-  const record = terminals.get(id)
-  if (record?.instance !== instance) return
-  terminals.delete(id)
-  for (const subscription of record.subscriptions) subscription.dispose()
-}
-
-async function startTerminal(id, size, workspaceId, owner, requestedCwd) {
-  const current = terminals.get(id)
-  if (current !== undefined) {
-    if (current.workspaceId !== workspaceId) throw new Error('terminal belongs to another workspace')
-    try { current.instance.resize(size.cols, size.rows) } catch {}
-    return { running: true }
-  }
-  const root = workspaceId === undefined ? process.cwd() : await registeredWorkspaceRoot(workspaceId)
-  const cwd = requestedCwd === undefined ? root : await confinedPath(root, requestedCwd)
-  if (!(await stat(cwd)).isDirectory()) throw new Error('terminal directory is unavailable')
-  const { scrubbedParentEnv } = await import('@hydraharness/harness-subprocess')
-  const env = scrubbedParentEnv()
-  let shell = env.SHELL ?? '/bin/sh'
-  let shellName = shell.split('/').pop() || 'sh'
-  if (process.platform === 'win32') {
-    const pwsh7 = join(process.env.ProgramFiles ?? 'C:\\Program Files', 'PowerShell', '7', 'pwsh.exe')
-    if (existsSync(pwsh7)) {
-      shell = pwsh7
-      shellName = 'pwsh.exe'
-    } else {
-      shell = 'powershell.exe'
-      shellName = 'powershell.exe'
-    }
-  }
-  const selectedShell = nativePreferences.terminalShell()
-  if (selectedShell !== '') { shell = selectedShell; shellName = basename(shell) }
-  const args = /(?:powershell|pwsh)(?:\.exe)?$/iu.test(shellName) ? ['-NoLogo', '-NoProfile', '-NoExit']
-    : process.platform === 'win32' ? [] : ['-i']
-  const instance = nodePty.spawn(shell, args, {
-    name: 'xterm-256color',
-    cols: size.cols,
-    rows: size.rows,
-    cwd,
-    env,
-  })
-  const record = { instance, subscriptions: [], output: '', shellName, workspaceId, owner }
-  terminals.set(id, record)
-  const data = instance.onData((value) => {
-    record.output = (record.output + value).slice(-200_000)
-    sendTerminalEvent(id, { type: 'data', data: value }, owner)
-  })
-  const exited = instance.onExit(({ exitCode }) => {
-    releaseTerminal(id, instance)
-    sendTerminalEvent(id, { type: 'exit', code: exitCode }, owner)
-  })
-  record.subscriptions = [data, exited]
-  return { running: true }
-}
-
-async function stopTerminal(id) {
-  const record = terminals.get(id)
-  if (record === undefined) return
-  const { instance } = record
-  const exited = Promise.withResolvers()
-  const wait = instance.onExit(() => { exited.resolve() })
-  if (process.platform === 'win32') {
-    await new Promise((resolve) => {
-      const killer = spawn('taskkill.exe', ['/pid', String(instance.pid), '/t', '/f'], {
-        stdio: 'ignore',
-        windowsHide: true,
-      })
-      killer.once('error', resolve)
-      killer.once('exit', resolve)
-    })
-  } else {
-    try { instance.kill() } catch {}
-  }
-  try {
-    await Promise.race([exited.promise, delay(2_000)])
-    if (terminals.get(id)?.instance === instance) {
-      instance.kill()
-      await Promise.race([exited.promise, delay(2_000)])
-      if (terminals.get(id)?.instance === instance) throw new Error(`Terminal ${id} did not exit`)
-    }
-  } finally {
-    wait.dispose()
-  }
-}
-
-async function hostRequest(method, payload = {}) {
-  if (hostBaseUrl === undefined) throw new Error('Host is unavailable')
-  const rpcId = randomUUID()
-  const response = await fetch(new URL(`/api/${method}`, hostBaseUrl), {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ type: 'client-request', rpcId, method, payload }),
-    signal: AbortSignal.timeout(HOST_REQUEST_TIMEOUT_MS),
-  })
-  if (!response.ok) throw new Error(`${method} failed: HTTP ${response.status}`)
-  const message = await response.json()
-  const result = message?.result
-  if (message?.rpcId !== rpcId || typeof result?.ok !== 'boolean') {
-    throw new Error(`${method} returned an invalid response`)
-  }
-  if (!result.ok) throw new Error(`${method} failed: ${result.error?.message ?? 'unknown error'}`)
-  return result.value
-}
-
-async function registeredWorkspaceRoot(workspaceId) {
-  if (typeof workspaceId !== 'string' || workspaceId === '') throw new Error('workspace is unavailable')
-  const value = await hostRequest('workspace.list')
-  if (!Array.isArray(value?.items)) throw new Error('workspace.list returned an invalid response')
-  const workspace = value.items.find(item => item?.workspaceId === workspaceId)
-  if (typeof workspace?.path !== 'string') throw new Error('workspace is not registered')
-  const root = await realpath(environmentLauncher.active().value === 'native' ? workspace.path : environmentLauncher.nativePath(workspace.path))
-  if (!(await stat(root)).isDirectory()) throw new Error('workspace path is invalid')
-  return root
-}
-
-async function confinedPath(root, target = root) {
-  if (environmentLauncher.active().value !== 'native' && typeof target === 'string' && target.startsWith('/')) target = environmentLauncher.nativePath(target)
-  if (typeof root !== 'string' || !isAbsolute(root)
-    || typeof target !== 'string' || !isAbsolute(target)) {
-    throw new Error('workspace path is invalid')
-  }
-  const base = await realpath(root)
-  if (!(await stat(base)).isDirectory()) throw new Error('workspace path is invalid')
-  const candidate = await realpath(target)
-  const inside = relative(base, candidate)
-  if (inside === '..' || inside.startsWith(`..${sep}`) || isAbsolute(inside)) {
-    throw new Error('path is outside the workspace')
-  }
-  return candidate
-}
-
-async function listFiles(root, target = root) {
-  const path = await confinedPath(root, target)
-  const entries = await readdir(path, { withFileTypes: true })
-  return entries
-    .filter(entry => !entry.isSymbolicLink())
-    .map(entry => ({ name: entry.name, path: join(path, entry.name), directory: entry.isDirectory() }))
-    .sort((left, right) => Number(right.directory) - Number(left.directory) || left.name.localeCompare(right.name))
-}
-
-async function searchFiles(root, query) {
-  if (typeof query !== 'string' || query.length > 256) throw new Error('file search is invalid')
-  const needle = query.trim().toLocaleLowerCase().replaceAll('\\', '/')
-  if (needle === '') return []
-  const base = await confinedPath(root)
-  const matches = []
-  // Substring search stops at 200 hits; add an index only if large workspaces need ranked results.
-  for await (const entry of glob('**/*', {
-    cwd: base,
-    exclude: entry => entry.isSymbolicLink() || entry.name === '.git' || entry.name === 'node_modules',
-    withFileTypes: true,
-  })) {
-    if (!entry.isFile()) continue
-    const candidate = join(entry.parentPath, entry.name)
-    const name = relative(base, candidate).split(sep).join('/')
-    if (!name.toLocaleLowerCase().includes(needle)) continue
-    let path
-    try { path = await confinedPath(base, candidate) } catch { continue }
-    matches.push({ name, path, directory: false })
-    if (matches.length === 200) break
-  }
-  return matches.sort((left, right) => left.name.localeCompare(right.name))
-}
-
-function fileVersion(metadata) {
-  return `${metadata.dev}:${metadata.ino}:${metadata.size}:${metadata.mtimeNs}:${metadata.ctimeNs}`
-}
-
-function normalizeNewlines(content) {
-  return content.replaceAll('\r\n', '\n').replaceAll('\r', '\n')
-}
-
-function lineEndingOf(content) {
-  let crlf = 0
-  let lf = 0
-  for (let index = 0; index < content.length; index += 1) {
-    if (content[index] !== '\n') continue
-    if (content[index - 1] === '\r') crlf += 1
-    else lf += 1
-  }
-  return crlf > lf ? 'CRLF' : 'LF'
-}
-
-async function readWorkspaceText(root, target) {
-  const path = await confinedPath(root, target)
-  const handle = await open(path, 'r')
-  try {
-    const before = await handle.stat({ bigint: true })
-    if (!before.isFile()) throw new Error('path is not a file')
-    if (before.size > BigInt(MAX_EDITABLE_FILE_BYTES)) throw new Error('file is larger than 1 MB')
-    const capacity = Math.max(1, Number(before.size) + 1)
-    const buffer = Buffer.allocUnsafe(capacity)
-    let length = 0
-    while (length < capacity) {
-      const chunk = await handle.read(buffer, length, capacity - length, null)
-      if (chunk.bytesRead === 0) break
-      length += chunk.bytesRead
-    }
-    const after = await handle.stat({ bigint: true })
-    if (fileVersion(before) !== fileVersion(after)) throw new Error('file changed while it was being read')
-    if (length > MAX_EDITABLE_FILE_BYTES) throw new Error('file is larger than 1 MB')
-    const bytes = buffer.subarray(0, length)
-    if (bytes.includes(0)) throw new Error('binary files are not editable')
-    const bom = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
-    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bom ? bytes.subarray(3) : bytes)
-    return {
-      path,
-      content: normalizeNewlines(decoded),
-      version: fileVersion(after),
-      mode: Number(after.mode & 0o777n),
-      lineEnding: lineEndingOf(decoded),
-      bom,
-    }
-  } finally {
-    await handle.close()
-  }
-}
-
-async function readWorkspaceFile(root, target) {
-  const { path, content, version } = await readWorkspaceText(root, target)
-  return { path, content, version }
-}
-
-function validateEntryName(name) {
-  if (typeof name !== 'string' || name === '' || name !== name.trim()
-    || name === '.' || name === '..' || /[\\/:*?"<>|\0]/u.test(name)) {
-    throw new Error('file name is invalid')
-  }
-}
-
-async function createWorkspaceEntry(root, parentTarget, name, kind) {
-  validateEntryName(name)
-  if (kind !== 'file' && kind !== 'directory') throw new Error('file kind is invalid')
-  const parent = await confinedPath(root, parentTarget)
-  if (!(await stat(parent)).isDirectory()) throw new Error('parent path is not a directory')
-  const target = join(parent, name)
-  if (kind === 'directory') {
-    await mkdir(target)
-  } else {
-    const handle = await open(target, 'wx')
-    await handle.close()
-  }
-  const path = await confinedPath(root, target)
-  return { name, path, directory: kind === 'directory' }
-}
-
-async function renameWorkspaceEntry(root, target, newName) {
-  validateEntryName(newName)
-  const currentPath = await confinedPath(root, target)
-  const rootCanonical = await realpath(root)
-  if (currentPath === rootCanonical) throw new Error('cannot rename workspace root')
-  const parent = dirname(currentPath)
-  const destination = join(parent, newName)
-  const targetStat = await stat(currentPath, { bigint: true })
-  if (existsSync(destination)) throw new Error('a file or folder with this name already exists')
-  await rename(currentPath, destination)
-  const newConfined = await confinedPath(root, destination)
-  const version = targetStat.isFile() ? relocatedFileVersion(targetStat, await stat(newConfined, { bigint: true })) : undefined
-  return { oldPath: currentPath, path: newConfined, name: newName, directory: targetStat.isDirectory(), version }
-}
-
-function relocatedFileVersion(before, after) {
-  // Rename may change ctime; preserve conflicts for changed file identity, size, or modification time.
-  if (before.dev !== after.dev || before.ino !== after.ino || before.size !== after.size || before.mtimeNs !== after.mtimeNs) return undefined
-  return { before: fileVersion(before), after: fileVersion(after) }
-}
-
-async function moveWorkspaceEntry(root, target, destinationTarget) {
-  const currentPath = await confinedPath(root, target)
-  const destinationDirectory = await confinedPath(root, destinationTarget)
-  const rootCanonical = await realpath(root)
-  if (currentPath === rootCanonical) throw new Error('cannot move workspace root')
-  if (!(await stat(destinationDirectory)).isDirectory()) throw new Error('destination path is not a directory')
-  const targetStat = await stat(currentPath, { bigint: true })
-  if (targetStat.isDirectory() && (destinationDirectory === currentPath
-    || destinationDirectory.startsWith(`${currentPath}${sep}`))) {
-    throw new Error('cannot move a folder into itself')
-  }
-  const destination = join(destinationDirectory, basename(currentPath))
-  if (existsSync(destination)) throw new Error('a file or folder with this name already exists')
-  await rename(currentPath, destination)
-  const newConfined = await confinedPath(root, destination)
-  const version = targetStat.isFile() ? relocatedFileVersion(targetStat, await stat(newConfined, { bigint: true })) : undefined
-  return { oldPath: currentPath, path: newConfined, name: basename(newConfined), directory: targetStat.isDirectory(), version }
-}
-
-async function deleteWorkspaceEntry(root, target) {
-  const currentPath = await confinedPath(root, target)
-  const rootCanonical = await realpath(root)
-  if (currentPath === rootCanonical) throw new Error('cannot delete workspace root')
-  await rm(currentPath, { recursive: true, force: true })
-  return { path: currentPath }
-}
-
-async function revealWorkspaceEntry(root, target) {
-  const currentPath = await confinedPath(root, target)
-  shell.showItemInFolder(currentPath)
-  return true
-}
-
-async function serializeFileSave(path, operation) {
-  const previous = fileSaveTails.get(path) ?? Promise.resolve()
-  const current = previous.catch(() => {}).then(operation)
-  fileSaveTails.set(path, current)
-  try {
-    return await current
-  } finally {
-    if (fileSaveTails.get(path) === current) fileSaveTails.delete(path)
-  }
-}
-
-async function saveWorkspaceFile(root, target, content, expectedVersion) {
-  if (typeof content !== 'string' || content.includes('\0')
-    || Buffer.byteLength(content, 'utf8') > MAX_EDITABLE_FILE_BYTES
-    || typeof expectedVersion !== 'string' || expectedVersion === '' || expectedVersion.length > 256) {
-    throw new Error('file save is invalid')
-  }
-  const path = await confinedPath(root, target)
-  return await serializeFileSave(path, async () => {
-    const current = await readWorkspaceText(root, path)
-    if (current.version !== expectedVersion) throw new Error('file changed since it was opened')
-    const normalized = normalizeNewlines(content)
-    const body = current.lineEnding === 'CRLF' ? normalized.replaceAll('\n', '\r\n') : normalized
-    const output = current.bom ? `\ufeff${body}` : body
-    if (Buffer.byteLength(output, 'utf8') > MAX_EDITABLE_FILE_BYTES) throw new Error('file is larger than 1 MB')
-    const { writeFileAtomic } = await import('@hydraharness/harness-atomic-write')
-    const publicationPath = await confinedPath(root, current.path)
-    await writeFileAtomic(publicationPath, output, { mode: current.mode })
-    const saved = await readWorkspaceText(root, publicationPath)
-    if (saved.content !== normalized) throw new Error('file changed immediately after it was saved')
-    return { path: saved.path, version: saved.version }
-  })
-}
-
-async function formatWorkspaceFile(root, target, content) {
-  if (typeof content !== 'string' || content.includes('\0')
-    || Buffer.byteLength(content, 'utf8') > MAX_EDITABLE_FILE_BYTES) {
-    throw new Error('file format is invalid')
-  }
-  const { path } = await readWorkspaceText(root, target)
-  const { format } = await import('prettier')
-  const formatted = normalizeNewlines(await format(content, { filepath: path }))
-  if (formatted.includes('\0') || Buffer.byteLength(formatted, 'utf8') > MAX_EDITABLE_FILE_BYTES) {
-    throw new Error('formatted file is larger than 1 MB')
-  }
-  return formatted
-}
-
 function installRendererIpc() {
   function filesOperation(channel, handler) {
     ipcMain.handle(channel, async (event, value) => {
-      const result = await handler(event, nativeBridgePaths(value))
+      const result = await handler(event, await nativeBridgePaths(value))
       return channel === 'hydra-desktop:files-root' ? environmentLauncher.hostPath(result) : hostBridgePaths(result)
     })
   }
@@ -1548,6 +1175,50 @@ async function smokeFiles() {
   await waitForRenderer('Files renamed file editor', `document.querySelector('[aria-label="Editor for b.ts"]')`)
   await fill('Editor for b.ts', 'file renamed draft\n')
   await save('b.ts')
+  const seed = '  const label = "old.old";\n  log("OLD.OLD", "old.old");\n'
+  const indented = seed.replace(';\n', ';\n  \n')
+  const outdented = seed.replace(';\n', ';\n\n')
+  const editorSelector = `document.querySelector('[aria-label="Editor for b.ts"]')`
+  const checkDraft = (label, draft) => waitForRenderer(label, `${editorSelector}?.value === ${JSON.stringify(draft)}`)
+  const sendKey = (keyCode, modifiers = []) => {
+    mainWindow.webContents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+    mainWindow.webContents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+  }
+  await fill('Editor for b.ts', seed)
+  await mainWindow.webContents.executeJavaScript(`(() => {
+    const editor = ${editorSelector}
+    editor.focus()
+    const end = editor.value.indexOf(${JSON.stringify('\n')})
+    editor.setSelectionRange(end, end)
+  })()`)
+  sendKey('Enter')
+  await checkDraft('Files auto-indent', indented)
+  sendKey('Tab', ['shift'])
+  await checkDraft('Files outdent', outdented)
+  sendKey('Tab')
+  await checkDraft('Files indent', indented)
+  mainWindow.webContents.undo()
+  await checkDraft('Files undo indentation', outdented)
+  mainWindow.webContents.redo()
+  await checkDraft('Files redo indentation', indented)
+  sendKey('H', ['control'])
+  await fill('Find query', 'old.old')
+  await fill('Replace with', 'new')
+  const choose = text => mainWindow.webContents.executeJavaScript(`[...document.querySelectorAll('[aria-label="Find in file"] button')].find(button => button.textContent.trim() === ${JSON.stringify(text)}).click()`)
+  await choose('Replace')
+  await checkDraft('Files replace one match', indented.replace('old.old', 'new'))
+  await choose('Replace all')
+  const editedCode = indented.replace(/old\.old/giu, 'new')
+  await checkDraft('Files replace remaining matches', editedCode)
+  await mainWindow.webContents.executeJavaScript(`${editorSelector}.focus()`)
+  mainWindow.webContents.undo()
+  await checkDraft('Files undo replace all', indented.replace('old.old', 'new'))
+  mainWindow.webContents.redo()
+  await checkDraft('Files redo replace all', editedCode)
+  await save('b.ts')
+  const savedCode = await readFile(join(moved, 'b.ts'), 'utf8')
+  if (savedCode !== editedCode) throw new Error('Files editor commands did not save the expected code')
+  await selectControl('Close find')
   await contextAction('files-renamed', 'New File')
   await fill('New file name', 'c.ts')
   await selectControl('Create file')
@@ -1579,11 +1250,17 @@ async function smokeFiles() {
     ])
   })()`)
   if (!confinement.every(Boolean)) throw new Error('Files mutation confinement failed')
-  const transcript = { contextCreate: 'files-src/a.ts', folderRename: 'files-renamed/a.ts', folderMove: 'files-target/files-renamed/a.ts', fileRename: 'files-target/files-renamed/b.ts', partialSave: { firstDirty: false, secondDirty: true, firstDisk: 'first saved\n', secondDisk: 'external edit\n' }, confined: confinement.length }
+  const transcript = { contextCreate: 'files-src/a.ts', folderRename: 'files-renamed/a.ts', folderMove: 'files-target/files-renamed/a.ts', fileRename: 'files-target/files-renamed/b.ts', editor: { savedCode, undoRedo: true }, partialSave: { firstDirty: false, secondDirty: true, firstDisk: 'first saved\n', secondDisk: 'external edit\n' }, confined: confinement.length }
   const expected = JSON.parse(await readFile(join(__dirname, 'tests', 'snapshots', 'files-operations.expected.json'), 'utf8'))
   if (JSON.stringify(transcript) !== JSON.stringify(expected)) throw new Error(`Files transcript differs: ${JSON.stringify(transcript)}`)
   const screenshots = []
   const themeSource = nativeTheme.themeSource
+  if (SMOKE_FILES) {
+    await selectControl('Find')
+    await fill('Find query', 'saved')
+    await choose('Show replace')
+    await fill('Replace with', 'updated')
+  }
   for (const theme of SMOKE_FILES ? ['light', 'dark'] : []) {
     nativeTheme.themeSource = theme
     await waitForRenderer(`Files ${theme} theme`, `document.body.hasAttribute('data-ds-dark-theme') === ${theme === 'dark'}`)

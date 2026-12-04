@@ -306,6 +306,7 @@ export function apply(ctx: ClientContext): void {
     const openDownload = browser.openDownload === undefined
       ? undefined
       : (id: string) => browser.openDownload?.(id) ?? Promise.resolve()
+    const revealDownload = browser.revealDownload?.bind(browser)
     const injected = (): BrowserSectionInjected => ({
       setSetting: (key, value) => scope.set(key, value),
       configureNative: settings => browser.configure(settings),
@@ -317,6 +318,7 @@ export function apply(ctx: ClientContext): void {
       downloads: () => browser.downloads(),
       removeDownload: id => browser.removeDownload(id),
       ...(openDownload === undefined ? {} : { openDownload: (id: string) => openDownload(id) }),
+      ...(revealDownload === undefined ? {} : { revealDownload }),
       sites: () => browser.sites(),
       setSite: site => browser.setSite(site),
       removeSite: origin => browser.removeSite(origin),

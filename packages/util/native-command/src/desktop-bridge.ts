@@ -59,6 +59,48 @@ export function desktopPort(): DesktopPort | undefined {
  * @returns Desktop response.
  */
 export function desktopNativeRequest(operation: 'pick-directory' | 'open-path' | 'open-text', path: string | undefined, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'hydra-native-request', operation, ...path === undefined ? {} : { path } }, 'hydra-native-result', signal)
+}
+
+/** Select a downloaded file through the local Windows Desktop shell.
+ * @param path - absolute file path resolved from the Browser download ledger.
+ * @param signal - caller lifetime.
+ * @returns Desktop acknowledgement.
+ */
+export function desktopNativeRevealDownload(path: string, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'desktop-native-reveal-download', path }, 'desktop-native-reveal-download-result', signal)
+}
+
+/** Apply Windows user-scoped encryption through the local Desktop shell.
+ * @param operation - the vault's encryption or decryption request.
+ * @param data - base64-encoded bytes.
+ * @param signal - caller lifetime.
+ * @returns the resulting base64-encoded bytes.
+ */
+export function desktopNativeAutofillCrypt(operation: 'protect' | 'unprotect', data: string, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'desktop-native-autofill-crypt', operation, data }, 'desktop-native-autofill-result', signal)
+}
+
+/** Ask the user before sharing a saved contact with a site.
+ * @param origin - canonical HTTP(S) origin receiving the contact.
+ * @param signal - caller lifetime.
+ * @returns the user's confirmation.
+ */
+export function desktopNativeConfirmAutofill(origin: string, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'desktop-native-autofill-confirm', origin }, 'desktop-native-autofill-result', signal)
+}
+
+/** Ask the user whether a Browser annotation should include a screenshot.
+ * @param origin - canonical HTTP(S) origin shown in the prompt.
+ * @param windowKey - Native Desktop window containing the annotation.
+ * @param signal - caller lifetime.
+ * @returns Whether the user approved the screenshot.
+ */
+export function desktopNativeConfirmAnnotation(origin: string, windowKey: number, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'desktop-native-annotation-confirm', origin, windowKey }, 'desktop-native-browser-consent-result', signal)
+}
+
+function requestDesktop(request: object, replyType: string, signal: AbortSignal): Promise<unknown> {
   const port = desktopPort()
   if (port === undefined) return Promise.reject(new Error('The Desktop native bridge is unavailable'))
   signal.throwIfAborted()
@@ -72,13 +114,14 @@ export function desktopNativeRequest(operation: 'pick-directory' | 'open-path' |
     }
     const receive = (event: unknown): void => {
       const frame = typeof event === 'object' && event !== null && 'data' in event ? event.data : event
-      if (typeof frame !== 'object' || frame === null || !('type' in frame) || frame.type !== 'hydra-native-result' || !('requestId' in frame) || frame.requestId !== requestId) return
+      if (typeof frame !== 'object' || frame === null || !('type' in frame) || frame.type !== replyType
+        || !('requestId' in frame) || frame.requestId !== requestId) return
       clear()
       if ('error' in frame && typeof frame.error === 'string') reject(new Error(frame.error))
       else resolve('value' in frame ? frame.value : undefined)
     }
     port.on('message', receive)
     signal.addEventListener('abort', abort, { once: true })
-    port.postMessage({ type: 'hydra-native-request', requestId, operation, ...path === undefined ? {} : { path } })
+    port.postMessage({ ...request, requestId })
   })
 }

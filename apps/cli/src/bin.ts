@@ -33,7 +33,7 @@ let installedEntry: string | undefined
 async function dispatch(invocation: RunnableInvocation): Promise<void> {
   switch (invocation.mode) {
     case 'desktop': {
-      if (fromNpx && process.platform === 'win32' && !process.env.CI) {
+      if (fromNpx && process.platform === 'win32' && !process.env.CI && !invocation.args.includes('--native-preview')) {
         try {
           const { installNpxCommand } = await import('./install-command.ts')
           const { createDesktopShortcut } = await import('./desktop-shortcut.ts')

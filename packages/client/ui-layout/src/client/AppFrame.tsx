@@ -415,6 +415,7 @@ export function AppFrame({
         open={browserOpen || fullView}
         fullView={fullView}
         mainSessionId={fullView ? currentSessionId : undefined}
+        annotationSessionId={currentSessionId}
         renderMainChat={() => renderSlot('conversation', {})}
         terminalLocation={preferences?.terminalLocation ?? 'bottom'}
         onBottomTerminal={openBottomTerminal}

@@ -1,0 +1,29 @@
+name: Build Windows Desktop shell
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Test and build the Windows x64 shell
+        shell: pwsh
+        run: |
+          cargo test --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir .hydra-build/desktop-native
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir .hydra-build/desktop-native
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-desktop-win32-x64
+          path: .hydra-build/desktop-native/release/hydra-desktop.exe
+          if-no-files-found: error
+          retention-days: 7

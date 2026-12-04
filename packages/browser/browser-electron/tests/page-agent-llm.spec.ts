@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { Agent } from '@hydraharness/harness-agent'
 import type { GenerateOptions, StreamChunk } from '@hydraharness/harness-llm'
-import { executePageAgentLlm } from '../src/page-agent-llm.ts'
+import { executePageAgentLlm, selectPageAgentModel } from '../src/page-agent-llm.ts'
 
 describe('executePageAgentLlm', () => {
   function model(chunks: StreamChunk[] = [{ type: 'finish', reason: { kind: 'stop' } }]) {
@@ -122,5 +122,25 @@ describe('executePageAgentLlm', () => {
       },
       finish_reason: 'tool_calls',
     }])
+  })
+
+  it('routes and logs a detached step with the selection captured when the task started', async () => {
+    const { owner, stream } = model()
+    const selectedAtStart = { provider: 'start-provider', model: 'start-model', reasoningEffort: 'low' }
+    const requestHeader = vi.fn(() => ({ config: selectedAtStart }))
+    const append = vi.fn()
+    const session = { id: 'owner-session', append, requestHeader } as unknown as Agent['session']
+    const caller = { ...owner, session }
+    const modelSelection = selectPageAgentModel(caller)
+    requestHeader.mockReturnValue({ config: { provider: 'new-provider', model: 'new-model', reasoningEffort: 'high' } })
+    const request = { tabId: 1, request: { messages: [{ role: 'user', content: 'Continue' }] } }
+
+    await executePageAgentLlm(caller, { ...request, modelSelection }, { retainRequest: true })
+
+    expect(stream).toHaveBeenCalledWith(expect.objectContaining({ ...selectedAtStart, sessionId: 'owner-session' }))
+    expect(append).toHaveBeenCalledWith('browser/page-agent-request', expect.objectContaining({ ...selectedAtStart, tabId: 1 }))
+    expect(requestHeader).toHaveBeenCalledTimes(1)
+    await expect(executePageAgentLlm(caller, request, { retainRequest: true })).rejects.toThrow('selected provider and model')
+    expect(stream).toHaveBeenCalledTimes(1)
   })
 })

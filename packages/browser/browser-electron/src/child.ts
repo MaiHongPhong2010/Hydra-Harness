@@ -53,6 +53,8 @@ export interface BrowserChild {
 export interface PageAgentLlmRequest {
   readonly tabId: number
   readonly request: unknown
+  /** CEF's private model selection captured at task admission. */
+  readonly modelSelection?: unknown
 }
 
 /** Everything one child needs to start. */
@@ -98,9 +100,20 @@ export interface LaunchOptions {
   /** Test seam standing in for the real Electron spawn. */
   readonly spawnChild?: ((command: string, args: string[]) => BrowserChildProcess) | undefined
   /** Route PageAgent's private model request to the owning Hydra agent. */
-  readonly onPageAgentLlm?: ((request: PageAgentLlmRequest) => Promise<unknown>) | undefined
+  readonly onPageAgentLlm?: ((request: PageAgentLlmRequest, signal: AbortSignal) => Promise<unknown>) | undefined
+  /** CEF session identity used to scope PageAgent status across reconnections. */
+  readonly pageAgentSession?: string
   /** Ask in the owning chat; cancellation or an unavailable answerer denies access. */
-  readonly onPermission?: ((request: { kind: 'navigation' | 'media' | 'geolocation' | 'notifications' | 'download'; origin: string; filename?: string }, signal: AbortSignal) => Promise<'once' | 'always' | 'block' | undefined>) | undefined
+  readonly onPermission?: ((request: BrowserPermissionRequest, signal: AbortSignal) => Promise<'once' | 'always' | 'block' | undefined>) | undefined
+}
+
+/** Native permission request delivered to the owning session. */
+export interface BrowserPermissionRequest {
+  readonly kind: 'navigation' | 'media' | 'geolocation' | 'notifications' | 'download'
+  readonly origin: string
+  readonly filename?: string
+  readonly scope?: 'site' | 'page-agent'
+  readonly tabId?: number
 }
 
 interface Reply {
@@ -111,6 +124,7 @@ interface Reply {
   error?: string
   tabId?: number
   request?: unknown
+  modelSelection?: unknown
 }
 
 interface PendingCall {
@@ -231,6 +245,7 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
     experimentalScriptExecution: options.experimentalScriptExecution,
     ...options.fullCdpAccessAllowed === undefined ? {} : { fullCdpAccessAllowed: options.fullCdpAccessAllowed },
     ...options.fullCdpAccess === undefined ? {} : { fullCdpAccess: options.fullCdpAccess },
+    ...options.pageAgentSession === undefined ? {} : { pageAgentSession: options.pageAgentSession },
     ...options.webDestination === undefined ? {} : { webDestination: options.webDestination },
     ...options.localDestination === undefined ? {} : { localDestination: options.localDestination },
     ...options.annotationScreenshots === undefined ? {} : { annotationScreenshots: options.annotationScreenshots },
@@ -250,6 +265,7 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
 
   const pending = new Map<number, PendingCall>()
   const permissions = new Map<number, AbortController>()
+  const pageAgentCalls = new Map<number, AbortController>()
   const ready = Promise.withResolvers<void>()
   const exited = Promise.withResolvers<void>()
   let nextId = 0
@@ -263,6 +279,8 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
     ended = error
     for (const controller of permissions.values()) controller.abort()
     permissions.clear()
+    for (const controller of pageAgentCalls.values()) controller.abort()
+    pageAgentCalls.clear()
     for (const call of pending.values()) {
       clearTimeout(call.timer)
       call.reject(error)
@@ -297,14 +315,17 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
     if (reply.event === 'browser:permission') {
       const id = reply.id
       const onPermission = options.onPermission
-      const request = reply.request as { kind?: unknown; origin?: unknown; filename?: unknown } | undefined
+      const request = reply.request as { kind?: unknown; origin?: unknown; filename?: unknown; scope?: unknown } | undefined
       const requestKind = request?.kind
+      const pageAgentTab = typeof reply.tabId === 'number' && Number.isSafeInteger(reply.tabId) && reply.tabId > 0 ? reply.tabId : undefined
       const respond = (choice?: string): void => {
         if (ended === undefined && !closing) child.stdin.write(`${JSON.stringify({ method: 'browser_permission_response', args: { id, choice } })}\n`)
       }
       if (typeof id !== 'number' || !Number.isSafeInteger(id) || permissions.has(id)
         || !['navigation', 'media', 'geolocation', 'notifications', 'download'].includes(requestKind as string) || typeof request?.origin !== 'string'
         || (request.filename !== undefined && (typeof request.filename !== 'string' || request.filename.length > 512))
+        || (request.scope === 'page-agent' ? requestKind !== 'navigation' || pageAgentTab === undefined
+          : request.scope !== undefined && (request.scope !== 'site' || !['geolocation', 'notifications'].includes(requestKind as string)))
         || !URL.canParse(request.origin) || !['http:', 'https:'].includes(new URL(request.origin).protocol)
         || new URL(request.origin).origin !== request.origin || onPermission === undefined) {
         respond()
@@ -317,11 +338,13 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
       const cancelled = new Promise<undefined>((resolve) => {
         controller.signal.addEventListener('abort', () => { resolve(undefined) }, { once: true })
       })
-      const kind = requestKind as 'navigation' | 'media' | 'geolocation' | 'notifications' | 'download'
+      const kind = requestKind as BrowserPermissionRequest['kind']
       const origin = request.origin
       const filename = request.filename
       void Promise.race([cancelled, Promise.resolve().then(() => onPermission({ kind, origin,
         ...filename === undefined ? {} : { filename },
+        ...request.scope === 'site' ? { scope: request.scope } : {},
+        ...request.scope === 'page-agent' && pageAgentTab !== undefined ? { scope: 'page-agent', tabId: pageAgentTab } : {},
       }, controller.signal))])
         .then((choice) => { respond(controller.signal.aborted ? undefined : choice) }, () => { respond() })
         .finally(() => {
@@ -333,20 +356,31 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
         })
       return
     }
+    if (reply.event === 'page-agent:llm-cancelled' && typeof reply.id === 'number') {
+      pageAgentCalls.get(reply.id)?.abort()
+      pageAgentCalls.delete(reply.id)
+      return
+    }
     if (reply.event === 'page-agent:llm') {
       const callId = reply.id
       const tabId = reply.tabId
       const respond = (args: Record<string, unknown>): void => {
         if (ended === undefined) child.stdin.write(`${JSON.stringify({ method: 'page_agent_llm_response', args })}\n`)
       }
-      if (!Number.isSafeInteger(callId) || typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || options.onPageAgentLlm === undefined) {
+      if (typeof callId !== 'number' || !Number.isSafeInteger(callId) || typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || options.onPageAgentLlm === undefined) {
         respond({ callId, ok: false, error: 'PageAgent model bridge is unavailable' })
         return
       }
-      void options.onPageAgentLlm({ tabId, request: reply.request }).then(
-        (result) => { respond({ callId, ok: true, result }) },
-        (error: unknown) => { respond({ callId, ok: false, error: error instanceof Error ? error.message : String(error) }) },
-      )
+      const controller = new AbortController()
+      pageAgentCalls.set(callId, controller)
+      void options.onPageAgentLlm({ tabId, request: reply.request,
+        ...reply.modelSelection === undefined ? {} : { modelSelection: reply.modelSelection },
+      }, controller.signal).then(
+        (result) => { if (!controller.signal.aborted) respond({ callId, ok: true, result }) },
+        (error: unknown) => {
+          if (!controller.signal.aborted) respond({ callId, ok: false, error: error instanceof Error ? error.message : String(error) })
+        },
+      ).finally(() => { if (pageAgentCalls.get(callId) === controller) pageAgentCalls.delete(callId) })
       return
     }
     // -1 is never a live id, so an id-less line misses like any other stray
@@ -380,6 +414,7 @@ export async function launchBrowser(options: LaunchOptions): Promise<BrowserChil
   const close = async (): Promise<void> => {
     closing = true
     for (const controller of permissions.values()) controller.abort()
+    for (const controller of pageAgentCalls.values()) controller.abort()
     child.stdin.end()
     const forced = setTimeout(() => child.kill(), SHUTDOWN_GRACE_MS)
     forced.unref()

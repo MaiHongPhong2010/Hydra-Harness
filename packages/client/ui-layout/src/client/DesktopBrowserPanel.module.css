@@ -106,6 +106,13 @@
   white-space: nowrap;
 }
 
+.websiteFavicon {
+  flex: 0 0 14px;
+  inline-size: 14px;
+  block-size: 14px;
+  object-fit: contain;
+}
+
 .tabClose {
   width: 24px;
   flex: none;
@@ -348,6 +355,127 @@
   padding: 4px 12px;
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxs-12);
+}
+
+.labToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.labNavigation {
+  display: flex;
+  gap: 2px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.labDialog {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  font: var(--dsw-font-xxs-12);
+}
+
+.labDialogOrigin {
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.labDialog > p {
+  max-height: 5lh;
+  margin: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.labDialog > input {
+  min-width: 0;
+}
+
+.labDialogActions {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.labToolbar > input {
+  min-width: 100px;
+  flex: 1;
+}
+
+.labSiteInfo {
+  order: 1;
+  flex: 1 0 100%;
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  gap: 8px;
+  min-inline-size: 0;
+  padding-block: 4px;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+}
+
+.labBookmarks {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px 8px;
+  overflow-x: auto;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
+}
+
+.labBookmark {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 2px;
+}
+
+.labBookmarkTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-inline-size: 18ch;
+}
+
+.labBookmarkTitle > span {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.labAction {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--dsw-radius-control);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-active);
+  font: inherit;
+  cursor: pointer;
+}
+
+.labAction:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+}
+
+.labAction:disabled {
+  opacity: .6;
+  cursor: default;
 }
 
 .emptyPanel {

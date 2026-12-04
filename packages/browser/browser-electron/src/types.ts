@@ -15,8 +15,10 @@ export type BrowserTabState = {
   title: string
   /** Whether Chromium is still loading the tab's main frame. */
   status: 'loading' | 'complete'
-  /** Whether subsequent page actions target this tab. */
+  /** Whether the user is viewing the tab. */
   active: boolean
+  /** Whether implicit agent commands address this tab. */
+  controlled?: true
 }
 
 /** Live identity of one controlled page without an accessibility snapshot. */
@@ -71,6 +73,10 @@ export interface BrowserState {
   settled: boolean
   /** Host timestamp for evidence ordering. */
   capturedAt: string
+  /** Optional fingerprint of the connection and observed document for safe snapshot reuse. */
+  snapshotFingerprint?: string
+  /** Whether the backend omitted part of the accessibility tree. */
+  truncated?: boolean
   /** Semantic DOM changes since the previous settled state, when any. */
   uiChanges?: BrowserUiChanges
 }
@@ -176,13 +182,13 @@ export interface BrowserFillField {
 }
 
 /**
- * One page-local or tab-lifecycle action accepted by the browser seam.
- * `tabId` pins a page-local action to one tab; omission captures the selected
- * tab when Electron receives it.
+ * One page-local or tab-lifecycle action accepted by the browser service.
+ * `tabId` targets a specific tab. An agent action without `tabId` uses the assigned
+ * tab or claims the selected tab on its first page request.
  */
 export type BrowserAction =
   | ((
-    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions }
+    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions; inventoryOnly?: true }
     | { method: 'navigate'; url: string }
     | { method: 'back' }
     | { method: 'forward' }

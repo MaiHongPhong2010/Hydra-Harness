@@ -27,18 +27,21 @@ function fixture(): string {
 async function run(root: string, args: string[] = [], overrides: NodeJS.ProcessEnv = {}) {
   const directory = process.platform === 'win32' ? root : join(root, 'bin')
   const builtMode = process.env.HYDRA_EXAMPLE_MODE === 'lib'
+  const fixtureEnv = {
+    CI: '', NODE_OPTIONS: '', NODE_PATH: '',
+    npm_command: 'exec', npm_lifecycle_event: 'npx', npm_execpath: npm,
+    HYDRA_INSTALL_TEST_PREFIX: root, HYDRA_INSTALL_TEST_FAILURE: '', HYDRA_INSTALL_TEST_TTY: '1',
+    PATH: `${directory}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
+    ...overrides,
+  }
+  const controlled = new Set(Object.keys(fixtureEnv).map(name => name.toLowerCase()))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !controlled.has(name.toLowerCase())))
   return execa(process.execPath, [
     ...builtMode ? [] : ['--import', 'tsx/esm'],
     '--import', hook, builtMode ? built : source, ...args,
   ], {
     input: 'q\n', reject: false, timeout: 20_000,
-    env: {
-      ...process.env, CI: '', NODE_OPTIONS: '', NODE_PATH: '',
-      npm_command: 'exec', npm_lifecycle_event: 'npx', npm_execpath: npm,
-      HYDRA_INSTALL_TEST_PREFIX: root, HYDRA_INSTALL_TEST_FAILURE: '', HYDRA_INSTALL_TEST_TTY: '1',
-      PATH: `${directory}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
-      ...overrides,
-    },
+    env: { ...inherited, ...fixtureEnv },
     extendEnv: false,
   })
 }
@@ -75,7 +78,7 @@ it('reports failed installation and does not open the menu', async () => {
   expect({ code: result.exitCode, output: result.stdout.replaceAll(version, '{{version}}'), stderr: result.stderr }).toMatchSnapshot()
 })
 
-it('prints Desktop command help without installing globally or opening Electron', async () => {
+it('prints Desktop command help without installing globally or opening a window', async () => {
   const root = fixture()
   const result = await run(root, ['desktop', '--help'])
   expect({ code: result.exitCode, output: result.stdout, stderr: result.stderr, calls: calls(root) }).toMatchSnapshot()
@@ -87,8 +90,8 @@ it('installs Windows npx Desktop persistently and reuses one shortcut on the nex
   const first = await run(root, ['desktop'], options)
   const second = await run(root, ['desktop'], options)
   const shortcut = JSON.parse(readFileSync(join(root, 'Desktop/Hydra Harness.lnk'), 'utf8')) as { target: string; entry: string }
-  expect(shortcut.target).toBe(process.execPath)
-  expect(shortcut.entry).toBe(join(root, 'node_modules/@hydraharness/harness-desktop/main.cjs'))
+  expect(shortcut.target).toBe(join(root, 'node_modules/@hydraharness/harness-desktop/bin/hydra-desktop.exe'))
+  expect(shortcut.entry).toBe(join(root, 'node_modules/@hydraharness/harness/lib/bin.js'))
   const output = (text: string) => text.replaceAll(version, '{{version}}').replaceAll(root, '{{prefix}}').replaceAll('\\', '/')
   expect({ firstCode: first.exitCode, firstOutput: output(first.stdout), secondCode: second.exitCode,
     secondOutput: output(second.stdout), stderr: first.stderr + second.stderr,

@@ -93,6 +93,7 @@ type NativeCallbacks = Pick<BrowserSectionInjected,
   | 'removeHistory'
   | 'downloads'
   | 'removeDownload'
+  | 'revealDownload'
   | 'sites'
   | 'setSite'
   | 'removeSite'
@@ -300,15 +301,20 @@ describe('BrowserSection', () => {
     expect(confirmFullCdpAccess).not.toHaveBeenCalled()
   })
 
-  it('locks Full CDP when the native capability is disabled', async () => {
+  it('shows saved Full CDP consent as inactive when the native capability is unavailable', async () => {
     const confirmFullCdpAccess = vi.fn(async () => true)
     window.hydraDesktop = { browser: { setBounds: vi.fn(), confirmFullCdpAccess } }
-    mount({ native: { configureNative: vi.fn(async () => ({ fullCdpAccessAllowed: false })) } })
+    const { settings } = mount({
+      value: { fullCdpAccess: true },
+      native: { configureNative: vi.fn(async () => ({ fullCdpAccessAllowed: false })) },
+    })
 
     const toggle = screen.getByRole<HTMLButtonElement>('switch', { name: 'Enable full CDP access' })
     await waitFor(() => { expect(toggle.disabled).toBe(true) })
+    expect(toggle.getAttribute('aria-checked')).toBe('false')
     expect(screen.getByText(content => content.endsWith(en['browser.fullCdpLocked']))).toBeTruthy()
     expect(confirmFullCdpAccess).not.toHaveBeenCalled()
+    expect(settings.set).not.toHaveBeenCalled()
   })
 
   it('adds and removes password-free login metadata and clears the transient password after save', async () => {
@@ -472,6 +478,17 @@ describe('BrowserSection', () => {
     expect(within(dialog).queryByRole('button', { name: `Open ${HISTORY.title}` })).toBeNull()
   })
 
+  it('reveals only completed files using the download record id', async () => {
+    const cancelled = { ...DOWNLOAD, id: 'cancelled', filename: 'cancelled.pdf', state: 'cancelled' as const }
+    const revealDownload = vi.fn(async () => {})
+    mount({ native: { downloads: vi.fn(async () => [DOWNLOAD, cancelled]), revealDownload } })
+    fireEvent.click(screen.getByRole('button', { name: 'Download history Manage' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Download history' })
+    fireEvent.click(await within(dialog).findByRole('button', { name: `Show in folder ${DOWNLOAD.filename}` }))
+    expect(revealDownload).toHaveBeenCalledWith(DOWNLOAD.id)
+    expect(within(dialog).queryByRole('button', { name: `Show in folder ${cancelled.filename}` })).toBeNull()
+  })
+
   it('adds, edits, and removes canonical site overrides returned by the browser', async () => {
     const blocked: BrowserSitePermission = { origin: 'https://example.com', access: 'block', media: 'block' }
     const allowed: BrowserSitePermission = { ...blocked, access: 'allow' }
@@ -512,6 +529,27 @@ describe('BrowserSection', () => {
     fireEvent.click(screen.getByRole('button', { name: `Remove ${blocked.origin}` }))
     await waitFor(() => { expect(native.removeSite).toHaveBeenCalledWith(blocked.origin) })
     await screen.findByText(en['browser.noSiteOverrides'])
+  })
+
+  it('edits location and notification decisions when the native Browser supports them', async () => {
+    const origin = 'https://permission.example'
+    const existing: BrowserSitePermission = { origin, access: 'default', media: 'default', geolocation: 'allow' }
+    const updated: BrowserSitePermission = { ...existing, geolocation: 'block', notifications: 'allow' }
+    const sites = vi.fn().mockResolvedValueOnce([existing]).mockResolvedValueOnce([updated])
+    const configureNative = vi.fn(async () => ({ fullCdpAccessAllowed: false, extendedSitePermissions: true }))
+    const { native } = mount({ native: { sites, configureNative } })
+    await screen.findByText(origin)
+    fireEvent.click(screen.getByRole('button', { name: en['browser.edit'] }))
+    const dialog = within(screen.getByRole('dialog', { name: en['browser.editSite'] }))
+    const location = await dialog.findByRole<HTMLSelectElement>('combobox', { name: en['browser.siteLocation'] })
+    const notifications = dialog.getByRole<HTMLSelectElement>('combobox', { name: en['browser.siteNotifications'] })
+    expect(location.value).toBe('allow')
+    expect(notifications.value).toBe('default')
+    fireEvent.change(location, { target: { value: 'block' } })
+    fireEvent.change(notifications, { target: { value: 'allow' } })
+    fireEvent.click(dialog.getByRole('button', { name: en['browser.save'] }))
+    await waitFor(() => { expect(native.setSite).toHaveBeenCalledWith(updated) })
+    await screen.findByText(/Location: Block · Notifications: Allow/u)
   })
 
   it('renders feature-owned Browser items after the control', () => {
@@ -596,6 +634,7 @@ describe('Browser settings registration', () => {
       removeHistory: vi.fn(async () => {}),
       downloads: vi.fn(async () => [DOWNLOAD]),
       removeDownload: vi.fn(async () => {}),
+      revealDownload: vi.fn(async () => {}),
       sites: vi.fn(async () => []),
       setSite: vi.fn(async () => {}),
       removeSite: vi.fn(async () => {}),
@@ -635,6 +674,7 @@ describe('Browser settings registration', () => {
     await injected.removeHistory(HISTORY.id)
     await injected.downloads()
     await injected.removeDownload(DOWNLOAD.id)
+    await injected.revealDownload?.(DOWNLOAD.id)
     await injected.sites()
     await injected.setSite({ origin: 'https://example.com', access: 'allow', media: 'block' })
     await injected.removeSite('https://example.com')
@@ -652,6 +692,7 @@ describe('Browser settings registration', () => {
     expect(browser.removeHistory).toHaveBeenCalledWith(HISTORY.id)
     expect(browser.downloads).toHaveBeenCalledOnce()
     expect(browser.removeDownload).toHaveBeenCalledWith(DOWNLOAD.id)
+    expect(browser.revealDownload).toHaveBeenCalledWith(DOWNLOAD.id)
     expect(browser.sites).toHaveBeenCalledOnce()
     expect(browser.setSite).toHaveBeenCalledOnce()
     expect(browser.removeSite).toHaveBeenCalledWith('https://example.com')

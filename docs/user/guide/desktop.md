@@ -1,10 +1,10 @@
 # Use the desktop app
 
-Hydra Desktop is a Windows-first Electron shell around the same Hydra Host and Web renderer. Launch it from npm or a source checkout during the developer preview.
+Hydra Desktop uses a Rust shell with WebView2 on Windows x64. It loads the Hydra Web renderer and embeds the agent-controlled browser in a separate process. Other platforms use the Electron shell.
 
 ## Prerequisites
 
-Install Node.js **22.19 or later in the 22.x line, or 24 and newer**. Source builds also require Git and pnpm. npm installs Electron and the native terminal dependency, so keep optional dependencies and install scripts enabled. Desktop needs a graphical session.
+Install Node.js **22.19 or later in the 22.x line, or 24 and newer**. Windows x64 also needs the WebView2 Runtime. Keep npm optional dependencies and install scripts enabled for the controlled browser and terminals. Desktop needs a graphical session.
 
 ## Launch from npm
 
@@ -14,31 +14,22 @@ From your workspace directory, run:
 npx @hydraharness/harness@latest desktop
 ```
 
-On Windows this installs the persistent command and adds a **Hydra Harness** shortcut to your Desktop. Open that shortcut for later launches; it also retains the Hydra icon when pinned to the taskbar. Replace an existing Electron pin by unpinning it, then pinning the updated Hydra shortcut. You can also run bare `npx @hydraharness/harness` and choose **3) Desktop**, or use `hydra desktop` after installation. The [installation reference](../../../apps/cli/reference/README.md#persistent-command) covers updates, PATH, and removal.
+On Windows this installs the persistent command and adds a **Hydra Harness** shortcut to your Desktop. On Windows x64, Desktop also registers a **Hydra Harness** Start menu shortcut for taskbar launch and native notifications. Open bare `npx @hydraharness/harness` and choose **3) Desktop**, or use `hydra desktop` after installation. The [installation reference](../../../apps/cli/reference/README.md#persistent-command) covers updates, PATH, and removal.
 
 ## Build and launch
 
-From the repository root, run:
+On Windows x64, run from Developer PowerShell with Rust, the Visual Studio C++ build tools, Git and pnpm:
 
 ```sh
 git clone https://github.com/MaiHongPhong2010/Hydra-Harness.git
 cd Hydra-Harness
 pnpm install
 pnpm run build
+pnpm --filter @hydraharness/harness-desktop run native:build
 pnpm run desktop
 ```
 
-The desktop process starts the Web profile internally on a local loopback port and loads it in one Electron window. Run `pnpm run build` again after source changes before launching the desktop app.
-
-To verify workspace Settings in the native renderer after building, run the focused smoke with a private `HYDRA_HOME` from the repository root:
-
-```powershell
-$env:HYDRA_HOME = Join-Path $env:TEMP ('hydra-workspace-settings-' + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $env:HYDRA_HOME | Out-Null
-pnpm --filter @hydraharness/harness-desktop exec electron . --smoke-workspace-settings
-```
-
-The smoke checks global Settings without a workspace selector, global instruction saves that preserve project files, and global provider credential controls. It reports `desktop-workspace-settings-smoke` with `ok: true` on success and saves `desktop-workspace-settings.png` under `HYDRA_HOME`.
+The desktop process starts the Web profile on a local loopback port. Rebuild the affected renderer or native executable after source changes. The [native Desktop README](../../../apps/desktop/native/README.md) lists the Windows smoke commands.
 
 In **Settings → Models**, **Open sign-in page** opens your default browser. Google connects Antigravity through OAuth. For Gemini API, choose **API keys → Add a custom provider → Provider template → Gemini API** and enter an API key.
 
@@ -48,18 +39,18 @@ Open **Settings → Models** and configure a provider, then choose a workspace a
 
 The desktop window includes the conversation UI, the controlled browser, terminal sessions, and workspace files. These panels share the selected session and workspace while the Host keeps their permissions and approvals.
 
-Right-click a session to rename, pin, mark unread, organize it into a Section or display Project, fork, copy, archive or permanently delete it. Share displays Coming soon. Open in new window opens the selected session in another Electron window using the Web interface; the native Files, Terminal and embedded Browser panels remain in the main window. Moving a session to a display Project retains its original working directory.
+Right-click a session to rename, pin, mark unread, organize it into a Section or display Project, fork, copy, archive or permanently delete it. Share displays Coming soon. **Open in new window** opens the session in a separate Desktop window. Closing a window stops its terminals. Moving a session to a display Project retains its original working directory.
 
 Use **Ctrl++** (or **Ctrl+=**) to zoom in, **Ctrl+-** to zoom out, and **Ctrl+0** to restore 100% size while focus is in the application UI. The same actions are available in **View**. The embedded Browser keeps its own page shortcuts.
 
 ## Data location
 
-Desktop-specific Electron data is stored below `$HYDRA_HOME/desktop-electron`. When `HYDRA_HOME` is not set, Hydra uses `~/.hydra` as the home directory.
+WebView2 stores its app state under `$HYDRA_HOME/desktop-native/webview`. The controlled browser profile and environment selection use `$HYDRA_HOME/desktop-electron`. Hydra uses `~/.hydra` as the home directory when `HYDRA_HOME` is unset.
 
 ## Troubleshooting
 
 - **`Desktop Host is not built`** — run `pnpm run build` from the repository root, then run `pnpm run desktop` again.
-- **`could not start Desktop`** — reinstall with `npm install -g @hydraharness/harness@latest`, including optional dependencies and allowing install scripts. Electron must finish downloading before it can launch.
+- **`could not start Desktop`** — reinstall with `npm install -g @hydraharness/harness@latest`. For a Windows source checkout, build the native executable and check that WebView2 Runtime is installed.
 - **BrowserAgent package errors during a source install** — confirm the tracked `packages/browser/browser-electron/third-party/browseragent` source is present, then run `pnpm install` again.
 - **You want a downloadable installer** — the developer preview uses npm or a source checkout; signing and auto-update remain part of the installer roadmap.
 

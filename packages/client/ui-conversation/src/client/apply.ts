@@ -299,10 +299,11 @@ export function apply(ctx: Context): void {
     .hydraDesktop?.browser?.onAnnotation
   if (onBrowserAnnotation !== undefined) {
     ctx.effect(() => onBrowserAnnotation((raw) => {
-      const annotation = parseBrowserAnnotation(raw)
-      if (annotation === undefined) return
       const sessionId = sessions.list.getSnapshot().current
       if (sessionId === undefined) return
+      if (typeof raw === 'object' && raw !== null && 'sessionId' in raw && raw.sessionId !== sessionId) return
+      const annotation = parseBrowserAnnotation(raw)
+      if (annotation === undefined) return
       const shell = inputHub.shell(sessionId)
       const conversation = concreteConversation(ctx)
       const attachment = conversation.createDraftBrowserAnnotation(annotation)

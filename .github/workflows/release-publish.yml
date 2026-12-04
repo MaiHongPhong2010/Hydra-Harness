@@ -23,8 +23,12 @@ env:
   HYDRA_TELEMETRY_DISABLED: '1'
 
 jobs:
+  desktop:
+    uses: ./.github/workflows/desktop-native-build.yml
+
   pack:
     name: Pack npm tarballs
+    needs: desktop
     runs-on: ubuntu-24.04
     steps:
       # Complete history: the release scripts read tags.
@@ -76,6 +80,11 @@ jobs:
       - name: Pack the vendored framework for verification
         run: pnpm run release:pack --family vendor --out dist/npm-vendor
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: hydra-desktop-win32-x64
+          path: apps/desktop/bin
+
       - name: Pack release tarballs
         run: pnpm run release:pack --family hydra --out dist/npm --vendor dist/npm-vendor
 
@@ -97,9 +106,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  verify-desktop:
+    needs: pack
+    uses: ./.github/workflows/desktop-native-verify.yml
+
   publish:
     name: Publish to npm
-    needs: pack
+    needs: [pack, verify-desktop]
     runs-on: ubuntu-24.04
     # Required reviewers and the allowed tags live on the environment; this is
     # the only job in the sequence that can write to the registry.

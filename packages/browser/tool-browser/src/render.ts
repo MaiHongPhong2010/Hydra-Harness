@@ -87,6 +87,8 @@ export interface BrowserValueOptions {
   previousContent?: string
   /** URL paired with `previousContent`, used to avoid cross-page reuse. */
   previousUrl?: string
+  /** Connection and document fingerprint for the previous snapshot, when supplied by the backend. */
+  previousFingerprint?: string
   /** Previous normalized lines and revision for same-tab diffing. */
   previousElements?: string[]
   previousRevision?: number
@@ -95,7 +97,7 @@ export interface BrowserValueOptions {
 }
 
 const INTERACTIVE_TAGS = new Set(['a', 'button', 'input', 'select', 'textarea', 'link', 'textbox', 'searchbox', 'combobox', 'checkbox', 'radio', 'slider', 'spinbutton', 'switch', 'menuitem', 'tab', 'option', 'treeitem'])
-const INDEXED_LINE = /^(\t*)(\*)?\[(\d+)\]<([a-z0-9-]+)/iu
+const INDEXED_LINE = /^(\t*)(\*)?\[(\d+)\](?:<([a-z0-9-]+)| (?=\S))/iu
 
 /**
  * Whether one serialized tag declaration carries an attribute that explicitly
@@ -136,6 +138,8 @@ function hasIgnoredMarker(prefix: string): boolean {
 export function dropIgnoredNodes(content: string): string {
   if (content.length === 0) return content
   return content.split('\n').filter((line) => {
+    const index = INDEXED_LINE.exec(line)
+    if (index !== null && index[4] === undefined) return true
     const end = line.indexOf('>')
     if (hasIgnoredMarker(end === -1 ? line : line.slice(0, end + 1))) return false
     if (!/^\s*\[\d+\]/u.test(line) && /^\s*<[a-z0-9-]+(?:\s[^>]*)?>\s*<\/[^>]+>\s*$/iu.test(line)) return false
@@ -200,10 +204,10 @@ function shortenPageInfo(info: string): string {
 function formatTabs(tabs: readonly BrowserTabState[], compact: boolean): string {
   const tab = tabs.length === 1 ? tabs[0] : undefined
   if (compact && tab !== undefined) {
-    return `Tab [${tab.id}] ${tab.active ? '(active) ' : ''}${tab.title} — ${tab.url}`
+    return `Tab [${tab.id}] ${tab.active ? '(active) ' : ''}${tab.controlled ? '(agent) ' : ''}${tab.title} — ${tab.url}`
   }
   return `Open tabs:\n${tabs.map(entry =>
-    `- [${entry.id}] ${entry.active ? '(active) ' : ''}${entry.title} — ${entry.url} (${entry.status})`).join('\n')}`
+    `- [${entry.id}] ${entry.active ? '(active) ' : ''}${entry.controlled ? '(agent) ' : ''}${entry.title} — ${entry.url} (${entry.status})`).join('\n')}`
 }
 
 /**
@@ -229,15 +233,16 @@ export function toValue(
   const rankedLines = ranked.length === 0 ? [] : ranked.split('\n')
   const revisionClaimMatches = options.baseRevision === undefined
     || options.baseRevision === options.previousRevision
+  const sameDocument = state.settled && state.truncated !== true
+    && options.previousUrl === state.url && options.previousFingerprint === state.snapshotFingerprint
   const unchanged = compact
     && options.previousContent !== undefined
     && options.previousContent === ranked
-    && options.previousUrl === state.url
+    && sameDocument
     && revisionClaimMatches
   const content = unchanged ? '' : ranked.slice(0, budget)
   const previousElements = options.previousElements
-  const canDiff = compact && state.settled && previousElements !== undefined && options.previousRevision !== undefined
-    && options.previousUrl === state.url
+  const canDiff = compact && sameDocument && previousElements !== undefined && options.previousRevision !== undefined
     && revisionClaimMatches
   const previousLines = previousElements ?? []
   const previousByIndex = new Map(previousLines.map(line => [lineIndex(line), line]))
@@ -254,13 +259,13 @@ export function toValue(
     const index = lineIndex(line)
     return index !== undefined && previousByIndex.get(index) !== undefined && previousByIndex.get(index) !== line
   }) : []
-  const uiChanges = state.settled && options.previousUrl === state.url && options.previousRevision !== undefined
+  const uiChanges = sameDocument && revisionClaimMatches && options.previousRevision !== undefined
     ? boundUiChanges(state.uiChanges, budget) : undefined
   const diffChars = [...added, ...changed, ...removed].join('\n').length
   const diff = canDiff && diffChars <= budget && diffChars < Math.max(1, ranked.length / 2)
   const sameSnapshot = previousElements !== undefined
     && options.previousRevision !== undefined
-    && options.previousUrl === state.url
+    && sameDocument
     && previousElements.join('\n') === ranked
   const revision = options.previousRevision === undefined ? 1
     : (sameSnapshot ? options.previousRevision : options.previousRevision + 1)
@@ -277,7 +282,7 @@ export function toValue(
     activeTabId: state.activeTabId,
     settled: state.settled,
     capturedAt: state.capturedAt,
-    truncated: !unchanged && content.length !== ranked.length,
+    truncated: !unchanged && (state.truncated === true || content.length !== ranked.length),
     compact,
     unchanged,
     mode: diff ? 'diff' : 'full',

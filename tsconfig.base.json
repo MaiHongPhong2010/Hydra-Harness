@@ -334,6 +334,9 @@
       "@hydraharness/harness-experimental-agent-team/invariant": [
         "./packages/experimental/agent-team/src/invariant.ts"
       ],
+      "@hydraharness/harness-experimental-browser-lab/invariant": [
+        "./packages/experimental/browser-lab/src/invariant.ts"
+      ],
       "@hydraharness/harness-experimental-tool-agent-team/invariant": [
         "./packages/experimental/tool-agent-team/src/invariant.ts"
       ],
@@ -614,6 +617,9 @@
       ],
       "@hydraharness/harness-experimental-agent-team": [
         "./packages/experimental/agent-team/src"
+      ],
+      "@hydraharness/harness-experimental-browser-lab": [
+        "./packages/experimental/browser-lab/src"
       ],
       "@hydraharness/harness-experimental-tool-agent-team": [
         "./packages/experimental/tool-agent-team/src"

@@ -13,7 +13,7 @@
 const { once } = require('node:events')
 const { randomUUID } = require('node:crypto')
 const { createReadStream, existsSync } = require('node:fs')
-const { readFile, rename, writeFile } = require('node:fs/promises')
+const { readFile, rename, stat, writeFile } = require('node:fs/promises')
 const { createInterface } = require('node:readline')
 const { basename, isAbsolute, join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
@@ -550,6 +550,8 @@ const tabs = new Map()
 let nextTabId = 1
 /** @type {Tab | undefined} */
 let activeTab
+/** Default agent destination for the current connection, including a closed tab until retargeted. */
+let agentTabId
 /** @type {import('electron').BrowserWindow} */
 let window
 /** @type {import('electron').WebContentsView | undefined} */
@@ -562,12 +564,12 @@ let chromeState
 let chromeThemeOverride
 /** Status line shown in native chrome while the agent drives the page. */
 let chromeActivity = ''
-let activeBrowserCalls = 0
+const activeBrowserCalls = new Map()
 
 /** The gradient follows browser commands; the preload retains the virtual cursor while idle. */
 function updateBrowserActivity() {
   for (const tab of tabs.values()) {
-    if (!tab.contents.isDestroyed()) tab.contents.send('browser:activity', activeBrowserCalls > 0)
+    if (!tab.contents.isDestroyed()) tab.contents.send('browser:activity', activeBrowserCalls.has(tab.id))
   }
 }
 /** Whether an agent browser action has already revealed the desktop panel. */
@@ -1180,6 +1182,27 @@ function ensureTab() {
   return activeTab
 }
 
+function setAgentTab(tabId) {
+  agentTabId = tabId
+  if (tabId === undefined) chromeActivity = ''
+  updateChrome()
+}
+
+function agentArguments(method, args) {
+  if (['open_new_tab', 'switch_to_tab', 'close_tab'].includes(method)
+    || (isProfileManagement(method) && method !== 'get_page_identity')
+    || (method === 'get_browser_state' && args.inventoryOnly === true)) return args
+  if (agentTabId === undefined) {
+    const target = args.tabId !== undefined ? tabs.get(args.tabId) : activeTab
+    if (target) setAgentTab(target.id)
+    else if (args.tabId === undefined && method !== 'get_page_identity') {
+      const created = ensureTab()
+      if (created) setAgentTab(created.id)
+    }
+  }
+  return args.tabId === undefined && agentTabId !== undefined ? { ...args, tabId: agentTabId } : args
+}
+
 function noteAgentBrowser(method, args) {
   if (isProfileManagement(method)) return
   if (!agentBrowserRevealed) {
@@ -1260,6 +1283,7 @@ function updateChrome() {
       isLoading: tab.view.webContents.isLoading(),
     })),
     activeTabId: activeTab?.id ?? 0,
+    agentTabId,
     url,
     canGoBack: contents?.navigationHistory.canGoBack() ?? false,
     canGoForward: contents?.navigationHistory.canGoForward() ?? false,
@@ -2009,7 +2033,7 @@ function handleKeyboardShortcuts(event, input, tab) {
     event.preventDefault()
     const target = tab?.view.webContents ?? activeTab?.view.webContents
     if (target) {
-      reloadAllowed(target, input.shift, activeBrowserCalls === 0)
+      reloadAllowed(target, input.shift, !activeBrowserCalls.has((tab ?? activeTab)?.id))
     }
     return
   }
@@ -2027,11 +2051,11 @@ function handleKeyboardShortcuts(event, input, tab) {
   } else if (key === 'r' && !input.shift && !input.alt) {
     event.preventDefault()
     const target = tab?.view.webContents ?? activeTab?.view.webContents
-    if (target) reloadAllowed(target, false, activeBrowserCalls === 0)
+    if (target) reloadAllowed(target, false, !activeBrowserCalls.has((tab ?? activeTab)?.id))
   } else if (key === 'r' && input.shift && !input.alt) {
     event.preventDefault()
     const target = tab?.view.webContents ?? activeTab?.view.webContents
-    if (target) reloadAllowed(target, true, activeBrowserCalls === 0)
+    if (target) reloadAllowed(target, true, !activeBrowserCalls.has((tab ?? activeTab)?.id))
   } else if (key === 'f' && !input.shift && !input.alt) {
     event.preventDefault()
     chrome?.webContents.send('browser-chrome:show-find')
@@ -2115,6 +2139,7 @@ function tabStates() {
       title: contents.getTitle() || 'New Tab',
       status: contents.isLoadingMainFrame() ? 'loading' : 'complete',
       active: activeTab === tab,
+      ...(agentTabId === tab.id ? { controlled: true } : {}),
     }
   })
 }
@@ -2141,11 +2166,8 @@ function isUsableState(state) {
   return state.content.trim().length > 0 && state.content.trim() !== '<EMPTY>'
 }
 
-/**
- * Read one document, optionally following selected-tab changes and SPA/SSO
- * transitions until Chromium is idle and PageController exposes usable content.
- */
-async function readBrowserState(tab, waitForReady, followActive, signal) {
+/** Read one tab across navigation and SPA transitions without following the visible tab. */
+async function readBrowserState(tab, waitForReady, signal) {
   if (tab.dialog) {
     return completeState(tab, {
       ...(tab.lastState ?? { url: tab.contents.getURL(), title: tab.contents.getTitle(), header: '', content: '' }),
@@ -2157,14 +2179,12 @@ async function readBrowserState(tab, waitForReady, followActive, signal) {
   let candidateSince
   let candidateSignature
   let lastState
-  let lastTab = tab
   let lastError
 
   while (true) {
     signal?.throwIfAborted()
-    const current = followActive ? activeTab ?? lastTab : lastTab
+    const current = tab
     if (current.view.webContents.isDestroyed()) throw new Error(`controlled tab [${current.id}] is unavailable`)
-    lastTab = current
     try {
       const state = await pageControl(current, 'get_browser_state', {
         observationId,
@@ -2173,11 +2193,6 @@ async function readBrowserState(tab, waitForReady, followActive, signal) {
       })
       signal?.throwIfAborted()
       current.lastState = state
-      if (followActive && activeTab !== undefined && activeTab !== current) {
-        candidateSince = undefined
-        candidateSignature = undefined
-        continue
-      }
       lastState = state
       lastError = undefined
       const loading = current.view.webContents.isLoadingMainFrame()
@@ -2209,7 +2224,7 @@ async function readBrowserState(tab, waitForReady, followActive, signal) {
     }
 
     if (Date.now() >= deadline) {
-      if (lastState !== undefined) return completeState(lastTab, lastState, false)
+      if (lastState !== undefined) return completeState(tab, lastState, false)
       throw lastError ?? new Error('page readiness timed out before a document could be observed')
     }
     await delay(Math.min(READINESS_POLL_MS, Math.max(1, deadline - Date.now())), undefined, { signal })
@@ -2542,9 +2557,10 @@ function readCdpEvents(tab, args) {
  * @param {Record<string, any>} args - JSON-safe method arguments.
  * @returns {Promise<unknown>} the JSON-safe result.
  */
-async function handle(method, args, signal) {
+async function handle(method, args, signal, agent = false) {
   signal?.throwIfAborted()
   if (isProfileManagement(method)) return await handleCommand(method, args, signal)
+  if (method === 'get_browser_state' && args.inventoryOnly === true) return await handleCommand(method, args, signal)
   const target = args?.tabId === undefined ? activeTab : tabs.get(args.tabId)
   if (target && !['get_browser_state', 'find_element', 'console_messages', 'network_requests', 'network_request'].includes(method)) {
     target.settledState = undefined
@@ -2552,18 +2568,20 @@ async function handle(method, args, signal) {
   if (target && approvedNavigations.get(target.contents)?.user === true) approvedNavigations.delete(target.contents)
   const stopNavigation = () => target?.contents.stop()
   if (['back', 'forward', 'reload'].includes(method)) signal?.addEventListener('abort', stopNavigation, { once: true })
-  activeBrowserCalls += 1
+  if (target) activeBrowserCalls.set(target.id, (activeBrowserCalls.get(target.id) ?? 0) + 1)
   updateBrowserActivity()
   try {
-    return await handleCommand(method, args, signal)
+    return await handleCommand(method, args, signal, agent)
   } finally {
     signal?.removeEventListener('abort', stopNavigation)
-    activeBrowserCalls -= 1
+    const remaining = target ? (activeBrowserCalls.get(target.id) ?? 1) - 1 : 0
+    if (target && remaining > 0) activeBrowserCalls.set(target.id, remaining)
+    else if (target) activeBrowserCalls.delete(target.id)
     updateBrowserActivity()
   }
 }
 
-async function handleCommand(method, args, signal) {
+async function handleCommand(method, args, signal, agent = false) {
   noteAgentBrowser(method, args ?? {})
   if (method === 'autofill_login' || method === 'autofill_contact') {
     throw new Error(`unknown browser method: ${method}`)
@@ -2627,8 +2645,15 @@ async function handleCommand(method, args, signal) {
   }
   if (method === 'open_browser_download') {
     if (typeof args.id !== 'string') throw new Error('download id must be a string')
+    if (args.reveal !== undefined && typeof args.reveal !== 'boolean') throw new Error('Invalid download action')
     const entry = profileStore.downloads.find(item => item.id === args.id)
     if (!entry || typeof entry.path !== 'string' || entry.path.length === 0) throw new Error('download file is unavailable')
+    if (args.reveal) {
+      if (entry.state !== 'completed' || !isAbsolute(entry.path)
+        || !(await stat(entry.path).catch(() => undefined))?.isFile()) throw new Error('download file is unavailable')
+      shell.showItemInFolder(entry.path)
+      return { success: true }
+    }
     const error = await shell.openPath(entry.path)
     if (error) throw new Error(error)
     return { success: true }
@@ -2662,12 +2687,13 @@ async function handleCommand(method, args, signal) {
     }
   }
   if (method === 'open_new_tab') {
-    if (args.url !== undefined && activeTab !== undefined && navigationPolicy(activeTab.view.webContents, args.url) === false) {
+    const current = agent && agentTabId !== undefined ? tabs.get(agentTabId) : activeTab
+    if (args.url !== undefined && current && navigationPolicy(current.contents, args.url) === false) {
       throw new Error(`navigation to ${args.url} was blocked by Browser settings`)
     }
     const opened = createTab?.()
     if (!opened || !selectTab) throw new Error('tab controls are unavailable')
-    selectTab(opened)
+    if (!agent || agentTabId === undefined || activeTab?.id === agentTabId) selectTab(opened)
     if (args.url !== undefined) {
       try { await loadAllowedUrl(opened.view.webContents, args.url, args.navigationApproved === true, signal) }
       catch (error) {
@@ -2675,12 +2701,14 @@ async function handleCommand(method, args, signal) {
         throw error
       }
     }
+    if (agent) setAgentTab(opened.id)
     return { success: true, message: `Opened tab [${opened.id}]${args.url === undefined ? '' : ` at ${opened.view.webContents.getURL()}`}.` }
   }
   if (method === 'switch_to_tab') {
     const target = tabs.get(args.tabId)
     if (!target || !selectTab) return { success: false, message: `No controlled tab has id [${args.tabId}].` }
-    selectTab(target)
+    if (!agent || agentTabId === undefined || activeTab?.id === agentTabId) selectTab(target)
+    if (agent) setAgentTab(target.id)
     return { success: true, message: `Switched to tab [${target.id}].` }
   }
   if (method === 'close_tab') {
@@ -2689,6 +2717,15 @@ async function handleCommand(method, args, signal) {
     if (tabs.size === 1) return { success: false, message: 'The last controlled tab cannot be closed by the agent.' }
     closeTab(target)
     return { success: true, message: `Closed tab [${args.tabId}].` }
+  }
+
+  if (method === 'get_browser_state' && args.inventoryOnly === true) {
+    const target = agentTabId === undefined ? activeTab : tabs.get(agentTabId)
+    return {
+      tabs: tabStates(), tabId: agentTabId ?? target?.id ?? 0, activeTabId: activeTab?.id ?? 0,
+      url: target?.contents.getURL() ?? '', title: target?.contents.getTitle() ?? '',
+      header: '', content: '', footer: '', settled: false, capturedAt: new Date().toISOString(),
+    }
   }
 
   let tab
@@ -2700,7 +2737,8 @@ async function handleCommand(method, args, signal) {
     tab = tabs.get(args.tabId)
   }
   if (!tab || tab.view.webContents.isDestroyed()) {
-    throw new Error(args.tabId === undefined ? 'active tab is unavailable' : `controlled tab [${args.tabId}] is unavailable`)
+    throw new Error(args.tabId === undefined ? 'active tab is unavailable'
+      : `Tab [${args.tabId}] is unavailable. Use browser_tabs to list tabs and browser_switch_tab to choose a target.`)
   }
   const contents = tab.view.webContents
   const capturePageEvents = !['get_cdp_target', 'cdp_command', 'cdp_read_events'].includes(method)
@@ -2828,7 +2866,7 @@ async function handleCommand(method, args, signal) {
           footer: tab.dialog ? `Open ${tab.dialog.type} dialog: ${tab.dialog.message}. Use browser_handle_dialog to continue.` : '',
         }, !contents.isLoadingMainFrame() && !tab.dialog, false)
       }
-      const state = await readBrowserState(tab, args.waitForReady === true, args.tabId === undefined, signal)
+      const state = await readBrowserState(tab, args.waitForReady === true, signal)
       if (args.snapshot === undefined) return state
       const options = args.snapshot
       if (options.depth !== undefined && (!Number.isSafeInteger(options.depth) || options.depth < 0)) throw new Error('snapshot depth must be a non-negative integer')
@@ -2838,7 +2876,8 @@ async function handleCommand(method, args, signal) {
     }
 
     case 'browser_screenshot': {
-      if (Object.hasOwn(args, 'tabId')) throw new Error('browser_screenshot does not accept tabId')
+      if (!agent && Object.hasOwn(args, 'tabId')) throw new Error('browser_screenshot does not accept tabId')
+      if (activeTab !== tab) throw new Error(`Show the agent's tab [${tab.id}] in the Browser panel before capturing it.`)
       if (args.fullPage !== undefined && typeof args.fullPage !== 'boolean') throw new Error('fullPage must be a boolean')
       const clip = args.clip
       if (clip !== undefined && (args.fullPage === true || typeof clip !== 'object' || clip === null || Array.isArray(clip)
@@ -2959,7 +2998,7 @@ async function handleCommand(method, args, signal) {
         return { success: true, message: `Waited ${args.seconds} seconds.` }
       }
       do {
-        const state = await readBrowserState(tab, false, false, signal)
+        const state = await readBrowserState(tab, false, signal)
         if ((args.text === undefined || state.content.includes(args.text)) && (args.textGone === undefined || !state.content.includes(args.textGone))) {
           return { success: true, message: 'The requested text condition is met.' }
         }
@@ -3016,6 +3055,10 @@ app.whenReady().then(async () => {
   configureBrowserSettings(nativeSettings)
   // Holding Chromium's request callback preserves POST bodies and redirects while chat answers.
   browserSession.webRequest.onBeforeRequest((details, callback) => {
+    if (embedded?.fixtureOrigin && details.resourceType === 'mainFrame' && canonicalOrigin(details.url) !== embedded.fixtureOrigin) {
+      callback({ cancel: true })
+      return
+    }
     const contents = [...tabs.values()].find(tab => tab.contents.id === details.webContentsId)?.contents
     if (details.resourceType !== 'mainFrame' || contents === undefined) { callback({}); return }
     const allowed = navigationPolicy(contents, details.url)
@@ -3132,10 +3175,11 @@ app.whenReady().then(async () => {
     })
     contents.setWindowOpenHandler(({ url }) => {
       if (navigationPolicy(contents, url) === false) return { action: 'deny' }
-      const userNavigation = approvedNavigations.get(contents)?.user === true
+      const agentOpened = activeBrowserCalls.has(tab.id) && approvedNavigations.get(contents)?.user !== true
+      const userNavigation = !agentOpened && approvedNavigations.get(contents)?.user === true
       const opened = createTab?.()
       if (!opened || !selectTab) return { action: 'deny' }
-      selectTab(opened)
+      if (!agentOpened) selectTab(opened)
       void loadAllowedUrl(opened.view.webContents, url, userNavigation ? 'user' : false).catch(error => {
         if (!windowClosing && tabs.has(opened.id)) closeTab(opened)
         log('new-tab navigation failed:', error)
@@ -3180,7 +3224,7 @@ app.whenReady().then(async () => {
     })
     contents.on('dom-ready', () => {
       tab.preloadReady = true
-      contents.send('browser:activity', activeBrowserCalls > 0)
+      contents.send('browser:activity', activeBrowserCalls.has(tab.id))
     })
     contents.on('did-finish-load', () => { recordHistory(contents) })
     contents.on('did-navigate-in-page', () => { recordHistory(contents) })
@@ -3196,10 +3240,10 @@ app.whenReady().then(async () => {
       }
     })
     contents.on('before-mouse-event', (_event, input) => {
-      if (input.type === 'mouseDown' && activeBrowserCalls === 0) approvedNavigations.set(contents, { user: true })
+      if (input.type === 'mouseDown' && !activeBrowserCalls.has(tab.id)) approvedNavigations.set(contents, { user: true })
     })
     contents.on('before-input-event', (event, input) => {
-      if (input.type === 'keyDown' && activeBrowserCalls === 0) approvedNavigations.set(contents, { user: true })
+      if (input.type === 'keyDown' && !activeBrowserCalls.has(tab.id)) approvedNavigations.set(contents, { user: true })
       handleKeyboardShortcuts(event, input, tab)
     })
     for (const event of [
@@ -3208,10 +3252,11 @@ app.whenReady().then(async () => {
     ]) {
       contents.on(event, updateChrome)
     }
+    fit()
     return tab
   }
 
-  /** Show a tab and make it the default target for actions without `tabId`. */
+  /** Show the page selected by the user. */
   selectTab = function selectControlledTab(tab) {
     if (windowClosing || !tabs.has(tab.id) || activeTab === tab || tab.view.webContents.isDestroyed()) return
     if (activeTab) {
@@ -3408,10 +3453,13 @@ app.whenReady().then(async () => {
       else pending.reject(new Error(args.error ?? 'Hydra could not complete the PageAgent model request'))
       return undefined
     }
+    if (method === 'browser_screenshot' && args && Object.hasOwn(args, 'tabId')) {
+      return { id, ok: false, error: 'browser_screenshot does not accept tabId' }
+    }
     const controller = new AbortController()
     const operation = (async () => {
       try {
-        const result = await handle(method, args ?? {}, controller.signal)
+        const result = await handle(method, agentArguments(method, args ?? {}), controller.signal, true)
         controller.signal.throwIfAborted()
         return { id, ok: true, result }
       } catch (error) {
@@ -3437,6 +3485,7 @@ app.whenReady().then(async () => {
         for (const { controller } of pending) controller.abort(new Error('browser owner disconnected'))
         cancelPermissions()
         await Promise.all(pending.map(({ operation }) => operation))
+        setAgentTab(undefined)
       },
       setTheme(value) { setChromeTheme(value) },
       setWindow(next) {

@@ -246,7 +246,7 @@ function cloneContact(record) {
 function assertSafeStorage(safeStorage) {
   if (!isRecord(safeStorage) || typeof safeStorage.isEncryptionAvailable !== 'function'
     || typeof safeStorage.encryptString !== 'function' || typeof safeStorage.decryptString !== 'function') {
-    throw new TypeError('autofill vault requires an Electron safeStorage implementation')
+    throw new TypeError('autofill vault requires a storage encryption provider')
   }
   if (safeStorage.isEncryptionAvailable() !== true) {
     fail('secure autofill storage is unavailable', 'AUTOFILL_VAULT_UNAVAILABLE')
@@ -302,7 +302,7 @@ function createAutofillVault(options) {
     const encrypted = parseEnvelope(text)
     let plaintext
     try {
-      plaintext = safeStorage.decryptString(encrypted)
+      plaintext = await safeStorage.decryptString(encrypted)
     } catch {
       fail('autofill vault could not be decrypted')
     }
@@ -316,7 +316,7 @@ function createAutofillVault(options) {
     }
     let encrypted
     try {
-      encrypted = safeStorage.encryptString(plaintext)
+      encrypted = await safeStorage.encryptString(plaintext)
     } catch {
       fail('autofill vault encryption failed', 'AUTOFILL_VAULT_UNAVAILABLE')
     }

@@ -24,7 +24,7 @@ const MENU_TEXT = [
   'Choose a mode:',
   '  1) Web       Start the Web UI',
   '  2) Headless  Run one task in this terminal',
-  '  3) Desktop   Open the Electron app',
+  '  3) Desktop   Open the desktop app',
   '',
 ].join('\n')
 

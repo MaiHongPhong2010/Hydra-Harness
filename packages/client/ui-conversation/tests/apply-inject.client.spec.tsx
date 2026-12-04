@@ -38,6 +38,7 @@ type BrowserAnnotation = {
   url: string
   title: string
   preview: string
+  sessionId?: SessionId
   index?: number
   rect?: { x: number; y: number; width: number; height: number }
   screenshot?: { mediaType: string; data: string }
@@ -327,6 +328,20 @@ describe('conversation slot inject API', () => {
     composer.removeBrowserAnnotation?.(annotationId!)
     expect(state.getSnapshot().browserAnnotationIds).toBeUndefined()
     expect(state.getSnapshot().imageIds).toHaveLength(0)
+    await b.runtime.dispose()
+  })
+
+  it('keeps Desktop annotations out of a different chat draft', async () => {
+    const b = await bench(true)
+    const { state } = b.inputApi(ROOT)
+    const annotation = {
+      kind: 'browser-element', url: 'https://example.test/page', title: 'Example', preview: '<button>Save</button>',
+    } as const
+    b.emitBrowserAnnotation({ ...annotation, sessionId: 'other-chat' as SessionId })
+    expect(state.getSnapshot().browserAnnotationIds).toBeUndefined()
+    b.emitBrowserAnnotation({ ...annotation, sessionId: ROOT })
+    expect(state.getSnapshot().browserAnnotationIds).toHaveLength(1)
+    expect(b.sessionFake.prompt).not.toHaveBeenCalled()
     await b.runtime.dispose()
   })
 

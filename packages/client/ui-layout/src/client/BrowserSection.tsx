@@ -43,6 +43,8 @@ export interface BrowserSectionInjected {
   downloads(): Promise<BrowserDownloadEntry[]>
   removeDownload(id: string): Promise<void>
   openDownload?(id: string): Promise<void>
+  /** Select the completed download in its native file manager. */
+  revealDownload?(id: string): Promise<void>
   sites(): Promise<BrowserSitePermission[]>
   setSite(site: BrowserSitePermission): Promise<void>
   removeSite(origin: string): Promise<void>
@@ -79,11 +81,8 @@ interface CollectionState<T> {
   error?: string | undefined
 }
 
-interface SiteDraft {
+interface SiteDraft extends BrowserSitePermission {
   mode: 'add' | 'edit'
-  origin: string
-  access: BrowserSitePermission['access']
-  media: BrowserSitePermission['media']
 }
 
 interface LoginDraft {
@@ -248,7 +247,7 @@ function Action({ label, a11y, disabled = false, busy = false, onClick }: {
 
 function SiteRows({
   entries, disabled, editLabel, removeLabel, emptyLabel, accessLabel, mediaLabel, allowLabel, blockLabel,
-  onEdit, onRemove,
+  defaultLabel, locationLabel, notificationsLabel, onEdit, onRemove,
 }: {
   entries: readonly BrowserSitePermission[]
   disabled: boolean
@@ -259,10 +258,14 @@ function SiteRows({
   mediaLabel: string
   allowLabel: string
   blockLabel: string
+  defaultLabel: string
+  locationLabel: string
+  notificationsLabel: string
   onEdit: (site: BrowserSitePermission) => void
   onRemove: (origin: string) => void
 }) {
   if (entries.length === 0) return <div className={css.emptySite}>{emptyLabel}</div>
+  const labels = { allow: allowLabel, block: blockLabel, default: defaultLabel }
   return (
     <ul className={css.siteList}>
       {entries.map(site => (
@@ -270,7 +273,11 @@ function SiteRows({
           <div className={css.siteCopy}>
             <strong>{site.origin}</strong>
             <span>
-              {`${accessLabel}: ${site.access === 'allow' ? allowLabel : blockLabel} · ${mediaLabel}: ${site.media === 'allow' ? allowLabel : blockLabel}`}
+              {[
+                `${accessLabel}: ${labels[site.access]}`, `${mediaLabel}: ${labels[site.media]}`,
+                ...(site.geolocation !== undefined && site.geolocation !== 'default' ? [`${locationLabel}: ${labels[site.geolocation]}`] : []),
+                ...(site.notifications !== undefined && site.notifications !== 'default' ? [`${notificationsLabel}: ${labels[site.notifications]}`] : []),
+              ].join(' · ')}
             </span>
           </div>
           <div className={css.listActions}>
@@ -298,7 +305,7 @@ const policyValues = ['allow', 'ask', 'block'] as const satisfies readonly Brows
 export function BrowserSection({
   renderSlot, setSetting, configureNative, pickDownloadDirectory, clearData,
   openUrl,
-  history: listHistory, removeHistory, downloads: listDownloads, removeDownload, openDownload,
+  history: listHistory, removeHistory, downloads: listDownloads, removeDownload, openDownload, revealDownload,
   sites: listSites, setSite, removeSite, autofillStatus, logins: listLogins, saveLogin, removeLogin,
   contacts: listContacts, getContact, saveContact, removeContact, useSnapshot, t,
 }: BrowserSectionProps) {
@@ -310,6 +317,7 @@ export function BrowserSection({
   const [error, setError] = useState<string | undefined>()
   const [pending, setPending] = useState<string | undefined>()
   const [fullCdpAccessAllowed, setFullCdpAccessAllowed] = useState<boolean | undefined>()
+  const [extendedSitePermissions, setExtendedSitePermissions] = useState(false)
   const [manager, setManager] = useState<'history' | 'downloads' | 'sites' | 'logins' | 'contacts' | undefined>()
   const [clearOpen, setClearOpen] = useState(false)
   const [clearAcknowledged, setClearAcknowledged] = useState(false)
@@ -432,7 +440,10 @@ export function BrowserSection({
     let current = true
     setFullCdpAccessAllowed(undefined)
     void configureNative(nativeSettings(settings)).then((capabilities) => {
-      if (current) setFullCdpAccessAllowed(capabilities.fullCdpAccessAllowed)
+      if (current) {
+        setFullCdpAccessAllowed(capabilities.fullCdpAccessAllowed)
+        setExtendedSitePermissions(capabilities.extendedSitePermissions === true)
+      }
     }).catch((reason: unknown) => {
       if (current) {
         setFullCdpAccessAllowed(false)
@@ -575,10 +586,11 @@ export function BrowserSection({
   const openSiteEditor = useCallback((site?: BrowserSitePermission) => {
     setManager(undefined)
     setSiteDraftError(undefined)
+    const defaultRule = extendedSitePermissions ? 'default' : 'block'
     setSiteDraft(site === undefined
-      ? { mode: 'add', origin: '', access: 'block', media: 'block' }
-      : { mode: 'edit', origin: site.origin, access: site.access, media: site.media })
-  }, [])
+      ? { mode: 'add', origin: '', access: defaultRule, media: defaultRule }
+      : { mode: 'edit', ...site })
+  }, [extendedSitePermissions])
 
   const saveSite = useCallback(async (event: FormEvent) => {
     event.preventDefault()
@@ -588,6 +600,7 @@ export function BrowserSection({
     try {
       await setSite({
         origin: siteDraft.origin.trim(), access: siteDraft.access, media: siteDraft.media,
+        ...(extendedSitePermissions ? { geolocation: siteDraft.geolocation, notifications: siteDraft.notifications } : {}),
       })
       await loadSites()
       setSiteDraft(undefined)
@@ -597,7 +610,7 @@ export function BrowserSection({
     } finally {
       setPending(undefined)
     }
-  }, [loadSites, setSite, siteDraft, t])
+  }, [extendedSitePermissions, loadSites, setSite, siteDraft, t])
 
   const deleteSite = useCallback(async (origin: string) => {
     setPending(`site:${origin}`)
@@ -972,6 +985,9 @@ export function BrowserSection({
             mediaLabel={t('browser.siteMedia')}
             allowLabel={t('browser.allow')}
             blockLabel={t('browser.block')}
+            defaultLabel={t('browser.siteDefault')}
+            locationLabel={t('browser.siteLocation')}
+            notificationsLabel={t('browser.siteNotifications')}
             onEdit={openSiteEditor}
             onRemove={(origin) => { void deleteSite(origin) }}
           />
@@ -988,7 +1004,7 @@ export function BrowserSection({
           >
             {a11y => (
               <Toggle
-                checked={settings.fullCdpAccess}
+                checked={fullCdpAccessAllowed === true && settings.fullCdpAccess}
                 disabled={unavailable || busy || fullCdpAccessAllowed !== true}
                 onChange={(next) => { void changeFullCdpAccess(next) }}
                 a11y={a11y}
@@ -1117,6 +1133,16 @@ export function BrowserSection({
                     onClick={() => { void openDownload(entry.id).catch((reason: unknown) => { setDownloadState(current => ({ status: 'error', entries: current.entries, error: String(reason) })) }) }}
                   >
                     {t('browser.open')}
+                  </button>
+                ) : null}
+                {revealDownload !== undefined && entry.state === 'completed' && entry.path.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`${t('browser.showInFolder')} ${entry.filename}`}
+                    onClick={() => { void revealDownload(entry.id).catch((reason: unknown) => { setDownloadState(current => ({ status: 'error', entries: current.entries, error: String(reason) })) }) }}
+                  >
+                    {t('browser.showInFolder')}
                   </button>
                 ) : null}
                 <button
@@ -1387,6 +1413,9 @@ export function BrowserSection({
             mediaLabel={t('browser.siteMedia')}
             allowLabel={t('browser.allow')}
             blockLabel={t('browser.block')}
+            defaultLabel={t('browser.siteDefault')}
+            locationLabel={t('browser.siteLocation')}
+            notificationsLabel={t('browser.siteNotifications')}
             onEdit={openSiteEditor}
             onRemove={(origin) => { void deleteSite(origin) }}
           />
@@ -1441,6 +1470,7 @@ export function BrowserSection({
             >
               <option value="allow">{t('browser.allow')}</option>
               <option value="block">{t('browser.block')}</option>
+              {extendedSitePermissions && <option value="default">{t('browser.siteDefault')}</option>}
             </select>
           </label>
           <label>
@@ -1455,8 +1485,28 @@ export function BrowserSection({
             >
               <option value="allow">{t('browser.allow')}</option>
               <option value="block">{t('browser.block')}</option>
+              {extendedSitePermissions && <option value="default">{t('browser.siteDefault')}</option>}
             </select>
           </label>
+          {extendedSitePermissions && (
+            (['geolocation', 'notifications'] as const).map(key => (
+              <label key={key}>
+                <span>{t(key === 'geolocation' ? 'browser.siteLocation' : 'browser.siteNotifications')}</span>
+                <select data-hydra-control="field"
+                  value={siteDraft?.[key] ?? 'default'}
+                  disabled={unavailable || busy}
+                  onChange={(event) => {
+                    const decision = event.currentTarget.value as BrowserSitePermission['access']
+                    setSiteDraft(current => current === undefined ? current : { ...current, [key]: decision })
+                  }}
+                >
+                  <option value="default">{t('browser.siteDefault')}</option>
+                  <option value="allow">{t('browser.allow')}</option>
+                  <option value="block">{t('browser.block')}</option>
+                </select>
+              </label>
+            ))
+          )}
           {siteDraftError !== undefined && <p className={css.error} role="alert">{siteDraftError}</p>}
         </form>
       </Modal>

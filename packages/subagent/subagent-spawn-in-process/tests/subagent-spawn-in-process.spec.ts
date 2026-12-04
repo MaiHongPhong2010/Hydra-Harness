@@ -104,21 +104,32 @@ describe('hydra-subagent-spawn-in-process', () => {
     await run.dispose()
   })
 
-  it('a fresh child does NOT inherit the parent conversation (its log starts empty before the prompt)', async () => {
+  it('starts a fresh child with its own conversation', async () => {
     // Drive the parent through one real turn so it has history, THEN spawn.
-    const { ctx, parent } = await setup([textResponse('parent turn'), textResponse('child sees nothing')])
+    const { ctx, parent, adapter } = await setup([textResponse('parent answer'), textResponse('first child answer'), textResponse('second child answer')])
     parent.followup(createUserMessage({ content: [{ type: 'text', text: 'parent prompt' }], source: { kind: 'user' } }))
     await parent.whenIdle()
     const parentEventCount = parent.session.events.length
     expect(parentEventCount).toBeGreaterThan(0)
 
-    const run = await start(ctx, 'spawn', { prompt: [{ type: 'text', text: 'child prompt' }], parent })
+    const run = await start(ctx, 'spawn', { prompt: [{ type: 'text', text: 'first child prompt' }], parent })
     await run.result
     const child = ctx.agents.get(run.id)!
-    // The child's first user/message is its OWN prompt, not the parent's history.
-    const firstUser = child.session.events.find(e => e.type === 'user/message')
-    expect(firstUser).toBeDefined()
+    const childMessages = child.session.events.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'user'
+      ? [event.data.content] : [])
+    expect(childMessages).toEqual([[{ type: 'text', text: 'first child prompt' }]])
+    const childRequest = JSON.stringify(adapter.requests.at(-1)?.messages)
+    expect(childRequest).toContain('first child prompt')
+    expect(childRequest).not.toMatch(/parent prompt|parent answer/u)
     await run.dispose()
+
+    const next = await start(ctx, 'spawn', { prompt: [{ type: 'text', text: 'second child prompt' }], parent })
+    await next.result
+    expect(next.id).not.toBe(run.id)
+    const nextRequest = JSON.stringify(adapter.requests.at(-1)?.messages)
+    expect(nextRequest).toContain('second child prompt')
+    expect(nextRequest).not.toMatch(/parent prompt|parent answer|first child prompt|first child answer/u)
+    await next.dispose()
   })
 
   it('disposes the child to quiescence (agent removed from the registry)', async () => {

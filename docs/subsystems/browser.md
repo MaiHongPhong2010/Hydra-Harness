@@ -77,12 +77,16 @@ interface BrowserState {
   settled: boolean
   /** Host timestamp for evidence ordering. */
   capturedAt: string
+  /** Optional fingerprint of the connection and observed document for safe snapshot reuse. */
+  snapshotFingerprint?: string
+  /** Whether the backend omitted part of the accessibility tree. */
+  truncated?: boolean
   /** Semantic DOM changes since the previous settled state, when any. */
   uiChanges?: BrowserUiChanges
 }
 ```
 
-Each `BrowserTabState` in `tabs` has a stable `id`, `url`, `title`, `status` (`loading` or `complete`), and `active` flag.
+Each `BrowserTabState` in `tabs` has a stable `id`, `url`, `title`, and `status` (`loading` or `complete`). `active` marks the visible tab and `controlled` marks the agent's assigned tab. An inventory-only read returns tab metadata without reading the page.
 
 `header`, `content`, and `footer` arrive already formatted by the Hydra preload. `content` starts from roles, accessible names, and selected states, retains bounded `id`/`href` compatibility metadata, and includes plain page text not represented by an indexed control. The preload's `MutationObserver` waits for a short quiet period after semantic DOM mutations, then compares accessibility lines and reports bounded shown, hidden, expanded, collapsed, changed, and focused entries in `uiChanges`. `@hydraharness/harness-tool-browser` omits only explicitly ignored accessibility nodes, ranks again, then cuts only `content` to the full (`browser_state` / `browser_navigate`) or compact (~4k) budget. Indices stay PageController's because the model projection never renumbers the seam's selector map.
 
@@ -104,13 +108,13 @@ interface BrowserFillField {
 
 ```ts type-equiv
 /**
- * One page-local or tab-lifecycle action accepted by the browser seam.
- * `tabId` pins a page-local action to one tab; omission captures the selected
- * tab when Electron receives it.
+ * One page-local or tab-lifecycle action accepted by the browser service.
+ * `tabId` targets a specific tab. An agent action without `tabId` uses the assigned
+ * tab or claims the selected tab on its first page request.
  */
 type BrowserAction =
   | ((
-    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions }
+    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions; inventoryOnly?: true }
     | { method: 'navigate'; url: string }
     | { method: 'back' }
     | { method: 'forward' }
@@ -163,11 +167,11 @@ interface BrowserOutcome {
 
 Every `perform` ends with a state read for the same explicit target, or for the selected tab after a lifecycle action. The trailing snapshot is load-bearing rather than convenient: `PageController` assigns element indices while it builds the tree, so an action that did not re-read would leave the caller holding indices that address nothing. Navigation, state reads, and tab transitions wait boundedly for Chromium to be idle and usable SPA content to appear; an exhausted wait returns `settled: false` rather than treating an empty shell as final evidence. A navigation, renderer crash, tab close, or window close invalidates the affected indices; in-flight calls reject rather than resolving against a document that no longer exists.
 
-An action the page rejects is not an error. `{success: false, message}` is a fact the caller can act on — a missing index, a `select` with no such option — and only the transport and the process lifecycle throw.
+`ActionResult` reports success or a page-level refusal, such as a missing element or unavailable option. Transport and process failures reject the call. `BrowserChild` is the Host's connection to the Browser process, scoped to the browser tab for commands that name an explicit target.
 
 ## Settings and profile management
 
-The durable `browser-electron` namespace covers agent control; separate public-web and loopback URL destinations; annotation screenshots; download location and prompting; navigation, download, upload, and model-history decisions; and Full CDP opt-in. Agent control defaults on, both URL classes default to Hydra harness, annotation screenshots default to include, Full CDP defaults off, and every `allow | ask | block` policy defaults to `ask`.
+The durable `browser-electron` namespace stores `BrowserSettings` for agent control, public-web and loopback URL destinations, annotation screenshots, file transfers, model history, and Full CDP. Agent control defaults on, both URL classes default to Hydra harness, annotation screenshots default to include, and Full CDP defaults off. Each `BrowserDecision` accepts `allow`, `ask`, or `block` and defaults to `ask`.
 
 `BrowserSessionService` checks `controlEnabled` at the shared action seam and pushes native-relevant setting changes to every active Electron controller. Turning control off stops detached PageAgent loops and makes their racing model requests fail with `BROWSER_DISABLED`. Upload always requires a user-literal, absolute, readable regular file; `block` rejects and `ask` delegates to `ctx.approval` with the exact file, HTTP(S) origin, tab, input index, tool-call id, and cancellation signal. Model history search has its own `allow | ask | block` policy and returns at most 20 ledger matches only after any `allowed-once` approval. Every policy denial reports `BROWSER_POLICY_DENIED`.
 

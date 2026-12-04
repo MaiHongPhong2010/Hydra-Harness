@@ -680,6 +680,28 @@ export interface Config {
 
 Source: [`packages/experimental/agent-team/src/types.ts:125`](../packages/experimental/agent-team/src/types.ts)
 
+<a id="hydraharness-experimental-browser-lab"></a>
+
+## `@hydraharness/harness-experimental-browser-lab`
+
+Requires: `browsers` · `subagents` · `systemPrompt` · `tools`
+
+```ts config-catalog
+/** Lab data location and benchmark reader configuration. */
+export interface Config {
+  /** Private database path scoped to this lab installation. */
+  readonly database: string
+  /** Observation mode for BrowserGym comparisons. */
+  readonly observationMode?: 'delta' | 'full'
+  /** Enable verified recall and capture across browser tasks. */
+  readonly memory?: boolean
+  /** Configured browser child model that overrides the parent model when present. */
+  readonly model?: string
+}
+```
+
+Source: [`packages/experimental/browser-lab/src/index.ts:28`](../packages/experimental/browser-lab/src/index.ts)
+
 <a id="hydraharness-experimental-tool-agent-team"></a>
 
 ## `@hydraharness/harness-experimental-tool-agent-team`

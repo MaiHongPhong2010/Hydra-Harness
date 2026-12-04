@@ -21,15 +21,25 @@ if (args[0] === 'prefix') {
     mkdirSync(dirname(shim), { recursive: true })
     writeFileSync(shim, '')
     if (process.env.HYDRA_INSTALL_TEST_DESKTOP === '1') {
-      const electron = join(modules, 'electron')
       const desktop = join(modules, '@hydraharness/harness-desktop')
-      mkdirSync(electron, { recursive: true })
       mkdirSync(desktop, { recursive: true })
-      writeFileSync(join(electron, 'package.json'), '{"main":"index.cjs"}\n')
-      writeFileSync(join(electron, 'index.cjs'), 'module.exports = process.execPath\n')
-      writeFileSync(join(desktop, 'package.json'), '{"main":"main.cjs"}\n')
+      writeFileSync(join(desktop, 'native-launcher.cjs'), `
+const { spawnSync } = require('node:child_process')
+const { mkdirSync, writeFileSync } = require('node:fs')
+const { join } = require('node:path')
+const target = join(__dirname, 'bin', 'hydra-desktop.exe')
+const fixture = join(__dirname, 'main.cjs')
+exports.installNativeDesktopShortcut = entry => {
+  if (process.env.HYDRA_INSTALL_TEST_SHORTCUT_FAILURE === '1') throw new Error('Desktop is not writable')
+  const folder = join(process.env.HYDRA_INSTALL_TEST_PREFIX, 'Desktop')
+  const path = join(folder, 'Hydra Harness.lnk')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(path, JSON.stringify({ target, entry }))
+  return path
+}
+exports.runNativeDesktop = args => spawnSync(process.execPath, [fixture, ...args], { stdio: 'inherit' })
+`)
       writeFileSync(join(desktop, 'main.cjs'), 'console.log("Desktop opened")\n')
-      writeFileSync(join(desktop, 'windows-identity.cjs'), '// Electron shortcut fixture\n')
     }
   }
 } else {

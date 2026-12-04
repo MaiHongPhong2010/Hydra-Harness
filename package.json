@@ -24,7 +24,7 @@
     "build:lib:client": "node --max-old-space-size=4096 node_modules/typescript/bin/tsc -b tsconfig.client.json && tsdown --env.HYDRA_BUILD_FACE client",
     "build:web": "pnpm --filter @hydraharness/harness-web-frontend run build",
     "desktop": "pnpm run desktop:run",
-    "desktop:run": "pnpm --filter @hydraharness/harness-desktop run start",
+    "desktop:run": "pnpm hydra desktop",
     "desktop:smoke": "pnpm run build && pnpm --filter @hydraharness/harness-desktop run smoke",
     "clean": "tsx scripts/clean.ts",
     "change-scope": "tsx scripts/change-scope.ts",

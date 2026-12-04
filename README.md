@@ -37,7 +37,7 @@ pnpm hydra web
 
 The repository includes the locally owned BrowserAgent source required by `pnpm install`. Build after source changes; `pnpm hydra web` uses the built artifacts without rebuilding them.
 
-To open the desktop app after building:
+To open the desktop app after building, follow the native prerequisites in the [Desktop guide](docs/user/guide/desktop.md):
 
 ```sh
 pnpm run desktop
@@ -53,7 +53,7 @@ npx @hydraharness/harness
 
 The first interactive run installs the `hydra` command through npm. After that, start it from your workspace with `hydra`; [the installation reference](apps/cli/reference/README.md#persistent-command) covers PATH, updates, and removal.
 
-The interactive launcher lets you choose Web, Headless, or Desktop. Web starts at `http://127.0.0.1:3080` and local launches open your browser automatically; SSH launches print the host URL so your SSH client or editor can handle forwarding. Desktop opens the Electron app with its embedded browser, terminals, and workspace files; see the [Desktop guide](docs/user/guide/desktop.md).
+The interactive launcher lets you choose Web, Headless, or Desktop. Web starts at `http://127.0.0.1:3080` and local launches open your browser automatically; SSH launches print the host URL so your SSH client or editor can handle forwarding. Desktop opens the app with its embedded browser, terminals, and workspace files.
 
 For scripts, CI, or redirected input, use an explicit command instead of the menu:
 

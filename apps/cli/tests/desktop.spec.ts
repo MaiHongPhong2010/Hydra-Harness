@@ -1,20 +1,27 @@
 import { spawnSync } from 'node:child_process'
 import { constants } from 'node:os'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { runDesktop } from '../src/desktop.ts'
 
 vi.mock('node:child_process', () => ({ spawnSync: vi.fn() }))
+const { runNativeDesktop } = vi.hoisted(() => ({ runNativeDesktop: vi.fn() }))
 vi.mock('node:module', () => ({
-  createRequire: () => Object.assign(() => '/electron', { resolve: () => '/desktop/main.cjs' }),
+  createRequire: () => Object.assign((id: string) => id.endsWith('/native-launcher.cjs') ? { runNativeDesktop } : '/electron', {
+    resolve: () => '/desktop/main.cjs',
+  }),
 }))
 
 const result = { pid: 1, output: [], stdout: '', stderr: '', status: 0, signal: null }
 
+beforeEach(() => { vi.stubGlobal('process', Object.create(process, { platform: { value: 'linux' } })) })
+
 afterEach(() => {
   vi.restoreAllMocks()
   vi.unstubAllEnvs()
+  vi.unstubAllGlobals()
   vi.mocked(spawnSync).mockReset()
+  runNativeDesktop.mockReset()
 })
 
 describe('runDesktop', () => {
@@ -48,6 +55,21 @@ describe('runDesktop', () => {
     vi.mocked(spawnSync).mockReturnValue(result)
     expect(runDesktop([], '/global/lib/bin.js')).toBe(0)
     expect(vi.mocked(spawnSync).mock.calls[0]?.[2]?.env?.HYDRA_DESKTOP_CLI_ENTRY).toBe('/global/lib/bin.js')
+  })
+
+  it('passes the selected Host entry and smoke flags to the Rust shell', () => {
+    runNativeDesktop.mockReturnValue({ ...result, status: 9 })
+    expect(runDesktop(['--native-preview', '--smoke-startup'], '/global/lib/bin.js')).toBe(9)
+    expect(runNativeDesktop).toHaveBeenCalledWith(['--smoke-startup'], '/global/lib/bin.js')
+    expect(spawnSync).not.toHaveBeenCalled()
+  })
+
+  it('defaults to the Rust shell on Windows x64', () => {
+    vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' }, arch: { value: 'x64' } }))
+    runNativeDesktop.mockReturnValue(result)
+    expect(runDesktop([], '/global/lib/bin.js')).toBe(0)
+    expect(runNativeDesktop).toHaveBeenCalledWith([], '/global/lib/bin.js')
+    expect(spawnSync).not.toHaveBeenCalled()
   })
 
   it('reports a missing Electron binary with npm repair instructions', () => {

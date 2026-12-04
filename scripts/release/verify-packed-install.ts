@@ -12,11 +12,12 @@
  * checkout cannot stand in for a missing file here.
  */
 
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -36,6 +37,10 @@ function consumerEnvironment(consumerRoot: string): NodeJS.ProcessEnv {
   delete environment.NPM_CONFIG_USER_AGENT
   delete environment.NODE_OPTIONS
   delete environment.NODE_PATH
+  delete environment.HYDRA_DESKTOP_CEF_LAB_WORKER
+  delete environment.HYDRA_DESKTOP_CEF_LAB_PATCH
+  delete environment.HYDRA_DESKTOP_CEF_LAB_WSL_PATCH
+  delete environment.HYDRA_DESKTOP_CEF_LAB_WSL_HOME
   environment.HYDRA_HOME = resolve(consumerRoot, '.hydra')
   environment.HYDRA_AGENTS_HOME = resolve(consumerRoot, '.agents')
   environment.HYDRA_TELEMETRY_DISABLED = '1'
@@ -113,7 +118,7 @@ export async function verifyWebBoot(bin: string, consumerRoot: string, environme
 }
 
 /**
- * Require the installed Desktop payload and Electron executable without opening a window.
+ * Require the installed Desktop shell and its controlled-browser executable without opening a window.
  * @param bin - installed CLI entry used for dependency resolution.
  */
 export function verifyDesktopPayload(bin: string): void {
@@ -122,6 +127,8 @@ export function verifyDesktopPayload(bin: string): void {
   const electron: unknown = require('electron')
   require.resolve('node-pty')
   const files = ['main.cjs', 'preload.cjs', 'windows-identity.cjs', 'assets/hydra.ico', 'assets/hydra.png',
+    'bin/hydra-desktop.exe', 'native-launcher.cjs', 'native-host.cjs', 'native-environment.cjs', 'native-browser.cjs', 'native-browser-worker.cjs',
+    'native-bookmarks.cjs', 'native-browser-smoke.cjs', 'workspace-files.cjs', 'desktop-terminals.cjs',
     'tests/snapshots/terminal-workspaces.expected.json', 'tests/snapshots/zoom-shortcuts.expected.md']
   for (const file of files) {
     if (!existsSync(join(dirname(desktop), file))) throw new Error(`installed Desktop is missing ${file}`)
@@ -134,7 +141,10 @@ export function verifyDesktopPayload(bin: string): void {
 /** Install every tarball under `--from` and drive the `--family` entry. */
 async function main(): Promise<void> {
   const { values } = parseArgs({
-    options: { family: { type: 'string' }, from: { type: 'string', multiple: true } },
+    options: {
+      family: { type: 'string' }, from: { type: 'string', multiple: true },
+      'desktop-smoke': { type: 'boolean' }, 'cef-browser-smoke': { type: 'string' },
+    },
     allowPositionals: false,
   })
   if (values.family === undefined || values.from === undefined || values.from.length === 0) {
@@ -142,6 +152,11 @@ async function main(): Promise<void> {
   }
 
   const family = releaseFamily(values.family)
+  const cefWorker = values['cef-browser-smoke']
+  if (cefWorker !== undefined && (family.id !== 'hydra' || process.platform !== 'win32' || process.arch !== 'x64'
+    || !isAbsolute(cefWorker) || !existsSync(cefWorker))) {
+    throw new Error('--cef-browser-smoke requires an absolute path to a built CEF worker on Windows x64')
+  }
   const entry = family.installedEntry
   if (entry === undefined) {
     console.log(`release verify-packed-install: family ${family.id} publishes no executable, nothing to drive`)
@@ -207,10 +222,33 @@ async function main(): Promise<void> {
       })
       if (globalVersion !== expected.version) throw new Error('global hydra shim reported an unexpected version')
       await verifyWebBoot(globalBin, consumerRoot, environment)
+      if (values['desktop-smoke'] === true) {
+        if (process.platform !== 'win32' || process.arch !== 'x64') throw new Error('The installed Rust Desktop smoke requires Windows x64')
+        const output = capture(process.execPath, [globalBin, 'desktop', '--smoke-startup'], { cwd: consumerRoot, env: environment })
+        if (!output.includes('"event":"desktop-native-startup-smoke"') || !output.includes('"hostExited":true')) {
+          throw new Error(`installed Desktop did not start and stop its Rust shell: ${output}`)
+        }
+        console.log('release verify-packed-install: installed Rust Desktop and Web Host startup passed')
+      }
+      if (cefWorker !== undefined) {
+        const browserEnv = Object.fromEntries(Object.entries(environment).filter(([key]) => !key.startsWith('HYDRA_CEF_LAB_')))
+        browserEnv.HYDRA_DESKTOP_CEF_LAB_WORKER = cefWorker
+        const output = capture(process.execPath, [globalBin, 'desktop', '--smoke-browser'], { cwd: consumerRoot, env: browserEnv })
+        const line = output.split(/\r?\n/u).find(row => row.includes('"event":"desktop-native-browser-smoke"'))
+        const summary = line === undefined ? undefined : JSON.parse(line) as {
+          ok?: boolean
+          hostExited?: boolean
+          browser?: { tabAssignment?: boolean }
+        }
+        if (summary?.ok !== true || summary.hostExited !== true || summary.browser?.tabAssignment !== true) {
+          throw new Error(`installed Desktop did not complete the CEF Browser smoke: ${output}`)
+        }
+        console.log('release verify-packed-install: installed Rust Desktop controlled a CEF tab and stopped its Host')
+      }
       console.log('release verify-packed-install: global hydra command and Web profile passed')
     }
   } finally {
-    rmSync(consumerRoot, { recursive: true, force: true })
+    await rm(consumerRoot, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
   }
 }
 

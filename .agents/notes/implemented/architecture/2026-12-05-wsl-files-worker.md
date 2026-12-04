@@ -20,7 +20,7 @@ Skipping Windows access-list copying changes Linux file modes. In-place writes l
 
 ## Consequences
 
-WSL file mutations use Linux filesystem semantics and a separate short-lived process. The explicit executable is a trusted operator configuration, not a signed artifact verification mechanism. Linux desktop archives include the helper and run its non-GUI fixture before archiving. Windows archives do not yet include a Linux companion; packaged Windows/WSL acceptance remains open. A configured helper is required for WSL Files, while Terminal and chat retain their existing launch requirements.
+WSL file mutations use Linux filesystem semantics and a separate short-lived process. The operator is responsible for selecting a trusted executable. Linux desktop archives include the helper and run its non-GUI fixture before archiving. Packaged Windows/WSL acceptance remains open. The Linux helper is required for file mutations. Without a configured helper, read operations use the distro's Windows share and its supported handle identity.
 
 ## Testing
 

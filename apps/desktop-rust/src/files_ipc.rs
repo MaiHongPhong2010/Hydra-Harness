@@ -142,9 +142,7 @@ pub async fn files_operation(
     let runtime = Arc::clone(&state.0);
     #[cfg(windows)]
     if let Some(environment) = window.try_state::<crate::wsl_host::Environment>() {
-        if !matches!(request, Request::Format { .. } | Request::OpenSystem { .. } | Request::Reveal { .. }) {
-            let helper = environment.files_worker.clone().ok_or_else(||
-                "WSL Files requires the Linux helper. Set HYDRA_DESKTOP_WSL_FILES_WORKER in the Desktop environment to its absolute Linux path, then restart Hydra.".to_owned())?;
+        if let Some(helper) = wsl_file_worker(&request, environment.files_worker.clone())? {
             let _mutation = if request.mutates() { Some(runtime.mutations.lock().await) } else { None };
             check_window()?;
             return helper.execute(root, request).await.map_err(|error| error.to_string());
@@ -168,6 +166,27 @@ pub async fn files_operation(
     })
         .await.map_err(|error| error.to_string())?
         .map_err(|error| error.to_string())
+}
+
+#[cfg(windows)]
+fn wsl_file_worker(request: &Request, helper: Option<crate::wsl_files::Helper>) -> Result<Option<crate::wsl_files::Helper>, String> {
+    if matches!(request, Request::Format { .. } | Request::OpenSystem { .. } | Request::Reveal { .. }) {
+        return Ok(None);
+    }
+    if helper.is_none() && request.mutates() {
+        return Err("Changing WSL Files requires the Linux helper. Set HYDRA_DESKTOP_WSL_FILES_WORKER in the Desktop environment to its absolute Linux path, then restart Hydra.".into());
+    }
+    Ok(helper)
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn wsl_files_allow_shared_reads_and_require_the_worker_for_saves() {
+    let path = PathBuf::from("/home/hydra/fixture.txt");
+    assert!(matches!(wsl_file_worker(&Request::Root {}, None), Ok(None)));
+    assert!(matches!(wsl_file_worker(&Request::Read { path: path.clone() }, None), Ok(None)));
+    let save = Request::Save { path, content: String::new(), expected_version: "fixture".into() };
+    assert!(wsl_file_worker(&save, None).is_err());
 }
 
 impl Runtime {

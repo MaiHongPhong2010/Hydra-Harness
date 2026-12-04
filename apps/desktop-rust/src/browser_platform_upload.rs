@@ -78,22 +78,23 @@ pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value)
     // Hold a read-only handle that excludes writers and renames until Chromium selects the file.
     let _file = approved_file(&request.file_path)?;
     let browser = unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
-    let frame = cdp(&browser, "Page.getFrameTree", json!({}))?;
+    let call=|method:&str,args:Value|super::agent::cdp_with_dialog(&browser,method,args,&page.signals);
+    let frame = call("Page.getFrameTree", json!({}))?;
     let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
         .ok_or("The upload document has closed")?;
-    let world = cdp(&browser, "Page.createIsolatedWorld", json!({
+    let world = call("Page.createIsolatedWorld", json!({
         "frameId":frame_id,"worldName":"Hydra Agent"
     }))?;
     let context = world["executionContextId"].as_i64().ok_or("The upload document has closed")?;
     let command = json!({"method":"upload_input","index":request.index,"document":request.expected_document});
-    let element = cdp(&browser, "Runtime.evaluate", json!({
+    let element = call("Runtime.evaluate", json!({
         "expression":format!("{}({command})",include_str!("browser_agent_page.js")),
         "contextId":context,"returnByValue":false,
     }))?;
     let object = element.pointer("/result/objectId").and_then(Value::as_str)
         .ok_or("Observe the page again and choose a current file input")?;
     let result = (|| {
-        let description = cdp(&browser, "DOM.describeNode", json!({"objectId":object}))?;
+        let description = call("DOM.describeNode", json!({"objectId":object}))?;
         let node = &description["node"];
         let input = node["nodeName"].as_str().is_some_and(|name| name.eq_ignore_ascii_case("input"))
             && node["attributes"].as_array().is_some_and(|attributes|
@@ -102,14 +103,14 @@ pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value)
         if !input || !current(page, &request, uploads) {
             return Err("The upload input changed. Observe the page again.".to_owned());
         }
-        let valid = cdp(&browser, "Runtime.callFunctionOn", json!({
+        let valid = call("Runtime.callFunctionOn", json!({
             "objectId":object, "functionDeclaration":"function(){return this.isConnected && !this.matches(':disabled') && this.type === 'file'}",
             "returnByValue":true,
         }))?;
         if valid.pointer("/result/value") != Some(&Value::Bool(true)) || !current(page, &request, uploads) {
             return Err("The upload input is unavailable. Observe the page again.".into());
         }
-        cdp(&browser, "DOM.setFileInputFiles", json!({"files":[request.file_path],"objectId":object}))?;
+        call("DOM.setFileInputFiles", json!({"files":[request.file_path],"objectId":object}))?;
         if !current(page, &request, uploads) {
             return Err("The upload document changed during file selection".into());
         }

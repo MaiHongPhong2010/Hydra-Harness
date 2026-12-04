@@ -14,7 +14,7 @@ pub(super) enum Access { Allow, Block }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Site {
+pub(crate) struct Site {
     pub(super) origin: String,
     pub(super) access: Access,
     pub(super) media: Access,

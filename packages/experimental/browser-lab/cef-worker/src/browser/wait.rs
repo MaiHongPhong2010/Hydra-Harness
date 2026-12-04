@@ -6,6 +6,7 @@ use cef::{ImplBrowser, ImplTask, Task, ThreadId, WrapTask, post_delayed_task, wr
 use std::{
     cell::{Cell, RefCell},
     collections::BTreeMap,
+    time::{Duration, Instant},
 };
 
 const POLL_MS: i64 = 100;
@@ -14,6 +15,12 @@ const POLL_MS: i64 = 100;
 enum View {
     Standard,
     Assigned(Option<u64>),
+}
+
+#[derive(Clone, Copy)]
+enum Timer {
+    SinceObservation { whole_seconds: bool },
+    FromRequest,
 }
 
 struct Wait {
@@ -30,7 +37,41 @@ thread_local! {
 }
 
 pub(super) fn start(tab: i32, conditional: bool, args: &Json, done: Reply) {
-    start_wait(tab, View::Standard, conditional, args, done);
+    let timer = if conditional {
+        Timer::FromRequest
+    } else {
+        Timer::SinceObservation {
+            whole_seconds: true,
+        }
+    };
+    start_wait(tab, View::Standard, timer, args, done);
+}
+
+pub(super) fn page_agent(tab: i32, args: &Json, done: Reply) {
+    start_wait(
+        tab,
+        View::Standard,
+        Timer::SinceObservation {
+            whole_seconds: false,
+        },
+        args,
+        done,
+    );
+}
+
+pub(super) fn record_observation(tab: i32, revision: u64) {
+    if !ready(tab) {
+        return;
+    }
+    STATE.with_borrow_mut(|state| {
+        if let Some(page) = state
+            .tabs
+            .get_mut(&tab)
+            .filter(|page| page.document == revision)
+        {
+            page.last_observation = Some((revision, Instant::now()));
+        }
+    });
 }
 
 pub(super) fn scoped(tab: i32, args: &Json, done: Reply) {
@@ -41,20 +82,26 @@ pub(super) fn scoped(tab: i32, args: &Json, done: Reply) {
     } else {
         return done(Err("Expected an observed iframe ID".into()));
     };
-    start_wait(tab, View::Assigned(frame), true, args, done);
+    start_wait(tab, View::Assigned(frame), Timer::FromRequest, args, done);
 }
 
-fn start_wait(tab: i32, view: View, conditional: bool, args: &Json, done: Reply) {
+fn start_wait(tab: i32, view: View, timer: Timer, args: &Json, done: Reply) {
+    let whole_seconds = matches!(
+        timer,
+        Timer::SinceObservation {
+            whole_seconds: true
+        }
+    );
     let seconds = args["seconds"]
         .as_f64()
-        .filter(|time| *time > 0.0 && *time <= 10.0 && (conditional || time.fract() == 0.0));
+        .filter(|time| *time > 0.0 && *time <= 10.0 && (!whole_seconds || time.fract() == 0.0));
     let Some(seconds) = seconds else {
         done(Err(
             "Expected a Browser wait duration up to ten seconds".into()
         ));
         return;
     };
-    let (text, gone) = if conditional {
+    let (text, gone) = if matches!(timer, Timer::FromRequest) {
         match condition(&args["text"]).and_then(|text| Ok((text, condition(&args["textGone"])?))) {
             Ok(conditions) => conditions,
             Err(error) => {
@@ -83,12 +130,34 @@ fn start_wait(tab: i32, view: View, conditional: bool, args: &Json, done: Reply)
             },
         );
     });
-    if !schedule(id, true, (seconds * 1_000.0).ceil() as i64) {
+    let duration = Duration::from_millis((seconds * 1_000.0).ceil() as u64);
+    let remaining = match timer {
+        Timer::SinceObservation { .. } => duration.saturating_sub(observation_age(tab)),
+        Timer::FromRequest => duration,
+    };
+    if remaining.is_zero() {
+        deadline(id);
+        return;
+    }
+    if !schedule(id, true, (remaining.as_secs_f64() * 1_000.0).ceil() as i64) {
         return;
     }
     if polling {
         poll(id);
     }
+}
+
+fn observation_age(tab: i32) -> Duration {
+    if !ready(tab) {
+        return Duration::ZERO;
+    }
+    STATE
+        .with_borrow(|state| {
+            let page = state.tabs.get(&tab)?;
+            let (revision, observed_at) = page.last_observation?;
+            (page.document == revision).then(|| observed_at.elapsed())
+        })
+        .unwrap_or_default()
 }
 
 pub(super) fn cancel(tab: Option<i32>, reason: &str) {

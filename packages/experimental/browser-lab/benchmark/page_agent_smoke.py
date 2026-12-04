@@ -188,7 +188,14 @@ class PageAgentModel(MockModel):
             return {"done": {"success": True, "text": "CEF PageAgent verified the action sequence"}}
         if "Waited for the Browser." not in page:
             check("Expected a Browser wait duration" not in page, "CEF rejected the PageAgent's fractional wait")
-            return {"wait": {"seconds": 1.25}}
+            time.sleep(2.7)
+            self.server.wait_reply_at = time.monotonic()
+            return {"wait": {"seconds": 2.5}}
+        if self.server.wait_reply_at is not None:
+            elapsed = time.monotonic() - self.server.wait_reply_at
+            self.server.wait_reply_at = None
+            check(elapsed < 1.9, f"PageAgent repeated the elapsed wait ({elapsed:.2f}s)")
+            print(f"PageAgent resumed {elapsed:.2f}s after its delayed model reply", flush=True)
         if "Scrolled vertically" not in page:
             return {"scroll": {"pixels": 120}}
         if "Scrolled horizontally" not in page:
@@ -287,6 +294,7 @@ def await_release(page, address):
 def main(frames_only=False):
     with serving(Fixture) as site, serving(Fixture) as redirect, serving(PageAgentModel) as model:
         model.errors, model.pause_action = [], False
+        model.wait_reply_at = None
         model.model_calls = []
         model.checked_old_index = False
         redirect.visits = 0

@@ -2,7 +2,7 @@
 
 use super::{
     Json, Reply, STATE, agent_tabs, browser_for, command, frame, http_url, json, navigate,
-    navigation, readiness, release_pinned_tab, run_tab_command, send, tab_argument, upload,
+    navigation, readiness, release_pinned_tab, run_tab_command, send, tab_argument, upload, wait,
 };
 use cef::rc::Rc;
 use cef::{ImplBrowser, ImplTask, Task, ThreadId, WrapTask, post_delayed_task, wrap_task};
@@ -318,6 +318,7 @@ fn plan(id: u64, observed: View, state: &Json) {
             run.references.clear();
             content.to_owned()
         } else {
+            wait::record_observation(run.target.tab, observed.revision);
             refresh_references(&mut run.references, content)
         };
         let state_text = [state["url"].as_str().unwrap_or_default(), state["title"].as_str().unwrap_or_default(),
@@ -615,11 +616,30 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
         open_link(id, observed, index);
         return;
     }
+    let Some((tab, _)) = current(id) else {
+        finish(id, "stopped", CHANGED, true);
+        return;
+    };
+    if name == "wait" && observed.dialog.is_none() {
+        let seconds = payload
+            .get("seconds")
+            .filter(|value| !value.is_null())
+            .cloned()
+            .unwrap_or(json!(1));
+        wait::page_agent(
+            tab,
+            &json!({"seconds":seconds}),
+            Box::new(move |result| {
+                record_action(id, result);
+                observe(id);
+            }),
+        );
+        return;
+    }
     let method = match (observed.dialog, name) {
         (Some(_), "handle_dialog") => "handle_dialog",
         (None, "click_element_by_index") => "click_element",
         (None, "select_dropdown_option") => "select_option",
-        (None, "wait") => "wait_for",
         (None, "input_text" | "scroll" | "scroll_horizontally") => name,
         _ => {
             finish(
@@ -630,10 +650,6 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
             );
             return;
         }
-    };
-    let Some((tab, _)) = current(id) else {
-        finish(id, "stopped", CHANGED, true);
-        return;
     };
     let navigation_dialog = observed.dialog.is_some()
         && RUN.with_borrow(|run| run.as_ref().is_some_and(|run| run.navigation.is_some()));
@@ -655,8 +671,6 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
         parameters["numPages"] = payload.get("num_pages").cloned().unwrap_or(json!(0.1));
     } else if name == "scroll_horizontally" {
         parameters["right"] = payload.get("right").cloned().unwrap_or(json!(true));
-    } else if name == "wait" && parameters["seconds"].is_null() {
-        parameters["seconds"] = json!(1);
     } else if let Some(dialog) = observed.dialog {
         parameters["dialogId"] = json!(dialog);
         if let Some(prompt) = payload.get("prompt_text") {

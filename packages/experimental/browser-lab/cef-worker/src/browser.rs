@@ -5,6 +5,7 @@ use std::{
     collections::BTreeMap,
     io::{self, BufRead, Write},
     ptr,
+    time::Instant,
 };
 use url::Url;
 use windows_sys::Win32::{
@@ -81,6 +82,7 @@ struct Tab {
     origin: Option<String>,
     document: u64,
     document_instance: u64,
+    last_observation: Option<(u64, Instant)>,
     last_visit: Option<String>,
     viewport_overridden: bool,
     history_reset: bool,
@@ -935,6 +937,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
                 origin: None,
                 document: 1,
                 document_instance: 1,
+                last_observation: None,
                 last_visit: None,
                 viewport_overridden: false,
                 history_reset: false,
@@ -2142,6 +2145,9 @@ fn complete_compact_observation(tab: i32, mut output: Json, nodes: Vec<Json>, re
             upload::remember_controls(tab, &output, controls);
             if let Some(changes) = ui_changes::record(tab, &output, &nodes) {
                 output["uiChanges"] = changes;
+            }
+            if let Some(revision) = output["document"].as_u64() {
+                wait::record_observation(tab, revision);
             }
             Ok(output)
         }));

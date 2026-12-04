@@ -713,8 +713,8 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
     success: false, message: 'Timed out waiting for the requested text condition.',
   })
   const started = performance.now()
-  assert.equal((await call('wait', { seconds: 1 })).success, true)
-  assert.ok(performance.now() - started >= 900, 'The Browser wait replied before its deadline')
+  assert.equal((await call('wait_for', { seconds: 1 })).success, true)
+  assert.ok(performance.now() - started >= 900, 'The timed Browser wait replied before its deadline')
 
   const localPointer = '#local-frame >> #pointer'
   assert.equal((await call('hover_element', { target: localPointer })).success, true)
@@ -1739,6 +1739,37 @@ async function verifySitePermissions(launch, permissions, browserPanel, fixture)
   } finally {
     await child.close()
   }
+}
+
+async function verifyWaitTiming(child, replacement) {
+  const measure = async (method, args, success = true) => {
+    const started = performance.now()
+    const result = await child.call(method, args)
+    assert.equal(result.success, success, JSON.stringify(result))
+    return Math.round(performance.now() - started)
+  }
+  await child.call('get_browser_state', { waitForReady: true })
+  const freshMs = await measure('wait', { seconds: 1 })
+  await child.call('get_browser_state', { waitForReady: true })
+  await delay(1_200)
+  await child.call('get_browser_state', { metadataOnly: true })
+  const elapsedMs = await measure('wait', { seconds: 1 })
+  const timedMs = await measure('wait_for', { seconds: 0.3 })
+  const conditionalMs = await measure('wait_for', { seconds: 0.3, text: 'Never present in the wait fixture' }, false)
+  const timings = { freshMs, elapsedMs, timedMs, conditionalMs }
+  assert.ok(freshMs >= 650, `A recent observation skipped its wait: ${JSON.stringify(timings)}`)
+  assert.ok(elapsedMs < 800, `The Browser repeated an already elapsed wait: ${JSON.stringify(timings)}`)
+  assert.ok(timedMs >= 250 && conditionalMs >= 250, `A wait_for deadline was shortened: ${JSON.stringify(timings)}`)
+  if (replacement !== undefined) {
+    await delay(1_200)
+    assert.equal((await child.call('navigate', { url: replacement })).success, true)
+    const state = await child.call('get_browser_state', { metadataOnly: true })
+    assert.equal(state.url, replacement)
+    const replacementMs = await measure('wait', { seconds: 1 })
+    assert.ok(replacementMs >= 650, `The replacement document inherited an elapsed wait (${replacementMs} ms)`)
+    return { ...timings, replacementMs }
+  }
+  return timings
 }
 
 function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
@@ -2995,7 +3026,11 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
           }
         }
       } else if (downloads) downloadRevealed = await verifyDownload(child, browserPanel, url, directory, permissions, otherTabId)
+      const waitTiming = process.env.HYDRA_CEF_LAB_SMOKE_WAIT_TIMING === '1'
+        ? await verifyWaitTiming(child, browserPanel === undefined ? undefined : new URL('/wait-replacement', url).href)
+        : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
+        ...(waitTiming === undefined ? {} : { waitTiming }),
         ...(otherTabId === undefined ? {} : { userTabId: otherTabId, tabAssignment: true, popupTabId, screenshots, agentDialogs }),
         ...(uploads ? { agentUploads: true } : {}), ...(downloads ? { agentDownloads: true } : {}), ...(drops ? { agentDrops: true } : {}),
         ...saveAsResult,

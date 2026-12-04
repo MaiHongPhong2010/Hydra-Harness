@@ -103,6 +103,74 @@
       close.click()
     }
     const snapshot = () => api.request({ kind: 'state' })
+    if (cookiePhase.startsWith('vault-')) {
+      const vault = api.autofill
+      if (!vault || !(await vault.status()).available) throw new Error('The Windows Browser vault is unavailable')
+      const button = (root, label) => [...(root?.querySelectorAll('button:not(:disabled)') ?? [])]
+        .find(node => node.textContent.trim() === label)
+      const dialog = title => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+        .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === title)
+      const press = async (title, label) => (await until(title + ' ' + label, () => button(dialog(title), label))).click()
+      const fill = async (form, label, value) => {
+        const field = await until(label, () => [...document.querySelectorAll('#' + form + ' label')]
+          .find(node => node.querySelector('span')?.textContent === label)?.querySelector('input'))
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, value)
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      window.dispatchEvent(new Event('hydra:open-settings'))
+      const settings = await until('Settings', () => dialog('Settings'))
+      ;(await until('Browser Settings', () => button(settings, 'Browser'))).click()
+      const manage = async title => {
+        const section = await until('Browser settings content', () => document.querySelector('[aria-labelledby="settings-browser-title"]'))
+        const heading = [...section.querySelectorAll('div')].find(node => !node.children.length && node.textContent === title)
+        ;(await until(title + ' Manage', () => button(heading?.parentElement?.parentElement, 'Manage'))).click()
+        await until(title, () => dialog(title))
+      }
+      if (cookiePhase === 'vault-write') {
+        await manage('Password manager')
+        await press('Password manager', '+ Add')
+        await fill('browser-login-form', 'Website origin', 'https://vault-fixture.invalid/account?private=fixture')
+        await fill('browser-login-form', 'Username', 'fixture-user')
+        await fill('browser-login-form', 'Password', 'Synthetic-vault-password-731')
+        await press('Add saved login', 'Save')
+        await until('stored login', async () => (await vault.logins()).length === 1)
+        const [login] = await vault.logins()
+        if (login.origin !== 'https://vault-fixture.invalid' || 'password' in login) throw new Error('Login metadata exposed its secret or path')
+        await press('Password manager', 'Edit')
+        await fill('browser-login-form', 'Username', 'fixture-edited')
+        if (document.querySelector('#browser-login-form input[name="password"]').value !== '') throw new Error('The editor revealed the saved password')
+        await press('Edit saved login', 'Save')
+        await until('edited login', async () => (await vault.logins())[0]?.username === 'fixture-edited')
+        await press('Password manager', 'Close')
+        await manage('Contact info')
+        await press('Contact info', '+ Add')
+        await fill('browser-contact-form', 'Contact label', 'Synthetic contact')
+        await fill('browser-contact-form', 'Full name', 'Fixture Person')
+        await fill('browser-contact-form', 'Email', 'fixture@example.invalid')
+        await fill('browser-contact-form', 'Country code', 'vn')
+        await press('Add contact', 'Save')
+        await until('stored contact', async () => (await vault.contacts()).length === 1)
+      } else {
+        const [login] = await vault.logins()
+        const [contact] = await vault.contacts()
+        if (login?.username !== 'fixture-edited' || contact?.label !== 'Synthetic contact') throw new Error('The Browser vault did not survive restart')
+        if ('password' in login || 'fields' in contact) throw new Error('Vault lists returned private record contents')
+        await manage('Contact info')
+        await press('Contact info', 'Edit')
+        await until('contact fields loaded', () => document.querySelector('#browser-contact-form input[maxlength="2"]')?.value === 'VN')
+        await fill('browser-contact-form', 'Full name', 'Updated Person')
+        await press('Edit contact', 'Save')
+        await until('updated contact', async () => (await vault.getContact(contact.id)).fields.name === 'Updated Person')
+        await press('Contact info', 'Remove')
+        await until('contact removal', async () => (await vault.contacts()).length === 0)
+        await press('Contact info', 'Close')
+        await manage('Password manager')
+        await press('Password manager', 'Remove')
+        await until('login removal', async () => (await vault.logins()).length === 0)
+      }
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'write') {
       const before = await snapshot()
       if (await api.openLink(new URL('system-route', fixture).href)) {

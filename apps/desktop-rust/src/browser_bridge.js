@@ -19,6 +19,18 @@
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
     } : {}),
+    ...(typeof browserAutofill !== 'undefined' && browserAutofill ? {
+      autofill: Object.freeze({
+        status: () => invoke({ kind: 'autofill', request: { operation: 'status' } }),
+        logins: () => invoke({ kind: 'autofill', request: { operation: 'listLogins' } }),
+        saveLogin: login => invoke({ kind: 'autofill', request: { operation: 'saveLogin', login } }),
+        removeLogin: id => invoke({ kind: 'autofill', request: { operation: 'removeLogin', id } }),
+        contacts: () => invoke({ kind: 'autofill', request: { operation: 'listContacts' } }),
+        getContact: id => invoke({ kind: 'autofill', request: { operation: 'getContact', id } }),
+        saveContact: contact => invoke({ kind: 'autofill', request: { operation: 'saveContact', contact } }),
+        removeContact: id => invoke({ kind: 'autofill', request: { operation: 'removeContact', id } }),
+      }),
+    } : {}),
     ...(typeof browserData !== 'undefined' && browserData ? {
       data: Object.freeze({
         scopes: Object.freeze(['site-data', 'cache', 'history']),

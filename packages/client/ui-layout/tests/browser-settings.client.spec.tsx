@@ -636,6 +636,16 @@ describe('Browser settings registration', () => {
   })
 
   it('exposes the Windows Agent settings without requiring profile managers', async () => {
+    const vault = {
+      status: vi.fn(async () => ({ available: true })),
+      logins: vi.fn(async () => [LOGIN]),
+      saveLogin: vi.fn(async () => LOGIN),
+      removeLogin: vi.fn(async () => true),
+      contacts: vi.fn(async () => [CONTACT_META]),
+      getContact: vi.fn(async () => CONTACT),
+      saveContact: vi.fn(async () => CONTACT_META),
+      removeContact: vi.fn(async () => true),
+    }
     const history = {
       list: vi.fn(async () => [HISTORY]),
       open: vi.fn(async () => {}),
@@ -650,6 +660,7 @@ describe('Browser settings registration', () => {
       setControlsFocus: vi.fn(),
       setBounds: vi.fn(),
       history,
+      autofill: vault,
     }
     const desktop = await bench()
     await desktop.ctx.plugin({ inject: [...inject], apply }).await()
@@ -663,6 +674,11 @@ describe('Browser settings registration', () => {
     const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
     expect(injected.agentControl).toBe(true)
     expect(injected.management).toBeUndefined()
+    await expect(injected.autofill?.autofillStatus()).resolves.toEqual({ available: true })
+    await expect(injected.autofill?.logins()).resolves.toEqual([LOGIN])
+    await injected.autofill?.saveLogin({ origin: LOGIN.origin, username: LOGIN.username })
+    expect(vault.saveLogin).toHaveBeenCalledWith({ origin: LOGIN.origin, username: LOGIN.username })
+    await expect(injected.autofill?.getContact(CONTACT.id)).resolves.toEqual(CONTACT)
     expect(await injected.history?.visits()).toEqual([HISTORY])
     await injected.history?.openVisit(HISTORY.id)
     await injected.history?.removeVisit(HISTORY.id)

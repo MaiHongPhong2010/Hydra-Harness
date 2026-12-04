@@ -6,6 +6,7 @@ import {
   type MenuEntry,
 } from '@hydraharness/harness-client-ui-primitives'
 import type { BrowserClearDataScope, BrowserDownloadEntry, BrowserHistoryEntry, DesktopBrowserBounds } from './DesktopBrowserPanel.tsx'
+import type { BrowserAutofillManagement } from './BrowserSection.tsx'
 import css from './DesktopBrowserPanel.module.css'
 import type { NativeSiteSettingsApi } from './NativeSiteSettings.tsx'
 
@@ -56,6 +57,18 @@ type Request = { kind: 'state' | 'new' }
 interface NativeBrowserNavigation {
   /** Manage exact-origin access rules enforced by the native Browser. */
   siteSettings?: NativeSiteSettingsApi
+
+  /** Password-free management callbacks supplied by the Windows encrypted vault. */
+  autofill?: {
+    status: BrowserAutofillManagement['autofillStatus']
+    logins: BrowserAutofillManagement['logins']
+    saveLogin: BrowserAutofillManagement['saveLogin']
+    removeLogin: BrowserAutofillManagement['removeLogin']
+    contacts: BrowserAutofillManagement['contacts']
+    getContact: BrowserAutofillManagement['getContact']
+    saveContact: BrowserAutofillManagement['saveContact']
+    removeContact: BrowserAutofillManagement['removeContact']
+  }
   /** Supported profile data scopes are cleared after the Settings confirmation. */
   data?: {
     scopes: readonly BrowserClearDataScope[]

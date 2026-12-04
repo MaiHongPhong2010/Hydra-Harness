@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -92,9 +92,11 @@ try {
   await once(server, 'listening')
   const isolated = process.argv.includes('--annotation-only') ? 'annotation'
     : process.argv.includes('--data-only') ? 'data'
-      : process.argv.includes('--sites-only') ? 'sites' : undefined
-  const phases = isolated === 'sites' ? ['sites-write', 'sites-read'] : isolated ? [isolated]
-    : process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data', 'sites-write', 'sites-read'] : ['']
+      : process.argv.includes('--sites-only') ? 'sites'
+        : process.argv.includes('--autofill-only') ? 'autofill' : undefined
+  const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
+    : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
+      : process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read'] : ['']
   for (const phase of phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
@@ -112,10 +114,16 @@ try {
     process.stdout.write(stdout)
     process.stderr.write(stderr)
     assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+    if (phase === 'vault-write') {
+      const bytes = readFileSync(join(profile, 'desktop-rust', 'browser', 'autofill-vault.dpapi'))
+      for (const value of ['Synthetic-vault-password-731', 'fixture-edited', 'fixture@example.invalid', 'Synthetic contact']) {
+        assert.ok(!bytes.includes(Buffer.from(value)), 'The vault stored fixture contents without encryption')
+      }
+    }
   }
   const expected = new Set(isolated === 'data' || isolated === 'sites' ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
-  assert.deepEqual(visited, expected)
+  if (isolated !== 'autofill') assert.deepEqual(visited, expected)
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   throw error

@@ -24,6 +24,9 @@ pub(crate) mod control;
 #[path = "browser_platform_agent.rs"]
 mod agent;
 #[cfg(windows)]
+#[path = "browser_vault.rs"]
+mod vault;
+#[cfg(windows)]
 #[path = "browser_platform_data.rs"]
 mod data;
 #[cfg(windows)]
@@ -126,7 +129,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),
@@ -189,6 +193,8 @@ impl Bounds {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    #[cfg(windows)]
+    Autofill { request: vault::Request },
     State,
     New,
     OpenLink { url: String },
@@ -508,6 +514,8 @@ impl Tabs {
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
+            Request::Autofill { .. } => unreachable!("vault requests execute outside the UI thread"),
+            #[cfg(windows)]
             Request::ClearData { scope: data::Scope::History } => {
                 browser.visits.clear()?;
                 return Ok(Value::Null);
@@ -736,6 +744,12 @@ pub async fn native_browser(
 ) -> Result<Value, String> {
     if !session_windows::trusted(&window, &browser.host) {
         return Err("Browser controls are unavailable to this window".into());
+    }
+    #[cfg(windows)]
+    if let Request::Autofill { request } = request {
+        let directory = browser.profile.clone();
+        return tauri::async_runtime::spawn_blocking(move || vault::execute(&directory, request))
+            .await.map_err(|_| "The Browser vault operation was interrupted".to_owned())?;
     }
     #[cfg(windows)]
     if let Request::OpenLink { url } = &request {

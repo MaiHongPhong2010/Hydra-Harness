@@ -24,6 +24,8 @@ The Windows Browser's data-clearing capability contributes **Data to clear** and
 
 Windows Browser **Site permissions** saves exact HTTP(S) origins with an Allow or Block access decision. Block denies future top-level navigation and scoped agent access for that origin. Open user tabs keep their current documents. Remove restores the Browser's ordinary access policy. Media permissions stay blocked. Site access does not grant the agent a Browsing approval.
 
+The Windows Password manager and Contact info controls use the Browser profile's encrypted vault. Login lists contain website, username and timestamps. Editing a login with an empty password preserves its saved password. Contact lists contain labels and timestamps, and opening an editor reads that contact's allowed fields. Both managers acknowledge writes before refreshing their lists.
+
 The Linux Browser pane renders the shared bookmark list from Rust and refreshes it after a native bookmark change. Tab and bookmark icons use the PNG data supplied by Rust. Opening a bookmark uses its record ID and the active tab, while saving checks the pane's observed tab and address against the live page.
 
 The Linux find bar sends the query and previous or next action to the active native tab. Search results belong to the reported document and query. Closing the bar or leaving a tab clears its highlights. When WebKit displays a network error, the Browser pane reports the failure and keeps Reload available for the attempted address. The error document cannot be bookmarked or searched.

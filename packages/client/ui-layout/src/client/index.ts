@@ -306,6 +306,7 @@ export function apply(ctx: ClientContext): void {
   const nativeHistory = nativeBrowser?.history
   const nativeManagement = nativeBrowser?.basicNavigation ? undefined : nativeBrowser
   const nativeAgentControl = typeof nativeBrowser?.bindSession === 'function'
+  const nativeAutofill = nativeBrowser?.autofill
   const t = ctx.locale.bind('settings.browser')
   const browserSection = {
     name: 'settings.section',
@@ -361,6 +362,17 @@ export function apply(ctx: ClientContext): void {
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
         ...(nativeBrowser?.siteSettings === undefined ? {} : { sites: nativeBrowser.siteSettings }),
+
+        ...(nativeAutofill === undefined ? {} : { autofill: {
+          autofillStatus: () => nativeAutofill.status(),
+          logins: () => nativeAutofill.logins(),
+          saveLogin: login => nativeAutofill.saveLogin(login),
+          removeLogin: id => nativeAutofill.removeLogin(id),
+          contacts: () => nativeAutofill.contacts(),
+          getContact: id => nativeAutofill.getContact(id),
+          saveContact: contact => nativeAutofill.saveContact(contact),
+          removeContact: id => nativeAutofill.removeContact(id),
+        } }),
         ...(nativeBrowser?.data === undefined ? {} : { data: nativeBrowser.data }),
         annotationsAvailable: nativeBrowser?.annotations !== undefined,
         ...(nativeHistory === undefined ? {} : { history: {

@@ -59,6 +59,8 @@ Run `/usr/bin/python3 -B apps/desktop-rust/tests/browser-smoke.py` to exercise t
 
 The [native Browser pane smoke](tests/browser-platform-smoke.mjs) checks tab navigation, placement, shell dialogs, pop-out ownership, and isolation from Hydra bridges. On Windows it also verifies that WebView2 denies website requests to the Host and preserves a persistent cookie after restart. The [Browser agent smoke](tests/browser-native-agent-smoke.mjs) sends Hydra agent turns through a loopback model. It checks form interaction, viewport capture, rejection of old element indexes, and blocked operations during takeover. Pass `web` or `headless` to test those profiles with installed Playwright Chromium.
 
+On Windows, pass `--autofill-only` to the native Browser pane smoke to exercise Password manager and Contact info with synthetic records. It checks add, edit, remove, blank-password preservation, metadata-only lists, restart, and encrypted bytes in a disposable profile.
+
 On Windows, **Settings → Browser → Browsing history** lists recent personal-tab visits from the Rust Browser profile. Open creates a tab in the requesting window. Remove deletes one saved visit. Clear saved browsing history removes the ledger after acknowledgement. Agent tabs use their private sessions and contribute no personal visits.
 
 The Windows **History** policy controls agent searches independently of the personal manager. **Always ask** requires a separate approval for the exact search, in addition to Browsing permission. **Never allow** denies model access while the personal manager remains available. Approved searches return up to 20 matching addresses, titles, and visit times through the existing Browser tool and session log.

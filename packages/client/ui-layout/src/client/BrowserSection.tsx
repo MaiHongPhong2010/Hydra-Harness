@@ -299,6 +299,7 @@ export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<Brow
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
   sites?: NativeSiteSettingsApi
+  autofill?: BrowserAutofillManagement
   data?: NativeBrowserApi['data']
   annotationsAvailable: boolean
   history?: {
@@ -316,7 +317,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, autofill, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -419,6 +420,7 @@ export function NativeBrowserSettingsSection({
         openEntry={entry => management.openDownload(entry.id)} remove={management.removeDownload} clear={management.clearDownloads} />
     </Group>}
     {sites !== undefined && <NativeSiteSettings api={sites} disabled={disabled} t={t} />}
+    {autofill !== undefined && <AutofillManagers {...autofill} unavailable={unavailable} t={t} />}
     <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
   </section>
 }
@@ -642,8 +644,8 @@ export function BrowserSection({
   renderSlot, setSetting, configureNative, pickDownloadDirectory, clearData,
   openUrl,
   history: listHistory, removeHistory, downloads: listDownloads, removeDownload, openDownload,
-  sites: listSites, setSite, removeSite, autofillStatus, logins: listLogins, saveLogin, removeLogin,
-  contacts: listContacts, getContact, saveContact, removeContact, useSnapshot, t,
+  sites: listSites, setSite, removeSite, autofillStatus, logins, saveLogin, removeLogin,
+  contacts, getContact, saveContact, removeContact, useSnapshot, t,
 }: BrowserSectionProps) {
   const snapshot = useSnapshot(value => value)
   const settings = useMemo(
@@ -653,24 +655,13 @@ export function BrowserSection({
   const [error, setError] = useState<string | undefined>()
   const [pending, setPending] = useState<string | undefined>()
   const [fullCdpAccessAllowed, setFullCdpAccessAllowed] = useState<boolean | undefined>()
-  const [manager, setManager] = useState<'sites' | 'logins' | 'contacts' | undefined>()
+  const [manager, setManager] = useState<'sites' | undefined>()
   const [siteState, setSiteState] = useState<CollectionState<BrowserSitePermission>>({
-    status: 'idle', entries: [],
-  })
-  const [autofill, setAutofill] = useState<BrowserAutofillStatus>({ available: false })
-  const [loginState, setLoginState] = useState<CollectionState<BrowserLoginMetadata>>({
-    status: 'idle', entries: [],
-  })
-  const [contactState, setContactState] = useState<CollectionState<BrowserContactMetadata>>({
     status: 'idle', entries: [],
   })
   const [siteDraft, setSiteDraft] = useState<SiteDraft | undefined>()
   const [siteDraftError, setSiteDraftError] = useState<string | undefined>()
   const [siteFeedback, setSiteFeedback] = useState<string | undefined>()
-  const [loginDraft, setLoginDraft] = useState<LoginDraft | undefined>()
-  const [loginDraftError, setLoginDraftError] = useState<string | undefined>()
-  const [contactDraft, setContactDraft] = useState<ContactDraft | undefined>()
-  const [contactDraftError, setContactDraftError] = useState<string | undefined>()
 
   const unavailable = snapshot.status !== 'ready' || !snapshot.writable
   const busy = pending !== undefined
@@ -683,10 +674,6 @@ export function BrowserSection({
     { value: 'allow', label: t('browser.alwaysAllow') },
     { value: 'block', label: t('browser.block') },
   ]
-  const autofillAvailable = typeof autofill.available === 'boolean' && autofill.available
-  const autofillDescription = (description: string) => autofillAvailable
-    ? description
-    : `${description} ${autofill.reason ?? t('browser.autofillUnavailable')}`
 
   const actionChoices = useMemo<readonly Choice<BrowserPolicy>[]>(() => policyValues.map(value => ({
     value,
@@ -710,23 +697,6 @@ export function BrowserSection({
     }
   }, [listSites])
 
-  const loadLogins = useCallback(async () => {
-    setLoginState(current => ({ status: 'loading', entries: current.entries }))
-    try {
-      setLoginState({ status: 'ready', entries: await listLogins() })
-    } catch (reason) {
-      setLoginState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    }
-  }, [listLogins])
-
-  const loadContacts = useCallback(async () => {
-    setContactState(current => ({ status: 'loading', entries: current.entries }))
-    try {
-      setContactState({ status: 'ready', entries: await listContacts() })
-    } catch (reason) {
-      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    }
-  }, [listContacts])
 
   useEffect(() => {
     if (snapshot.status !== 'ready') return
@@ -751,16 +721,6 @@ export function BrowserSection({
     if (snapshot.status === 'ready') void loadSites()
   }, [loadSites, snapshot.status])
 
-  useEffect(() => {
-    if (snapshot.status !== 'ready') return
-    let current = true
-    void autofillStatus().then((status) => {
-      if (current) setAutofill(status)
-    }).catch(() => {
-      if (current) setAutofill({ available: false })
-    })
-    return () => { current = false }
-  }, [autofillStatus, snapshot.status])
 
   const saveSetting = useCallback(async <K extends keyof BrowserSettings,>(
     key: K,
@@ -864,116 +824,6 @@ export function BrowserSection({
     }
   }, [loadSites, removeSite])
 
-  const openLoginEditor = useCallback((entry?: BrowserLoginMetadata) => {
-    setManager(undefined)
-    setLoginDraftError(undefined)
-    setLoginDraft(entry === undefined
-      ? { mode: 'add', origin: '', username: '', password: '' }
-      : { mode: 'edit', id: entry.id, origin: entry.origin, username: entry.username, password: '' })
-  }, [])
-
-  const submitLogin = useCallback(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (loginDraft === undefined) return
-    const form = event.currentTarget
-    setPending('login')
-    setLoginDraftError(undefined)
-    try {
-      await saveLogin({
-        ...(loginDraft.id === undefined ? {} : { id: loginDraft.id }),
-        origin: loginDraft.origin.trim(),
-        username: loginDraft.username,
-        ...(loginDraft.password === '' ? {} : { password: loginDraft.password }),
-      })
-      const password = form.elements.namedItem('password')
-      if (password instanceof HTMLInputElement) {
-        password.value = ''
-        password.defaultValue = ''
-      }
-      setLoginDraft(current => current === undefined ? current : { ...current, password: '' })
-      setLoginDraft(undefined)
-      await loadLogins()
-      setManager('logins')
-    } catch (reason) {
-      const password = form.elements.namedItem('password')
-      if (password instanceof HTMLInputElement) {
-        password.value = ''
-        password.defaultValue = ''
-      }
-      setLoginDraft(current => current === undefined ? current : { ...current, password: '' })
-      setLoginDraftError(String(reason))
-    } finally {
-      setPending(undefined)
-    }
-  }, [loadLogins, loginDraft, saveLogin])
-
-  const deleteLogin = useCallback(async (id: string) => {
-    setPending(`login:${id}`)
-    try {
-      await removeLogin(id)
-      await loadLogins()
-    } catch (reason) {
-      setLoginState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    } finally {
-      setPending(undefined)
-    }
-  }, [loadLogins, removeLogin])
-
-  const openContactEditor = useCallback(async (entry?: BrowserContactMetadata) => {
-    setManager(undefined)
-    setContactDraftError(undefined)
-    if (entry === undefined) {
-      setContactDraft({ mode: 'add', label: '', fields: {} })
-      return
-    }
-    setPending(`contact:${entry.id}`)
-    try {
-      const contact = await getContact(entry.id)
-      if (contact === null) throw new Error('saved contact does not exist')
-      setContactDraft({ mode: 'edit', id: contact.id, label: contact.label, fields: contact.fields })
-    } catch (reason) {
-      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-      setManager('contacts')
-    } finally {
-      setPending(undefined)
-    }
-  }, [getContact])
-
-  const submitContact = useCallback(async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (contactDraft === undefined) return
-    const fields = Object.fromEntries(contactFields
-      .map(([key]) => [key, contactDraft.fields[key]?.trim()])
-      .filter((entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== '')) as BrowserContactFields
-    setPending('contact')
-    setContactDraftError(undefined)
-    try {
-      await saveContact({
-        ...(contactDraft.id === undefined ? {} : { id: contactDraft.id }),
-        label: contactDraft.label.trim(),
-        fields,
-      })
-      setContactDraft(undefined)
-      await loadContacts()
-      setManager('contacts')
-    } catch (reason) {
-      setContactDraftError(String(reason))
-    } finally {
-      setPending(undefined)
-    }
-  }, [contactDraft, loadContacts, saveContact])
-
-  const deleteContact = useCallback(async (id: string) => {
-    setPending(`contact:${id}`)
-    try {
-      await removeContact(id)
-      await loadContacts()
-    } catch (reason) {
-      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
-    } finally {
-      setPending(undefined)
-    }
-  }, [loadContacts, removeContact])
 
   return (
     <section className={css.section} aria-labelledby="settings-browser-title" aria-busy={busy}>
@@ -1043,36 +893,9 @@ export function BrowserSection({
         </Row>
       </Group>
 
-      <Group title={t('browser.autofillPasswords')}>
-        <Row
-          title={t('browser.passwordManager')}
-          description={autofillDescription(t('browser.passwordManagerDescription'))}
-          disabled={unavailable || !autofillAvailable}
-        >
-          {a11y => (
-            <Action
-              label={t('browser.manage')}
-              a11y={a11y}
-              disabled={unavailable || busy || !autofillAvailable}
-              onClick={() => { setManager('logins'); void loadLogins() }}
-            />
-          )}
-        </Row>
-        <Row
-          title={t('browser.contactInfo')}
-          description={autofillDescription(t('browser.contactInfoDescription'))}
-          disabled={unavailable || !autofillAvailable}
-        >
-          {a11y => (
-            <Action
-              label={t('browser.manage')}
-              a11y={a11y}
-              disabled={unavailable || busy || !autofillAvailable}
-              onClick={() => { setManager('contacts'); void loadContacts() }}
-            />
-          )}
-        </Row>
-      </Group>
+      <AutofillManagers unavailable={unavailable} t={t} autofillStatus={autofillStatus}
+        logins={logins} saveLogin={saveLogin} removeLogin={removeLogin}
+        contacts={contacts} getContact={getContact} saveContact={saveContact} removeContact={removeContact} />
 
       <Group title={t('browser.downloads')}>
         <Row
@@ -1189,227 +1012,6 @@ export function BrowserSection({
       </section>
 
       <Modal
-        open={manager === 'logins'}
-        onClose={() => { setManager(undefined) }}
-        title={t('browser.passwordManager')}
-        closeLabel={t('browser.close')}
-        className={css.managerDialog ?? ''}
-        contentClassName={css.managerContent ?? ''}
-      >
-        <div className={css.managerHeading}>
-          <p>{t('browser.passwordManagerDescription')}</p>
-          <Action label={`+ ${t('browser.add')}`} disabled={busy} onClick={() => { openLoginEditor() }} />
-        </div>
-        {loginState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
-        {loginState.status === 'error' ? (
-          <div className={css.managerError}>
-            <p role="alert">{loginState.error}</p>
-            <button type="button" onClick={() => { void loadLogins() }}>{t('browser.retry')}</button>
-          </div>
-        ) : null}
-        {loginState.status === 'ready' && loginState.entries.length === 0
-          ? <p className={css.managerStatus}>{t('browser.noLogins')}</p>
-          : null}
-        {loginState.status === 'ready' && loginState.entries.length > 0 ? (
-          <ul className={css.managerList}>
-            {loginState.entries.map(entry => (
-              <li key={entry.id}>
-                <div className={css.managerCopy}>
-                  <strong>{entry.origin}</strong>
-                  <span>{entry.username}</span>
-                </div>
-                <div className={css.listActions}>
-                  <button type="button" disabled={busy} onClick={() => { openLoginEditor(entry) }}>
-                    {t('browser.edit')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`${t('browser.remove')} ${entry.origin} ${entry.username}`}
-                    onClick={() => { void deleteLogin(entry.id) }}
-                  >
-                    {t('browser.remove')}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={loginDraft !== undefined}
-        onClose={() => { if (!busy) setLoginDraft(undefined) }}
-        title={t(loginDraft?.mode === 'edit' ? 'browser.editLogin' : 'browser.addLogin')}
-        closeLabel={t('browser.close')}
-        className={css.siteDialog ?? ''}
-        footer={(
-          <>
-            <button type="button" className={css.action} disabled={busy} onClick={() => { setLoginDraft(undefined) }}>
-              {t('browser.cancel')}
-            </button>
-            <button
-              type="submit"
-              form="browser-login-form"
-              className={css.action}
-              disabled={busy || loginDraft?.origin.trim() === '' || (loginDraft?.mode === 'add' && loginDraft.password === '')}
-            >
-              {busy ? t('browser.saving') : t('browser.save')}
-            </button>
-          </>
-        )}
-      >
-        <form id="browser-login-form" className={css.siteForm} onSubmit={(event) => { void submitLogin(event) }}>
-          <label>
-            <span>{t('browser.loginOrigin')}</span>
-            <input data-hydra-control="field"
-              type="url"
-              value={loginDraft?.origin ?? ''}
-              disabled={busy}
-              placeholder="https://example.com"
-              onChange={(event) => {
-                const origin = event.currentTarget.value
-                setLoginDraft(current => current === undefined ? current : { ...current, origin })
-              }}
-            />
-          </label>
-          <label>
-            <span>{t('browser.loginUsername')}</span>
-            <input data-hydra-control="field"
-              value={loginDraft?.username ?? ''}
-              disabled={busy}
-              autoComplete="off"
-              onChange={(event) => {
-                const username = event.currentTarget.value
-                setLoginDraft(current => current === undefined ? current : { ...current, username })
-              }}
-            />
-          </label>
-          <label>
-            <span>{t('browser.loginPassword')}</span>
-            <input data-hydra-control="field"
-              name="password"
-              type="password"
-              value={loginDraft?.password ?? ''}
-              disabled={busy}
-              autoComplete="new-password"
-              onChange={(event) => {
-                const password = event.currentTarget.value
-                setLoginDraft(current => current === undefined ? current : { ...current, password })
-              }}
-            />
-          </label>
-          {loginDraft?.mode === 'edit' && <p className={css.managerStatus}>{t('browser.passwordKeepExisting')}</p>}
-          {loginDraftError !== undefined && <p className={css.error} role="alert">{loginDraftError}</p>}
-        </form>
-      </Modal>
-
-      <Modal
-        open={manager === 'contacts'}
-        onClose={() => { setManager(undefined) }}
-        title={t('browser.contactInfo')}
-        closeLabel={t('browser.close')}
-        className={css.managerDialog ?? ''}
-        contentClassName={css.managerContent ?? ''}
-      >
-        <div className={css.managerHeading}>
-          <p>{t('browser.contactInfoDescription')}</p>
-          <Action label={`+ ${t('browser.add')}`} disabled={busy} onClick={() => { void openContactEditor() }} />
-        </div>
-        {contactState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
-        {contactState.status === 'error' ? (
-          <div className={css.managerError}>
-            <p role="alert">{contactState.error}</p>
-            <button type="button" onClick={() => { void loadContacts() }}>{t('browser.retry')}</button>
-          </div>
-        ) : null}
-        {contactState.status === 'ready' && contactState.entries.length === 0
-          ? <p className={css.managerStatus}>{t('browser.noContacts')}</p>
-          : null}
-        {contactState.status === 'ready' && contactState.entries.length > 0 ? (
-          <ul className={css.managerList}>
-            {contactState.entries.map(entry => (
-              <li key={entry.id}>
-                <div className={css.managerCopy}><strong>{entry.label}</strong></div>
-                <div className={css.listActions}>
-                  <button type="button" disabled={busy} onClick={() => { void openContactEditor(entry) }}>
-                    {t('browser.edit')}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    aria-label={`${t('browser.remove')} ${entry.label}`}
-                    onClick={() => { void deleteContact(entry.id) }}
-                  >
-                    {t('browser.remove')}
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </Modal>
-
-      <Modal
-        open={contactDraft !== undefined}
-        onClose={() => { if (!busy) setContactDraft(undefined) }}
-        title={t(contactDraft?.mode === 'edit' ? 'browser.editContact' : 'browser.addContact')}
-        closeLabel={t('browser.close')}
-        className={css.contactDialog ?? ''}
-        contentClassName={css.managerContent ?? ''}
-        footer={(
-          <>
-            <button type="button" className={css.action} disabled={busy} onClick={() => { setContactDraft(undefined) }}>
-              {t('browser.cancel')}
-            </button>
-            <button
-              type="submit"
-              form="browser-contact-form"
-              className={css.action}
-              disabled={busy || contactDraft?.label.trim() === ''
-                || !contactFields.some(([field]) => {
-                  const value = contactDraft?.fields[field]
-                  return value !== undefined && value.trim() !== ''
-                })}
-            >
-              {busy ? t('browser.saving') : t('browser.save')}
-            </button>
-          </>
-        )}
-      >
-        <form id="browser-contact-form" className={css.contactForm} onSubmit={(event) => { void submitContact(event) }}>
-          <label className={css.fullField}>
-            <span>{t('browser.contactLabel')}</span>
-            <input data-hydra-control="field"
-              value={contactDraft?.label ?? ''}
-              disabled={busy}
-              onChange={(event) => {
-                const label = event.currentTarget.value
-                setContactDraft(current => current === undefined ? current : { ...current, label })
-              }}
-            />
-          </label>
-          {contactFields.map(([field, key]) => (
-            <label key={field}>
-              <span>{t(key)}</span>
-              <input data-hydra-control="field"
-                value={contactDraft?.fields[field] ?? ''}
-                disabled={busy}
-                maxLength={field === 'countryCode' ? 2 : undefined}
-                onChange={(event) => {
-                  const value = event.currentTarget.value
-                  setContactDraft(current => current === undefined ? current : {
-                    ...current, fields: { ...current.fields, [field]: value },
-                  })
-                }}
-              />
-            </label>
-          ))}
-          {contactDraftError !== undefined && <p className={`${css.error} ${css.fullField}`} role="alert">{contactDraftError}</p>}
-        </form>
-      </Modal>
-
-      <Modal
         open={manager === 'sites'}
         onClose={() => { setManager(undefined) }}
         title={t('browser.siteSettings')}
@@ -1517,4 +1119,425 @@ export function BrowserSection({
       </Modal>
     </section>
   )
+}
+
+/** Management callbacks keep login reads free of stored passwords. */
+export type BrowserAutofillManagement = Pick<BrowserSectionInjected,
+  'autofillStatus' | 'logins' | 'saveLogin' | 'removeLogin'
+  | 'contacts' | 'getContact' | 'saveContact' | 'removeContact'>
+
+function AutofillManagers({
+  unavailable, t, autofillStatus, logins: listLogins, saveLogin, removeLogin,
+  contacts: listContacts, getContact, saveContact, removeContact,
+}: BrowserAutofillManagement & { unavailable: boolean; t: BrowserSectionProps['t'] }) {
+  const [pending, setPending] = useState<string | undefined>()
+  const [manager, setManager] = useState<'logins' | 'contacts' | undefined>()
+  const busy = pending !== undefined
+  const [autofill, setAutofill] = useState<BrowserAutofillStatus>({ available: false })
+  const [loginState, setLoginState] = useState<CollectionState<BrowserLoginMetadata>>({
+    status: 'idle', entries: [],
+  })
+  const [contactState, setContactState] = useState<CollectionState<BrowserContactMetadata>>({
+    status: 'idle', entries: [],
+  })
+  const [loginDraft, setLoginDraft] = useState<LoginDraft | undefined>()
+  const [loginDraftError, setLoginDraftError] = useState<string | undefined>()
+  const [contactDraft, setContactDraft] = useState<ContactDraft | undefined>()
+  const [contactDraftError, setContactDraftError] = useState<string | undefined>()
+  const autofillAvailable = typeof autofill.available === 'boolean' && autofill.available
+  const autofillDescription = (description: string) => autofillAvailable
+    ? description
+    : `${description} ${autofill.reason ?? t('browser.autofillUnavailable')}`
+  const loadLogins = useCallback(async () => {
+    setLoginState(current => ({ status: 'loading', entries: current.entries }))
+    try {
+      setLoginState({ status: 'ready', entries: await listLogins() })
+    } catch (reason) {
+      setLoginState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+    }
+  }, [listLogins])
+
+  const loadContacts = useCallback(async () => {
+    setContactState(current => ({ status: 'loading', entries: current.entries }))
+    try {
+      setContactState({ status: 'ready', entries: await listContacts() })
+    } catch (reason) {
+      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+    }
+  }, [listContacts])
+  useEffect(() => {
+    if (unavailable) return
+    let current = true
+    void autofillStatus().then((status) => {
+      if (current) setAutofill(status)
+    }).catch(() => {
+      if (current) setAutofill({ available: false })
+    })
+    return () => { current = false }
+  }, [autofillStatus, unavailable])
+  const openLoginEditor = useCallback((entry?: BrowserLoginMetadata) => {
+    setManager(undefined)
+    setLoginDraftError(undefined)
+    setLoginDraft(entry === undefined
+      ? { mode: 'add', origin: '', username: '', password: '' }
+      : { mode: 'edit', id: entry.id, origin: entry.origin, username: entry.username, password: '' })
+  }, [])
+
+  const submitLogin = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (loginDraft === undefined) return
+    const form = event.currentTarget
+    setPending('login')
+    setLoginDraftError(undefined)
+    try {
+      await saveLogin({
+        ...(loginDraft.id === undefined ? {} : { id: loginDraft.id }),
+        origin: loginDraft.origin.trim(),
+        username: loginDraft.username,
+        ...(loginDraft.password === '' ? {} : { password: loginDraft.password }),
+      })
+      const password = form.elements.namedItem('password')
+      if (password instanceof HTMLInputElement) {
+        password.value = ''
+        password.defaultValue = ''
+      }
+      setLoginDraft(current => current === undefined ? current : { ...current, password: '' })
+      setLoginDraft(undefined)
+      await loadLogins()
+      setManager('logins')
+    } catch (reason) {
+      const password = form.elements.namedItem('password')
+      if (password instanceof HTMLInputElement) {
+        password.value = ''
+        password.defaultValue = ''
+      }
+      setLoginDraft(current => current === undefined ? current : { ...current, password: '' })
+      setLoginDraftError(String(reason))
+    } finally {
+      setPending(undefined)
+    }
+  }, [loadLogins, loginDraft, saveLogin])
+
+  const deleteLogin = useCallback(async (id: string) => {
+    setPending(`login:${id}`)
+    try {
+      await removeLogin(id)
+      await loadLogins()
+    } catch (reason) {
+      setLoginState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+    } finally {
+      setPending(undefined)
+    }
+  }, [loadLogins, removeLogin])
+
+  const openContactEditor = useCallback(async (entry?: BrowserContactMetadata) => {
+    setManager(undefined)
+    setContactDraftError(undefined)
+    if (entry === undefined) {
+      setContactDraft({ mode: 'add', label: '', fields: {} })
+      return
+    }
+    setPending(`contact:${entry.id}`)
+    try {
+      const contact = await getContact(entry.id)
+      if (contact === null) throw new Error('saved contact does not exist')
+      setContactDraft({ mode: 'edit', id: contact.id, label: contact.label, fields: contact.fields })
+    } catch (reason) {
+      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+      setManager('contacts')
+    } finally {
+      setPending(undefined)
+    }
+  }, [getContact])
+
+  const submitContact = useCallback(async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (contactDraft === undefined) return
+    const fields = Object.fromEntries(contactFields
+      .map(([key]) => [key, contactDraft.fields[key]?.trim()])
+      .filter((entry): entry is [string, string] => entry[1] !== undefined && entry[1] !== '')) as BrowserContactFields
+    setPending('contact')
+    setContactDraftError(undefined)
+    try {
+      await saveContact({
+        ...(contactDraft.id === undefined ? {} : { id: contactDraft.id }),
+        label: contactDraft.label.trim(),
+        fields,
+      })
+      setContactDraft(undefined)
+      await loadContacts()
+      setManager('contacts')
+    } catch (reason) {
+      setContactDraftError(String(reason))
+    } finally {
+      setPending(undefined)
+    }
+  }, [contactDraft, loadContacts, saveContact])
+
+  const deleteContact = useCallback(async (id: string) => {
+    setPending(`contact:${id}`)
+    try {
+      await removeContact(id)
+      await loadContacts()
+    } catch (reason) {
+      setContactState(current => ({ status: 'error', entries: current.entries, error: String(reason) }))
+    } finally {
+      setPending(undefined)
+    }
+  }, [loadContacts, removeContact])
+
+  return <>
+    <Group title={t('browser.autofillPasswords')}>
+      <Row
+        title={t('browser.passwordManager')}
+        description={autofillDescription(t('browser.passwordManagerDescription'))}
+        disabled={unavailable || !autofillAvailable}
+      >
+        {a11y => (
+          <Action
+            label={t('browser.manage')}
+            a11y={a11y}
+            disabled={unavailable || busy || !autofillAvailable}
+            onClick={() => { setManager('logins'); void loadLogins() }}
+          />
+        )}
+      </Row>
+      <Row
+        title={t('browser.contactInfo')}
+        description={autofillDescription(t('browser.contactInfoDescription'))}
+        disabled={unavailable || !autofillAvailable}
+      >
+        {a11y => (
+          <Action
+            label={t('browser.manage')}
+            a11y={a11y}
+            disabled={unavailable || busy || !autofillAvailable}
+            onClick={() => { setManager('contacts'); void loadContacts() }}
+          />
+        )}
+      </Row>
+    </Group>
+
+    <Modal
+      open={manager === 'logins'}
+      onClose={() => { setManager(undefined) }}
+      title={t('browser.passwordManager')}
+      closeLabel={t('browser.close')}
+      className={css.managerDialog ?? ''}
+      contentClassName={css.managerContent ?? ''}
+    >
+      <div className={css.managerHeading}>
+        <p>{t('browser.passwordManagerDescription')}</p>
+        <Action label={`+ ${t('browser.add')}`} disabled={busy} onClick={() => { openLoginEditor() }} />
+      </div>
+      {loginState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
+      {loginState.status === 'error' ? (
+        <div className={css.managerError}>
+          <p role="alert">{loginState.error}</p>
+          <button type="button" onClick={() => { void loadLogins() }}>{t('browser.retry')}</button>
+        </div>
+      ) : null}
+      {loginState.status === 'ready' && loginState.entries.length === 0
+        ? <p className={css.managerStatus}>{t('browser.noLogins')}</p>
+        : null}
+      {loginState.status === 'ready' && loginState.entries.length > 0 ? (
+        <ul className={css.managerList}>
+          {loginState.entries.map(entry => (
+            <li key={entry.id}>
+              <div className={css.managerCopy}>
+                <strong>{entry.origin}</strong>
+                <span>{entry.username}</span>
+              </div>
+              <div className={css.listActions}>
+                <button type="button" disabled={busy} onClick={() => { openLoginEditor(entry) }}>
+                  {t('browser.edit')}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`${t('browser.remove')} ${entry.origin} ${entry.username}`}
+                  onClick={() => { void deleteLogin(entry.id) }}
+                >
+                  {t('browser.remove')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Modal>
+
+    <Modal
+      open={loginDraft !== undefined}
+      onClose={() => { if (!busy) setLoginDraft(undefined) }}
+      title={t(loginDraft?.mode === 'edit' ? 'browser.editLogin' : 'browser.addLogin')}
+      closeLabel={t('browser.close')}
+      className={css.siteDialog ?? ''}
+      footer={(
+        <>
+          <button type="button" className={css.action} disabled={busy} onClick={() => { setLoginDraft(undefined) }}>
+            {t('browser.cancel')}
+          </button>
+          <button
+            type="submit"
+            form="browser-login-form"
+            className={css.action}
+            disabled={busy || loginDraft?.origin.trim() === '' || (loginDraft?.mode === 'add' && loginDraft.password === '')}
+          >
+            {busy ? t('browser.saving') : t('browser.save')}
+          </button>
+        </>
+      )}
+    >
+      <form id="browser-login-form" className={css.siteForm} onSubmit={(event) => { void submitLogin(event) }}>
+        <label>
+          <span>{t('browser.loginOrigin')}</span>
+          <input data-hydra-control="field"
+            type="url"
+            value={loginDraft?.origin ?? ''}
+            disabled={busy}
+            placeholder="https://example.com"
+            onChange={(event) => {
+              const origin = event.currentTarget.value
+              setLoginDraft(current => current === undefined ? current : { ...current, origin })
+            }}
+          />
+        </label>
+        <label>
+          <span>{t('browser.loginUsername')}</span>
+          <input data-hydra-control="field"
+            value={loginDraft?.username ?? ''}
+            disabled={busy}
+            autoComplete="off"
+            onChange={(event) => {
+              const username = event.currentTarget.value
+              setLoginDraft(current => current === undefined ? current : { ...current, username })
+            }}
+          />
+        </label>
+        <label>
+          <span>{t('browser.loginPassword')}</span>
+          <input data-hydra-control="field"
+            name="password"
+            type="password"
+            value={loginDraft?.password ?? ''}
+            disabled={busy}
+            autoComplete="new-password"
+            onChange={(event) => {
+              const password = event.currentTarget.value
+              setLoginDraft(current => current === undefined ? current : { ...current, password })
+            }}
+          />
+        </label>
+        {loginDraft?.mode === 'edit' && <p className={css.managerStatus}>{t('browser.passwordKeepExisting')}</p>}
+        {loginDraftError !== undefined && <p className={css.error} role="alert">{loginDraftError}</p>}
+      </form>
+    </Modal>
+
+    <Modal
+      open={manager === 'contacts'}
+      onClose={() => { setManager(undefined) }}
+      title={t('browser.contactInfo')}
+      closeLabel={t('browser.close')}
+      className={css.managerDialog ?? ''}
+      contentClassName={css.managerContent ?? ''}
+    >
+      <div className={css.managerHeading}>
+        <p>{t('browser.contactInfoDescription')}</p>
+        <Action label={`+ ${t('browser.add')}`} disabled={busy} onClick={() => { void openContactEditor() }} />
+      </div>
+      {contactState.status === 'loading' && <p className={css.managerStatus}>{t('browser.loading')}</p>}
+      {contactState.status === 'error' ? (
+        <div className={css.managerError}>
+          <p role="alert">{contactState.error}</p>
+          <button type="button" onClick={() => { void loadContacts() }}>{t('browser.retry')}</button>
+        </div>
+      ) : null}
+      {contactState.status === 'ready' && contactState.entries.length === 0
+        ? <p className={css.managerStatus}>{t('browser.noContacts')}</p>
+        : null}
+      {contactState.status === 'ready' && contactState.entries.length > 0 ? (
+        <ul className={css.managerList}>
+          {contactState.entries.map(entry => (
+            <li key={entry.id}>
+              <div className={css.managerCopy}><strong>{entry.label}</strong></div>
+              <div className={css.listActions}>
+                <button type="button" disabled={busy} onClick={() => { void openContactEditor(entry) }}>
+                  {t('browser.edit')}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  aria-label={`${t('browser.remove')} ${entry.label}`}
+                  onClick={() => { void deleteContact(entry.id) }}
+                >
+                  {t('browser.remove')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </Modal>
+
+    <Modal
+      open={contactDraft !== undefined}
+      onClose={() => { if (!busy) setContactDraft(undefined) }}
+      title={t(contactDraft?.mode === 'edit' ? 'browser.editContact' : 'browser.addContact')}
+      closeLabel={t('browser.close')}
+      className={css.contactDialog ?? ''}
+      contentClassName={css.managerContent ?? ''}
+      footer={(
+        <>
+          <button type="button" className={css.action} disabled={busy} onClick={() => { setContactDraft(undefined) }}>
+            {t('browser.cancel')}
+          </button>
+          <button
+            type="submit"
+            form="browser-contact-form"
+            className={css.action}
+            disabled={busy || contactDraft?.label.trim() === ''
+                || !contactFields.some(([field]) => {
+                  const value = contactDraft?.fields[field]
+                  return value !== undefined && value.trim() !== ''
+                })}
+          >
+            {busy ? t('browser.saving') : t('browser.save')}
+          </button>
+        </>
+      )}
+    >
+      <form id="browser-contact-form" className={css.contactForm} onSubmit={(event) => { void submitContact(event) }}>
+        <label className={css.fullField}>
+          <span>{t('browser.contactLabel')}</span>
+          <input data-hydra-control="field"
+            value={contactDraft?.label ?? ''}
+            disabled={busy}
+            onChange={(event) => {
+              const label = event.currentTarget.value
+              setContactDraft(current => current === undefined ? current : { ...current, label })
+            }}
+          />
+        </label>
+        {contactFields.map(([field, key]) => (
+          <label key={field}>
+            <span>{t(key)}</span>
+            <input data-hydra-control="field"
+              value={contactDraft?.fields[field] ?? ''}
+              disabled={busy}
+              maxLength={field === 'countryCode' ? 2 : undefined}
+              onChange={(event) => {
+                const value = event.currentTarget.value
+                setContactDraft(current => current === undefined ? current : {
+                  ...current, fields: { ...current.fields, [field]: value },
+                })
+              }}
+            />
+          </label>
+        ))}
+        {contactDraftError !== undefined && <p className={`${css.error} ${css.fullField}`} role="alert">{contactDraftError}</p>}
+      </form>
+    </Modal>
+
+  </>
 }

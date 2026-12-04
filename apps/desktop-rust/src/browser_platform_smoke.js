@@ -107,7 +107,7 @@
       const vault = api.autofill
       if (!vault || !(await vault.status()).available) throw new Error('The Windows Browser vault is unavailable')
       const button = (root, label) => [...(root?.querySelectorAll('button:not(:disabled)') ?? [])]
-        .find(node => node.textContent.trim() === label)
+        .find(node => node.getAttribute('aria-label') === label || node.textContent.trim() === label)
       const dialog = title => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
         .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === title)
       const press = async (title, label) => (await until(title + ' ' + label, () => button(dialog(title), label))).click()
@@ -253,7 +253,7 @@
         await until('native Site permissions', () => dialog.querySelector('[aria-label="Site permissions"]'))
         return dialog
       }
-      const closeSettings = dialog => [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === 'Close').click()
+      const closeSettings = dialog => [...dialog.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Close' || button.textContent.trim() === 'Close').click()
       const edit = async access => {
         const dialog = await settings()
         const permissions = dialog.querySelector('[aria-label="Site permissions"]')

@@ -1741,10 +1741,10 @@ async function verifySitePermissions(launch, permissions, browserPanel, fixture)
   }
 }
 
-async function verifyWaitTiming(child, replacement) {
-  const measure = async (method, args, success = true) => {
+async function verifyWaitTiming(child, replacement, browserPanel, launch) {
+  const measure = async (method, args, success = true, browser = child) => {
     const started = performance.now()
-    const result = await child.call(method, args)
+    const result = await browser.call(method, args)
     assert.equal(result.success, success, JSON.stringify(result))
     return Math.round(performance.now() - started)
   }
@@ -1767,7 +1767,20 @@ async function verifyWaitTiming(child, replacement) {
     assert.equal(state.url, replacement)
     const replacementMs = await measure('wait', { seconds: 1 })
     assert.ok(replacementMs >= 650, `The replacement document inherited an elapsed wait (${replacementMs} ms)`)
-    return { ...timings, replacementMs }
+    await child.call('get_browser_state', { waitForReady: true })
+    await delay(1_200)
+    await browserPanel('lab-stop')
+    const successor = await launch()
+    try {
+      assert.equal(await successor.call('lab_claim_tab', { tabId: state.tabId }), state.tabId)
+      const reassigned = await successor.call('get_browser_state', { metadataOnly: true })
+      assert.equal(reassigned.url, replacement)
+      const reassignedMs = await measure('wait', { seconds: 1 }, true, successor)
+      assert.ok(reassignedMs >= 650, `The new Browser task inherited the previous task's wait (${reassignedMs} ms)`)
+      return { ...timings, replacementMs, reassignedMs }
+    } finally {
+      await successor.close()
+    }
   }
   return timings
 }
@@ -3027,7 +3040,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         }
       } else if (downloads) downloadRevealed = await verifyDownload(child, browserPanel, url, directory, permissions, otherTabId)
       const waitTiming = process.env.HYDRA_CEF_LAB_SMOKE_WAIT_TIMING === '1'
-        ? await verifyWaitTiming(child, browserPanel === undefined ? undefined : new URL('/wait-replacement', url).href)
+        ? await verifyWaitTiming(child, browserPanel === undefined ? undefined : new URL('/wait-replacement', url).href, browserPanel, launch)
         : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
         ...(waitTiming === undefined ? {} : { waitTiming }),

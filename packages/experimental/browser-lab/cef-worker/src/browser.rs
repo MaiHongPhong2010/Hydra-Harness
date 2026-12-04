@@ -705,6 +705,7 @@ fn fail_requests(tab_id: Option<i32>, reason: &str) {
         for (_, tab) in state.tabs.iter_mut().filter(|(id, _)| owns(**id)) {
             tab.upload = upload::TabUploads::default();
             tab.ui_baseline = None;
+            tab.last_observation = None;
             tab.visual_capture = None;
             tab.diagnostics.reset();
         }

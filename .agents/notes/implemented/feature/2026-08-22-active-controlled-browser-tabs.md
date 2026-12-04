@@ -16,6 +16,8 @@ An empty embedded browser retains its controller connection and profile. Opening
 
 Calls without an explicit target and tab-lifecycle actions are window-wide barriers. Explicit calls are ordered within one tab and may overlap across different tabs. Selecting another tab changes visibility but does not cancel an explicitly targeted DOM action or PageAgent model request; navigation, renderer loss, or closure rejects only the affected tab's work.
 
+Windows WebView2 Agent actions resolve fixed operations inside that tab's isolated world. Hover resolves a current visible, uncovered element before dispatching a Chromium pointer event; keyboard input accepts a fixed set of page keys and modifiers. Neither operation moves the system pointer. Dropdown selection requires a unique enabled option label. Text selection excludes password and file controls. Wait operations capture the Agent tab once and perform cancellable Host-side reads so Desktop can process takeover while the page is pending. Each read rechecks ownership, site access and current Host policy; condition timeouts report failure. Standalone Playwright keeps its own operation set.
+
 Consumers that derive page-to-page context key their previous observation by `tabId`; interleaved results cannot create a false transition from one tab into another.
 
 Native tab titles use `textContent`. A denied `window.open()` is adopted into a new controlled tab so the model and user retain one tab inventory and one profile.
@@ -39,6 +41,8 @@ One agent still owns one Chromium profile and window. Work requiring independent
 ## Testing
 
 The service test holds two explicit-tab actions until both reach the same child, proving cross-tab overlap, single-window launch, and per-tab routing. Focused tool tests pin scheduler classification, `tab_id` forwarding, and the trailing same-tab state read. The knowledge-recorder test interleaves two tab histories and proves that only same-tab observations form a transition. The real-Electron suite reads a background tab while another remains selected and addresses both tab preloads concurrently; its native chrome test covers add, select, close, Back, Forward, zero-tab dismissal, and reopening through page observation, new-tab navigation, and user URLs. The desktop smoke checks the renderer's panel dismissal and agent-driven restoration.
+
+Windows page-operation tests cover disabled and ambiguous dropdown options, stale and replaced scroll targets, invalid distances, covered hover targets, text selection and field focus. Wait tests cover captured-tab reads, both text predicates, loading and text timeouts, cancellation, takeover and policy revocation. The loopback-model Browser smoke has a Windows page-actions mode; native execution remains a separate acceptance check.
 
 ## Related
 

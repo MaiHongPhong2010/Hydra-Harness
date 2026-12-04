@@ -9,6 +9,9 @@ use webview2_com::{
 use windows::core::HSTRING;
 use wry::WebViewExtWindows;
 
+#[path = "browser_agent_input.rs"]
+mod input;
+
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
     let mut time = SYSTEMTIME::default();
@@ -37,6 +40,12 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     let view = &page.view;
     let document = page.signals.document.get();
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
+    if page.signals.paused.get() {
+        return Err("The user took over this Browser. Wait for them to return control.".into());
+    }
+    if method == "press" {
+        return input::press(&browser, args);
+    }
     let frame = cdp(&browser, "Page.getFrameTree", json!({}))?;
     let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
         .ok_or("Browser document has closed")?;
@@ -48,6 +57,9 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }
+    if page.signals.paused.get() {
+        return Err("The user took over this Browser. Wait for them to return control.".into());
+    }
     let mut command = args.as_object().cloned().unwrap_or_default();
     command.insert("method".into(), json!(method));
     command.insert("document".into(), json!(document));
@@ -58,7 +70,11 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }
-    result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".into())
+    let value = result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".to_string())?;
+    if page.signals.paused.get() {
+        return Err("The user took over this Browser. Wait for them to return control.".into());
+    }
+    if method == "hover_element" { input::hover(&browser, value) } else { Ok(value) }
 }
 
 fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Value), String> {

@@ -11,13 +11,15 @@ import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const surface = process.argv[2] ?? 'desktop'
+const pageActions = process.argv.includes('--page-actions')
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
+if (pageActions) assert.equal(surface, 'desktop')
 if (surface === 'desktop') assert.equal(process.platform, 'win32')
 const home = mkdtempSync(join(tmpdir(), 'Hydra Browser Agent '))
 const cwd = fileURLToPath(new URL('../../..', import.meta.url))
 const cli = join(cwd, 'apps', 'cli', 'lib', 'bin.js')
 const pageText = 'Hydra controlled Browser'
-const screenshotActions = surface === 'desktop' ? [
+const screenshotActions = surface === 'desktop' && !pageActions ? [
   ['browser_screenshot', { full_page: true, filename: 'native-agent-full.png' }],
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
@@ -36,11 +38,19 @@ const server = createServer(async (request, response) => {
       return
     }
     if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
+      const controls = pageActions ? '<form id="form"><input id="value" aria-label="Value"></form>'
+        + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
+        + '<output id="keyboard">Keyboard pending</output><output id="hover">Hover pending</output><output id="selected">Selection pending</output>'
+        : '<input id="value" aria-label="Value">'
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
-        '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px}</style><input id="value" aria-label="Value">'
+        '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px}</style>' + controls
         + '<button id="apply">Apply</button><output id="result">Pending</output>'
         + '<script>document.getElementById("apply").onclick = () => {'
-        + ' document.getElementById("result").textContent = document.getElementById("value").value }</script>',
+        + ' document.getElementById("result").textContent = document.getElementById("value").value };'
+        + (pageActions ? 'document.getElementById("form").onsubmit=e=>{e.preventDefault();document.getElementById("keyboard").textContent="Keyboard "+document.getElementById("value").value};'
+          + 'document.getElementById("apply").onmouseover=()=>document.getElementById("hover").textContent="Native hover received";'
+          + 'document.getElementById("choice").onchange=()=>document.getElementById("selected").textContent="Selected "+document.getElementById("choice").value;' : '')
+        + '</script>',
       )
       return
     }
@@ -53,14 +63,23 @@ const server = createServer(async (request, response) => {
     const seq = calls.length
     const url = 'http://127.0.0.1:' + server.address().port + '/agent'
     const result = body.messages?.findLast(message => message.role === 'tool')
-    if (toolTurn && seq === 4) {
+    if (!pageActions && toolTurn && seq === 4) {
       const snapshot = JSON.stringify(result)
       assert.ok(snapshot.includes(pageText), snapshot)
       const element = /\[(\d+)\]<button> Apply/u.exec(snapshot)
       assert.ok(element, snapshot)
       oldIndex = Number(element[1])
     }
-    const actions = [
+    const actions = pageActions ? [
+      ['browser_navigate', { url }],
+      ['browser_type', { target: '#value', text: pageText }],
+      ['browser_press', { key: 'Enter' }],
+      ['browser_hover', { target: '#apply' }],
+      ['browser_select_option', { target: '#choice', text: 'Second' }],
+      ['browser_scroll_horizontally', { right: true, pixels: 100 }],
+      ['browser_select_text', { target: '#keyboard' }],
+      ['browser_wait_for', { text: 'Selected Second', text_gone: 'Selection pending', time: 2 }],
+    ] : [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
       ['browser_click', { target: '#apply' }],
@@ -81,19 +100,26 @@ const server = createServer(async (request, response) => {
     const action = toolTurn ? actions[seq] : undefined
     if (toolTurn) {
       if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
-      if (seq === 2 || seq === 3) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
-      if (seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
-      if (surface === 'desktop') {
+      if (pageActions && seq >= 2 && seq <= 8) {
+        const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Wait completed'][seq - 2]
+        assert.match(JSON.stringify(result), new RegExp(expected))
+        if (seq >= 4) assert.match(JSON.stringify(result), /Keyboard Hydra controlled Browser/)
+        if (seq >= 5) assert.match(JSON.stringify(result), /Native hover received/)
+        if (seq >= 6) assert.match(JSON.stringify(result), /Selected Second/)
+      }
+      if (!pageActions && (seq === 2 || seq === 3)) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
+      if (!pageActions && seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
+      if (screenshotActions.length > 0) {
         if (seq === 6) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: full-page/s)
         if (seq === 7) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: clip/s)
         if (seq === 8) assert.match(JSON.stringify(result), /clip must fit inside the visible viewport/u)
       }
-      if (seq === afterCaptures(7)) {
+      if (!pageActions && seq === afterCaptures(7)) {
         const element = /\[(\d+)\]<button> Apply/u.exec(JSON.stringify(result))
         assert.ok(element, JSON.stringify(result))
         assert.notEqual(Number(element[1]), oldIndex)
       }
-      if (seq === afterCaptures(8)) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
+      if (!pageActions && seq === afterCaptures(8)) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
       if (surface === 'web' && seq === 9) assert.match(JSON.stringify(result), /The Hydra Host address cannot be opened/)
       if (seq === afterCaptures(10)) assert.match(JSON.stringify(result), /The user took over this Browser/)
       if (seq === afterCaptures(12)) assert.match(JSON.stringify(result), /<button> Apply/)
@@ -209,12 +235,14 @@ try {
       : /Hydra agent fixture finished/)
   }
   if (failure !== undefined) throw failure
-  assert.deepEqual(calls, ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
-    ...screenshotActions.map(([name]) => name),
-    'browser_navigate', 'browser_snapshot', 'browser_click', ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
+  const pageCalls = pageActions
+    ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_wait_for']
+    : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
+      ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
+  assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
-  if (surface === 'desktop') {
+  if (screenshotActions.length > 0) {
     const dimensions = filename => {
       const png = readFileSync(join(home, 'hydra-browser-output', filename))
       assert.equal(png.toString('ascii', 12, 16), 'IHDR')
@@ -228,7 +256,7 @@ try {
     assert.throws(() => dimensions('native-agent-invalid.png'), { code: 'ENOENT' })
     console.log('Windows Agent Browser captured bounded viewport, full-page and clipped PNGs')
   }
-  console.log(surface + ' Browser rejected an element index from the previous document' +
+  console.log(surface + (pageActions ? ' Browser completed keyboard, hover, selection, scrolling and waiting' : ' Browser rejected an element index from the previous document') +
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)

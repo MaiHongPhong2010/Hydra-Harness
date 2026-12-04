@@ -244,7 +244,8 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             page.view.load_url(url.as_str()).map_err(|error| error.to_string())?;
             success("Navigated")
         }
-        "click_element" | "input_text" | "fill_fields" | "scroll" => {
+        "click_element" | "input_text" | "fill_fields" | "scroll" | "scroll_horizontally"
+        | "hover_element" | "press" | "select_option" | "select_text" => {
             if page.signals.loading.get() {
                 return Err("The page is still loading. Read the page again before acting.".into());
             }

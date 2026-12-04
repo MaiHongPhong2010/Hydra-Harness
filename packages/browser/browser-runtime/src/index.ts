@@ -17,6 +17,7 @@ import '@hydraharness/harness-user-questions'
 import { launchManagedBrowser } from './child.ts'
 import type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
 import { launchChromium } from './chromium.ts'
+import { waitForDesktopPage } from './desktop-wait.ts'
 import type {
   ActionResult, BrowserAction, BrowserCdpCommandResult, BrowserCdpEventPage, BrowserHistorySearchEntry,
   BrowserExecutionContext, BrowserJsonValue, BrowserOutcome, BrowserPageIdentity, BrowserScreenshot,
@@ -555,9 +556,12 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (Number.isSafeInteger(target.document)) Object.assign(args, { expectedDocument: target.document })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
-      const result = method === 'get_browser_state'
+      const desktopWait = this.rustDesktop && (prepared.method === 'wait' || prepared.method === 'wait_for')
+        ? await waitForDesktopPage(child, prepared, execution.signal, () => this.checkPermission('browsing'))
+        : undefined
+      const result = desktopWait?.action ?? (method === 'get_browser_state'
         ? undefined
-        : await child.call(method, args, execution.signal) as ActionResult
+        : await child.call(method, args, execution.signal) as ActionResult)
       const waitForReady = prepared.method === 'get_browser_state'
         || prepared.method === 'navigate'
         || prepared.method === 'back'
@@ -572,7 +576,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = stateTabId(prepared)
+      const tabId = desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
         state = await child.call('get_browser_state', {
@@ -1179,6 +1183,10 @@ const CORE_BROWSER_TOOLS = new Set([
   'browser_screenshot', 'browser_take_screenshot',
 ])
 
-const DESKTOP_BROWSER_TOOLS = new Set([...CORE_BROWSER_TOOLS, 'browser_history_search', 'browser_upload_file'])
+const DESKTOP_BROWSER_TOOLS = new Set([
+  ...CORE_BROWSER_TOOLS, 'browser_history_search', 'browser_upload_file',
+  'browser_press', 'browser_press_key', 'browser_hover', 'browser_scroll_horizontally',
+  'browser_select_option', 'browser_select_text', 'browser_wait', 'browser_wait_for',
+])
 
 export default BrowserSessionService

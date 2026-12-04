@@ -24,11 +24,6 @@
     ).join('\n')
     return { content, text: (document.body?.innerText || '').slice(0, 5000), capturedAt: new Date().toISOString() }
   }
-  if (command.method === 'scroll') {
-    window.scrollBy(0, (command.down === false ? -1 : 1) * Math.min(8000,
-      command.pixels ?? innerHeight * (command.numPages ?? 1)))
-    return ok('Scrolled')
-  }
   const target = args => {
     if (Number.isSafeInteger(args.index)) return observed(args.index)
     if (typeof args.target === 'string') {
@@ -44,7 +39,71 @@
     }
   }
   const usable = element => element?.isConnected && visible(element)
-    && !element.disabled && !element.readOnly
+    && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true'
+  if (command.method === 'scroll' || command.method === 'scroll_horizontally') {
+    const horizontal = command.method === 'scroll_horizontally'
+    const element = command.index === undefined ? undefined : observed(command.index)
+    if (command.index !== undefined && !usable(element)) return fail('Observe the page again and select a visible element.')
+    const pixels = command.pixels ?? (element?.clientHeight || innerHeight) * (command.numPages ?? 1)
+    if (!Number.isFinite(pixels) || pixels <= 0 || pixels > 8000) return fail('Scroll distance must be greater than zero and at most 8000 pixels.')
+    const direction = horizontal ? command.right : command.down
+    if (typeof direction !== 'boolean') return fail('Choose a scroll direction.')
+    const distance = (direction ? 1 : -1) * pixels
+    ;(element || window).scrollBy(horizontal ? distance : 0, horizontal ? 0 : distance)
+    return ok('Scrolled')
+  }
+  if (command.method === 'hover_element') {
+    const element = target(command)
+    if (!usable(element)) return fail('Observe the page again and select a visible element.')
+    element.scrollIntoView({ block: 'center', inline: 'nearest' })
+    const rect = element.getBoundingClientRect()
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2
+    const hit = document.elementFromPoint(x, y)
+    if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) || !hit || !(hit === element || element.contains(hit))) {
+      return fail('The element is covered. Observe the page again.')
+    }
+    return { success: true, x, y }
+  }
+  if (command.method === 'select_option') {
+    const element = target(command)
+    if (!usable(element) || !(element instanceof HTMLSelectElement) || typeof command.text !== 'string') return fail('Choose a visible dropdown.')
+    const options = Array.from(element.options).filter(option => option.label.trim() === command.text
+      && !option.disabled && !option.parentElement?.disabled)
+    if (options.length !== 1) return fail('Choose one enabled option by its unique visible label.')
+    element.focus({ preventScroll: true })
+    for (const option of element.options) option.selected = option === options[0]
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+    return ok('Selected option')
+  }
+  if (command.method === 'select_text') {
+    const coordinates = [command.startX, command.startY, command.endX, command.endY]
+    const selection = window.getSelection()
+    if (!selection) return fail('Page text selection is unavailable.')
+    if (coordinates.some(value => value !== undefined)) {
+      if (!coordinates.every((value, index) => Number.isFinite(value) && value >= 0
+        && value < (index % 2 ? innerHeight : innerWidth))) return fail('Choose text inside the page viewport.')
+      const start = document.caretRangeFromPoint(command.startX, command.startY)
+      const end = document.caretRangeFromPoint(command.endX, command.endY)
+      if (!start || !end) return fail('Choose text inside the page viewport.')
+      selection.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset)
+    } else {
+      const element = target(command)
+      if (!usable(element) || fileInput(element) || element.type === 'password') return fail('Choose visible page text.')
+      if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
+        if (element instanceof HTMLInputElement && !['text', 'search', 'url', 'tel', 'email'].includes(element.type)) return fail('Choose visible page text.')
+        element.focus({ preventScroll: true })
+        element.select()
+      } else {
+        const range = document.createRange()
+        range.selectNodeContents(element)
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
+    }
+    return ok('Selected text')
+  }
   if (command.method === 'upload_input') {
     const element = observed(command.index)
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
@@ -63,6 +122,7 @@
     if (!Array.isArray(fields) || fields.length > 32) return fail('Too many fields.')
     const targets = fields.map(field => ({ field, element: target(field) }))
     for (const {field, element} of targets) {
+      element.focus({ preventScroll: true })
       if (!usable(element) || typeof field.text !== 'string'
         || !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
         || ['file', 'password'].includes(element.type)) return fail('Choose a visible text field.')

@@ -192,7 +192,7 @@ class MemorySettings extends SettingsProvider {
 async function harness(
   config: ToolBrowser.Config = {},
   browserConfig: { experimentalScriptExecution?: boolean; allowFullCdpAccess?: boolean } = {},
-  options: { attachments?: boolean; imageInput?: boolean | 'unknown'; llm?: boolean; direct?: boolean } = {},
+  options: { attachments?: boolean; imageInput?: boolean | 'unknown'; llm?: boolean; direct?: boolean; extendedScreenshots?: boolean } = {},
 ) {
   const ctx = new Context()
   await ctx.plugin(AgentRegistry)
@@ -217,6 +217,10 @@ async function harness(
     const child = new ScriptedChild(PAGE)
     children.push(child)
     return child
+  }
+  if (options.extendedScreenshots !== undefined) {
+    vi.spyOn(ctx.browsers, 'supportedTools', 'get').mockReturnValue(new Set(['browser_screenshot', 'browser_take_screenshot']))
+    vi.spyOn(ctx.browsers, 'extendedScreenshots', 'get').mockReturnValue(options.extendedScreenshots)
   }
   await ctx.plugin(options.direct === true
     ? { inject: ToolBrowser.inject, apply: (scope) => { ToolBrowser.apply(scope) } }
@@ -656,6 +660,18 @@ describe('browser tool calls', () => {
     expect(result.isError).toBe(true)
     expect(text(result.content)).toContain('does not declare image input')
     expect(children).toHaveLength(0)
+  })
+
+  it('exposes the screenshot extent independently of the provider tool list', async () => {
+    for (const extendedScreenshots of [true, false]) {
+      const { ctx } = await harness({}, {}, { extendedScreenshots })
+      const schemas = ctx.tools.schemas().filter(tool => ['browser_screenshot', 'browser_take_screenshot'].includes(tool.name))
+      expect(schemas).toHaveLength(2)
+      for (const schema of schemas) {
+        expect(JSON.stringify(schema).includes('"full_page"')).toBe(extendedScreenshots)
+        expect(JSON.stringify(schema).includes('"clip"')).toBe(extendedScreenshots)
+      }
+    }
   })
 
   it('searches Browser history and renders its bounded rows', async () => {

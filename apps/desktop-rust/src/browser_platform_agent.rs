@@ -7,7 +7,7 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::ICoreWebView2,
 };
 use windows::core::HSTRING;
-use wry::{WebView, WebViewExtWindows};
+use wry::WebViewExtWindows;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -61,20 +61,77 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".into())
 }
 
-pub(super) fn screenshot(view: &WebView, tab: u32) -> Result<Value, String> {
+fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Value), String> {
+    let full = match &args["fullPage"] {
+        Value::Null | Value::Bool(false) => false,
+        Value::Bool(true) => true,
+        _ => return Err("fullPage must be a boolean".into()),
+    };
+    let viewport = &metrics["cssVisualViewport"];
+    let content = &metrics["cssContentSize"];
+    let dimension = |area: &Value, key: &str| {
+        area[key].as_f64().filter(|value| value.is_finite() && *value >= 1.0 && *value <= 100_000.0)
+            .ok_or("Browser screenshot bounds are unavailable or too large")
+    };
+    let position = |area: &Value, key: &str| {
+        area[key].as_f64().filter(|value| value.is_finite())
+            .ok_or("Browser screenshot position is unavailable")
+    };
+    let clip = &args["clip"];
+    let (mode, x, y, width, height) = if full && clip.is_null() {
+        ("full-page", position(content, "x")?, position(content, "y")?,
+            dimension(content, "width")?.ceil(), dimension(content, "height")?.ceil())
+    } else {
+        let x = position(viewport, "pageX")?;
+        let y = position(viewport, "pageY")?;
+        let viewport_width = dimension(viewport, "clientWidth")?;
+        let viewport_height = dimension(viewport, "clientHeight")?;
+        if clip.is_null() {
+            ("viewport", x, y, viewport_width, viewport_height)
+        } else {
+            let invalid = "clip must be a non-negative integer rectangle up to 10000 pixels";
+            if full || !clip.is_object() {
+                return Err(invalid.into());
+            }
+            let clip_position = |key: &str| clip[key].as_u64().filter(|value| *value <= 9_007_199_254_740_991)
+                .map(|value| value as f64).ok_or(invalid);
+            let clip_size = |key: &str| clip[key].as_u64().filter(|value| (1..=10_000).contains(value))
+                .map(|value| value as f64).ok_or(invalid);
+            let (left, top) = (clip_position("x")?, clip_position("y")?);
+            let (width, height) = (clip_size("width")?, clip_size("height")?);
+            if left + width > viewport_width || top + height > viewport_height {
+                return Err("The screenshot clip must fit inside the visible viewport".into());
+            }
+            ("clip", x + left, y + top, width, height)
+        }
+    };
+    let scale = (1000.0 / width.max(height)).min(1.0);
+    Ok((mode, json!({ "x": x, "y": y, "width": width, "height": height, "scale": scale })))
+}
+
+pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<Value, String> {
+    let view = &page.view;
     let url = view.url().map_err(|error| error.to_string())?;
+    let document = page.signals.document.get();
+    let check_page = || {
+        if page.signals.paused.get() {
+            return Err("The user took over this Browser. Wait for them to return control.");
+        }
+        if page.signals.loading.get() || page.signals.document.get() != document
+            || view.url().ok().as_deref() != Some(url.as_str()) {
+            return Err("Browser document changed; observe the page again");
+        }
+        Ok(())
+    };
+    check_page()?;
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let metrics = cdp(&browser, "Page.getLayoutMetrics", json!({}))?;
-    let viewport = &metrics["cssVisualViewport"];
-    let width = viewport["clientWidth"].as_f64().filter(|value| *value > 0.0)
-        .ok_or("Browser viewport is unavailable")?;
-    let height = viewport["clientHeight"].as_f64().filter(|value| *value > 0.0)
-        .ok_or("Browser viewport is unavailable")?;
+    let (mode, clip) = screenshot_region(&metrics, args)?;
+    check_page()?;
     let data = cdp(&browser, "Page.captureScreenshot", json!({
-        "format": "png", "captureBeyondViewport": false,
-        "clip": { "x": viewport["pageX"], "y": viewport["pageY"], "width": width, "height": height,
-            "scale": (1000.0 / width.max(height)).min(1.0) }
+        "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
     }))?;
+    check_page()?;
     let encoded = data["data"].as_str().filter(|data| data.len() <= 4_666_668)
         .ok_or("Browser screenshot is too large")?;
     let png = STANDARD.decode(encoded).map_err(|error| error.to_string())?;
@@ -82,16 +139,47 @@ pub(super) fn screenshot(view: &WebView, tab: u32) -> Result<Value, String> {
     if kind != b"IHDR" || png.len() > 3_500_000 || png.len() < 24 {
         return Err("Browser screenshot is invalid".into());
     }
-    if view.url().ok().as_deref() != Some(url.as_str()) {
-        return Err("Browser document changed; observe the page again".into());
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    if !(1..=2000).contains(&width) || !(1..=2000).contains(&height) {
+        return Err("Browser screenshot is outside the supported size".into());
     }
     let mut title = windows::core::PWSTR::null();
     unsafe { browser.DocumentTitle(&mut title) }.map_err(|error| error.to_string())?;
-    Ok(json!({
+    let mut screenshot = json!({
         "mediaType": "image/png", "data": encoded, "bytes": png.len(),
-        "width": u32::from_be_bytes(png[16..20].try_into().unwrap()),
-        "height": u32::from_be_bytes(png[20..24].try_into().unwrap()),
-        "tabId": tab, "mode": "viewport", "url": url,
+        "width": width, "height": height,
+        "tabId": tab, "mode": mode, "url": url,
         "title": webview2_com::take_pwstr(title), "capturedAt": timestamp()
-    }))
+    });
+    if mode == "clip" {
+        screenshot["clip"] = args["clip"].clone();
+    }
+    Ok(screenshot)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::screenshot_region;
+    use serde_json::json;
+
+    #[test]
+    fn converts_viewport_clips_to_document_coordinates() {
+        let metrics = json!({
+            "cssVisualViewport": {"pageX": 12, "pageY": 240, "clientWidth": 800, "clientHeight": 500},
+            "cssContentSize": {"x": 0, "y": 0, "width": 900, "height": 2500},
+        });
+        let (mode, viewport) = screenshot_region(&metrics, &json!({})).unwrap();
+        assert_eq!(mode, "viewport");
+        assert_eq!(viewport, json!({"x":12.0,"y":240.0,"width":800.0,"height":500.0,"scale":1.0}));
+        let (mode, clip) = screenshot_region(&metrics, &json!({"clip":{"x":5,"y":10,"width":80,"height":40}})).unwrap();
+        assert_eq!(mode, "clip");
+        assert_eq!(clip, json!({"x":17.0,"y":250.0,"width":80.0,"height":40.0,"scale":1.0}));
+        let (mode, full) = screenshot_region(&metrics, &json!({"fullPage":true})).unwrap();
+        assert_eq!(mode, "full-page");
+        assert_eq!(full, json!({"x":0.0,"y":0.0,"width":900.0,"height":2500.0,"scale":0.4}));
+        assert!(screenshot_region(&metrics, &json!({"clip":{"x":799,"y":0,"width":2,"height":1}})).is_err());
+        assert!(screenshot_region(&metrics, &json!({"fullPage":true,"clip":{"x":0,"y":0,"width":1,"height":1}})).is_err());
+        assert!(screenshot_region(&metrics, &json!({"clip":{"x":0.5,"y":0,"width":1,"height":1}})).is_err());
+    }
 }

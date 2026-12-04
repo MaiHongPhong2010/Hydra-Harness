@@ -18,6 +18,8 @@ export interface BrowserService {
   readonly fullCdpAccess: boolean
   /** Optional set of tool names implemented by this provider. */
   readonly supportedTools?: ReadonlySet<string> | undefined
+  /** Whether captures accept full-page and viewport clip arguments. */
+  readonly extendedScreenshots?: boolean
 
   /**
    * Execute an operation on an owned tab and observe its resulting state.

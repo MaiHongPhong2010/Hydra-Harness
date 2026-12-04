@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -17,6 +17,12 @@ const home = mkdtempSync(join(tmpdir(), 'Hydra Browser Agent '))
 const cwd = fileURLToPath(new URL('../../..', import.meta.url))
 const cli = join(cwd, 'apps', 'cli', 'lib', 'bin.js')
 const pageText = 'Hydra controlled Browser'
+const screenshotActions = surface === 'desktop' ? [
+  ['browser_screenshot', { full_page: true, filename: 'native-agent-full.png' }],
+  ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
+  ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
+] : []
+const afterCaptures = step => step + screenshotActions.length
 const calls = []
 let failure
 let oldIndex
@@ -31,7 +37,7 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
-        '<!doctype html><title>Agent fixture</title><input id="value" aria-label="Value">'
+        '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px}</style><input id="value" aria-label="Value">'
         + '<button id="apply">Apply</button><output id="result">Pending</output>'
         + '<script>document.getElementById("apply").onclick = () => {'
         + ' document.getElementById("result").textContent = document.getElementById("value").value }</script>',
@@ -60,15 +66,16 @@ const server = createServer(async (request, response) => {
       ['browser_click', { target: '#apply' }],
       ['browser_snapshot', {}],
       ['browser_screenshot', { filename: 'native-agent-viewport.png' }],
+      ...screenshotActions,
       ['browser_navigate', { url: url + '?new-document' }],
       ['browser_snapshot', {}],
       ['browser_click', { index: oldIndex }],
     ]
     if (surface === 'desktop') {
-      actions[9] = ['browser_open_tab', { url }]
-      actions[11] = ['browser_snapshot', {}]
-      actions[13] = ['browser_history_search', { query: 'Personal history fixture' }]
-      actions[15] = ['browser_history_search', { query: 'Personal history fixture' }]
+      actions[afterCaptures(9)] = ['browser_open_tab', { url }]
+      actions[afterCaptures(11)] = ['browser_snapshot', {}]
+      actions[afterCaptures(13)] = ['browser_history_search', { query: 'Personal history fixture' }]
+      actions[afterCaptures(15)] = ['browser_history_search', { query: 'Personal history fixture' }]
     }
     if (surface === 'web') actions[8] = ['browser_navigate', { url: hydraHost }]
     const action = toolTurn ? actions[seq] : undefined
@@ -76,21 +83,26 @@ const server = createServer(async (request, response) => {
       if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
       if (seq === 2 || seq === 3) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
       if (seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
-      if (seq === 7) {
+      if (surface === 'desktop') {
+        if (seq === 6) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: full-page/s)
+        if (seq === 7) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: clip/s)
+        if (seq === 8) assert.match(JSON.stringify(result), /clip must fit inside the visible viewport/u)
+      }
+      if (seq === afterCaptures(7)) {
         const element = /\[(\d+)\]<button> Apply/u.exec(JSON.stringify(result))
         assert.ok(element, JSON.stringify(result))
         assert.notEqual(Number(element[1]), oldIndex)
       }
-      if (seq === 8) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
+      if (seq === afterCaptures(8)) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
       if (surface === 'web' && seq === 9) assert.match(JSON.stringify(result), /The Hydra Host address cannot be opened/)
-      if (seq === 10) assert.match(JSON.stringify(result), /The user took over this Browser/)
-      if (seq === 12) assert.match(JSON.stringify(result), /<button> Apply/)
-      if (seq === 14) {
+      if (seq === afterCaptures(10)) assert.match(JSON.stringify(result), /The user took over this Browser/)
+      if (seq === afterCaptures(12)) assert.match(JSON.stringify(result), /<button> Apply/)
+      if (seq === afterCaptures(14)) {
         assert.match(JSON.stringify(result), /Personal history fixture/)
         assert.match(JSON.stringify(result), /\/history-personal/)
         assert.doesNotMatch(JSON.stringify(result), /Agent fixture/)
       }
-      if (seq === 16) {
+      if (seq === afterCaptures(16)) {
         assert.match(JSON.stringify(result), /browser history access is blocked/)
         assert.doesNotMatch(JSON.stringify(result), /\/history-personal/)
       }
@@ -108,8 +120,8 @@ const server = createServer(async (request, response) => {
         function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
       send({}, 'tool_calls')
     } else {
-      const milestone = seq === 10 ? 'Hydra agent paused' : seq === 12 ? 'Hydra agent resumed'
-        : seq === 14 ? 'Hydra history approved' : seq === 16 ? 'Hydra history blocked' : 'Hydra agent fixture finished'
+      const milestone = seq === afterCaptures(10) ? 'Hydra agent paused' : seq === afterCaptures(12) ? 'Hydra agent resumed'
+        : seq === afterCaptures(14) ? 'Hydra history approved' : seq === afterCaptures(16) ? 'Hydra history blocked' : 'Hydra agent fixture finished'
       send({ role: 'assistant', content: toolTurn ? milestone : 'Browser fixture' }, null)
       send({}, 'stop')
     }
@@ -171,6 +183,7 @@ try {
       ...process.env,
       HYDRA_HOME: home,
       HYDRA_AGENTS_HOME: join(home, '.agents'),
+      TEMP: home,
       TMP: home,
       TMPDIR: home,
       HYDRA_TELEMETRY_DISABLED: '1',
@@ -197,9 +210,24 @@ try {
   }
   if (failure !== undefined) throw failure
   assert.deepEqual(calls, ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
+    ...screenshotActions.map(([name]) => name),
     'browser_navigate', 'browser_snapshot', 'browser_click', ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
+  if (surface === 'desktop') {
+    const dimensions = filename => {
+      const png = readFileSync(join(home, 'hydra-browser-output', filename))
+      assert.equal(png.toString('ascii', 12, 16), 'IHDR')
+      return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+    }
+    const viewport = dimensions('native-agent-viewport.png')
+    const fullPage = dimensions('native-agent-full.png')
+    const clip = dimensions('native-agent-clip.png')
+    assert.ok(fullPage.height / fullPage.width > viewport.height / viewport.width * 2)
+    assert.equal(clip.width / clip.height, 2)
+    assert.throws(() => dimensions('native-agent-invalid.png'), { code: 'ENOENT' })
+    console.log('Windows Agent Browser captured bounded viewport, full-page and clipped PNGs')
+  }
   console.log(surface + ' Browser rejected an element index from the previous document' +
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {

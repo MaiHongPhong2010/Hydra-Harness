@@ -435,6 +435,10 @@ export class BrowserSessionService extends Service implements BrowserService {
     return this.rustDesktop ? DESKTOP_BROWSER_TOOLS : this.usesCoreBrowser ? CORE_BROWSER_TOOLS : undefined
   }
 
+  get extendedScreenshots(): boolean {
+    return this.rustDesktop || !this.usesCoreBrowser
+  }
+
   protected get usesCoreBrowser(): boolean {
     return this.rustDesktop || this.spawnChild === undefined
   }

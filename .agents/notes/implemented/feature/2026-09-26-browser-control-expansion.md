@@ -10,6 +10,8 @@ The embedded browser needed bounded screenshot variants, coordinate clicks, page
 
 The browser accepts bounded viewport clips and full-document screenshots, exposes coordinate clicks through the existing CDP input path, and provides an experimental page-world JavaScript tool alongside the existing isolated-world tool. Electron permission requests for geolocation and notifications use the existing approval bridge; device and display-capture permissions remain fail-closed. Download history can open a completed file through the desktop shell. Drag/drop upload and JavaScript prompt handling remain supported. Pointer selection precision is recorded in [Pointer selection precision](../bug-fix/2026-09-26-pointer-selection-precision.md).
 
+The [Windows agent screenshot decision](2026-12-05-windows-agent-screenshot-extents.md) defines how WebView2 provides the same screenshot modes.
+
 ## Alternatives considered
 
 **Grant every Electron permission** was rejected because device and display-capture access must remain fail-closed until each surface has an explicit approval contract.

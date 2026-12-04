@@ -250,12 +250,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             }
             agent::perform(page, method, args)?
         }
-        "browser_screenshot" => {
-            if args["fullPage"] == true || !args["clip"].is_null() {
-                return Err("The Desktop Browser supports viewport captures".into());
-            }
-            agent::screenshot(&page.view, target)?
-        }
+        "browser_screenshot" => agent::screenshot(page, target, args)?,
         _ => return Err("This operation is unavailable in the desktop Browser".into()),
     };
     Ok(status)

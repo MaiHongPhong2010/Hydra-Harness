@@ -354,22 +354,23 @@ async function assertScreenshotRoute(ctx: Context, exec: ToolExecution): Promise
 }
 /* jscpd:ignore-end */
 
-/** Register viewport capture with optional durable image delivery. */
+/** Register the provider's screenshot modes with optional durable image delivery. */
 function applyScreenshotTool(ctx: Context, timeoutMs: number, outputDir: string, imageResponses: 'allow' | 'omit'): void {
-  const viewportOnly = ctx.browsers.supportedTools !== undefined
+  const extended = ctx.browsers.extendedScreenshots ?? (ctx.browsers.supportedTools === undefined)
   const register = (name: string): void => { ctx.tools.register(defineTool({
     name,
-    description: viewportOnly ? 'Capture the visible viewport of the selected HTTP(S) page.'
-      : 'Capture the selected controlled HTTP(S) page. Use full_page for the complete document or clip for a CSS-pixel rectangle.',
+    description: extended
+      ? 'Capture the selected controlled HTTP(S) page. Use full_page for the complete document or clip for a CSS-pixel rectangle.'
+      : 'Capture the visible viewport of the selected HTTP(S) page.',
     parameters: {
       filename: FILENAME_PARAMETER,
-      ...viewportOnly ? {} : {
+      ...extended ? {
         full_page: { type: 'boolean', description: 'Capture the complete document instead of the visible viewport.' },
         clip: { type: 'object', additionalProperties: false, properties: {
           x: { type: 'integer', required: true }, y: { type: 'integer', required: true },
           width: { type: 'integer', required: true }, height: { type: 'integer', required: true },
         } },
-      },
+      } : {},
     },
     output: SCREENSHOT_OUTPUT,
     timeoutMs,

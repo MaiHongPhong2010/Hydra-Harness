@@ -122,10 +122,19 @@
     if (cookiePhase === 'agent') {
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)
+      if (!api.history) throw new Error('The personal history bridge is missing')
+      const personal = new URL('history-personal', fixture).href
+      await enter(personal)
+      await active(personal, 'Personal history fixture')
+      await until('persisted personal visit', async () => (await api.history.list()).some(row => row.url === personal))
       await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       const prompt = text => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text }] })
+      const historyApprovals = new Set()
       const completed = text => until(text, () => {
-        const approve = [...document.querySelectorAll('[data-approval-key] button')]
+        const cards = [...document.querySelectorAll('[data-approval-key]')]
+        const sensitive = cards.find(card => card.textContent.includes('Search sensitive Browser history for'))
+        if (sensitive) historyApprovals.add(sensitive.getAttribute('data-approval-key'))
+        const approve = cards.flatMap(card => [...card.querySelectorAll('button')])
           .find(button => button.textContent.trim() === 'Allow once')
         approve?.click()
         return document.body.innerText.includes(text)
@@ -147,6 +156,19 @@
       await until('Agent tab returned', async () => (await snapshot()).tabs.some(tab => tab.agent && !tab.agentPaused))
       await prompt('Test the Browser after I return control.')
       await completed('Hydra agent resumed')
+      if ((await api.history.list()).some(row => row.title === 'Agent fixture')) {
+        throw new Error('Agent tabs leaked into personal history')
+      }
+      await rpc('settings.update', { ns: 'browser-electron', patch: { historyAccessPolicy: 'ask' } })
+      await prompt('Find the personal history fixture in my Browser history.')
+      await completed('Hydra history approved')
+      if (historyApprovals.size !== 1) throw new Error('History did not require a separate sensitive-data approval')
+      await rpc('settings.update', { ns: 'browser-electron', patch: { historyAccessPolicy: 'block' } })
+      await prompt('Try that Browser history search again.')
+      await completed('Hydra history blocked')
+      if (historyApprovals.size !== 1 || !(await api.history.list()).some(row => row.url === personal)) {
+        throw new Error('The model history policy changed the personal manager or requested another approval')
+      }
       finish('ok')
       return
     }

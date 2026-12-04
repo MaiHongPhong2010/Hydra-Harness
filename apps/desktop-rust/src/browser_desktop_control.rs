@@ -141,6 +141,12 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
+    if method == "search_browser_history" {
+        let query = args["query"].as_str().ok_or("Invalid Browser history query")?;
+        let limit = args["limit"].as_u64().and_then(|value| usize::try_from(value).ok())
+            .ok_or("Invalid Browser history limit")?;
+        return browser.visits.search(query, limit).map_err(|error| error.to_string());
+    }
     if method == "open_new_tab" || method == "navigate" && !tabs.pages.iter().any(owned) && args["tabId"].is_null() {
         let url = args["url"].as_str().map(|address| agent_url(browser, address)).transpose()?;
         let id = tabs.add(window, browser, url, Some(session))?;

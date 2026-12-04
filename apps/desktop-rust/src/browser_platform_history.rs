@@ -59,11 +59,39 @@ impl History {
                 entries.insert(0, entry);
             }
             entries.truncate(MAX_VISITS);
+            let mut bytes = 2;
+            let keep = entries.iter().take_while(|entry| {
+                bytes += serde_json::to_vec(entry).expect("Browser visits serialize").len() + 1;
+                bytes <= MAX_BYTES as usize
+            }).count();
+            entries.truncate(keep);
         })
     }
 
     pub(super) fn list(&self) -> io::Result<Value> {
         Ok(serde_json::to_value(self.read()?)?)
+    }
+
+    pub(super) fn search(&self, query: &str, limit: usize) -> io::Result<Value> {
+        let query = query.trim();
+        if query.is_empty() || query.encode_utf16().count() > 256 || !(1..=20).contains(&limit) {
+            return Err(io::Error::other("Invalid Browser history search"));
+        }
+        let query = query.to_lowercase();
+        let matches = self.read()?.into_iter().filter_map(|entry| {
+            let url = self.address(&entry.url).ok()?;
+            if url.as_str().encode_utf16().count() > 2048 || entry.visited_at.len() > 64
+                || !(entry.title.to_lowercase().contains(&query) || url.as_str().to_lowercase().contains(&query)) {
+                return None;
+            }
+            let mut units = 0;
+            let title: String = entry.title.chars().take_while(|character| {
+                units += character.len_utf16();
+                units <= 512
+            }).collect();
+            Some(serde_json::json!({ "url": url, "title": title, "visitedAt": entry.visited_at }))
+        }).take(limit).collect::<Vec<_>>();
+        Ok(Value::Array(matches))
     }
 
     pub(super) fn url(&self, id: &str) -> io::Result<Url> {
@@ -164,5 +192,49 @@ mod tests {
             assert!(entries.iter().all(|entry| entry["url"] == "https://example.test/new"));
             assert_eq!(std::fs::read(&unrelated).unwrap(), b"{\"fixture\":true}\n");
         }
+    }
+
+    #[test]
+    fn searches_only_bounded_matching_metadata_in_the_personal_profile() {
+        let root = tempfile::tempdir().unwrap();
+        let history = History::new(root.path().join("personal"), Url::parse("http://127.0.0.1:3030/").unwrap());
+        let other = History::new(root.path().join("other"), history.host.clone());
+        history.record("https://example.test/orders", "ORDERS").unwrap();
+        history.record("https://example.test/unrelated", "Other").unwrap();
+        other.record("https://private.test/orders", "Other profile").unwrap();
+        let matches = history.search(" orders ", 20).unwrap();
+        assert_eq!(matches.as_array().unwrap().len(), 1);
+        assert_eq!(matches[0]["url"], "https://example.test/orders");
+        assert_eq!(matches[0].as_object().unwrap().len(), 3);
+        assert!(matches[0]["visitedAt"].is_string());
+        history.record("https://example.test/orders/second", &"🦀".repeat(512)).unwrap();
+        let matches = history.search("orders", 1).unwrap();
+        assert_eq!(matches.as_array().unwrap().len(), 1);
+        assert_eq!(matches[0]["title"].as_str().unwrap().encode_utf16().count(), 512);
+        for (query, limit) in [("", 20), (" ", 20), ("orders", 0), ("orders", 21)] {
+            assert!(history.search(query, limit).is_err());
+        }
+        assert!(history.search(&"🦀".repeat(129), 20).is_err());
+    }
+
+    #[test]
+    fn evicts_oldest_visits_to_leave_room_for_new_records_under_the_byte_limit() {
+        let root = tempfile::tempdir().unwrap();
+        let history = History::new(root.path().to_owned(), Url::parse("http://127.0.0.1:3030/").unwrap());
+        let address = format!("https://example.test/{}", "x".repeat(8000));
+        history.edit(|entries| {
+            for number in 0..480 {
+                entries.push(Visit { id: number.to_string(), url: format!("{address}/{number}"),
+                    title: "Older".into(), visited_at: super::super::agent::timestamp() });
+            }
+        }).unwrap();
+        for number in 0..50 {
+            history.record(&format!("{address}/new/{number}"), "Fresh").unwrap();
+        }
+        let entries = history.read().unwrap();
+        assert!(entries.len() < 530);
+        assert!(entries[0].url.ends_with("/new/49"));
+        assert_eq!(entries[50].id, "0");
+        assert!(std::fs::metadata(root.path().join("visits.json")).unwrap().len() <= MAX_BYTES);
     }
 }

@@ -61,6 +61,8 @@ The [native Browser pane smoke](tests/browser-platform-smoke.mjs) checks tab nav
 
 On Windows, **Settings → Browser → Browsing history** lists recent personal-tab visits from the Rust Browser profile. Open creates a tab in the requesting window. Remove deletes one saved visit. Clear saved browsing history removes the ledger after acknowledgement. Agent tabs use their private sessions and contribute no personal visits.
 
+The Windows **History** policy controls agent searches independently of the personal manager. **Always ask** requires a separate approval for the exact search, in addition to Browsing permission. **Never allow** denies model access while the personal manager remains available. Approved searches return up to 20 matching addresses, titles, and visit times through the existing Browser tool and session log.
+
 The [Files smoke](tests/files-workspace.mjs) compares the workspace editor with the Electron operations snapshot. On Windows and macOS run `node apps/desktop-rust/tests/files-workspace.mjs` to check the editor against a disposable workspace. Run `node apps/desktop-rust/tests/files-workspace.mjs x11` to move a folder with an unsaved editor draft using XTest on a private Xvfb display. Replace `x11` with `wayland` to run KWin nested in Xvfb. Add `--system` to verify the selected file in Kate and Dolphin through AT-SPI. The system check needs KDE tools, PyGObject and AT-SPI.
 
 The [Appearance smoke](tests/appearance.mjs) runs on Linux, Windows and macOS. It changes Appearance through General Settings, checks the native window and WebView in the main window and a session pop-out, then reopens the app with the saved preference. Run it with a graphical session and the built CLI.

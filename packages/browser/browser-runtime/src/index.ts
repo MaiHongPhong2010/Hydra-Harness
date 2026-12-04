@@ -431,7 +431,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE === 'stdio'
 
   get supportedTools(): ReadonlySet<string> | undefined {
-    return this.usesCoreBrowser ? CORE_BROWSER_TOOLS : undefined
+    return this.rustDesktop ? DESKTOP_BROWSER_TOOLS : this.usesCoreBrowser ? CORE_BROWSER_TOOLS : undefined
   }
 
   protected get usesCoreBrowser(): boolean {
@@ -666,7 +666,7 @@ export class BrowserSessionService extends Service implements BrowserService {
 
   /**
    * Search only the bounded app-owned history after applying the model-access policy.
-   * @param owner - agent whose browser profile owns the history ledger.
+   * @param owner - requesting agent whose session owns the approval and Browser connection.
    * @param query - case-insensitive title/URL text, from 1 to 256 characters.
    * @param execution - tool-call identity and cancellation for approval.
    * @returns matching title, URL, and visit-time metadata.
@@ -686,15 +686,19 @@ export class BrowserSessionService extends Service implements BrowserService {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
       }
       execution.signal?.throwIfAborted()
-      await this.approveBrowserPermission(owner, 'browsing', 'browser_history_search', undefined, execution)
-      await this.approveHistorySearch(owner, normalized, execution)
+      const browsingApproved = await this.approveBrowserPermission(owner, 'browsing', 'browser_history_search', undefined, execution)
+      const approved = await this.approveHistorySearch(owner, normalized, execution)
       execution.signal?.throwIfAborted()
+      this.checkHistoryAccess(approved, browsingApproved)
       const child = await this.session(owner, execution.signal)
-      this.checkPermission('browsing')
-      return historySearchResults(await child.call('search_browser_history', {
+      this.checkHistoryAccess(approved, browsingApproved)
+      const result = await child.call('search_browser_history', {
         query: normalized,
         limit: MAX_HISTORY_SEARCH_RESULTS,
-      }))
+      }, execution.signal)
+      execution.signal?.throwIfAborted()
+      this.checkHistoryAccess(approved, browsingApproved)
+      return historySearchResults(result)
     })
   }
 
@@ -975,8 +979,8 @@ export class BrowserSessionService extends Service implements BrowserService {
    * @param _request - requested model exchange.
    * @returns the provider response when supported.
    */
-  protected async runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest): Promise<unknown> {
-    throw new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED')
+  protected runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest): Promise<unknown> {
+    return Promise.reject(new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED'))
   }
 
   /** Revoke detached PageAgent loops when the user disables browser control. */
@@ -1026,18 +1030,18 @@ export class BrowserSessionService extends Service implements BrowserService {
     return policy
   }
 
-  /** Global capability decisions never depend on a destination or create a site rule. */
+  /** Apply global capability policy and return whether this invocation received explicit approval. */
   private async approveBrowserPermission(
     owner: Agent,
     capability: keyof BrowserPermissions,
     action: string,
     context: string | undefined,
     execution: BrowserExecutionContext,
-  ): Promise<void> {
+  ): Promise<boolean> {
     execution.signal?.throwIfAborted()
     const policy = this.checkPermission(capability)
     this.ctx.logger.debug('browser permission: action=%s capability=%s decision=%s source=general', action, capability, policy)
-    if (policy === 'allow') return
+    if (policy === 'allow') return false
     const related = capability === 'browsing' && execution.callId !== undefined
       ? owner.session.events.findLast(event => event.type === 'tool/call'
         ? event.data.callId === execution.callId
@@ -1045,7 +1049,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       : undefined
     const call = related?.type === 'tool/call' ? related : undefined
     // The logged invocation, rather than a reusable model id, owns this approval.
-    if (call !== undefined && this.browsingApprovals.get(owner) === call) return
+    if (call !== undefined && this.browsingApprovals.get(owner) === call) return true
     const requestedAction = call?.data.name ?? action
     const approval = this.ctx.get('approval')
     if (approval === undefined) {
@@ -1062,6 +1066,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       throw new BrowserError(`${capability} was not approved (${outcome})`, 'BROWSER_POLICY_DENIED')
     }
     if (call !== undefined) this.browsingApprovals.set(owner, call)
+    return true
   }
 
   /** Bind upload approval to the resolved file and destination. */
@@ -1075,14 +1080,14 @@ export class BrowserSessionService extends Service implements BrowserService {
       `Upload ${filePath} to ${target.origin} in tab [${target.tabId}] through input [${target.index}].`, execution)
   }
 
-  /** Apply the separate sensitive-history policy before any ledger row crosses to the model. */
+  /** Return whether this exact query received a separate, single-use history approval. */
   private async approveHistorySearch(
     owner: Agent,
     query: string,
     execution: BrowserExecutionContext,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const policy = this.browserSettings().historyAccessPolicy
-    if (policy === 'allow') return
+    if (policy === 'allow') return false
     if (policy === 'block') {
       throw new BrowserError('browser history access is blocked in settings', 'BROWSER_POLICY_DENIED')
     }
@@ -1099,6 +1104,17 @@ export class BrowserSessionService extends Service implements BrowserService {
     })
     if (outcome !== 'allowed-once') {
       throw new BrowserError(`browser history search was not approved (${outcome})`, 'BROWSER_POLICY_DENIED')
+    }
+    return true
+  }
+
+  private checkHistoryAccess(approved: boolean, browsingApproved: boolean): void {
+    if (this.checkPermission('browsing') === 'ask' && !browsingApproved) {
+      throw new BrowserError('browsing requires a new approval in settings', 'BROWSER_POLICY_DENIED')
+    }
+    const policy = this.browserSettings().historyAccessPolicy
+    if (policy === 'block' || policy === 'ask' && !approved) {
+      throw new BrowserError('browser history access was revoked in settings', 'BROWSER_POLICY_DENIED')
     }
   }
 
@@ -1156,5 +1172,7 @@ const CORE_BROWSER_TOOLS = new Set([
   'browser_click', 'browser_type', 'browser_fill', 'browser_fill_form', 'browser_scroll',
   'browser_screenshot', 'browser_take_screenshot',
 ])
+
+const DESKTOP_BROWSER_TOOLS = new Set([...CORE_BROWSER_TOOLS, 'browser_history_search'])
 
 export default BrowserSessionService

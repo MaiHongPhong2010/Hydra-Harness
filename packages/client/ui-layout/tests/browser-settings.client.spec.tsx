@@ -596,6 +596,25 @@ describe('Browser settings registration', () => {
     await waitFor(() => { expect(clear).toHaveBeenCalledExactlyOnceWith(selected) })
   })
 
+  it('edits agent history access separately from the personal history manager', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: { ...SETTINGS }, writable: true })
+    const save = vi.fn(async () => {})
+    const history = { visits: vi.fn(async () => [HISTORY]), openVisit: vi.fn(async () => {}),
+      removeVisit: vi.fn(async () => {}), clearVisits: vi.fn(async () => {}) }
+    render(<NativeBrowserSettingsSection {...kit} agentControl annotationsAvailable history={history}
+      useSnapshot={bindSnapshotSelector(settings.scope)} renderSlot={() => null} t={makeTranslate(en)} save={save} />)
+    const policy = screen.getByRole<HTMLSelectElement>('combobox', { name: 'History' })
+    expect(policy.value).toBe('ask')
+    fireEvent.change(policy, { target: { value: 'block' } })
+    await waitFor(() => { expect(save).toHaveBeenCalledWith('historyAccessPolicy', 'block') })
+    await waitFor(() => { expect(policy.disabled).toBe(false) })
+    settings.publish({ status: 'ready', value: { ...SETTINGS, historyAccessPolicy: 'block' }, writable: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Browsing history Manage' }))
+    await screen.findByText(HISTORY.title)
+    expect(history.visits).toHaveBeenCalledOnce()
+  })
+
   it('edits each link destination without profile management', async () => {
     const settings = stubSettingsScope<BrowserSettings>()
     settings.publish({ status: 'ready', value: { ...SETTINGS }, writable: true })

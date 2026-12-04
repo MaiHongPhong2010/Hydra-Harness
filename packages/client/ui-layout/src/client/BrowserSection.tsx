@@ -292,7 +292,7 @@ function ClearDataRows({ t, unavailable, busy, savedOnly = false, scopes, clear 
 }
 
 /** Agent control is exposed by the Host connected to a session-aware Browser. */
-export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled' | 'annotationScreenshots'>>
+export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled' | 'annotationScreenshots' | 'historyAccessPolicy'>>
 
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
@@ -343,6 +343,10 @@ export function NativeBrowserSettingsSection({
     { value: 'ask', label: t('browser.askEachTime') },
     { value: 'never', label: t('browser.neverInclude') },
   ]
+  const historyPolicies: readonly Choice<BrowserPolicy>[] = policyValues.map(value => ({
+    value, label: value === 'allow' ? t('browser.alwaysAllow')
+      : value === 'ask' ? t('browser.alwaysAsk') : t('browser.neverAllow'),
+  }))
   const changePolicy = (kind: keyof typeof permissions, value: BrowserPolicy) => {
     void applyChange(() => save('browserPermissions', { ...permissions, [kind]: value }))
   }
@@ -375,6 +379,12 @@ export function NativeBrowserSettingsSection({
       {history !== undefined && management === undefined && <HistoryManagerRow kind="visits" t={t}
         disabled={disabled} list={() => history.visits()} openEntry={entry => history.openVisit(entry.id)}
         remove={id => history.removeVisit(id)} clear={() => history.clearVisits()} />}
+      {history !== undefined && agentControl && <Row
+        title={t('browser.historyAccess')} description={t('browser.historyDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={settings.historyAccessPolicy ?? DEFAULT_SETTINGS.historyAccessPolicy}
+          choices={historyPolicies} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('historyAccessPolicy', value)) }} />}
+      </Row>}
       {management !== undefined && <>
         <ClearDataRows t={t} unavailable={unavailable} busy={busy} savedOnly
           clear={scope => applyChange(() => management.clearData(scope))} />

@@ -15,6 +15,7 @@ import ApprovalService from '@hydraharness/harness-user-approval'
 import UserQuestionService from '@hydraharness/harness-user-questions'
 import LlmRuntime, { LlmAdapter, type StreamChunk } from '@hydraharness/harness-llm'
 import type { ApprovalOutcome, ApprovalRequest } from '@hydraharness/harness-user-approval'
+import BrowserRuntime from '@hydraharness/harness-browser-runtime'
 import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-electron'
 import type { BrowserChildProcess, Config } from '@hydraharness/harness-browser-electron'
 
@@ -221,6 +222,20 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([true, false])('offers native history only for the Rust stdio Browser connection (%s)', async (desktop) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', desktop ? '1' : '')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', desktop ? 'stdio' : '')
+    const ctx = new Context()
+    try {
+      await ctx.plugin(MemorySettings)
+      const fiber = await ctx.plugin(BrowserRuntime, { show: false })
+      expect(ctx.browsers.supportedTools?.has('browser_history_search')).toBe(desktop)
+      await fiber.dispose()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it.each([{ success: true, tabId: 2 }, { success: false, tabId: 2 }, { success: true, tabId: undefined }])('preserves the action result when its trailing page observation fails %j', async ({ success, tabId }) => {
     const { ctx, dispose } = await harness()
     const child = new ScriptedChild('observation', async (method, args) => {
@@ -1006,6 +1021,82 @@ describe('BrowserSessionService', () => {
     await expect(ctx.browsers.searchHistory(owner, 'orders'))
       .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
     expect(spawned).toHaveLength(0)
+    await dispose()
+  })
+
+  it('honors history revocation while its separate approval is pending', async () => {
+    const decision = Promise.withResolvers<ApprovalOutcome>()
+    const asked = Promise.withResolvers<undefined>()
+    const { ctx, spawned, dispose } = await harness({ approval: () => {
+      asked.resolve(undefined)
+      return decision.promise
+    } })
+    const owner = stubAgent(ctx, 'history-revoked')
+    owner.session.append('turn/start', { turn: 1 })
+    const search = ctx.browsers.searchHistory(owner, 'orders')
+    const denied = expect(search).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+    await asked.promise
+    await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { historyAccessPolicy: 'block' })
+    decision.resolve('allowed-once')
+    await denied
+    expect(spawned).toHaveLength(0)
+    await dispose()
+  })
+
+  it.each(['history', 'browsing'] as const)('requires a matching approval if %s changes to ask during connection startup', async (policy) => {
+    const { ctx, dispose } = await harness()
+    const child = new ScriptedChild('pending-history', undefined, undefined, false)
+    electronBrowser(ctx).spawnChild = () => child
+    await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { historyAccessPolicy: 'allow' })
+    const search = ctx.browsers.searchHistory(stubAgent(ctx, 'history-startup'), 'orders')
+    const denied = expect(search).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+    await vi.waitFor(() => { expect(child.stdout.listenerCount('data')).toBeGreaterThan(0) })
+    await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, policy === 'history'
+      ? { historyAccessPolicy: 'ask' } : { navigationPolicy: 'ask' })
+    child.stdout.write(`${JSON.stringify({ event: 'ready' })}\n`)
+    await denied
+    expect(child.seen).not.toContain('search_browser_history')
+    await dispose()
+  })
+
+  it.each(['history', 'browsing', 'control', 'cancel'] as const)('withholds a history reply after %s is revoked', async (kind) => {
+    const { ctx, dispose } = await harness()
+    const reply = Promise.withResolvers<undefined>()
+    const requested = Promise.withResolvers<undefined>()
+    const child = new ScriptedChild('pending-history', async (method) => {
+      if (method !== 'search_browser_history') return
+      requested.resolve(undefined)
+      await reply.promise
+    })
+    electronBrowser(ctx).spawnChild = () => child
+    await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { historyAccessPolicy: 'allow' })
+    const controller = new AbortController()
+    const search = ctx.browsers.searchHistory(stubAgent(ctx, 'history-reply'), 'orders', { signal: controller.signal })
+    const denied = expect(search).rejects.toThrow()
+    await requested.promise
+    if (kind === 'history') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { historyAccessPolicy: 'block' })
+    else if (kind === 'browsing') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'ask' })
+    else if (kind === 'control') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+    else controller.abort()
+    reply.resolve(undefined)
+    await denied
+    await dispose()
+  })
+
+  it('requires Browsing and sensitive-history approvals separately for the same search', async () => {
+    const requests: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: (request) => {
+      requests.push(request)
+      return Promise.resolve('allowed-once')
+    } })
+    const owner = stubAgent(ctx, 'separate-history-approvals')
+    owner.session.append('turn/start', { turn: 1 })
+    await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'ask' })
+    await expect(ctx.browsers.searchHistory(owner, 'orders')).resolves.toHaveLength(1)
+    expect(requests.map(request => request.reason)).toEqual([
+      'Browser permissions: browsing. Action: browser_history_search.',
+      'Search sensitive Browser history for "orders".',
+    ])
     await dispose()
   })
 

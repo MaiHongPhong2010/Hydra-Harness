@@ -23,6 +23,12 @@ let oldIndex
 let hydraHost
 const server = createServer(async (request, response) => {
   try {
+    if (request.method === 'GET' && request.url === '/history-personal') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+        '<!doctype html><title>Personal history fixture</title><p>Personal visit</p>',
+      )
+      return
+    }
     if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
         '<!doctype html><title>Agent fixture</title><input id="value" aria-label="Value">'
@@ -61,6 +67,8 @@ const server = createServer(async (request, response) => {
     if (surface === 'desktop') {
       actions[9] = ['browser_open_tab', { url }]
       actions[11] = ['browser_snapshot', {}]
+      actions[13] = ['browser_history_search', { query: 'Personal history fixture' }]
+      actions[15] = ['browser_history_search', { query: 'Personal history fixture' }]
     }
     if (surface === 'web') actions[8] = ['browser_navigate', { url: hydraHost }]
     const action = toolTurn ? actions[seq] : undefined
@@ -77,6 +85,15 @@ const server = createServer(async (request, response) => {
       if (surface === 'web' && seq === 9) assert.match(JSON.stringify(result), /The Hydra Host address cannot be opened/)
       if (seq === 10) assert.match(JSON.stringify(result), /The user took over this Browser/)
       if (seq === 12) assert.match(JSON.stringify(result), /<button> Apply/)
+      if (seq === 14) {
+        assert.match(JSON.stringify(result), /Personal history fixture/)
+        assert.match(JSON.stringify(result), /\/history-personal/)
+        assert.doesNotMatch(JSON.stringify(result), /Agent fixture/)
+      }
+      if (seq === 16) {
+        assert.match(JSON.stringify(result), /browser history access is blocked/)
+        assert.doesNotMatch(JSON.stringify(result), /\/history-personal/)
+      }
       if (seq > 0) assert.doesNotMatch(JSON.stringify(result), /embedded browser exited|failed to start/i)
       if (action !== undefined) assert.ok(body.tools.some(tool => tool.function?.name === action[0]), action[0])
       calls.push(action?.[0] ?? 'done')
@@ -91,7 +108,8 @@ const server = createServer(async (request, response) => {
         function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
       send({}, 'tool_calls')
     } else {
-      const milestone = seq === 10 ? 'Hydra agent paused' : seq === 12 ? 'Hydra agent resumed' : 'Hydra agent fixture finished'
+      const milestone = seq === 10 ? 'Hydra agent paused' : seq === 12 ? 'Hydra agent resumed'
+        : seq === 14 ? 'Hydra history approved' : seq === 16 ? 'Hydra history blocked' : 'Hydra agent fixture finished'
       send({ role: 'assistant', content: toolTurn ? milestone : 'Browser fixture' }, null)
       send({}, 'stop')
     }
@@ -180,7 +198,8 @@ try {
   if (failure !== undefined) throw failure
   assert.deepEqual(calls, ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
     'browser_navigate', 'browser_snapshot', 'browser_click', ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
-    ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done'] : [])])
+    ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
+      'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
   console.log(surface + ' Browser rejected an element index from the previous document' +
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {

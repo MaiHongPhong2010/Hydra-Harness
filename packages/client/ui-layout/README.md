@@ -18,7 +18,7 @@ On Windows, a native Browser with Agent tabs contributes **Settings → Browser*
 
 The native Browser's Web URL and Local URL destination controls route clicked links to a new Hydra tab or the system browser. Loopback addresses use Local URL, and other HTTP(S) addresses use Web URL. Account authorization links open in the system browser.
 
-When the native Browser exposes saved personal visits, the Browsing history manager searches those visits and opens, removes, or clears them by record ID. The manager is available independently of download and profile-data controls.
+When the native Browser exposes saved personal visits, the Browsing history manager searches those visits and opens, removes, or clears them by record ID. The manager is available independently of download and profile-data controls. A session-aware Windows Browser also exposes the separate History policy for agent queries; blocking model access preserves the personal manager.
 
 The Windows Browser's data-clearing capability contributes **Data to clear** and the acknowledged **Clear browsing data** action. **Site data** clears cookies, DOM storage, Cache Storage, and service worker registrations in the personal Browser profile. **Cached files** clears HTTP disk cache and Cache Storage. **Saved browsing history only** clears Hydra's personal visit records; open tabs keep their Back and Forward entries. History clearing is serialized with visit saves across windows. Saved passwords, permission settings, and download-history records remain in their owning stores.
 

@@ -629,7 +629,8 @@ function serveFrameForm(kind, request, response, receipts) {
   }
   if (request.url !== '/frame/form') { response.writeHead(404).end(); return }
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Embedded order</title>
-    <button id="pointer">${kind === 'remote' ? 'Remote iframe pointer' : 'Local iframe pointer'}</button>
+    <div id="open-component"></div><div id="closed-component"></div>
+    <button id="pointer" class="dual-match">${kind === 'remote' ? 'Remote iframe pointer' : 'Local iframe pointer'}</button>
     <form id="order"><label>${kind === 'remote' ? 'Remote recipient' : 'Local recipient'} <input id="entry" value="Original recipient"></label>
       <label>Parcel <select id="parcel"><option>Small</option><option>Large</option></select></label>
     </form><script>
@@ -640,6 +641,18 @@ function serveFrameForm(kind, request, response, receipts) {
       pointer.onpointermove = event => receipt(event, 'hover');
       pointer.onclick = event => receipt(event, 'click');
       const form = document.querySelector('#order');
+      if (${kind === 'local'}) {
+        const host = document.createElement('div');
+        document.querySelector('#open-component').attachShadow({ mode: 'open' }).append(host);
+        host.attachShadow({ mode: 'open' }).append(pointer, form);
+        const duplicate = document.createElement('span');
+        duplicate.className = 'dual-match';
+        document.body.append(duplicate);
+        const closed = document.createElement('button');
+        closed.id = 'closed-pointer';
+        closed.textContent = 'Closed iframe pointer';
+        document.querySelector('#closed-component').attachShadow({ mode: 'closed' }).append(closed);
+      }
       form.oninput = event => {
         const value = { recipient: form.querySelector('#entry').value, parcel: form.querySelector('#parcel').value,
           textTrusted: event.target.id === 'entry' ? event.isTrusted : undefined };
@@ -710,10 +723,24 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   await waitFor(() => receipts.get('local:click'), 'The same-origin iframe did not receive a trusted click')
   await assert.rejects(call('hover_element', { target: 'iframe >> #pointer' }), /one visible iframe/)
   await assert.rejects(call('click_element', { target: '#local-frame >> button, input' }), /one live control/)
+  await assert.rejects(call('click_element', { target: '#local-frame >> .dual-match' }), /one live control/)
+  await assert.rejects(call('click_element', { target: '#local-frame >> #closed-pointer' }), /one live control/)
+  const ambiguousShadow = await call('input_text', { target: '#local-frame >> .dual-match', text: 'unexpected edit' })
+  assert.equal(ambiguousShadow.success, false)
+  assert.match(ambiguousShadow.message, /selector is ambiguous/)
+  const localSnapshot = await call('get_browser_state', { snapshot: { target: localPointer } })
+  assert.match(localSnapshot.content, /Local iframe pointer/u)
+  assert.doesNotMatch(localSnapshot.content, /Closed iframe pointer/u)
   const local = await call('input_text', { target: '#local-frame >> #entry', text: 'Đơn nội bộ' })
   assert.equal(local.success, true, JSON.stringify(local))
   assert.deepEqual(await waitFor(() => receipts.get('local'), 'The local iframe did not receive text'),
     { recipient: 'Đơn nội bộ', parcel: 'Small', textTrusted: true })
+  const selection = await call('select_text', { target: '#local-frame >> #entry' })
+  assert.equal(selection.selectedText, 'Đơn nội bộ')
+  assert.equal((await call('select_option', { target: '#local-frame >> #parcel', text: 'Large' })).success, true)
+  await waitFor(() => receipts.get('local')?.parcel === 'Large', 'The select in the open Shadow DOM did not change')
+  assert.equal((await call('input_text', { target: '#local-frame >> #entry', text: 'Đơn nội bộ đã chọn' })).success, true)
+  await waitFor(() => receipts.get('local')?.recipient === 'Đơn nội bộ đã chọn', 'The second Shadow DOM edit did not arrive')
   assert.equal(permissions.length, 0, 'The same-origin iframe prompted for permission')
 
   const ambiguous = await call('input_text', { target: 'iframe >> #entry', text: 'wrong frame' })
@@ -745,7 +772,7 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
     return receipt?.parcel === 'Large' ? receipt : undefined
   }, 'The cross-site iframe did not receive both fields')
   assert.deepEqual(delivered, { recipient: 'Cross-site order', parcel: 'Large' })
-  assert.deepEqual(receipts.get('local'), { recipient: 'Đơn nội bộ', parcel: 'Small', textTrusted: true })
+  assert.deepEqual(receipts.get('local'), { recipient: 'Đơn nội bộ đã chọn', parcel: 'Large', textTrusted: true })
   const inventory = await child.call('get_browser_state', { inventoryOnly: true })
   assert.equal(inventory.tabId, tabId)
   assert.equal(inventory.activeTabId, userTabId)
@@ -2284,7 +2311,9 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
             grid.onscroll = () => document.getElementById('grid-receipt').textContent = 'Grid scroll '+grid.scrollLeft+','+grid.scrollTop;
             window.addEventListener('scroll', () => document.getElementById('viewport-receipt').textContent = 'Viewport scroll '+scrollY);
           </script>
-          <iframe id="local-frame" src="/frame/form"></iframe><iframe id="outer-frame" src="/frame/outer"></iframe>
+          <div id="local-component"></div><iframe id="local-frame" src="/frame/form"></iframe>
+          <script>document.querySelector('#local-component').attachShadow({mode:'open'}).append(document.querySelector('#local-frame'));</script>
+          <iframe id="outer-frame" src="/frame/outer"></iframe>
           <iframe id="inline-view" title="Fixture srcdoc" srcdoc="<button onclick=&quot;if(event.isTrusted)fetch('/frame/pointer/inline',{method:'POST'})&quot;>Inline frame control</button>"></iframe>
           <iframe id="opaque-view" title="Fixture opaque" sandbox srcdoc="<button>Opaque frame control</button>"></iframe>
           <iframe id="replaceable-frame" src="/frame/outer"></iframe>` : ''}

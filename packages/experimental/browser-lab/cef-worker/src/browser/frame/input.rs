@@ -9,9 +9,12 @@ use crate::browser::{keyboard, main_frame_has_focus};
 use std::rc::Rc;
 
 const CHECK_CONTROL: &str = "function(url, hover) {
+    const blocked = hover ? '[inert]' : '[inert],:disabled,[aria-disabled=true]';
+    for (let element = this; element instanceof Element; element = element.getRootNode().host) {
+        if (element.closest(blocked)) return false;
+    }
     return (url === null || document.URL === url) && this.isConnected && this.ownerDocument === document &&
-        !this.matches('iframe,frame') && this.getClientRects().length > 0 && getComputedStyle(this).visibility === 'visible' &&
-        !this.closest('[inert]') && (hover || !this.closest(':disabled,[aria-disabled=true]'));
+        !this.matches('iframe,frame') && this.getClientRects().length > 0 && getComputedStyle(this).visibility === 'visible';
 }";
 const FOCUS_CONTROL: &str = "function(url, text) {
     if ((url !== null && document.URL !== url) || !this.isConnected || this.ownerDocument !== document || this.matches('iframe,frame') ||

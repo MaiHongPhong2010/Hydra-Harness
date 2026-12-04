@@ -289,7 +289,7 @@ impl Fill {
             self.fail("The assigned form page changed");
             return;
         }
-        let mut args = json!({"functionDeclaration":FORM_ACTION, "returnByValue":true,
+        let mut args = json!({"functionDeclaration":frame::with_open_selector(FORM_ACTION), "returnByValue":true,
             "arguments":[{"value":self.mode.name()}, {"value":value}, {"value":name}, {"value":selector}, {"value":document.url()}]});
         if let Some(object) = &object {
             args["objectId"] = json!(object.id());

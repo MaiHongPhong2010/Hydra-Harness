@@ -3,7 +3,7 @@
 use super::coordinates::Click;
 use super::{
     Document, EXPIRED, Json, RemoteObject, Reply, SELECT_CONTROL, Target, document, input, json,
-    main_document, upload, view, view_for_ref,
+    main_document, upload, view, view_for_ref, with_open_selector,
 };
 use crate::browser::{get_tree, named_control};
 use std::rc::Rc;
@@ -207,7 +207,7 @@ pub(super) fn resolve_control(tab: i32, args: &Json, done: ControlReply) {
                 Target::Css { frames, selector } => {
                     main.walk(frames.into_iter(), revision, Box::new(move |result| match result {
                 Ok(frame) => {
-                    let call = json!({"functionDeclaration":SELECT_CONTROL,"arguments":[{"value":selector},{"value":frame.url}]});
+                    let call = json!({"functionDeclaration":with_open_selector(SELECT_CONTROL),"arguments":[{"value":selector},{"value":frame.url}]});
                     resolve_match(frame, call, revision, done);
                 }
                 Err(error) => done(Err(error)),

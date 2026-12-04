@@ -5,9 +5,9 @@
       (this instanceof Document && (this !== document || this.defaultView !== window))) return 'The iframe document changed'
   let control = this instanceof Element ? this : null
   if (selector !== null) {
-    const matches = document.querySelectorAll(selector)
-    if (matches.length > 1) return 'Browser field selector is ambiguous'
-    control = matches[0]
+    const result = uniqueOpenSelector(selector)
+    if (result.ambiguous) return 'Browser field selector is ambiguous'
+    control = result.element
   }
   if (name !== null) {
     const escaped = CSS.escape(name)
@@ -17,8 +17,10 @@
     control = matches.values().next().value
   }
   if (!control?.isConnected || control.ownerDocument !== document) return 'Browser field is unavailable or was replaced'
-  if (control.closest(':disabled, [aria-disabled="true"], [inert]') || control.matches('[readonly]')) {
-    return 'Browser field is disabled or read-only'
+  const disabled = ':disabled, [aria-disabled="true"], [inert]'
+  if (control.matches('[readonly]')) return 'Browser field is disabled or read-only'
+  for (let element = control; element; element = element.getRootNode().host) {
+    if (element.closest(disabled)) return 'Browser field is disabled or read-only'
   }
   if (control.getClientRects().length === 0 || getComputedStyle(control).visibility !== 'visible') {
     return 'Browser field is hidden'

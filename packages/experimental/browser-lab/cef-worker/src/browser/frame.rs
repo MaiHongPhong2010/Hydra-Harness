@@ -30,10 +30,10 @@ pub(super) fn is_iframe_role(role: &str) -> bool {
 const WORLD: &str = "Hydra browser controls";
 const MAX_VIEWS: usize = 16;
 const EXPIRED: &str = "Browser iframe reference expired. Observe its parent again.";
+const OPEN_SELECTOR: &str = include_str!("frame/open-selector.js");
 const SELECT_FRAME: &str = "function(selector) {
-    const matches = document.querySelectorAll(selector);
-    const frame = matches[0];
-    if (matches.length !== 1 || !frame?.matches('iframe,frame') || !frame.isConnected ||
+    const frame = uniqueOpenSelector(selector).element;
+    if (!frame?.matches('iframe,frame') || !frame.isConnected ||
         !frame.getClientRects().length || getComputedStyle(frame).visibility !== 'visible') return null;
     return frame;
 }";
@@ -45,9 +45,13 @@ const CHECK_DOCUMENT: &str = "function(url, busy) {
 }";
 pub(super) const SELECT_CONTROL: &str = "function(selector, url) {
     if (url !== null && document.URL !== url) return null;
-    const found = document.querySelectorAll(selector);
-    return found.length === 1 && found[0].isConnected ? found[0] : null;
+    const control = uniqueOpenSelector(selector).element;
+    return control?.isConnected ? control : null;
 }";
+
+pub(super) fn with_open_selector(body: &str) -> String {
+    format!("function() {{\n{OPEN_SELECTOR}\nreturn ({body}).apply(this, arguments);\n}}")
+}
 
 pub(super) fn main_document(tab: i32, page: upload::Page, done: FrameReply) {
     upload::in_main_world(
@@ -477,7 +481,7 @@ impl Document {
     pub(super) fn child(self: Rc<Self>, selector: &str, done: FrameReply) {
         let parent = self.clone();
         self.call(
-            json!({"functionDeclaration":SELECT_FRAME, "arguments":[{"value":selector}]}),
+            json!({"functionDeclaration":with_open_selector(SELECT_FRAME), "arguments":[{"value":selector}]}),
             Box::new(move |result| {
                 let object = result
                     .ok()

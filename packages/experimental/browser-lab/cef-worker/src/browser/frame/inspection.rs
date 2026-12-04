@@ -247,7 +247,7 @@ impl Capture {
 
     fn select(self, frame: Rc<Document>, selector: String) {
         let selected = frame.clone();
-        frame.call(json!({"functionDeclaration":SELECT_CONTROL,"arguments":[{"value":selector},{"value":frame.url}]}),
+        frame.call(json!({"functionDeclaration":super::with_open_selector(SELECT_CONTROL),"arguments":[{"value":selector},{"value":frame.url}]}),
             Box::new(move |reply| {
                 let target = reply.ok().and_then(|reply| RemoteObject::from_reply(selected.channel.clone(), &reply));
                 if let Some(target) = target { self.read(selected, Some(target), 0, 0, false); }

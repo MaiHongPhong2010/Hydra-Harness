@@ -1,0 +1,8 @@
+{
+  "image": "dropped fixture.png",
+  "bytes": 68,
+  "documentRejected": true,
+  "filesMove": "target/move me.txt",
+  "popoutImage": true,
+  "separateWindowDraft": true
+}

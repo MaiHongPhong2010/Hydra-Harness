@@ -217,7 +217,8 @@ fn build(
             .on_new_window(move |url, features| route(&popup_app, &popup_root, url, features, smoke));
     #[cfg(windows)]
     {
-        builder = builder.theme(crate::native_preferences::window_theme(app));
+        builder = builder.disable_drag_drop_handler()
+            .theme(crate::native_preferences::window_theme(app));
     }
     if let Some(features) = features {
         builder = builder.window_features(features);

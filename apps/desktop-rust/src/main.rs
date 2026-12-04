@@ -370,6 +370,11 @@ fn open_window(
                 .on_new_window(move |url, features| {
                     session_windows::route(&popup_app, &popup_root, url, features, smoke_popout)
                 });
+            #[cfg(windows)]
+            {
+                // WebView2 must own drops for the shell's HTML5 attachment and Files handlers.
+                builder = builder.disable_drag_drop_handler();
+            }
             #[cfg(any(windows, target_os = "macos"))]
             if smoke == Some(WindowSmoke::Browser) {
                 builder = builder.incognito(true);

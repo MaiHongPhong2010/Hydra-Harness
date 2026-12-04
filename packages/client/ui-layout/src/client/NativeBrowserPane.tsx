@@ -9,6 +9,7 @@ import type { BrowserClearDataScope, BrowserDownloadEntry, BrowserHistoryEntry, 
 import type { BrowserAutofillManagement } from './BrowserSection.tsx'
 import css from './DesktopBrowserPanel.module.css'
 import type { NativeSiteSettingsApi } from './NativeSiteSettings.tsx'
+import { NativeBrowserDialog, type NativeDialog } from './NativeBrowserDialog.tsx'
 
 interface NativeTab {
   id: number
@@ -25,6 +26,7 @@ interface NativeTab {
   document: number
   agent?: boolean
   agentPaused?: boolean
+  dialog?: NativeDialog | null
   find: { query: string; count: number; index: number | null; limited: boolean } | null
 }
 
@@ -47,6 +49,7 @@ type Request = { kind: 'state' | 'new' }
   | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward' | 'reload'; tab: number }
   | { kind: 'navigate'; tab: number; url: string }
   | { kind: 'agentPaused'; tab: number; paused: boolean }
+  | { kind: 'handleUserDialog'; tab: number; document: number; id: string; accept: boolean; promptText?: string }
   | { kind: 'openBookmark'; tab: number; id: string }
   | { kind: 'setBookmark'; tab: number; url: string; saved: boolean }
   | { kind: 'find'; tab: number; query: string }
@@ -592,6 +595,15 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       <button type="button" className={css.iconButton} aria-label="Close find bar" title="Close find bar (Esc)"
         onClick={closeFind}><IconCloseOutline16 size={14} /></button>
     </div>}
+    {tab?.dialog && <NativeBrowserDialog key={tab.dialog.id} dialog={tab.dialog} disabled={!tab.agentPaused}
+      respond={async (accept, promptText) => {
+        if (!tab.dialog) return
+        const snapshot = await api.request({
+          kind: 'handleUserDialog', tab: tab.id, document: tab.dialog.document, id: tab.dialog.id, accept,
+          ...promptText === undefined ? {} : { promptText },
+        })
+        setState(snapshot)
+      }} />}
     {error !== undefined
       ? <div className={css.panelError} role="alert">{error}</div>
       : tab?.loadFailed && !tab.loading && <div className={css.panelError} role="alert">Page could not load. Reload to try again.</div>}

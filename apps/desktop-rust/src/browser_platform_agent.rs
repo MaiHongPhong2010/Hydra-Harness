@@ -21,18 +21,36 @@ pub(super) fn timestamp() -> String {
 }
 
 pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<Value, String> {
+    cdp_wait(browser, method, args, None)
+}
+
+pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value, signals: &super::Signals) -> Result<Value, String> {
+    cdp_wait(browser, method, args, Some(&signals.dialog))
+}
+
+fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, dialog: Option<&super::dialog::State>) -> Result<Value, String> {
+    let opened = || json!({"result":{"value":{"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}}});
+    if dialog.is_some_and(|dialog| dialog.is_pending()) { return Ok(opened()); }
     let (send, receive) = sync_channel(1);
+    if let Some(dialog) = dialog {
+        let send = send.clone();
+        dialog.wake_on_dialog(Some(Box::new(move || { let _ = send.try_send(Ok(opened().to_string())); })));
+    }
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, data| {
-        let _ = send.send(status.map(|_| data).map_err(|error| error.to_string()));
+        let _ = send.try_send(status.map(|_| data).map_err(|error| error.to_string()));
         Ok(())
     }));
     // The method and callback use the WebView2 UI thread.
-    unsafe {
-        browser.CallDevToolsProtocolMethod(
-            &HSTRING::from(method), &HSTRING::from(args.to_string()), &handler,
-        )
-    }.map_err(|error| error.to_string())?;
-    let result = webview2_com::wait_with_pump(receive).map_err(|error| error.to_string())??;
+    let result = (|| {
+        unsafe {
+            browser.CallDevToolsProtocolMethod(
+                &HSTRING::from(method), &HSTRING::from(args.to_string()), &handler,
+            )
+        }.map_err(|error| error.to_string())?;
+        webview2_com::wait_with_pump(receive).map_err(|error| error.to_string())?
+    })();
+    if let Some(dialog) = dialog { dialog.wake_on_dialog(None); }
+    let result = result?;
     serde_json::from_str(&result).map_err(|error| error.to_string())
 }
 
@@ -43,12 +61,12 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.paused.get() {
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
-    let frame = cdp(&browser, "Page.getFrameTree", json!({}))?;
+    let frame = cdp_with_dialog(&browser, "Page.getFrameTree", json!({}), &page.signals)?;
     let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
         .ok_or("Browser document has closed")?;
-    let world = cdp(&browser, "Page.createIsolatedWorld", json!({
+    let world = cdp_with_dialog(&browser, "Page.createIsolatedWorld", json!({
         "frameId": frame_id, "worldName": "Hydra Agent"
-    }))?;
+    }), &page.signals)?;
     let context = world.get("executionContextId").and_then(Value::as_i64)
         .ok_or("Browser document has closed")?;
     if page.signals.document.get() != document {
@@ -59,9 +77,9 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     }
     page.signals.feedback_context.set(Some(context));
     if method == "press" {
-        let value = input::press(&browser, args)?;
+        let value = input::press(&browser, args, &page.signals)?;
         if page.signals.document.get() == document && !page.signals.paused.get() {
-            show_feedback(&browser, context, json!({"kind":"key"}));
+            show_feedback(&browser, &page.signals, context, json!({"kind":"key"}));
         }
         return Ok(value);
     }
@@ -70,9 +88,9 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     command.insert("document".into(), json!(document));
     let expression = format!("{}(Object.assign({}, {{feedback: {}}}))", include_str!("browser_agent_page.js"),
         Value::Object(command), include_str!("browser_agent_feedback.js"));
-    let result = cdp(&browser, "Runtime.evaluate", json!({
+    let result = cdp_with_dialog(&browser, "Runtime.evaluate", json!({
         "expression": expression, "contextId": context, "returnByValue": true
-    }))?;
+    }), &page.signals)?;
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }
@@ -81,20 +99,21 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         clear_feedback(page);
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
+    if page.signals.dialog.is_pending() { return Ok(value); }
     if method == "hover_element" {
-        let result = input::hover(&browser, value.clone())?;
+        let result = input::hover(&browser, value.clone(), &page.signals)?;
         if result["success"] == true && page.signals.document.get() == document && !page.signals.paused.get() {
-            show_feedback(&browser, context, json!({"kind":"hover","x":value["x"],"y":value["y"]}));
+            show_feedback(&browser, &page.signals, context, json!({"kind":"hover","x":value["x"],"y":value["y"]}));
         }
         Ok(result)
     } else { Ok(value) }
 }
 
-fn show_feedback(browser: &ICoreWebView2, context: i64, update: Value) {
-    let result = cdp(browser, "Runtime.evaluate", json!({
+fn show_feedback(browser: &ICoreWebView2, signals: &super::Signals, context: i64, update: Value) {
+    let result = cdp_with_dialog(browser, "Runtime.evaluate", json!({
         "expression":format!("{}({update})",include_str!("browser_agent_feedback.js")),
         "contextId":context,"returnByValue":true,
-    }));
+    }), signals);
     if result.is_err() { eprintln!("hydra desktop: Browser input feedback could not update"); }
 }
 
@@ -102,7 +121,7 @@ pub(super) fn clear_feedback(page: &super::Page) {
     let Some(context) = page.signals.feedback_context.take() else { return; };
     // A navigation can destroy the isolated context before takeover clears its transient decoration.
     if let Ok(browser) = unsafe { page.view.controller().CoreWebView2() } {
-        show_feedback(&browser, context, json!({"kind":"clear"}));
+        show_feedback(&browser, &page.signals, context, json!({"kind":"clear"}));
     }
 }
 
@@ -162,6 +181,9 @@ pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<V
         if page.signals.paused.get() {
             return Err("The user took over this Browser. Wait for them to return control.");
         }
+        if page.signals.dialog.is_pending() {
+            return Err("Answer the JavaScript dialog before capturing a Browser screenshot.");
+        }
         if page.signals.loading.get() || page.signals.document.get() != document
             || view.url().ok().as_deref() != Some(url.as_str()) {
             return Err("Browser document changed; observe the page again");
@@ -170,12 +192,13 @@ pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<V
     };
     check_page()?;
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
-    let metrics = cdp(&browser, "Page.getLayoutMetrics", json!({}))?;
+    let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+    check_page()?;
     let (mode, clip) = screenshot_region(&metrics, args)?;
     check_page()?;
-    let data = cdp(&browser, "Page.captureScreenshot", json!({
+    let data = cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
         "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
-    }))?;
+    }), &page.signals)?;
     check_page()?;
     let encoded = data["data"].as_str().filter(|data| data.len() <= 4_666_668)
         .ok_or("Browser screenshot is too large")?;

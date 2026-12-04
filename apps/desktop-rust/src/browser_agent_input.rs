@@ -58,17 +58,25 @@ fn key_event(value: &str) -> Result<Value, String> {
     Ok(event)
 }
 
-pub(super) fn press(browser: &ICoreWebView2, args: &Value) -> Result<Value, String> {
+pub(super) fn press(
+    browser: &ICoreWebView2,
+    args: &Value,
+    signals: &super::super::Signals,
+) -> Result<Value, String> {
     let mut event = key_event(args["key"].as_str().ok_or("Choose a supported page key")?)?;
     event["type"] = json!("keyDown");
-    super::cdp(browser, "Input.dispatchKeyEvent", event.clone())?;
+    super::cdp_with_dialog(browser, "Input.dispatchKeyEvent", event.clone(), signals)?;
     event.as_object_mut().unwrap().remove("text");
     event["type"] = json!("keyUp");
-    super::cdp(browser, "Input.dispatchKeyEvent", event)?;
+    super::cdp_with_dialog(browser, "Input.dispatchKeyEvent", event, signals)?;
     Ok(json!({"success":true,"message":"Pressed key"}))
 }
 
-pub(super) fn hover(browser: &ICoreWebView2, point: Value) -> Result<Value, String> {
+pub(super) fn hover(
+    browser: &ICoreWebView2,
+    point: Value,
+    signals: &super::super::Signals,
+) -> Result<Value, String> {
     if point["success"] != true {
         return Ok(point);
     }
@@ -80,10 +88,11 @@ pub(super) fn hover(browser: &ICoreWebView2, point: Value) -> Result<Value, Stri
         .as_f64()
         .filter(|value| value.is_finite() && *value >= 0.0)
         .ok_or("Invalid Browser pointer target")?;
-    super::cdp(
+    super::cdp_with_dialog(
         browser,
         "Input.dispatchMouseEvent",
         json!({"type":"mouseMoved","x":x,"y":y}),
+        signals,
     )?;
     Ok(json!({"success":true,"message":"Hovered element"}))
 }

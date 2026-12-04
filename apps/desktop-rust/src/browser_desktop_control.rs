@@ -213,7 +213,12 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     if !matches!(method, "navigate" | "close_tab") && !browser.site_allowed(&current_url) {
         return Err("The site is blocked in Browser settings".into());
     }
+    if page.signals.dialog.is_pending() && !matches!(method,
+        "get_browser_state" | "get_page_identity" | "handle_dialog" | "navigate" | "close_tab" | "switch_to_tab") {
+        return Err("Handle the pending JavaScript dialog before another page action".into());
+    }
     let status = match method {
+        "handle_dialog" => super::dialog::handle(page, args)?,
         "get_upload_target" => {
             if !uploads.get() {
                 return Err("Uploads are unavailable or blocked in Browser settings".into());
@@ -245,11 +250,12 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         "get_page_identity" => json!({
             "tabId": target, "activeTabId": selected.unwrap_or(target),
             "url": page.view.url().map_err(|error| error.to_string())?,
-            "title": page.signals.title.borrow().as_str(), "settled": !page.signals.loading.get()
+            "title": page.signals.title.borrow().as_str(), "settled": !page.signals.loading.get() && !page.signals.dialog.is_pending()
         }),
         "get_browser_state" => {
-            let snapshot = if args["metadataOnly"] == true { Value::Null }
+            let snapshot = if args["metadataOnly"] == true || page.signals.dialog.is_pending() { Value::Null }
                 else { agent::perform(page, "snapshot", &Value::Null)? };
+            let dialog = super::dialog::summary(page)?;
             let rows = tabs.pages.iter().filter(|page| owned(page)).map(|page| {
                 Ok(json!({
                     "id": page.id, "url": page.view.url()?, "title": page.signals.title.borrow().as_str(),
@@ -260,14 +266,15 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             json!({
                 "url": page.view.url().map_err(|error| error.to_string())?,
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
-                "tabs": rows, "settled": !page.signals.loading.get(),
+                "tabs": rows, "settled": !page.signals.loading.get() && dialog.is_none(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
-                "header": snapshot["text"].as_str().unwrap_or_default(), "footer": "",
+                "header": snapshot["text"].as_str().unwrap_or_default(), "footer": dialog.unwrap_or_default(),
                 "capturedAt": agent::timestamp(),
             })
         }
         "navigate" => {
             let url = agent_url(browser, args["url"].as_str().ok_or("Enter an absolute page URL")?)?;
+            page.signals.dialog.cancel();
             *page.signals.agent_origin.borrow_mut() = Some(url.origin().ascii_serialization());
             page.view.load_url(url.as_str()).map_err(|error| error.to_string())?;
             success("Navigated")

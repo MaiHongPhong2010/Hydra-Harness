@@ -18,6 +18,8 @@ On Windows, a native Browser with Agent tabs contributes **Settings → Browser*
 
 Native Browser page controls use an independent capability for Find in page, per-tab zoom and mute. This allows Windows to expose implemented page actions without requiring every profile manager. The tab inventory supplies acknowledged zoom, audio, match counts and favicon data.
 
+Windows Agent tabs show their pending JavaScript dialog in the Browser panel. Agent-controlled dialogs are read-only. After takeover, new dialogs offer Accept and Dismiss, with an editable prompt response when needed. The native command rejects stale dialog tickets, documents, background tabs and responses after control returns to the agent. Failed responses preserve the prompt draft.
+
 The native Browser's Web URL and Local URL destination controls route clicked links to a new Hydra tab or the system browser. Loopback addresses use Local URL, and other HTTP(S) addresses use Web URL. Account authorization links open in the system browser. The bookmark callbacks independently enable the shared star and bookmark bar.
 
 When the native Browser exposes saved personal visits, the Browsing history manager searches those visits and opens, removes, or clears them by record ID. The manager is available independently of download and profile-data controls. A session-aware Windows Browser also exposes the separate History policy for agent queries; blocking model access preserves the personal manager.

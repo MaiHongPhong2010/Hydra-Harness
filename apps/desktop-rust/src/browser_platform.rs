@@ -24,6 +24,9 @@ pub(crate) mod control;
 #[path = "browser_platform_agent.rs"]
 mod agent;
 #[cfg(windows)]
+#[path = "browser_platform_dialog.rs"]
+mod dialog;
+#[cfg(windows)]
 #[path = "browser_vault.rs"]
 mod vault;
 #[cfg(windows)]
@@ -276,6 +279,8 @@ pub enum Request {
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
     #[cfg(windows)]
+    HandleUserDialog { tab:u32, document:u32, id:String, accept:bool, #[serde(rename="promptText")] prompt_text:Option<String> },
+    #[cfg(windows)]
     Sites,
     #[cfg(windows)]
     SetSite { site: sites::Site },
@@ -346,6 +351,8 @@ struct Tabs {
 
 #[derive(Default)]
 struct Signals {
+    #[cfg(windows)]
+    dialog: dialog::State,
     title: RefCell<String>,
     favicon: RefCell<Option<String>>,
     favicon_serial: Cell<u32>,
@@ -375,6 +382,11 @@ struct Page {
     signals: Rc<Signals>,
     agent_session: Option<String>,
     _agent_context: Option<WebContext>,
+}
+
+#[cfg(windows)]
+impl Drop for Page {
+    fn drop(&mut self) { self.signals.dialog.cancel(); }
 }
 
 fn host_destination(url: &Url, host: &Url) -> bool {
@@ -516,6 +528,8 @@ impl Tabs {
             .with_on_page_load_handler(move |event, url| {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
+                    #[cfg(windows)]
+                    loading.dialog.cancel();
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
                     loading.permission_used.set(false);
                     *loading.favicon.borrow_mut() = None;
@@ -541,6 +555,8 @@ impl Tabs {
         #[cfg(windows)]
         protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        dialog::attach(&view, id, session, Rc::clone(&signals))?;
         #[cfg(windows)]
         permissions::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent)?;
         #[cfg(windows)]
@@ -599,6 +615,10 @@ impl Tabs {
             let url = page.signals.source.borrow().as_ref().map_or(url.clone(), |source| source.url.clone());
             #[cfg(windows)]
             let controls = page_controls::state(&page.view, &page.signals)?;
+            #[cfg(windows)]
+            let dialog = if page.agent_session.is_some() { dialog::detail(page)? } else { Value::Null };
+            #[cfg(target_os = "macos")]
+            let dialog = Value::Null;
             #[cfg(target_os = "macos")]
             let controls = json!({"zoomPercent":100,"muted":false,"playingAudio":false,"find":null});
             Ok(json!({
@@ -611,6 +631,7 @@ impl Tabs {
                 "document": page.signals.document.get(), "find":controls["find"], "blockedHost": page.signals.blocked_host.get(),
                 "blockedHostRequest": page.signals.blocked_host_request.get(),
                 "agent": page.agent_session.is_some(), "agentPaused": page.signals.paused.get(),
+                "dialog":dialog,
             }))
         }).collect::<Result<Vec<Value>, Box<dyn std::error::Error>>>()?;
         let placement = match self.active {
@@ -886,6 +907,11 @@ impl Tabs {
                     if let Some(previous) = self.session.as_deref() { control::cancel_session_downloads(window.label(), previous); }
                 }
                 self.session = session.filter(|id| session_windows::valid_session_id(id));
+                for page in &self.pages {
+                    if page.agent_session.is_some() {
+                        page.signals.dialog.set_active(page.agent_session.as_deref() == self.session.as_deref());
+                    }
+                }
                 self.select_remaining();
                 self.cancel_stale_annotation();
                 self.sync_visibility(window)?;
@@ -905,8 +931,16 @@ impl Tabs {
                 if paused {
                     control::cancel_session_downloads(window.label(), page.agent_session.as_deref().unwrap());
                 }
-                page.signals.paused.set(paused);
+                dialog::user_control(page, paused);
                 if paused { agent::clear_feedback(page); }
+            }
+            #[cfg(windows)]
+            Request::HandleUserDialog { tab, document, id, accept, prompt_text } => {
+                if self.active != Some(tab) || self.bounds.rect(window)?.is_none() {
+                    return Err("Select the visible Browser tab to answer its dialog".into());
+                }
+                let page = &self.pages[self.index(tab)?];
+                dialog::handle_user(page, document, &id, accept, prompt_text)?;
             }
             #[cfg(windows)]
             Request::BeginAnnotation { tab } => {

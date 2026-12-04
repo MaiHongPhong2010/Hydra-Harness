@@ -12,6 +12,8 @@ Windows Agent tabs support named page keys and modifier combinations, hit-tested
 
 Windows Agent downloads use the owning conversation's Downloads approval and native save path. Approval applies to the current policy, connection, tab, document and origin. The [connection-bound download proposal](../../../.agents/notes/proposed/architecture/2026-12-05-windows-agent-download-permissions.md) records the pending native acceptance.
 
+Windows `browser_handle_dialog` accepts or dismisses the assigned tab's current JavaScript alert, confirm or prompt. Prompt text is limited to 4096 bytes. Pending dialogs appear in metadata-only and full observations and mark the page unsettled. Other page actions are rejected until the dialog is answered or dismissed by navigation, takeover or cleanup. The existing Browsing permission and ownership checks also apply to dialog decisions.
+
 ## Model Experience
 
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.

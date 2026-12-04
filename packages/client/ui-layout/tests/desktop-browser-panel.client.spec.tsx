@@ -808,14 +808,14 @@ describe('DesktopBrowserPanel', () => {
     expect(notes.querySelector('img')).toBeNull()
     expect(notes.querySelector('svg')).not.toBeNull()
     expect(notes.getAttribute('aria-selected')).toBe('true')
-    expect(view.getByRole('tab', { name: '[17] Order Â· Agent' }).getAttribute('aria-selected')).toBe('false')
+    expect(view.getByRole('tab', { name: '[17] Order · Agent' }).getAttribute('aria-selected')).toBe('false')
     expect(view.getByRole('status').textContent).toBe('Agent tab [17]')
     expect(view.getByRole('textbox', { name: 'Website URL' }).hasAttribute('disabled')).toBe(false)
     expect(newLabTab).toHaveBeenCalledOnce()
     expect(back.matches(':disabled')).toBe(false)
     fireEvent.click(back)
     await waitFor(() => { expect(navigateLabTab).toHaveBeenCalledWith(18, 'back') })
-    const agentTab = view.getByRole('tab', { name: '[17] Order Â· Agent' })
+    const agentTab = view.getByRole('tab', { name: '[17] Order · Agent' })
     fireEvent.click(agentTab)
     await waitFor(() => { expect(agentTab.getAttribute('aria-selected')).toBe('true') })
     fireEvent.keyDown(agentTab, { key: 'w', ctrlKey: true })
@@ -916,7 +916,7 @@ describe('DesktopBrowserPanel', () => {
       respondLabDialog,
     } }
     const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
-    const orderTab = await view.findByRole('tab', { name: '[17] Order Â· Agent Â· Dialog' })
+    const orderTab = await view.findByRole('tab', { name: '[17] Order · Agent · Dialog' })
     expect(view.queryByRole('dialog', { name: 'Page dialog' })).toBeNull()
     fireEvent.click(orderTab)
     const input = await view.findByRole('textbox', { name: 'Page response' }) as HTMLInputElement
@@ -930,7 +930,7 @@ describe('DesktopBrowserPanel', () => {
   it('sends document actions for the displayed page and offers find in a source tab', async () => {
     stubPanelObservers()
     const original = { id: 18, title: 'Notes', url: 'https://notes.test/', origin: 'https://notes.test' }
-    const source = { id: 19, title: 'Source Â· Notes', url: `view-source:${original.url}`, source: true, sourceReady: true }
+    const source = { id: 19, title: 'Source · Notes', url: `view-source:${original.url}`, source: true, sourceReady: true }
     let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
     const printLabPage = vi.fn(async () => {})
     const saveLabPdf = vi.fn(async () => {})
@@ -949,10 +949,10 @@ describe('DesktopBrowserPanel', () => {
     await waitFor(() => expect(toggleLabDevTools).toHaveBeenCalledWith(original.id, original.url))
     fireEvent.click(actions)
     expect(view.getByRole('button', { name: 'Developer Tools' }).getAttribute('aria-pressed')).toBe('true')
-    fireEvent.click(view.getByRole('button', { name: 'Printâ€¦' }))
+    fireEvent.click(view.getByRole('button', { name: 'Print…' }))
     await waitFor(() => expect(printLabPage).toHaveBeenCalledWith(original.id, original.url))
     fireEvent.click(actions)
-    fireEvent.click(view.getByRole('button', { name: 'Save as PDFâ€¦' }))
+    fireEvent.click(view.getByRole('button', { name: 'Save as PDF…' }))
     await waitFor(() => expect(saveLabPdf).toHaveBeenCalledWith(original.id, original.url))
     fireEvent.click(actions)
     fireEvent.click(view.getByRole('button', { name: 'View page source' }))

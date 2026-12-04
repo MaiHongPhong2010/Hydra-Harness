@@ -235,6 +235,64 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 One Electron window per agent, started lazily and closed with its owner.
 
 ```ts cordis-catalog
+/** Authorize browsing for a controller that manages its own Browser connection.
+ * @param owner - session owner that receives and audits any approval request.
+ * @param action - browser action shown when there is no associated tool call.
+ * @param target - optional destination shown with the request.
+ * @param execution - cancellation and optional tool call for reuse of its browsing approval.
+ * @returns the live browsing policy after approval.
+ * @throws if browsing is disabled, denied, or cancelled.
+ */
+async authorizeBrowsing( owner: Agent, action: string, target: string | undefined, execution: BrowserExecutionContext, ): Promise<BrowserDecision>
+
+/** Read the configured save destination when assigning a task to a native tab.
+ * @returns the configured directory and Save As preference.
+ */
+downloadDestination(): Pick<BrowserSettings, 'downloadDirectory' | 'askWhereToSave'>
+
+/** Authorize a native download in its owning session under the current Downloads policy.
+ * @param owner - agent whose session owns the decision.
+ * @param origin - canonical HTTP(S) origin reported by the browser.
+ * @param filename - proposed filename, when available.
+ * @param signal - cancellation tied to the originating document and native tab claim.
+ */
+async authorizeDownload(owner: Agent, origin: string, filename: string | undefined, signal: AbortSignal): Promise<void>
+
+/** Select a file in the observed document of a tab already assigned to a browser task.
+ * @param owner - delegating agent whose session owns the upload decision.
+ * @param child - connection that holds the tab assignment.
+ * @param target - observed tab, document, optional iframe and file input, with the requested absolute local path.
+ * @param execution - cancellation and call identity in the delegating session.
+ * @returns the browser's file selection receipt.
+ */
+async uploadToAssignedTab( owner: Agent, child: BrowserChild, target: { tabId: number; document: number; frame?: number; index: number; filePath: string }, execution: BrowserExecutionContext, ): Promise<ActionResult>
+
+/** Drop local files on a control observed in an assigned tab's main document.
+ * @param owner - delegating agent whose session owns the upload decisions.
+ * @param child - connection that holds the tab assignment.
+ * @param target - observed tab, document and control, with local paths and optional MIME text.
+ * @param execution - cancellation and call identity in the delegating session.
+ * @returns the browser's drop receipt after the files are individually authorized.
+ */
+async dropFilesToAssignedTab( owner: Agent, child: BrowserChild, target: { tabId: number; document: number; index: number; filePaths: readonly string[]; data: Record<string, string> }, execution: BrowserExecutionContext, ): Promise<ActionResult>
+
+/** Ask the controlling session how an exact site may use camera or microphone.
+ * @param owner - session that owns the browser request.
+ * @param origin - canonical HTTP(S) origin reported by the browser.
+ * @param signal - cancellation tied to the requesting document and tab ownership.
+ * @returns the user's decision, or undefined if the request cannot be answered.
+ */
+async authorizeMedia(owner: Agent, origin: string, signal: AbortSignal): Promise<'once' | 'always' | 'block' | undefined>
+
+/** Ask the controlling session before recording a profile-level permission.
+ * @param owner - session that owns the browser request.
+ * @param kind - permission requested by the site.
+ * @param origin - canonical origin reported by the browser.
+ * @param signal - cancellation tied to the native request and tab ownership.
+ * @returns the profile decision, if the user selected one.
+ */
+async authorizeSitePermission( owner: Agent, kind: 'geolocation' | 'notifications', origin: string, signal: AbortSignal, ): Promise<'always' | 'block' | undefined>
+
 /**
  * Do one thing to an owner's page and report the page afterwards.
  *
@@ -268,6 +326,15 @@ async currentPage( owner: Agent, execution: BrowserExecutionContext = {}, tabId?
  * @returns the bounded screenshot payload.
  */
 async takeScreenshot( owner: Agent, optionsOrExecution: BrowserScreenshotOptions | BrowserExecutionContext = {}, execution: BrowserExecutionContext = {}, ): Promise<BrowserScreenshot>
+
+/** Capture the observed document on a tab already assigned to a CEF browser task.
+ * @param child - connection that holds the active tab assignment.
+ * @param target - assigned tab ID and observed document revision.
+ * @param options - viewport, full-page, or CSS-pixel clip.
+ * @param signal - cancellation tied to the task and its tab assignment.
+ * @returns a verified PNG capture of the assigned tab.
+ */
+async takeAssignedScreenshot( child: BrowserChild, target: { tabId: number; document: number }, options: BrowserScreenshotOptions, signal: AbortSignal, ): Promise<BrowserScreenshot & { visualToken: string }>
 
 /**
  * Search only the bounded app-owned history after applying the model-access policy.

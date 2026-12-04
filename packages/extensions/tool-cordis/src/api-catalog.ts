@@ -592,6 +592,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'async authorizeBrowsing( owner: Agent, action: string, target: string | undefined, execution: BrowserExecutionContext, ): Promise<BrowserDecision>',
+        description: 'Authorize browsing for a controller that manages its own Browser connection.',
+        parameters: [{ name: 'owner', description: 'session owner that receives and audits any approval request.' }, { name: 'action', description: 'browser action shown when there is no associated tool call.' }, { name: 'target', description: 'optional destination shown with the request.' }, { name: 'execution', description: 'cancellation and optional tool call for reuse of its browsing approval.' }],
+        returns: 'the live browsing policy after approval.',
+        throws: ['if browsing is disabled, denied, or cancelled.'],
+      },
+      {
+        signature: 'downloadDestination(): Pick<BrowserSettings, \'downloadDirectory\' | \'askWhereToSave\'>',
+        description: 'Read the configured save destination when assigning a task to a native tab.',
+        parameters: [],
+        returns: 'the configured directory and Save As preference.',
+      },
+      {
+        signature: 'async authorizeDownload(owner: Agent, origin: string, filename: string | undefined, signal: AbortSignal): Promise<void>',
+        description: 'Authorize a native download in its owning session under the current Downloads policy.',
+        parameters: [{ name: 'owner', description: 'agent whose session owns the decision.' }, { name: 'origin', description: 'canonical HTTP(S) origin reported by the browser.' }, { name: 'filename', description: 'proposed filename, when available.' }, { name: 'signal', description: 'cancellation tied to the originating document and native tab claim.' }],
+      },
+      {
+        signature: 'async uploadToAssignedTab( owner: Agent, child: BrowserChild, target: { tabId: number; document: number; frame?: number; index: number; filePath: string }, execution: BrowserExecutionContext, ): Promise<ActionResult>',
+        description: 'Select a file in the observed document of a tab already assigned to a browser task.',
+        parameters: [{ name: 'owner', description: 'delegating agent whose session owns the upload decision.' }, { name: 'child', description: 'connection that holds the tab assignment.' }, { name: 'target', description: 'observed tab, document, optional iframe and file input, with the requested absolute local path.' }, { name: 'execution', description: 'cancellation and call identity in the delegating session.' }],
+        returns: 'the browser\'s file selection receipt.',
+      },
+      {
+        signature: 'async dropFilesToAssignedTab( owner: Agent, child: BrowserChild, target: { tabId: number; document: number; index: number; filePaths: readonly string[]; data: Record<string, string> }, execution: BrowserExecutionContext, ): Promise<ActionResult>',
+        description: 'Drop local files on a control observed in an assigned tab\'s main document.',
+        parameters: [{ name: 'owner', description: 'delegating agent whose session owns the upload decisions.' }, { name: 'child', description: 'connection that holds the tab assignment.' }, { name: 'target', description: 'observed tab, document and control, with local paths and optional MIME text.' }, { name: 'execution', description: 'cancellation and call identity in the delegating session.' }],
+        returns: 'the browser\'s drop receipt after the files are individually authorized.',
+      },
+      {
+        signature: 'async authorizeMedia(owner: Agent, origin: string, signal: AbortSignal): Promise<\'once\' | \'always\' | \'block\' | undefined>',
+        description: 'Ask the controlling session how an exact site may use camera or microphone.',
+        parameters: [{ name: 'owner', description: 'session that owns the browser request.' }, { name: 'origin', description: 'canonical HTTP(S) origin reported by the browser.' }, { name: 'signal', description: 'cancellation tied to the requesting document and tab ownership.' }],
+        returns: 'the user\'s decision, or undefined if the request cannot be answered.',
+      },
+      {
+        signature: 'async authorizeSitePermission( owner: Agent, kind: \'geolocation\' | \'notifications\', origin: string, signal: AbortSignal, ): Promise<\'always\' | \'block\' | undefined>',
+        description: 'Ask the controlling session before recording a profile-level permission.',
+        parameters: [{ name: 'owner', description: 'session that owns the browser request.' }, { name: 'kind', description: 'permission requested by the site.' }, { name: 'origin', description: 'canonical origin reported by the browser.' }, { name: 'signal', description: 'cancellation tied to the native request and tab ownership.' }],
+        returns: 'the profile decision, if the user selected one.',
+      },
+      {
         signature: 'async perform( owner: Agent, action: BrowserAction, execution: BrowserExecutionContext & { captureState?: boolean } = {}, ): Promise<BrowserOutcome>',
         description: 'Do one thing to an owner\'s page and report the page afterwards.\n\nA captured snapshot refreshes numeric element indexes. With captureState false, the trailing read contains only page identity, tabs, loading, and dialogs; callers must observe the page before reusing numeric indexes. Explicit targets are ordered per tab; implicit and lifecycle actions are barriers.',
         parameters: [{ name: 'owner', description: 'agent whose window this is; its first call starts one.' }, { name: 'action', description: 'what to do, in page-agent\'s own vocabulary.' }, { name: 'execution', description: 'tool-call identity, cancellation, and optional captureState (default true).' }],
@@ -608,6 +650,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Capture the selected controlled page\'s visible viewport as a bounded PNG. The base64 is transient: callers must consume it before persisting output.',
         parameters: [{ name: 'owner', description: 'agent whose selected controlled tab is captured.' }, { name: 'optionsOrExecution', description: 'screenshot options, or the legacy execution context for the two-argument form.' }, { name: 'execution', description: 'tool-call identity and cancellation when screenshot options are supplied.' }],
         returns: 'the bounded screenshot payload.',
+      },
+      {
+        signature: 'async takeAssignedScreenshot( child: BrowserChild, target: { tabId: number; document: number }, options: BrowserScreenshotOptions, signal: AbortSignal, ): Promise<BrowserScreenshot & { visualToken: string }>',
+        description: 'Capture the observed document on a tab already assigned to a CEF browser task.',
+        parameters: [{ name: 'child', description: 'connection that holds the active tab assignment.' }, { name: 'target', description: 'assigned tab ID and observed document revision.' }, { name: 'options', description: 'viewport, full-page, or CSS-pixel clip.' }, { name: 'signal', description: 'cancellation tied to the task and its tab assignment.' }],
+        returns: 'a verified PNG capture of the assigned tab.',
       },
       {
         signature: 'async searchHistory( owner: Agent, query: string, execution: BrowserExecutionContext = {}, ): Promise<BrowserHistorySearchEntry[]>',
@@ -1915,6 +1963,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     summary: 'Exact-read consumer that prepares immutable cross-session message context.',
     description: 'Exact-read consumer that prepares immutable cross-session message context.',
     methods: [
+      {
+        signature: 'keepDirectMessagesLiteral(agent: Agent): void',
+        description: 'Keep direct messages literal for a dedicated agent\'s lifetime.',
+        parameters: [{ name: 'agent', description: 'agent whose inline mentions should stay in the supplied text.' }],
+      },
       {
         signature: 'async listCandidates( agent: Agent, query: string = \'\', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>',
         description: 'List reference candidates, ranked by working-directory affinity.',
@@ -3799,6 +3852,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BrowserAction = (({\n    method: \'get_browser_state\';\n    snapshot?: BrowserSnapshotOptions;\n    inventoryOnly?: true;\n} | {\n    method: \'navigate\';\n    url: string;\n} | {\n    method: \'back\';\n} | {\n    method: \'forward\';\n} | {\n    method: \'press\';\n    key: string;\n} | {\n    method: \'click_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'click_at\';\n    x: number;\n    y: number;\n    button?: \'left\' | \'middle\' | \'right\';\n    clickCount?: number;\n} | {\n    method: \'hover_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'drag_element\';\n    startIndex: number;\n    endIndex: number;\n} | {\n    method: \'drop\';\n    index: number;\n    filePaths: string[];\n    data: Record<string, string>;\n} | {\n    method: \'resize\';\n    width: number;\n    height: number;\n} | {\n    method: \'handle_dialog\';\n    accept: boolean;\n    promptText?: string;\n} | {\n    method: \'console_messages\';\n    level: \'error\' | \'warning\' | \'info\' | \'debug\';\n} | {\n    method: \'network_requests\';\n    includeStatic: boolean;\n    filter?: string;\n} | {\n    method: \'network_request\';\n    index: number;\n    part?: \'request-headers\' | \'request-body\' | \'response-headers\' | \'response-body\';\n} | {\n    method: \'upload_file\';\n    index: number;\n    filePath: string;\n} | {\n    method: \'input_text\';\n    index?: number;\n    name?: string;\n    target?: string;\n    text: string;\n} | {\n    method: \'select_option\';\n    index?: number;\n    name?: string; /* …truncated — full shape in source */',
   },
   {
+    name: 'BrowserAnnotationScreenshots',
+    declaration: 'export type BrowserAnnotationScreenshots = \'include\' | \'ask\' | \'never\';',
+  },
+  {
     name: 'BrowserCdpCommandResult',
     declaration: 'export interface BrowserCdpCommandResult {\n    method: string;\n    result: Record<string, BrowserJsonValue>;\n}',
   },
@@ -3811,8 +3868,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BrowserCdpEventPage {\n    events: BrowserCdpEvent[];\n    nextSequence: number;\n}',
   },
   {
+    name: 'BrowserChild',
+    declaration: 'export interface BrowserChild {\n    call(method: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>;\n    close(): Promise<void>;\n    readonly closed: Promise<void>;\n}',
+  },
+  {
     name: 'BrowserChildProcess',
     declaration: 'export interface BrowserChildProcess {\n    readonly stdin: Writable;\n    readonly stdout: Readable;\n    readonly stderr: Readable;\n    once(event: \'exit\' | \'error\', listener: (payload?: unknown) => void): unknown;\n    kill(): unknown;\n}',
+  },
+  {
+    name: 'BrowserDecision',
+    declaration: 'export type BrowserDecision = \'allow\' | \'ask\' | \'block\';',
+  },
+  {
+    name: 'BrowserDestination',
+    declaration: 'export type BrowserDestination = \'hydra\' | \'system\';',
   },
   {
     name: 'BrowserExecutionContext',
@@ -3835,6 +3904,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BrowserPageIdentity {\n    url: string;\n    title: string;\n    tabId: number;\n    activeTabId: number;\n    settled: boolean;\n}',
   },
   {
+    name: 'BrowserPermissions',
+    declaration: 'export interface BrowserPermissions {\n    browsing: BrowserDecision;\n    downloads: BrowserDecision;\n    uploads: BrowserDecision;\n}',
+  },
+  {
     name: 'BrowserScreenshot',
     declaration: 'export interface BrowserScreenshot {\n    mediaType: \'image/png\';\n    data: string;\n    bytes: number;\n    width: number;\n    height: number;\n    tabId: number;\n    mode: \'viewport\' | \'full-page\' | \'clip\';\n    clip?: BrowserScreenshotClip;\n    url: string;\n    title: string;\n    capturedAt: string;\n}',
   },
@@ -3847,12 +3920,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface BrowserScreenshotOptions {\n    fullPage?: boolean;\n    clip?: BrowserScreenshotClip;\n}',
   },
   {
+    name: 'BrowserSettings',
+    declaration: 'export interface BrowserSettings {\n    browserPermissions: BrowserPermissions | undefined;\n    controlEnabled: boolean;\n    webDestination: BrowserDestination;\n    localDestination: BrowserDestination;\n    annotationScreenshots: BrowserAnnotationScreenshots;\n    downloadDirectory: string;\n    askWhereToSave: boolean;\n    navigationPolicy: BrowserDecision;\n    downloadPolicy: BrowserDecision;\n    uploadPolicy: BrowserDecision;\n    historyAccessPolicy: BrowserDecision;\n    fullCdpAccess: boolean;\n}',
+  },
+  {
     name: 'BrowserSnapshotOptions',
     declaration: 'export interface BrowserSnapshotOptions {\n    target?: string;\n    depth?: number;\n    boxes?: boolean;\n}',
   },
   {
     name: 'BrowserState',
-    declaration: 'export interface BrowserState {\n    url: string;\n    title: string;\n    header: string;\n    content: string;\n    footer: string;\n    tabs: BrowserTabState[];\n    tabId: number;\n    activeTabId: number;\n    settled: boolean;\n    capturedAt: string;\n    uiChanges?: BrowserUiChanges;\n}',
+    declaration: 'export interface BrowserState {\n    url: string;\n    title: string;\n    header: string;\n    content: string;\n    footer: string;\n    tabs: BrowserTabState[];\n    tabId: number;\n    activeTabId: number;\n    settled: boolean;\n    capturedAt: string;\n    snapshotFingerprint?: string;\n    truncated?: boolean;\n    uiChanges?: BrowserUiChanges;\n}',
   },
   {
     name: 'BrowserTabState',

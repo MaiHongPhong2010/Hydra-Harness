@@ -134,6 +134,11 @@ Source: [`packages/context/file-reference/src/index.ts`](../../packages/context/
 Exact-read consumer that prepares immutable cross-session message context.
 
 ```ts cordis-catalog
+/** Keep direct messages literal for a dedicated agent's lifetime.
+ * @param agent - agent whose inline mentions should stay in the supplied text.
+ */
+keepDirectMessagesLiteral(agent: Agent): void
+
 /**
  * List reference candidates, ranked by working-directory affinity.
  * @param agent - target agent; self is excluded and its cwd drives ranking.

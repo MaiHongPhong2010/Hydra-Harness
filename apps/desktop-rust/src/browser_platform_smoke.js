@@ -191,10 +191,27 @@
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)
       await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      if (api.agentUploads !== true) throw new Error('The Windows Agent upload capability is unavailable')
+      await rpc('settings.update', { ns: 'browser-electron',
+        patch: { browserPermissions: { browsing: 'allow', downloads: 'block', uploads: 'block' } } })
       const approvals = new Set()
       const run = async (policy, goal, answer, reject = false) => {
-        await rpc('settings.update', { ns: 'browser-electron',
-          patch: { browserPermissions: { browsing: 'allow', downloads: 'block', uploads: policy } } })
+        window.dispatchEvent(new Event('hydra:open-settings'))
+        const settings = await until('Upload Settings dialog', () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
+          .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === 'Settings'))
+        ;(await until('Upload Browser Settings item', () => [...settings.querySelectorAll('nav button')]
+          .find(button => button.textContent.trim() === 'Browser'))).click()
+        const upload = await until('Agent Uploads setting', () => [...settings.querySelectorAll('select:not(:disabled)')]
+          .find(node => document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Uploads'))
+        Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(upload, policy)
+        upload.dispatchEvent(new Event('change', { bubbles: true }))
+        await until('Upload policy saved with Browsing and Downloads preserved', async () => {
+          const { namespaces } = await rpc('settings.describe', {})
+          const current = namespaces.find(item => item.ns === 'browser-electron')?.value?.browserPermissions
+          return current?.uploads === policy && current.browsing === 'allow' && current.downloads === 'block'
+        })
+        await until('Upload Settings saved', () => !upload.disabled)
+        ;[...settings.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Close' || button.textContent.trim() === 'Close').click()
         await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: goal }] })
         await until(answer, () => {
           const button = [...document.querySelectorAll('[data-approval-key] button')]

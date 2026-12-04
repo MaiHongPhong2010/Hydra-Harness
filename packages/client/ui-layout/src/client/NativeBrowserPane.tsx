@@ -81,6 +81,8 @@ interface NativeBrowserNavigation {
     remove(id: string): Promise<void>
     clear(): Promise<void>
   }
+  /** Host-approved file selection through the Windows session-owned Browser connection. */
+  agentUploads?: true
   /** Bind Agent actions to the conversation displayed by this window. */
   bindSession?(session: string | null): Promise<void>
   /**

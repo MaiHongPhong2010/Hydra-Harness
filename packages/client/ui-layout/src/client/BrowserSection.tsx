@@ -298,6 +298,8 @@ export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<Brow
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
+  /** Whether the session-owned native connection supports approved Agent file selection. */
+  uploadsAvailable?: boolean
   sites?: NativeSiteSettingsApi
   autofill?: BrowserAutofillManagement
   data?: NativeBrowserApi['data']
@@ -318,7 +320,8 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, annotationsAvailable, data, management, history, sites, autofill, downloadManagement, t, renderSlot,
+  useSnapshot, save, agentControl, uploadsAvailable, annotationsAvailable, data, management, history, sites, autofill,
+  downloadManagement, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -368,6 +371,10 @@ export function NativeBrowserSettingsSection({
         {a11y => <SelectControl value={permissions.browsing} choices={transferPolicies} disabled={disabled}
           a11y={a11y} onChange={(value) => { changePolicy('browsing', value) }} />}
       </Row>
+      {uploadsAvailable === true && <Row title={t('browser.uploads')} description={t('browser.uploadPolicyDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={permissions.uploads} choices={transferPolicies} disabled={disabled}
+          a11y={a11y} onChange={(value) => { changePolicy('uploads', value) }} />}
+      </Row>}
     </Group>}
     <Group title={t('browser.general')}>
       <DestinationRows settings={settings} disabled={disabled}

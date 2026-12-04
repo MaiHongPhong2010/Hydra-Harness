@@ -363,6 +363,7 @@ export function apply(ctx: ClientContext): void {
       inject: (): NativeBrowserSettingsInjected => ({
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
+        uploadsAvailable: nativeAgentControl && nativeBrowser?.agentUploads === true,
         ...(nativeBrowser?.siteSettings === undefined ? {} : { sites: nativeBrowser.siteSettings }),
 
         ...(nativeAutofill === undefined ? {} : { autofill: {

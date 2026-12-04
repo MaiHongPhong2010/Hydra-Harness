@@ -143,7 +143,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; const browserAgentUploads = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         cfg!(windows),
         cfg!(windows),

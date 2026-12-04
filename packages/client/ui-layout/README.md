@@ -14,7 +14,7 @@ When the Electron preload exposes the embedded browser, this desktop feature own
 
 On Linux, the Rust desktop contributes link destinations, download policy and location, the manual file-picker policy, managers for browsing and download history, and the shared `settings.browser.item` slot. Its Host stores the preferences under `browser-electron`. Updating a file transfer policy preserves the other policies that Electron reads when it next opens the profile. The managers read Rust's Browser profile and open visits or completed downloads by entry ID. The shared clear-data control submits the chosen scope after acknowledgement.
 
-On Windows, a native Browser with Agent tabs contributes **Settings → Browser** with Agent browser control, the Browsing approval policy, and Annotation screenshots. The Host persists the preferences under `browser-electron`. Changing Browsing preserves the saved upload and download policies.
+On Windows, a native Browser with Agent tabs contributes **Settings → Browser** with Agent browser control, the Browsing approval policy, and Annotation screenshots. The Host persists the preferences under `browser-electron`. The Uploads policy appears when that Browser advertises approved Agent file selection through its Windows connection. Changing either approval policy preserves the other saved browser policies.
 
 The native Browser's Web URL and Local URL destination controls route clicked links to a new Hydra tab or the system browser. Loopback addresses use Local URL, and other HTTP(S) addresses use Web URL. Account authorization links open in the system browser.
 

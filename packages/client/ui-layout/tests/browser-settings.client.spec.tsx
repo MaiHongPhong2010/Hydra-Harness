@@ -573,6 +573,37 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
+  it.each([
+    { agentControl: true },
+    { agentControl: true, uploadsAvailable: false },
+    { agentControl: false, uploadsAvailable: true },
+  ])('withholds Agent Uploads without its session-owned capability %j', (capability) => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    render(<NativeBrowserSettingsSection {...kit} {...capability} annotationsAvailable={false}
+      useSnapshot={bindSnapshotSelector(settings.scope)} renderSlot={() => null} t={makeTranslate(en)} save={vi.fn()} />)
+    expect(screen.queryByRole('combobox', { name: 'Uploads' })).toBeNull()
+  })
+
+  it('saves Agent Uploads without changing Browsing or Downloads and respects read-only settings', async () => {
+    const settings = stubSettingsScope<BrowserSettings>()
+    const browserPermissions = { browsing: 'block', downloads: 'allow', uploads: 'ask' } as const
+    settings.publish({ status: 'ready', value: { ...SETTINGS, browserPermissions }, writable: true })
+    const save = vi.fn(async () => {})
+    render(<NativeBrowserSettingsSection {...kit} agentControl uploadsAvailable annotationsAvailable={false}
+      useSnapshot={bindSnapshotSelector(settings.scope)} renderSlot={() => null} t={makeTranslate(en)} save={save} />)
+    const policy = screen.getByRole<HTMLSelectElement>('combobox', { name: 'Uploads' })
+    expect(policy.value).toBe('ask')
+    expect(policy.disabled).toBe(false)
+    fireEvent.change(policy, { target: { value: 'block' } })
+    await waitFor(() => { expect(save).toHaveBeenCalledExactlyOnceWith('browserPermissions', {
+      ...browserPermissions, uploads: 'block',
+    }) })
+    await waitFor(() => { expect(policy.disabled).toBe(false) })
+    settings.publish({ status: 'ready', value: { ...SETTINGS, browserPermissions }, writable: false })
+    await waitFor(() => { expect(policy.disabled).toBe(true) })
+  })
+
   it.each(['all', 'cache', 'history', 'downloads'] as const)('requires acknowledgement before clearing native %s', async (selected) => {
     const scope = stubSettingsScope<BrowserSettings>()
     scope.publish({ status: 'ready', value: SETTINGS, writable: true })
@@ -652,7 +683,7 @@ describe('Browser settings registration', () => {
     expect(screen.queryByRole('button', { name: 'Download history Manage' })).toBeNull()
   })
 
-  it('exposes the Windows Agent settings without requiring profile managers', async () => {
+  it.each([true, false])('exposes the scoped Windows Agent settings without profile managers (%s)', async (uploads) => {
     const vault = {
       status: vi.fn(async () => ({ available: true })),
       logins: vi.fn(async () => [LOGIN]),
@@ -678,6 +709,7 @@ describe('Browser settings registration', () => {
       setBounds: vi.fn(),
       history,
       autofill: vault,
+      ...(uploads ? { agentUploads: true as const } : {}),
     }
     const desktop = await bench()
     await desktop.ctx.plugin({ inject: [...inject], apply }).await()
@@ -690,6 +722,7 @@ describe('Browser settings registration', () => {
     expect(resolveSlotLabel(entry.options.label)).toBe('Browser')
     const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
     expect(injected.agentControl).toBe(true)
+    expect(injected.uploadsAvailable).toBe(uploads)
     expect(injected.management).toBeUndefined()
     await expect(injected.autofill?.autofillStatus()).resolves.toEqual({ available: true })
     await expect(injected.autofill?.logins()).resolves.toEqual([LOGIN])

@@ -16,6 +16,7 @@
         remove: origin => invoke({ kind: 'removeSite', origin }),
       }),
     } : {}),
+    ...(typeof browserAgentUploads !== 'undefined' && browserAgentUploads ? { agentUploads: true } : {}),
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
     } : {}),

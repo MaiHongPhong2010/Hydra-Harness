@@ -138,6 +138,42 @@ describe('DesktopBrowserPanel', () => {
     await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'navigate', tab: tab.id, url }) })
   })
 
+  it('saves, opens and removes personal bookmarks when other native management is unavailable', async () => {
+    stubPanelObservers()
+    const tab = {
+      id: 9, url: 'https://example.test/page', title: 'Saved page', canGoBack: false, canGoForward: false,
+      loading: false, loadFailed: false, zoomPercent: 100, muted: false, playingAudio: false, document: 1, find: null,
+    }
+    let entries: { id: string; url: string; title: string }[] = []
+    const changed = () => { window.dispatchEvent(new Event('hydra:browser-bookmarks-changed')) }
+    const request = vi.fn<NonNullable<typeof window.hydraBrowser>['request']>(async (action) => {
+      if (action.kind === 'setBookmark') {
+        entries = action.saved ? [{ id: 'saved', url: tab.url, title: tab.title }] : []
+        changed()
+      }
+      return { active: tab.id, tabs: [{ ...tab }] }
+    })
+    const removeBookmark = vi.fn(async () => { entries = []; changed() })
+    window.hydraBrowser = {
+      basicNavigation: true, request, openLink: async () => false, setBounds: vi.fn(), setControlsFocus: async () => {},
+      bookmarks: async () => entries, removeBookmark,
+    }
+    vi.stubGlobal('hydraTerminal', {})
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    act(() => { window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' })) })
+    const star = await view.findByRole('button', { name: 'Bookmark this page' })
+    await waitFor(() => { expect(star.hasAttribute('disabled')).toBe(false) })
+    fireEvent.click(star)
+    await waitFor(() => { expect(star.getAttribute('aria-pressed')).toBe('true') })
+    expect(request).toHaveBeenCalledWith({ kind: 'setBookmark', tab: tab.id, url: tab.url, saved: true })
+    fireEvent.click(within(view.getByRole('group', { name: 'Browser bookmarks' })).getByRole('button', { name: tab.title }))
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'openBookmark', tab: tab.id, id: 'saved' }) })
+    fireEvent.click(view.getByRole('button', { name: 'Remove bookmark Saved page' }))
+    await waitFor(() => { expect(star.getAttribute('aria-pressed')).toBe('false') })
+    expect(removeBookmark).toHaveBeenCalledWith('saved')
+    expect(view.queryByRole('button', { name: 'Find in page' })).toBeNull()
+  })
+
   it('closes bottom tabs with the trash button and reuses the smallest free label with a fresh PTY id', async () => {
     stubPanelObservers()
     const start = vi.fn<DesktopTerminalApi['start']>(async () => ({ running: true }))

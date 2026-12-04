@@ -60,6 +60,10 @@ mod permissions;
 #[path = "browser_platform_page.rs"]
 mod page_controls;
 
+#[cfg(windows)]
+#[path = "browser_platform_bookmarks.rs"]
+mod bookmarks;
+
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 thread_local! {
@@ -74,6 +78,8 @@ pub struct Browser {
     http: reqwest::Client,
     #[cfg(windows)]
     visits: history::History,
+    #[cfg(windows)]
+    bookmarks: bookmarks::Bookmarks,
     #[cfg(windows)]
     downloads: std::sync::Arc<downloads::History>,
 }
@@ -128,6 +134,11 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         visits: history::History::new(profile.clone(), host.clone()),
         #[cfg(windows)]
         downloads,
+        #[cfg(windows)]
+        bookmarks: bookmarks::Bookmarks::new(profile.clone(), if smoke { None } else {
+            Some(crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)?
+                .join("desktop-electron"))
+        }, host.clone()),
         profile,
         #[cfg(windows)]
         http: reqwest::Client::builder()
@@ -155,17 +166,9 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {}; const browserSession = {}; const browserAnnotation = {}; const browserHistory = {}; const browserData = {}; const browserSiteSettings = {}; const browserAutofill = {}; const browserDownloads = {}; const browserAgentUploads = {}; {} }}",
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
-        cfg!(windows),
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserBookmarks = {windows}; {} }}",
         include_str!("browser_bridge.js"),
+        windows = cfg!(windows),
     )
 }
 
@@ -236,6 +239,14 @@ impl Bounds {
 pub enum Request {
     #[cfg(windows)]
     Autofill { request: vault::Request },
+    #[cfg(windows)]
+    Bookmarks,
+    #[cfg(windows)]
+    RemoveBookmark { id: String },
+    #[cfg(windows)]
+    SetBookmark { tab: u32, url: String, saved: bool },
+    #[cfg(windows)]
+    OpenBookmark { tab: u32, id: String },
     State,
     New,
     OpenLink { url: String },
@@ -756,6 +767,30 @@ impl Tabs {
                 }
                 self.add(window, browser, Some(url), None)?;
             }
+            #[cfg(windows)]
+            Request::Bookmarks => return Ok(browser.bookmarks.list()?),
+            #[cfg(windows)]
+            Request::RemoveBookmark { id } => {
+                browser.bookmarks.remove(&id)?;
+                bookmarks_changed(window.app_handle(), &browser.host);
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::SetBookmark { tab, url, saved } => {
+                self.require_manual(tab)?;
+                let page = &self.pages[self.index(tab)?];
+                if page.view.url()? != url || page.signals.loading.get() {
+                    return Err("The page changed before the bookmark was saved".into());
+                }
+                browser.bookmarks.set(&url, &page.signals.title.borrow(), saved, page.signals.favicon.borrow().clone())?;
+                bookmarks_changed(window.app_handle(), &browser.host);
+            }
+            #[cfg(windows)]
+            Request::OpenBookmark { tab, id } => {
+                self.require_manual(tab)?;
+                let url = browser.address(browser.bookmarks.url(&id)?.as_str())?;
+                self.view(tab)?.load_url(url.as_str())?;
+            }
             Request::Navigate { tab, url } => {
                 self.require_manual(tab)?;
                 let url = browser.address(&url)?;
@@ -1113,4 +1148,13 @@ fn manual_download_owner(owner: &WebviewWindow, tab: u32, document: u32) -> bool
                     && page.signals.document.get() == document)
         })
     }))
+}
+
+#[cfg(windows)]
+fn bookmarks_changed(app: &AppHandle, host: &Url) {
+    for shell in app.webview_windows().into_values() {
+        if session_windows::trusted(&shell, host) {
+            let _ = shell.eval("window.dispatchEvent(new Event('hydra:browser-bookmarks-changed'))");
+        }
+    }
 }

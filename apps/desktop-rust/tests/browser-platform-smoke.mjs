@@ -154,9 +154,11 @@ try {
       : process.argv.includes('--sites-only') ? 'sites'
         : process.argv.includes('--autofill-only') ? 'autofill'
           : process.argv.includes('--downloads-only') ? 'downloads'
-            : process.argv.includes('--page-menu-only') ? 'page-menu' : undefined
+            : process.argv.includes('--page-menu-only') ? 'page-menu'
+            : process.argv.includes('--bookmarks-only') ? 'bookmarks' : undefined
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
-    : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
+    : isolated === 'autofill' ? ['vault-write', 'vault-read']
+      : isolated === 'bookmarks' ? ['bookmarks-write', 'bookmarks-read', 'bookmarks-removed'] : isolated ? [isolated]
       : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read', 'data-all'] : ['']
   for (const phase of phases) {
     if (phase === 'data' || phase === 'data-all') cachedResource = 0

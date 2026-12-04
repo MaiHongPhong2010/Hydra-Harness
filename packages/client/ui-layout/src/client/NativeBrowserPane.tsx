@@ -57,6 +57,10 @@ type Request = { kind: 'state' | 'new' }
 interface NativeBrowserNavigation {
   /** Find, page zoom, tab audio and favicon state supplied by the native runtime. */
   pageControls?: true
+  /** Personal bookmarks available independently of other profile managers. */
+  bookmarks?: NativeBrowserManagement['bookmarks']
+  /** Remove a bookmark from the shared personal profile. */
+  removeBookmark?: NativeBrowserManagement['removeBookmark']
   /** Manage exact-origin access rules enforced by the native Browser. */
   siteSettings?: NativeSiteSettingsApi
 
@@ -194,11 +198,12 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       : matches.index === null ? `${matches.count} matches` : `${matches.index}/${matches.count}`
 
   useEffect(() => {
-    if (!active || api.basicNavigation) return
+    if (!active || !api.bookmarks) return
+    const listBookmarks = api.bookmarks
     let latest = 0
     const refresh = () => {
       const request = ++latest
-      void api.bookmarks().then((entries) => {
+      void listBookmarks().then((entries) => {
         if (request === latest) setBookmarks(entries)
       }).catch((reason: unknown) => { if (request === latest) setError(String(reason)) })
     }
@@ -395,7 +400,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   ]
 
   const bookmarkRequest = (saved: boolean) => {
-    if (!api.basicNavigation && tab?.url && !tab.loading && !tab.loadFailed) {
+    if (api.bookmarks && tab?.url && !tab.loading && !tab.loadFailed) {
       void act({ kind: 'setBookmark', tab: tab.id, url: tab.url, saved })
     }
   }
@@ -408,7 +413,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   })
 
   const removeBookmark = (id: string) => {
-    if (api.basicNavigation) return
+    if (!api.removeBookmark) return
     setError(undefined)
     void api.removeBookmark(id).catch((reason: unknown) => { setError(String(reason)) })
   }
@@ -537,7 +542,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
         onClick={() => { void annotate() }}>
         {annotationTicket === undefined ? 'Annotate' : 'Cancel annotation'}
       </button>}
-      {!api.basicNavigation && <button className={css.iconButton} type="button" aria-label="Bookmark this page" title="Bookmark this page (Ctrl+D)"
+      {api.bookmarks && <button className={css.iconButton} type="button" aria-label="Bookmark this page" title={api.basicNavigation ? 'Bookmark this page' : 'Bookmark this page (Ctrl+D)'}
         aria-pressed={bookmarked} disabled={!tab?.url || tab.loading || tab.loadFailed} onClick={() => { bookmarkRequest(!bookmarked) }}>
         <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
       </button>}

@@ -402,6 +402,45 @@
       finish('ok')
       return
     }
+    if (cookiePhase.startsWith('bookmarks-')) {
+      if (!api.bookmarks || !api.removeBookmark) throw new Error('The personal bookmark bridge is missing')
+      if (cookiePhase === 'bookmarks-removed') {
+        if ((await api.bookmarks()).length !== 0) throw new Error('Removed bookmarks returned after restart')
+        finish('ok')
+        return
+      }
+      await enter(first)
+      await active(first, 'Hydra fixture first')
+      const current = (await snapshot()).active
+      const star = await until('bookmark star', () => select('Bookmark this page'))
+      if (cookiePhase === 'bookmarks-write') {
+        if ((await api.bookmarks()).length !== 0) throw new Error('Fixture bookmarks were not isolated')
+        star.click()
+        await until('saved bookmark acknowledgement', () => star.getAttribute('aria-pressed') === 'true')
+        await api.request({ kind: 'setBookmark', tab: current, url: first, saved: true })
+      }
+      const rows = await api.bookmarks()
+      if (rows.length !== 1 || rows[0].url !== first || rows[0].title !== 'Hydra fixture first') {
+        throw new Error('The bookmark did not persist without duplicates')
+      }
+      await enter(second)
+      await active(second, 'Hydra fixture second')
+      let rejected = false
+      try { await api.request({ kind: 'setBookmark', tab: current, url: first, saved: true }) } catch { rejected = true }
+      if (!rejected) throw new Error('An outdated page address was bookmarked')
+      const bar = await until('bookmark bar', () => document.querySelector('[aria-label="Browser bookmarks"]'))
+      ;[...bar.querySelectorAll('button')].find(button => button.title === first).click()
+      await active(first, 'Hydra fixture first')
+      if (cookiePhase === 'bookmarks-read') {
+        await click('Remove bookmark Hydra fixture first')
+        await until('removed bookmark acknowledgement', async () => (await api.bookmarks()).length === 0)
+        rejected = false
+        try { await api.request({ kind: 'openBookmark', tab: current, id: rows[0].id }) } catch { rejected = true }
+        if (!rejected) throw new Error('A removed bookmark was opened')
+      }
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'sites-write' || cookiePhase === 'sites-read') {
       const site = new URL(fixture).origin
       const settings = async () => {

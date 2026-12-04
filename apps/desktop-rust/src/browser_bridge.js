@@ -78,6 +78,10 @@
         clear: () => invoke({ kind: 'clearVisits' }),
       }),
     } : {}),
+    ...(typeof browserBookmarks !== 'undefined' && browserBookmarks ? {
+      bookmarks: () => invoke({ kind: 'bookmarks' }),
+      removeBookmark: id => invoke({ kind: 'removeBookmark', id }),
+    } : {}),
     ...(browserManagement ? {
       pickDownloadDirectory: () => invoke({ kind: 'pickDownloadDirectory' }),
       downloads: () => invoke({ kind: 'downloads' }),

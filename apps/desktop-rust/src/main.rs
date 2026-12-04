@@ -34,7 +34,7 @@ mod notification_request;
 mod notifications;
 #[cfg(feature = "desktop")]
 mod popout_hotkey;
-#[cfg(any(feature = "desktop", all(feature = "terminal", test)))]
+#[cfg(any(feature = "desktop", feature = "terminal"))]
 mod terminal;
 #[cfg(feature = "desktop")]
 mod terminal_ipc;
@@ -643,6 +643,13 @@ fn run_environment(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(all(feature = "terminal", windows))]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-terminal-tree")) && args.len() == 0 {
+        let node = terminal::windows_smoke::node_executable(node_executable())?;
+        let transcript = terminal::windows_smoke::run(&node).map_err(|error| io::Error::other(error.to_string()))?;
+        print!("{transcript}");
+        return Ok(());
+    }
     #[cfg(all(feature = "desktop", windows))]
     if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl")) {
         let distro = args.next().filter(|_| args.len() == 0).ok_or_else(||
@@ -695,6 +702,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Run hydra desktop --smoke-wsl <distro> to test a WSL Host with a temporary profile.");
         }
         println!("Usage: hydra-desktop-rust [--smoke | --smoke-window | --smoke-session-window | --smoke-terminal-window | --smoke-files-window | --smoke-general | --smoke-appearance | --smoke-notifications | --smoke-hotkeys | --smoke-zoom | --smoke-picker | --smoke-browser]");
+        #[cfg(all(feature = "terminal", windows))]
+        println!("Run hydra-desktop-rust --smoke-terminal-tree to verify Windows PTY ownership without opening a window.");
         println!("Set HYDRA_DESKTOP_CLI_ENTRY to the built Hydra CLI, and HYDRA_DESKTOP_NODE to override Node.");
         return Ok(());
     }

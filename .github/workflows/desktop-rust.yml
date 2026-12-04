@@ -123,6 +123,11 @@ jobs:
         with:
           name: hydra-files-worker-linux-${{ matrix.arch }}
           path: apps/desktop-rust/target/${{ matrix.target }}/release
+      - name: Verify Windows Terminal tree ownership without a window
+        if: runner.os == 'Windows'
+        env:
+          HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/apps/desktop-rust/target/${{ matrix.target }}/release/${{ env.DESKTOP_BINARY }}
+        run: node apps/desktop-rust/tests/terminal-tree.mjs
       - name: Set the Linux Desktop helper name and executable permission
         if: runner.os == 'Linux'
         shell: bash

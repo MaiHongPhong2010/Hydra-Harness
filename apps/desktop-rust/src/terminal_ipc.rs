@@ -167,6 +167,9 @@ pub async fn terminal_start(window: WebviewWindow, state: State<'_, TerminalIpc>
             return Ok(wsl.shell(&root, cwd)?);
         }
         let mut command = shell_command(shell.as_deref());
+        #[cfg(windows)]
+        command.current_dir(cwd);
+        #[cfg(not(windows))]
         command.cwd(cwd);
         Ok(command)
     };

@@ -1,0 +1,6 @@
+PTY: input, output, resize, Unicode arguments and environment preserved
+Stop: shell and detached descendant exited, listener closed, repeat accepted
+Exited shell: detached descendant still reaped
+Native shell: selected executable accepts input and exits normally
+Window close: owned tree gone, other owner and unrelated process retained
+Launch failure: rejected without an unowned shell

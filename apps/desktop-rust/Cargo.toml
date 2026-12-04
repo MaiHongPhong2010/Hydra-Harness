@@ -7,7 +7,7 @@ publish = false
 [features]
 default = []
 desktop = ["dep:tauri", "dep:tauri-build", "terminal", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:gtk", "dep:javascriptcore", "dep:webkit2gtk", "dep:ashpd", "dep:futures-util", "dep:soup3", "dep:tauri-plugin-global-shortcut", "dep:tokio", "dep:windows-sys", "dep:windows", "dep:webview2-com", "dep:base64", "dep:rfd", "dep:dispatch2", "dep:objc2", "dep:objc2-app-kit", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications", "dep:objc2-service-management", "dep:winreg", "dep:uuid", "dep:wry"]
-terminal = ["dep:portable-pty"]
+terminal = ["dep:portable-pty", "dep:windows-sys", "dep:tempfile"]
 files-worker = ["dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:uuid"]
 files-worker-client = ["files-worker", "dep:tokio", "tokio/rt", "dep:windows-sys"]
 
@@ -51,11 +51,12 @@ soup3 = { version = "0.9", optional = true }
 webkit2gtk = { version = "3.0", features = ["v2_40"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
+tempfile = { version = "3.27.0", optional = true }
 base64 = { version = "0.22", optional = true }
 windows = { version = "0.62.2", features = ["Data_Xml_Dom", "UI_Notifications", "Win32_System_WinRT", "Win32_Storage_EnhancedStorage", "Win32_Storage_FileSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem"], optional = true }
 webview2-com = { version = "0.39.1", optional = true }
 winreg = { version = "0.56.0", optional = true }
-windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_IO", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"], optional = true }
+windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_Security_Authorization", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_Console", "Win32_System_IO", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"], optional = true }
 
 [target.'cfg(windows)'.dev-dependencies]
 cap-tempfile = "4.0.3"

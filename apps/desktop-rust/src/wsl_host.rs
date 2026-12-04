@@ -60,7 +60,7 @@ impl Environment {
         wsl_share::linux_path(&self.distro, path)
     }
 
-    pub(crate) fn shell(&self, root: &Path, cwd: &Path) -> io::Result<portable_pty::CommandBuilder> {
+    pub(crate) fn shell(&self, root: &Path, cwd: &Path) -> io::Result<crate::terminal::CommandBuilder> {
         let mut command = crate::terminal::shell_command(Some(&self.executable));
         command.env_remove("WSLENV");
         command.args(["--distribution", &self.distro, "--cd", "~", "--exec", "/bin/sh", "-c", TERMINAL, "hydra-terminal"]);

@@ -1,7 +1,17 @@
 //! Native, workspace-scoped PTY engine. No WebView commands are exposed here.
-use portable_pty::{
-    native_pty_system, Child, CommandBuilder, ExitStatus, MasterPty, PtySize,
-};
+use portable_pty::{ExitStatus, PtySize};
+#[cfg(not(windows))]
+use portable_pty::{native_pty_system, Child, MasterPty};
+#[cfg(not(windows))]
+pub use portable_pty::CommandBuilder;
+#[cfg(windows)]
+pub use std::process::Command as CommandBuilder;
+#[cfg(windows)]
+#[path = "terminal/windows.rs"]
+mod windows;
+#[cfg(windows)]
+#[path = "terminal/windows_smoke.rs"]
+pub(crate) mod windows_smoke;
 use std::{
     collections::HashMap,
     env, fs,
@@ -126,9 +136,11 @@ fn windows_shells_use_arguments_for_the_selected_executable() {
     let powershell = Path::new(r"C:\Program Files\PowerShell\7\Pwsh.exe");
     let cmd = Path::new(r"C:\Windows\System32\cmd.exe");
     let power = shell_command(Some(powershell));
-    assert_eq!(power.get_argv()[0], powershell.as_os_str());
-    assert_eq!(&power.get_argv()[1..], ["-NoLogo", "-NoProfile", "-NoExit"]);
-    assert_eq!(shell_command(Some(cmd)).get_argv(), &[cmd.as_os_str()]);
+    assert_eq!(power.get_program(), powershell.as_os_str());
+    assert_eq!(power.get_args().collect::<Vec<_>>(), ["-NoLogo", "-NoProfile", "-NoExit"]);
+    let command = shell_command(Some(cmd));
+    assert_eq!(command.get_program(), cmd.as_os_str());
+    assert_eq!(command.get_args().count(), 0);
 }
 
 fn valid_id(id: &str) -> bool {
@@ -148,8 +160,14 @@ fn valid_id(id: &str) -> bool {
 
 /// Owns one native PTY and the shell process running in it.
 pub struct Terminal {
+    #[cfg(not(windows))]
     child: Box<dyn Child + Send + Sync>,
+    #[cfg(windows)]
+    child: windows::Process,
+    #[cfg(not(windows))]
     master: Box<dyn MasterPty + Send>,
+    #[cfg(windows)]
+    master: windows::Master,
     writer: SyncSender<Vec<u8>>,
     cwd: PathBuf,
     workspace_id: Option<String>,
@@ -159,12 +177,23 @@ pub struct Terminal {
 impl Terminal {
     /// Starts a shell using a previously authorized workspace directory.
     fn spawn(cwd: PathBuf, command: CommandBuilder, cols: u16, rows: u16) -> Result<Self> {
-        let pair = native_pty_system().openpty(size(cols, rows)?)?;
-        let mut input = pair.master.take_writer()?;
-        let program = command.get_argv().first().cloned().unwrap_or_else(|| command.get_shell().into());
-        let shell = Path::new(&program).file_name().unwrap_or(&program).to_string_lossy().into_owned();
-        let child = pair.slave.spawn_command(command)?;
-        drop(pair.slave);
+        #[cfg(windows)]
+        let (child, master, mut input, shell) = {
+            let program = command.get_program();
+            let shell = Path::new(program).file_name().unwrap_or(program).to_string_lossy().into_owned();
+            let (child, master, input) = windows::spawn(command, size(cols, rows)?)?;
+            (child, master, input, shell)
+        };
+        #[cfg(not(windows))]
+        let (child, master, mut input, shell) = {
+            let pair = native_pty_system().openpty(size(cols, rows)?)?;
+            let input = pair.master.take_writer()?;
+            let program = command.get_argv().first().cloned().unwrap_or_else(|| command.get_shell().into());
+            let shell = Path::new(&program).file_name().unwrap_or(&program).to_string_lossy().into_owned();
+            let child = pair.slave.spawn_command(command)?;
+            drop(pair.slave);
+            (child, pair.master, input, shell)
+        };
         let (writer, rx) = sync_channel::<Vec<u8>>(32);
         std::thread::spawn(move || {
             while let Ok(bytes) = rx.recv() {
@@ -173,7 +202,7 @@ impl Terminal {
                 }
             }
         });
-        Ok(Self { child, master: pair.master, writer, cwd, workspace_id: None, shell })
+        Ok(Self { child, master, writer, cwd, workspace_id: None, shell })
     }
 
     /// Creates an output stream for the native caller to drain separately.
@@ -203,8 +232,11 @@ impl Terminal {
         Ok(self.child.try_wait()?)
     }
 
-    /// Stops a still-running shell and reaps the direct child.
+    /// Stops the shell and waits for exit; Windows also terminates its owned descendants.
     pub fn stop(&mut self) -> Result<()> {
+        #[cfg(windows)]
+        self.child.stop_tree()?;
+        #[cfg(not(windows))]
         if self.try_wait()?.is_none() {
             if let Err(error) = self.child.kill() {
                 if self.try_wait()?.is_none() {

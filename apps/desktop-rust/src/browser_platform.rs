@@ -50,6 +50,9 @@ mod sites;
 #[cfg(windows)]
 #[path = "browser_platform_downloads.rs"]
 mod downloads;
+#[cfg(windows)]
+#[path = "browser_platform_page_menu.rs"]
+mod page_menu;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -268,6 +271,8 @@ pub enum Request {
     #[cfg(windows)]
     SmokeQuickAnnotation { tab: u32, zoom: bool },
     #[cfg(windows)]
+    SmokePageMenu { click: bool, #[serde(default)] host: bool },
+    #[cfg(windows)]
     PickDownloadDirectory,
     #[cfg(windows)]
     Downloads,
@@ -311,6 +316,10 @@ struct Signals {
     document: Cell<u32>,
     paused: Cell<bool>,
     agent_origin: RefCell<Option<String>>,
+    #[cfg(windows)]
+    page_command: RefCell<Option<page_menu::Pending>>,
+    #[cfg(windows)]
+    source: RefCell<Option<page_menu::Source>>,
 }
 
 struct Page {
@@ -435,6 +444,8 @@ impl Tabs {
             .with_devtools(false)
             .with_general_autofill_enabled(false)
             .with_navigation_handler(move |destination| {
+                #[cfg(windows)]
+                if destination == "about:blank" && blocked.source.borrow().is_some() { return true; }
                 let Ok(url) = Url::parse(&destination) else {
                     return false;
                 };
@@ -483,6 +494,8 @@ impl Tabs {
         annotation::install_menu(&page, window).map_err(|error| error.to_string())?;
         #[cfg(windows)]
         autofill::install_menu(&page, window).map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        page_menu::install(&page, window).map_err(|error| error.to_string())?;
         self.pages.push(page);
         self.active = Some(id);
         Ok(id)
@@ -517,6 +530,8 @@ impl Tabs {
     fn snapshot(&self, window: &WebviewWindow) -> Result<Value, Box<dyn std::error::Error>> {
         let rows = self.pages.iter().filter(|page| self.is_visible(page)).map(|page| {
             let url = page.view.url()?;
+            #[cfg(windows)]
+            let url = page.signals.source.borrow().as_ref().map_or(url.clone(), |source| source.url.clone());
             Ok(json!({
                 "id": page.id, "url": if url == "about:blank" { "" } else { &url },
                 "title": page.signals.title.borrow().as_str(),
@@ -618,6 +633,8 @@ impl Tabs {
             }
             Request::State => {
                 #[cfg(windows)]
+                page_menu::drain(self, window, browser)?;
+                #[cfg(windows)]
                 self.cancel_stale_annotation();
                 return self.snapshot(window);
             }
@@ -657,7 +674,10 @@ impl Tabs {
             }
             Request::Navigate { tab, url } => {
                 self.require_manual(tab)?;
-                self.view(tab)?.load_url(browser.address(&url)?.as_str())?
+                let url = browser.address(&url)?;
+                #[cfg(windows)]
+                self.pages[self.index(tab)?].signals.source.borrow_mut().take();
+                self.view(tab)?.load_url(url.as_str())?
             }
             Request::Select { tab } => {
                 self.index(tab)?;
@@ -677,6 +697,15 @@ impl Tabs {
                 }
             }
             Request::Duplicate { tab } => {
+                #[cfg(windows)]
+                let source = self.pages[self.index(tab)?].signals.source.borrow().clone();
+                #[cfg(windows)]
+                if let Some(source) = source {
+                    let id = self.add_source(window, browser, source)?;
+                    self.active = Some(id);
+                    self.sync_visibility(window)?;
+                    return self.snapshot(window);
+                }
                 let url = browser.address(&self.view(tab)?.url()?).ok();
                 self.add(window, browser, url, None)?;
             }
@@ -713,6 +742,11 @@ impl Tabs {
             Request::Forward { tab } => { self.require_manual(tab)?; self.view(tab)?.go_forward()?; }
             Request::Reload { tab } => {
                 self.require_manual(tab)?;
+                #[cfg(windows)]
+                if let Some(source) = self.pages[self.index(tab)?].signals.source.borrow().as_ref() {
+                    self.view(tab)?.load_html(&source.html)?;
+                    return self.snapshot(window);
+                }
                 browser.address(&self.view(tab)?.url()?)?;
                 self.view(tab)?.reload()?;
             }
@@ -801,6 +835,16 @@ impl Tabs {
                 }
                 annotation::fixture_context_menu(page, zoom)?;
                 return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::SmokePageMenu { click, host } => {
+                let fixture = browser.fixture.as_ref().ok_or("The page menu fixture is unavailable")?;
+                let tab = self.active.ok_or("The fixture tab has closed")?;
+                let page = &self.pages[self.index(tab)?];
+                if page.signals.source.borrow().is_none() && Url::parse(&page.view.url()?)?.origin() != fixture.origin() {
+                    return Err("The page menu requires the Browser fixture origin".into());
+                }
+                return Ok(page_menu::fixture(page, click, host, &browser.host)?);
             }
         }
         #[cfg(windows)]

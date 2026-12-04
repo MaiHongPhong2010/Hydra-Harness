@@ -292,6 +292,41 @@
     }
     const first = new URL('first', fixture).href
     const second = new URL('second', fixture).href
+    if (cookiePhase === 'page-menu') {
+      const original = first + '?page-menu=1#source'
+      await enter(original)
+      await active(original, 'Page menu fixture')
+      const initial = await snapshot()
+      const sourceTab = initial.active
+      const native = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
+      await native({ kind: 'smokePageMenu', click: false })
+      await new Promise(resolve => setTimeout(resolve, 300))
+      if ((await snapshot()).tabs.length !== initial.tabs.length) throw new Error('An unsolicited popup opened a tab')
+      await native({ kind: 'smokePageMenu', click: true })
+      await until('user-clicked owned tab', async () => {
+        const state = await snapshot()
+        return state.tabs.length === initial.tabs.length + 1 && state.tabs.some(page => page.id === state.active && page.url === second)
+      })
+      await api.request({ kind: 'select', tab: sourceTab })
+      await active(original, 'Page menu fixture')
+      await native({ kind: 'smokePageMenu', click: true, host: true })
+      await new Promise(resolve => setTimeout(resolve, 300))
+      if ((await snapshot()).tabs.length !== initial.tabs.length + 1) throw new Error('A user-clicked Host URL opened a tab')
+      await native({ kind: 'smokeQuickAnnotation', tab: sourceTab, zoom: false })
+      const source = await until('inert page source tab', async () => {
+        const state = await snapshot()
+        return state.tabs.find(page => page.id === state.active && page.url === 'view-source:' + original && !page.loading)
+      })
+      const contents = await native({ kind: 'smokePageMenu', click: false })
+      if (!contents.text?.includes('<p id="original">Original response marker</p>') || contents.bridge || contents.opener || contents.origin !== 'null') {
+        throw new Error('The source tab did not show the original response as isolated text')
+      }
+      await api.request({ kind: 'reload', tab: source.id })
+      await api.request({ kind: 'duplicate', tab: source.id })
+      await until('duplicated source', async () => (await snapshot()).tabs.filter(page => page.url === source.url).length === 2)
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'sites-write' || cookiePhase === 'sites-read') {
       const site = new URL(fixture).origin
       const settings = async () => {

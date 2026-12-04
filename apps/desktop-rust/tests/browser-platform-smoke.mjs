@@ -14,8 +14,10 @@ assert.ok(['darwin', 'win32'].includes(process.platform), 'Use browser-smoke.py 
 const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
 const visited = new Set()
 let cachedResource = 0
+let unsolicitedRequests = 0
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
+  if (url.searchParams.has('unsolicited')) unsolicitedRequests++
   if (url.pathname === '/file') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="report.txt"' })
       .end('Browser download fixture bytes\n')
@@ -44,6 +46,13 @@ const server = createServer((req, res) => {
   const probe = Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535
   const resource = probe && url.searchParams.has('resource')
   const cookie = url.searchParams.get('cookie')
+  if (url.searchParams.has('page-menu')) {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Page menu fixture</title>
+      <a style="display:block;width:300px;height:40px" href="/second" target="_blank">Open another tab</a>
+      <p id="original">Original response marker</p><script>document.getElementById('original').textContent='Changed DOM marker';
+      window.open('/second?unsolicited=1');</script>`)
+    return
+  }
   const data = url.searchParams.get('data')
   if (data === 'seed') res.setHeader('Set-Cookie', 'fixture-data=present; Path=/; HttpOnly')
   if (data !== null) {
@@ -101,7 +110,8 @@ try {
       : process.argv.includes('--data-all-only') ? 'data-all'
       : process.argv.includes('--sites-only') ? 'sites'
         : process.argv.includes('--autofill-only') ? 'autofill'
-          : process.argv.includes('--downloads-only') ? 'downloads' : undefined
+          : process.argv.includes('--downloads-only') ? 'downloads'
+            : process.argv.includes('--page-menu-only') ? 'page-menu' : undefined
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
     : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
       : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read', 'data-all'] : ['']
@@ -138,6 +148,7 @@ try {
   const expected = new Set(['data', 'data-all', 'sites', 'downloads'].includes(isolated) ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
   if (isolated !== 'autofill') assert.deepEqual(visited, expected)
+  if (isolated === 'page-menu') assert.equal(unsolicitedRequests, 0, 'An unsolicited popup reached the fixture server')
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   throw error

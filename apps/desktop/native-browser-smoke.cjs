@@ -1785,6 +1785,75 @@ async function verifyWaitTiming(child, replacement, browserPanel, launch) {
   return timings
 }
 
+const scrollRoutingPage = `<!doctype html><title>Nested Browser scrolling</title>
+  <style>
+    body { min-height: 160vh }
+    #outer { width: 75vw; height: 64vh; overflow: auto }
+    #inner { width: 200px; height: 100px; overflow: auto }
+    #inner-content { width: 380px; height: 380px }
+    #outer-content { width: 2200px; height: 1800px }
+  </style>
+  <p id="position"></p>
+  <div id="outer"><div id="inner" role="region" aria-label="Inner scroll target" tabindex="0" dir="rtl">
+    <div id="inner-content">Inner content</div>
+  </div><div id="outer-content">Outer content</div></div>
+  <script>
+    const inner = document.querySelector('#inner');
+    const outer = document.querySelector('#outer');
+    const position = document.querySelector('#position');
+    function report() {
+      position.textContent = 'Scroll fixture offsets ' + [outer.scrollLeft, outer.scrollTop, inner.scrollLeft, inner.scrollTop, window.scrollY].join(',');
+    }
+    inner.scrollTop = inner.scrollHeight;
+    inner.addEventListener('scroll', report);
+    outer.addEventListener('scroll', report);
+    addEventListener('scroll', report);
+    report();
+  </script>`
+
+async function verifyScrollRouting(child, url, tabId, userTabId) {
+  assert.equal((await child.call('navigate', { url })).success, true)
+  const readOffsets = async predicate => {
+    let offsets
+    const state = await readUntil(child, current => {
+      offsets = /Scroll fixture offsets (-?\d+),(-?\d+),(-?\d+),(-?\d+),(-?\d+)/u
+        .exec(current.content)?.slice(1).map(Number)
+      return offsets !== undefined && predicate(offsets)
+    }, 4_000)
+    assert.ok(offsets !== undefined && predicate(offsets), `Unexpected scroll offsets ${offsets}`)
+    assert.equal(state.tabId, tabId)
+    if (userTabId !== undefined) assert.equal(state.activeTabId, userTabId)
+    const index = Number(/^\s*\[(\d+)\][^\n]*Inner scroll target/mu.exec(state.content)?.[1])
+    assert.ok(Number.isSafeInteger(index), `Missing the indexed scroll target in ${state.content}`)
+    return { offsets, index }
+  }
+  const initial = await readOffsets(([x, y, innerX, innerY, pageY]) => x === 0 && y === 0 && innerX === 0 && innerY > 0 && pageY === 0)
+  const bottom = initial.offsets[3]
+  const down = await child.call('scroll', { index: initial.index, down: true, pixels: 90 })
+  assert.equal(down.success, true)
+  const vertical = await readOffsets(([x, y, innerX, innerY, pageY]) => x === 0 && y > 0 && innerX === 0 && innerY === bottom && pageY === 0)
+  const right = await child.call('scroll_horizontally', { index: vertical.index, right: true, pixels: 90 })
+  assert.equal(right.success, true)
+  const horizontal = await readOffsets(([x, y, innerX, innerY, pageY]) => x > 0 && y === vertical.offsets[1] && innerX === 0 && innerY === bottom && pageY === 0)
+  if (userTabId !== undefined) {
+    assert.equal(vertical.offsets[1], 90)
+    assert.equal(horizontal.offsets[0], 90)
+    assert.equal(down.message, 'Scrolled down by 90 CSS pixels.')
+    assert.equal(right.message, 'Scrolled right by 90 CSS pixels.')
+    const left = await child.call('scroll_horizontally', { index: horizontal.index, right: false, pixels: 45 })
+    assert.equal(left.message, 'Scrolled left by 45 CSS pixels.')
+    const rtl = await readOffsets(([x, y, innerX, innerY, pageY]) => x === 90 && y === 90 && innerX === -45 && innerY === bottom && pageY === 0)
+    const bottomEdge = await child.call('scroll', { index: rtl.index, down: true, pixels: 10_000 })
+    assert.equal(bottomEdge.success, true)
+    const edge = await readOffsets(([x, y, innerX, innerY, pageY]) => x === 90 && y > 90 && innerX === -45 && innerY === bottom && pageY === 0)
+    const noMovement = await child.call('scroll', { index: edge.index, down: true, pixels: 90 })
+    assert.deepEqual(noMovement, { success: true, message: 'The Browser did not scroll further in that direction.' })
+    const after = await readOffsets(offsets => offsets.every((offset, axis) => offset === edge.offsets[axis]))
+    return { down: vertical.offsets[1], right: horizontal.offsets[0], rtlLeft: rtl.offsets[2], edge: after.offsets, messages: [down.message, right.message, noMovement.message] }
+  }
+  return { down: vertical.offsets[1], right: horizontal.offsets[0], messages: [down.message, right.message] }
+}
+
 function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   if (scenario !== 'browser' && browserPanel === undefined) throw new Error(`The ${scenario} smoke requires CEF`)
   const dialogs = scenario === 'dialogs'
@@ -1947,6 +2016,10 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       remoteOrigin = `http://127.0.0.1:${other.address().port}`
     }
     fixture = createServer(async (request, response) => {
+      if (request.url === '/scroll-routing') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(scrollRoutingPage)
+        return
+      }
       if (autofill) return await serveAutofill(request, response, autofillChanges)
       if (favicon) {
         const path = new URL(request.url, 'http://127.0.0.1').pathname
@@ -3042,8 +3115,12 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       const waitTiming = process.env.HYDRA_CEF_LAB_SMOKE_WAIT_TIMING === '1'
         ? await verifyWaitTiming(child, browserPanel === undefined ? undefined : new URL('/wait-replacement', url).href, browserPanel, launch)
         : undefined
+      const scrollRouting = process.env.HYDRA_CEF_LAB_SMOKE_SCROLL_ROUTING === '1'
+        ? await verifyScrollRouting(child, new URL('/scroll-routing', url).href, tab.id, otherTabId)
+        : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
         ...(waitTiming === undefined ? {} : { waitTiming }),
+        ...(scrollRouting === undefined ? {} : { scrollRouting }),
         ...(otherTabId === undefined ? {} : { userTabId: otherTabId, tabAssignment: true, popupTabId, screenshots, agentDialogs }),
         ...(uploads ? { agentUploads: true } : {}), ...(downloads ? { agentDownloads: true } : {}), ...(drops ? { agentDrops: true } : {}),
         ...saveAsResult,

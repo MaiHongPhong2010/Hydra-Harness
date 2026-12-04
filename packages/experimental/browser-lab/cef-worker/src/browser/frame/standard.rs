@@ -57,26 +57,28 @@ pub(in crate::browser) fn link_target(
     );
 }
 
-const SCROLL_CONTROL: &str = "function(horizontal, direction, pixels, pages, nearest, url) {
-    if (url !== null && document.URL !== url) return false;
-    const viewport = this === globalThis || this === document;
+const SCROLL_CONTROL: &str = "function(horizontal, direction, pixels, pages, url) {
+    if (url !== null && document.URL !== url) return null;
     const root = document.scrollingElement;
-    let element = viewport ? root : this;
-    if (!element?.isConnected || element.ownerDocument !== document || typeof element.scrollBy !== 'function') return false;
-    if (!viewport && nearest) {
-        while (element && element !== root) {
+    const viewport = this === globalThis || this === document || this === root;
+    const target = viewport ? root : this;
+    if (!target?.isConnected || target.ownerDocument !== document) return null;
+    const offset = horizontal ? 'scrollLeft' : 'scrollTop';
+    for (let element = target; element; element = element.assignedSlot ?? element.parentElement ?? element.getRootNode().host) {
+        if (!viewport) {
+            if (element === root) break;
             const style = getComputedStyle(element);
             const overflow = horizontal ? style.overflowX : style.overflowY;
-            const extent = horizontal ? element.scrollWidth - element.clientWidth : element.scrollHeight - element.clientHeight;
-            if ((overflow === 'auto' || overflow === 'scroll') && extent > 0) break;
-            element = element.assignedSlot ?? element.parentElement ?? element.getRootNode().host;
+            if (overflow !== 'auto' && overflow !== 'scroll') continue;
         }
-        if (!element || element === root) return false;
+        const height = viewport ? innerHeight : element.clientHeight;
+        const distance = direction * (pixels ?? (pages === null ? Math.max(80, height * 0.85) : pages * height));
+        const before = element[offset];
+        element.scrollBy({left:horizontal ? distance : 0, top:horizontal ? 0 : distance, behavior:'instant'});
+        const delta = element[offset] - before;
+        if (delta !== 0 || viewport) return delta;
     }
-    const height = viewport ? innerHeight : element.clientHeight;
-    const distance = direction * (pixels ?? (pages === null ? Math.max(80, height * 0.85) : pages * height));
-    element.scrollBy({left:horizontal ? distance : 0, top:horizontal ? 0 : distance, behavior:'instant'});
-    return true;
+    return 0;
 }";
 
 pub(in crate::browser) fn pointer(tab: i32, args: &Json, hover: bool, done: Reply) {
@@ -330,10 +332,7 @@ pub(in crate::browser) fn scroll(tab: i32, args: &Json, horizontal: bool, done: 
             1.0
         };
         let direction = if positive { 1 } else { -1 };
-        let nearest = !args["target"].is_null();
-        Ok(
-            json!([{"value":horizontal},{"value":direction},{"value":pixels},{"value":pages},{"value":nearest}]),
-        )
+        Ok(json!([{"value":horizontal},{"value":direction},{"value":pixels},{"value":pages}]))
     })();
     let arguments = match prepared {
         Ok(arguments) => arguments,
@@ -343,14 +342,17 @@ pub(in crate::browser) fn scroll(tab: i32, args: &Json, horizontal: bool, done: 
         }
     };
     if !args["target"].is_null() {
-        let done = action_result("Scrolled the Browser.", done);
         return resolve_control(
             tab,
             args,
             Box::new(move |result| match result {
-                Ok(control) if document(tab) == Some(control.revision) => {
-                    scroll_target(control.page, Some(control.object), arguments, done)
-                }
+                Ok(control) if document(tab) == Some(control.revision) => scroll_target(
+                    control.page,
+                    Some(control.object),
+                    horizontal,
+                    arguments,
+                    done,
+                ),
                 Ok(_) => done(Err(EXPIRED.into())),
                 Err(error) => done(Err(error)),
             }),
@@ -363,7 +365,7 @@ pub(in crate::browser) fn scroll(tab: i32, args: &Json, horizontal: bool, done: 
         Err(error) => return done(Err(error)),
     };
     with_document(tab, page, done, move |frame, _, done| {
-        scroll_document(frame, index, arguments, done);
+        scroll_document(frame, index, horizontal, arguments, done);
     });
 }
 
@@ -381,10 +383,11 @@ pub(in crate::browser) fn scoped_scroll(tab: i32, args: &Json, done: Reply) {
             return Err("Expected a horizontal distance in pixels".into());
         }
         let index = scroll_index(&args["node"])?;
-        let arguments = json!([{"value":horizontal},{"value":direction},{"value":pixels},{"value":null},{"value":true}]);
-        Ok((index, arguments))
+        let arguments =
+            json!([{"value":horizontal},{"value":direction},{"value":pixels},{"value":null}]);
+        Ok((index, horizontal, arguments))
     })();
-    let (index, arguments) = match prepared {
+    let (index, horizontal, arguments) = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
             done(Err(error));
@@ -394,7 +397,7 @@ pub(in crate::browser) fn scoped_scroll(tab: i32, args: &Json, done: Reply) {
     if args["frame"].is_null() {
         match upload::page(tab) {
             Ok(page) => with_document(tab, page, done, move |frame, _, done| {
-                scroll_document(frame, index, arguments, done);
+                scroll_document(frame, index, horizontal, arguments, done);
             }),
             Err(error) => done(Err(error)),
         }
@@ -404,14 +407,19 @@ pub(in crate::browser) fn scoped_scroll(tab: i32, args: &Json, done: Reply) {
             .ok_or_else(|| EXPIRED.to_owned())
             .and_then(|id| view(tab, id))
         {
-            Ok(frame) => scroll_document(frame, index, arguments, done),
+            Ok(frame) => scroll_document(frame, index, horizontal, arguments, done),
             Err(error) => done(Err(error)),
         }
     }
 }
 
-fn scroll_document(frame: Rc<Document>, index: Option<i64>, arguments: Json, done: Reply) {
-    let done = action_result("Scrolled the Browser.", done);
+fn scroll_document(
+    frame: Rc<Document>,
+    index: Option<i64>,
+    horizontal: bool,
+    arguments: Json,
+    done: Reply,
+) {
     if let Some(index) = index {
         let tab = frame.channel.tab;
         let revision = document(tab);
@@ -420,20 +428,21 @@ fn scroll_document(frame: Rc<Document>, index: Option<i64>, arguments: Json, don
             index,
             Box::new(move |result| match result {
                 Ok(object) if revision.is_some() && document(tab) == revision => {
-                    scroll_target(selected, Some(object), arguments, done);
+                    scroll_target(selected, Some(object), horizontal, arguments, done);
                 }
                 Ok(_) => done(Err(EXPIRED.into())),
                 Err(error) => done(Err(error)),
             }),
         );
     } else {
-        scroll_target(frame, None, arguments, done);
+        scroll_target(frame, None, horizontal, arguments, done);
     }
 }
 
 fn scroll_target(
     frame: Rc<Document>,
     object: Option<RemoteObject>,
+    horizontal: bool,
     mut arguments: Json,
     done: Reply,
 ) {
@@ -451,11 +460,24 @@ fn scroll_target(
         Box::new(move |result| {
             drop(object);
             done(result.and_then(|reply| {
-                if reply["dialogOpen"] == true || reply["result"]["value"] == true {
-                    Ok(reply)
-                } else {
-                    Err("The Browser could not scroll this target".into())
+                if reply["dialogOpen"] == true {
+                    return Ok(reply);
                 }
+                let delta = reply["result"]["value"]
+                    .as_f64()
+                    .ok_or("The Browser could not scroll this target")?;
+                let message = if delta == 0.0 {
+                    "The Browser did not scroll further in that direction.".to_owned()
+                } else {
+                    let direction = match (horizontal, delta.is_sign_positive()) {
+                        (true, true) => "right",
+                        (true, false) => "left",
+                        (false, true) => "down",
+                        (false, false) => "up",
+                    };
+                    format!("Scrolled {direction} by {} CSS pixels.", delta.abs())
+                };
+                Ok(json!({"success":true,"message":message}))
             }));
         }),
     );

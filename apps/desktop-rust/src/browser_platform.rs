@@ -72,6 +72,9 @@ mod bookmarks;
 #[cfg(windows)]
 #[path = "browser_platform_download_permissions.rs"]
 mod download_permissions;
+#[cfg(windows)]
+#[path = "browser_platform_download_observation.rs"]
+mod download_observation;
 
 #[cfg(windows)]
 #[path = "browser_platform_legacy.rs"]

@@ -1,5 +1,8 @@
 //! Single-use Downloads decisions on one authenticated Host Browser connection.
-use super::downloads::Ui;
+use super::{
+    download_observation::{Attempt, Observation, Outcome},
+    downloads::Ui,
+};
 use crate::browser_pipe::Replies;
 use serde_json::{json, Value};
 use std::{
@@ -7,6 +10,11 @@ use std::{
     collections::HashMap,
     rc::{Rc, Weak},
 };
+
+struct Page {
+    ui: Weak<Ui>,
+    observation: Observation,
+}
 
 type Decision = Box<dyn FnOnce(bool)>;
 struct Pending {
@@ -24,7 +32,7 @@ pub(super) struct State {
     sequence: Cell<u64>,
     revision: Cell<u64>,
     pending: RefCell<HashMap<u64, Pending>>,
-    pages: RefCell<HashMap<u32, Weak<Ui>>>,
+    pages: RefCell<HashMap<u32, Page>>,
     emit: Box<dyn Fn(Value) -> bool>,
 }
 
@@ -103,7 +111,7 @@ impl State {
             .borrow()
             .iter()
             .filter(|(id, _)| tab.is_none_or(|tab| **id == tab))
-            .filter_map(|(id, ui)| ui.upgrade().map(|ui| (*id, ui)))
+            .filter_map(|(id, ui)| ui.ui.upgrade().map(|ui| (*id, ui)))
             .collect::<Vec<_>>();
         for (tab, ui) in pages {
             ui.cancel_agent_operations(tab);
@@ -135,7 +143,8 @@ impl State {
             .iter()
             .filter(|(id, _)| tab.is_none_or(|tab| **id == tab))
             .filter_map(|(id, page)| {
-                page.upgrade()
+                page.ui
+                    .upgrade()
                     .filter(|page| std::ptr::eq(page.as_ref(), ui))
                     .map(|_| *id)
             })
@@ -151,13 +160,66 @@ impl State {
         }
     }
 
+    pub(super) fn observation(self: &Rc<Self>, tab: u32, document: u32) -> Option<&'static str> {
+        if !self.live.get() || !super::control::download_connection_current(self) {
+            return None;
+        }
+        self.pages
+            .borrow()
+            .get(&tab)
+            .filter(|page| page.ui.upgrade().is_some())?
+            .observation
+            .message(document)
+    }
+
     pub(super) fn owner(self: &Rc<Self>, tab: u32, ui: &Rc<Ui>) -> Owner {
-        self.pages.borrow_mut().insert(tab, Rc::downgrade(ui));
+        self.pages.borrow_mut().insert(
+            tab,
+            Page {
+                ui: Rc::downgrade(ui),
+                observation: Observation::default(),
+            },
+        );
         Owner(Rc::clone(self))
     }
 }
 
 impl Owner {
+    fn owns_observation(&self, tab: u32) -> bool {
+        self.0.live.get()
+            && super::control::download_connection_current(&self.0)
+            && self
+                .0
+                .pages
+                .borrow()
+                .get(&tab)
+                .is_some_and(|page| page.ui.upgrade().is_some())
+    }
+
+    pub(super) fn begin_observation(&self, tab: u32, document: u32) -> Option<Attempt> {
+        if !self.owns_observation(tab) {
+            return None;
+        }
+        Some(
+            self.0
+                .pages
+                .borrow_mut()
+                .get_mut(&tab)?
+                .observation
+                .begin(document),
+        )
+    }
+
+    pub(super) fn finish_observation(&self, tab: u32, attempt: Option<Attempt>, outcome: Outcome) {
+        let Some(attempt) = attempt else { return };
+        if !self.owns_observation(tab) {
+            return;
+        }
+        if let Some(page) = self.0.pages.borrow_mut().get_mut(&tab) {
+            page.observation.finish(attempt, outcome);
+        }
+    }
+
     pub(super) fn session(&self) -> &str {
         &self.0.session
     }

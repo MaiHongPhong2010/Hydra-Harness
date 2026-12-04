@@ -265,6 +265,10 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             let snapshot = if args["metadataOnly"] == true || page.signals.dialog.is_pending() { Value::Null }
                 else { agent::perform(page, "snapshot", &Value::Null)? };
             let dialog = super::dialog::summary(page)?;
+            let notice = CONNECTIONS.with_borrow(|connections| connections.get(connection)
+                .filter(|connection| connection.window == window.label() && connection.session == session)
+                .and_then(|connection| connection.downloads.observation(target, page.signals.document.get())));
+            let footer = super::download_observation::footer(dialog.clone(), notice);
             let rows = tabs.pages.iter().filter(|page| owned(page)).map(|page| {
                 Ok(json!({
                     "id": page.id, "url": page.view.url()?, "title": page.signals.title.borrow().as_str(),
@@ -277,7 +281,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
                 "tabs": rows, "settled": !page.signals.loading.get() && dialog.is_none(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
-                "header": snapshot["text"].as_str().unwrap_or_default(), "footer": dialog.unwrap_or_default(),
+                "header": snapshot["text"].as_str().unwrap_or_default(), "footer": footer,
                 "capturedAt": agent::timestamp(),
             })
         }

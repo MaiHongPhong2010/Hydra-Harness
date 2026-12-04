@@ -672,9 +672,14 @@ struct AgentScope {
     origin: String,
     revision: u64,
     policy: String,
+    observation: Option<super::download_observation::Attempt>,
 }
 
 impl AgentScope {
+    fn observe(&self, outcome: super::download_observation::Outcome) {
+        self.owner.finish_observation(self.tab, self.observation, outcome);
+    }
+
     fn current(&self, window: &WebviewWindow) -> bool {
         self.owner.current(self.tab, self.revision)
             && super::agent_download_owner(
@@ -773,8 +778,13 @@ pub(super) fn attach(
             if agent {
                 if let (Some(connection), Some(origin)) = (agent_owner.clone(), signals.agent_origin.borrow().clone()) {
                     let Some(policy) = connection.policy() else { return Ok(()) };
-                    let scope = AgentScope { revision: connection.revision(), owner: connection, tab, document: signals.document.get(), origin, policy };
-                    let completion = Completion(args.GetDeferral()?);
+                    let document = signals.document.get();
+                    let observation = connection.begin_observation(tab, document);
+                    let scope = AgentScope { revision: connection.revision(), owner: connection, tab, document, origin, policy, observation };
+                    let completion = match args.GetDeferral() {
+                        Ok(deferral) => Completion(deferral),
+                        Err(error) => { scope.observe(super::download_observation::Outcome::Cancelled); return Err(error); }
+                    };
                     queue_agent(args.clone(), completion, owner.clone(), host.clone(), Arc::clone(&history), scope, Rc::clone(&ui));
                 }
                 return Ok(())
@@ -914,6 +924,7 @@ fn queue_agent(
 ) {
     let dispatch_window = window.clone();
     let report = Rc::clone(&ui);
+    let failed_scope = scope.clone();
     let queued = defer(
         &dispatch_window,
         Box::new(move || {
@@ -937,6 +948,8 @@ fn queue_agent(
             let (source, filename) = match request {
                 Ok(request) => request,
                 Err(error) => {
+                    scope.observe(if scope.policy == "block" { super::download_observation::Outcome::Denied }
+                        else { super::download_observation::Outcome::Cancelled });
                     *ui.status.borrow_mut() = Some(error);
                     return;
                 }
@@ -944,6 +957,7 @@ fn queue_agent(
             let id = match history.start(&source, &filename) {
                 Ok(id) => id,
                 Err(error) => {
+                    scope.observe(super::download_observation::Outcome::Cancelled);
                     *ui.status.borrow_mut() = Some(error.to_string());
                     return;
                 }
@@ -957,6 +971,8 @@ fn queue_agent(
                 &approval_filename,
                 Box::new(move |approved| {
                     if !approved {
+                        scope.observe(if scope.revision == scope.owner.revision() { super::download_observation::Outcome::Denied }
+                            else { super::download_observation::Outcome::Cancelled });
                         history.finish(&id, "cancelled", None);
                         *ui.status.borrow_mut() = Some("Agent download was not approved".into());
                         return;
@@ -965,6 +981,7 @@ fn queue_agent(
                     let failed_ui = Rc::clone(&ui);
                     let failed_history = Arc::clone(&history);
                     let failed_id = id.clone();
+                    let failed_scope = scope.clone();
                     if let Err(error) = defer(
                         &dispatch_window,
                         Box::new(move || {
@@ -972,6 +989,7 @@ fn queue_agent(
                             prepare_agent(args, window, host, history, scope, ui, id, filename);
                         }),
                     ) {
+                        failed_scope.observe(super::download_observation::Outcome::Cancelled);
                         failed_history.finish(&failed_id, "cancelled", None);
                         *failed_ui.status.borrow_mut() = Some(error);
                     }
@@ -980,6 +998,7 @@ fn queue_agent(
         }),
     );
     if let Err(error) = queued {
+        failed_scope.observe(super::download_observation::Outcome::Cancelled);
         *report.status.borrow_mut() = Some(error);
     }
 }
@@ -996,6 +1015,7 @@ fn prepare_agent(
 ) {
     // A chat decision never occupies the user's native download chooser.
     if ui.choosing.replace(true) {
+        scope.observe(super::download_observation::Outcome::Cancelled);
         history.finish(&id, "cancelled", None);
         *ui.status.borrow_mut() =
             Some("Another Browser download choice is open; retry the Agent download".into());
@@ -1073,6 +1093,7 @@ fn prepare_agent(
                             let complete_host = host.clone();
                             let failed_path = transfer.temporary.clone();
                             let failed_id = transfer.id.clone();
+                            let failed_scope = transfer.agent.clone();
                             if let Err(error) = defer(
                                 &finished_window,
                                 Box::new(move || {
@@ -1085,11 +1106,13 @@ fn prepare_agent(
                                     );
                                 }),
                             ) {
+                                if let Some(scope) = failed_scope { scope.observe(super::download_observation::Outcome::Cancelled); }
                                 finished_history.finish(&failed_id, "interrupted", None);
                                 let _ = fs::remove_file(failed_path);
                                 *finished_ui.status.borrow_mut() = Some(error);
                             }
                         } else {
+                            if let Some(scope) = &transfer.agent { scope.observe(super::download_observation::Outcome::Cancelled); }
                             finished_history.finish(&transfer.id, "cancelled", None);
                             let _ = fs::remove_file(transfer.temporary);
                             *finished_ui.status.borrow_mut() =
@@ -1122,6 +1145,7 @@ fn prepare_agent(
     })();
     ui.choosing.set(false);
     if let Err(error) = result {
+        scope.observe(super::download_observation::Outcome::Cancelled);
         let transfer = ui.pending.borrow_mut().remove(&id);
         if let Some(transfer) = transfer {
             let _ = unsafe { transfer.operation.Cancel() };
@@ -1157,10 +1181,12 @@ fn finish_agent(
     })();
     match result {
         Ok(path) => {
+            if let Some(scope) = &transfer.agent { scope.observe(super::download_observation::Outcome::Published); }
             history.finish(&transfer.id, "completed", Some(&path));
             *ui.status.borrow_mut() = Some("Agent download completed".into());
         }
         Err(error) => {
+            if let Some(scope) = &transfer.agent { scope.observe(super::download_observation::Outcome::Cancelled); }
             history.finish(&transfer.id, "cancelled", None);
             let _ = fs::remove_file(transfer.temporary);
             *ui.status.borrow_mut() = Some(error);

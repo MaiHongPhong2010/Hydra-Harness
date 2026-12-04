@@ -38,6 +38,8 @@ Windows WebView2 keeps up to 500 exact-origin access overrides in its Rust Brows
 
 Windows saved-form autofill is a native context-menu operation on the visible personal tab's editable main frame. A one-use menu selection binds tab, document, chat, URL and viewport scale. Logins match exact scheme, host and port. The private native resolver passes the secret directly into an isolated page invocation and receives only a count. Contact fill requires a Windows confirmation with No as the default. Agent tabs cannot access these personal records, and the management request enum has no fill or password-resolution operation. These restrictions keep personal credentials out of model-visible responses and agent profiles while permitting explicit user form filling.
 
+Linux Rust Hosts select their Browser settings owner together with their Browser provider. A stdio Desktop connection keeps `browser-runtime` active and disables the layout's native-destination registration. Native Linux browsing without stdio keeps the layout registration and disables `browser-runtime`. Registering both owners for `browser-electron` rejects one registration and can leave the runtime's approval source disconnected from acknowledged settings updates.
+
 ## Alternatives considered
 
 **Render Browser settings in every Web client.** Rejected because a normal Web client has no embedded desktop browser, so the page would advertise an unavailable capability.
@@ -61,6 +63,8 @@ Users can disable future Hydra harness browser actions; choose desktop link dest
 Durable settings and remembered site overrides intentionally survive a browsing-data clear, downloaded files remain on disk, and ledger-row removal does not change open-tab history or delete files. A scoped clear avoids deleting unrelated browsing data, while the all-data action remains the compatibility default. Autofill records remain encrypted with Electron secure storage; unavailable or legacy preload capabilities keep the managers disabled without weakening the fail-closed boundary.
 
 ## Verification
+
+The shipped bundle-expression regression checks Linux native, Linux stdio, Windows stdio and ordinary Web ownership. An isolated Ubuntu 22.04 install of the CLI release reproduced two Browser tasks waiting for approval despite acknowledged Allow settings. Overlaying the single source YAML guard into that private package made the real Host's two-session authenticated stdio fixture complete, including pending-call cancellation, isolated histories and stale reply rejection. The package, cache and profiles stayed under a temporary prefix and were removed. This verifies the Linux Host pipeline under WSL; Windows-to-WSL launching and native WebView2 dispatch remain separate acceptance paths.
 
 Windows **Show in folder** resolves only a selected completed download receipt to an existing absolute regular file, then reuses the Files owner's native Explorer selection operation. The renderer sends a receipt ID and never a destination path. The capability is optional and absent for unsupported bridges. The Open action keeps its associated-application behavior. Four Node VM tests pass for the narrow reveal request, unsupported capability and propagated native errors without invoking Explorer. UI test cases cover capability injection, receipt eligibility, pending/read-only disabling, errors and the independent Open action. Their execution and the native receipt-path test remain pending. Explorer interaction is outside headless acceptance.
 

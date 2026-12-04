@@ -4,6 +4,8 @@ The Hydra harness browser application bundle. [`cordis.patch.yml`](cordis.patch.
 
 The Windows Rust Desktop WSL launcher checks a per-launch identifier at the canonical IPv4 loopback address before requesting the renderer or creating a workspace. The Web app registers this uncacheable response only for an identified Rust Desktop launch on a loopback bind. The launcher checks the package's exported loopback protocol revision before offering a WSL runtime in Settings.
 
+Linux Rust Hosts with a Desktop stdio Browser connection use the Browser runtime's settings owner. The layout's native link and file-transfer settings owner registers only when that connection is absent, preserving a single authoritative `browser-electron` namespace for WSL-hosted Agent Browser policies.
+
 ## Model retry defaults
 
 Web uses the shared bounded normal default of five eligible retries after the initial request. The `deepseek-official` route and settings-added pi-ai routes use that default when they omit `retryPolicy`; explicit provider policies still win. Web adds no retry-specific composition override, so the same omission behavior applies to non-Web profiles.

@@ -8,8 +8,11 @@ const source = await readFile(new URL('../src/browser_agent_page.js', import.met
 test('structured snapshots keep observed DOM indexes without reading body text', () => {
   const dom = new JSDOM('<h1>Orders</h1><button aria-label="Apply">Apply</button><input aria-label="Password" type="password" value="private-secret">', { runScripts: 'outside-only' })
   const { window } = dom
-  window.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 30 })
+  window.HTMLElement.prototype.getBoundingClientRect = () => ({
+    left: 0, top: 0, right: 100, bottom: 30, width: 100, height: 30,
+  })
   window.HTMLElement.prototype.scrollIntoView = () => {}
+  window.document.elementFromPoint = () => window.document.querySelector('button')
   Object.defineProperty(window.document.body, 'innerText', { get() { throw new Error('Unstructured body read') } })
   const run = window.eval(source)
   try {
@@ -20,7 +23,8 @@ test('structured snapshots keep observed DOM indexes without reading body text',
     let clicks = 0
     window.document.querySelector('button').addEventListener('click', () => clicks++)
     assert.equal(run({ method: 'click_element', document: 1, index: 160 }).success, true)
-    assert.equal(clicks, 1)
+    assert.equal(window.__hydraBrowserClick.element, window.document.querySelector('button'))
+    assert.equal(clicks, 0)
     assert.equal(run({ method: 'click_element', document: 2, index: 160 }).success, false)
     const replaced = window.document.querySelector('button')
     replaced.replaceWith(replaced.cloneNode(true))

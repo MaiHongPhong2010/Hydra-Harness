@@ -175,7 +175,9 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         }
         if page.signals.dialog.is_pending() { return Ok(Value::Null); }
         value["text"] = json!(match tree {
-            Ok(tree) => ax::context(&tree, frame_id).unwrap_or("Accessibility context unavailable; observed DOM controls only. Use browser_find for page text.").to_owned(),
+            Ok(tree) => ax::context(&tree, frame_id).unwrap_or_else(|_| {
+                "Accessibility context unavailable; observed DOM controls only. Use browser_find for page text.".into()
+            }),
             Err(_) => "Accessibility read unavailable or exceeds its limit; observed DOM controls only. Use browser_find for page text.".into(),
         });
         return Ok(value);

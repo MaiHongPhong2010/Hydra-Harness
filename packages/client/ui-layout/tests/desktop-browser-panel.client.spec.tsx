@@ -93,7 +93,8 @@ describe('DesktopBrowserPanel', () => {
       setBounds: vi.fn(), setControlsFocus: async () => {}, bookmarks: async () => [] }
     const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
     act(() => { window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' })) })
-    const address = await view.findByRole<HTMLInputElement>('textbox', { name: 'Browser address' })
+    const address = await view.findByRole('textbox', { name: 'Browser address' })
+    if (!(address instanceof HTMLInputElement)) throw new Error('The Browser address must be an input')
     await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
     const key = (value: string, extra = {}) => fireEvent.keyDown(address, { key: value, ctrlKey: true, ...extra })
     key('Tab', { shiftKey: true })

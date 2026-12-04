@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use std::{cell::{Cell, RefCell}, collections::HashMap, rc::Rc};
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
+#[path = "browser_connection_cleanup.rs"]
+mod cleanup;
+
 #[derive(Clone)]
 struct Connection {
     window: String,
@@ -115,8 +118,13 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                     let label=window.label().to_owned();
                     let action:Box<dyn FnOnce()>=Box::new(move || {
                         let _ = with_tabs(&window, |tabs, _| {
-                            remove_session(tabs, &connection.session);
-                            tabs.sync_visibility(&window).map_err(|error| error.to_string())
+                            cleanup::remove_if_unowned(window.label(), &connection.session,
+                                |window, session| CONNECTIONS.with_borrow(|connections| connections.values()
+                                    .any(|connection| connection.window == window && connection.session == session)),
+                                || {
+                                    remove_session(tabs, &connection.session);
+                                    tabs.sync_visibility(&window).map_err(|error| error.to_string())
+                                }).unwrap_or(Ok(()))
                         });
                     });
                     if let Err(action)=super::inflight::defer(&label,action) {action();}

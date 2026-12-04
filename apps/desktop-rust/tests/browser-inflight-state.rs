@@ -24,6 +24,8 @@ enum Request {
     Close { tab: u32 },
     State,
 }
+#[path = "../src/browser_connection_cleanup.rs"]
+mod cleanup;
 #[path = "../src/browser_platform_inflight.rs"]
 mod inflight;
 
@@ -31,6 +33,74 @@ mod inflight;
 mod tests {
     use super::*;
     use std::{cell::RefCell, rc::Rc};
+
+    #[test]
+    fn old_disconnect_during_another_call_preserves_replacement_session_state() {
+        let lease = inflight::WindowLease::new("shared-owner").unwrap();
+        let signals = signals();
+        inflight::bind("shared-owner", "chat", "replacement", 2, 7, signals.clone()).unwrap();
+        let owners = Rc::new(RefCell::new(std::collections::HashMap::from([
+            ("old", ("shared-owner", "chat")),
+            ("replacement", ("shared-owner", "chat")),
+        ])));
+        let tabs = Rc::new(RefCell::new(vec![7, 8]));
+        let selected = Rc::new(Cell::new(Some(7)));
+        let profile = Rc::new(Cell::new(true));
+        owners.borrow_mut().remove("old");
+        inflight::disconnect("shared-owner", "chat", "old");
+        assert!(inflight::check(&signals).is_ok());
+        let registry = owners.clone();
+        let pages = tabs.clone();
+        let selection = selected.clone();
+        let saved_profile = profile.clone();
+        assert!(
+            inflight::defer(
+                "shared-owner",
+                Box::new(move || {
+                    cleanup::remove_if_unowned(
+                        "shared-owner",
+                        "chat",
+                        |window, session| {
+                            registry
+                                .borrow()
+                                .values()
+                                .any(|owner| *owner == (window, session))
+                        },
+                        || {
+                            pages.borrow_mut().clear();
+                            selection.set(None);
+                            saved_profile.set(false);
+                        },
+                    );
+                })
+            )
+            .is_ok()
+        );
+        drop(lease);
+        assert_eq!(*tabs.borrow(), [7, 8]);
+        assert_eq!(selected.get(), Some(7));
+        assert!(profile.get());
+        owners.borrow_mut().remove("replacement");
+        assert_eq!(
+            cleanup::remove_if_unowned(
+                "shared-owner",
+                "chat",
+                |window, session| owners
+                    .borrow()
+                    .values()
+                    .any(|owner| *owner == (window, session)),
+                || {
+                    tabs.borrow_mut().clear();
+                    selected.set(None);
+                    profile.set(false);
+                }
+            ),
+            Some(())
+        );
+        assert!(tabs.borrow().is_empty());
+        assert_eq!(selected.get(), None);
+        assert!(!profile.get());
+    }
 
     fn signals() -> Rc<Signals> {
         let signals = Rc::new(Signals::default());

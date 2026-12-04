@@ -42,7 +42,8 @@ const server = createServer((req, res) => {
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  for (const phase of process.platform === 'win32' ? ['write', 'read'] : ['']) {
+  const phases = process.platform === 'win32' ? ['write', 'read', 'annotation'] : ['']
+  for (const phase of process.argv.includes('--annotation-only') ? ['annotation'] : phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
         cwd: fileURLToPath(new URL('../../..', import.meta.url)),

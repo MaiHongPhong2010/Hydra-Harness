@@ -38,6 +38,7 @@ type BrowserAnnotation = {
   url: string
   title: string
   preview: string
+  sessionId?: string
   index?: number
   rect?: { x: number; y: number; width: number; height: number }
   screenshot?: { mediaType: string; data: string }
@@ -312,6 +313,9 @@ describe('conversation slot inject API', () => {
     const { state } = b.inputApi(ROOT)
     const composer = b.composerApi(ROOT)
     b.emitBrowserAnnotation({ kind: 'browser-element', url: '', title: 'bad', preview: '' })
+    b.emitBrowserAnnotation({
+      kind: 'browser-element', url: 'https://example.test/stale', title: 'Stale', preview: '<p />', sessionId: 'another-session',
+    })
     expect(state.getSnapshot().browserAnnotationIds).toBeUndefined()
     expect(() => { b.emitBrowserAnnotation({
       kind: 'browser-element', url: 'https://example.test/page', title: 'bad', preview: '<button />',
@@ -319,7 +323,7 @@ describe('conversation slot inject API', () => {
     } as unknown as BrowserAnnotation) }).not.toThrow()
     b.emitBrowserAnnotation({
       kind: 'browser-element', url: 'https://example.test/page', title: 'Example', preview: '<button>Save</button>',
-      screenshot: { mediaType: 'image/png', data: 'iVBORw0KGgo=' },
+      sessionId: ROOT, screenshot: { mediaType: 'image/png', data: 'iVBORw0KGgo=' },
     })
     const annotationId = state.getSnapshot().browserAnnotationIds?.[0]
     expect(annotationId).toBeDefined()

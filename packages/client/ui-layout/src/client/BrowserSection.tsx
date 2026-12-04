@@ -290,11 +290,12 @@ function ClearDataRows({ t, unavailable, busy, savedOnly = false, clear }: {
 }
 
 /** Agent control is exposed by the Host connected to a session-aware Browser. */
-export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled'>>
+export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled' | 'annotationScreenshots'>>
 
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
+  annotationsAvailable: boolean
   management?: Pick<Extract<NativeBrowserApi, { basicNavigation?: false }>,
     'clearData' | 'visits' | 'openVisit' | 'removeVisit' | 'clearVisits' | 'downloads'
     | 'removeDownload' | 'openDownload' | 'clearDownloads' | 'pickDownloadDirectory'>
@@ -304,7 +305,7 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, management, t, renderSlot,
+  useSnapshot, save, agentControl, annotationsAvailable, management, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -328,6 +329,11 @@ export function NativeBrowserSettingsSection({
     { value: 'allow', label: t('browser.alwaysAllow') },
     { value: 'block', label: t('browser.block') },
   ]
+  const screenshotChoices: readonly Choice<BrowserAnnotationScreenshots>[] = [
+    { value: 'include', label: t('browser.alwaysInclude') },
+    { value: 'ask', label: t('browser.askEachTime') },
+    { value: 'never', label: t('browser.neverInclude') },
+  ]
   const changePolicy = (kind: keyof typeof permissions, value: BrowserPolicy) => {
     void applyChange(() => save('browserPermissions', { ...permissions, [kind]: value }))
   }
@@ -343,6 +349,13 @@ export function NativeBrowserSettingsSection({
       <Row title={t('browser.browsing')} description={t('browser.browsingDescription')} disabled={disabled}>
         {a11y => <SelectControl value={permissions.browsing} choices={transferPolicies} disabled={disabled}
           a11y={a11y} onChange={(value) => { changePolicy('browsing', value) }} />}
+      </Row>
+    </Group>}
+    {annotationsAvailable && <Group title={t('browser.general')}>
+      <Row title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={disabled}>
+        {a11y => <SelectControl value={settings.annotationScreenshots ?? DEFAULT_SETTINGS.annotationScreenshots}
+          choices={screenshotChoices} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('annotationScreenshots', value)) }} />}
       </Row>
     </Group>}
     {management !== undefined && <>

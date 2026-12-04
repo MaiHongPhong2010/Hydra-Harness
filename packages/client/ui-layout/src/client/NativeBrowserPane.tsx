@@ -31,6 +31,7 @@ interface BrowserState {
   tabs: NativeTab[]
   downloadStatus?: string | null
   uploadStatus?: string | null
+  canAnnotate?: boolean
 }
 
 interface Bookmark {
@@ -70,6 +71,15 @@ interface NativeBrowserNavigation {
   setControlsFocus(focused: boolean): Promise<void>
   /** Position or hide the native page. */
   setBounds(bounds: DesktopBrowserBounds): void
+  /** Manual selections on the Browser page visible in this shell. */
+  annotations?: {
+    begin(tab: number): Promise<string>
+    poll(ticket: string): Promise<{ pending: boolean; annotation?: unknown }>
+    cancel(ticket: string): Promise<void>
+    deliver(annotation: unknown): void
+  }
+  /** Feed native selections into the current chat's draft attachments. */
+  onAnnotation?(listener: (annotation: unknown) => void): () => void
 }
 
 interface NativeBrowserManagement {
@@ -123,6 +133,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const [findOpen, setFindOpen] = useState(false)
   const [findText, setFindText] = useState('')
   const [error, setError] = useState<string>()
+  const [annotationTicket, setAnnotationTicket] = useState<string>()
+  const [startingAnnotation, setStartingAnnotation] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ tab: number; button: HTMLButtonElement; point?: DOMRect }>()
   const editing = useRef(false)
   const pane = useRef<HTMLDivElement>(null)
@@ -133,6 +145,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     void api.setControlsFocus(focused).catch((reason: unknown) => { setError(String(reason)) })
   }, [api])
   const tab = state.tabs.find(entry => entry.id === state.active)
+  const annotations = api.annotations
   const menuTab = active ? state.tabs.find(entry => entry.id === tabMenu?.tab) : undefined
   const bookmarked = bookmarks.some(entry => entry.url === tab?.url)
   const findTab = findOpen && active && tab?.url && !tab.loading && !tab.loadFailed ? tab.id : undefined
@@ -198,6 +211,54 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   useEffect(() => {
     if (!editing.current) setAddress(tab?.url ?? '')
   }, [tab?.id, tab?.url])
+
+  useEffect(() => {
+    if (annotations === undefined || annotationTicket === undefined) return
+    if (!active) {
+      void annotations.cancel(annotationTicket).catch((reason: unknown) => { setError(String(reason)) })
+      setAnnotationTicket(undefined)
+      return
+    }
+    let stopped = false
+    let timer: ReturnType<typeof setTimeout>
+    const poll = async () => {
+      try {
+        const result = await annotations.poll(annotationTicket)
+        if (stopped) return
+        if (result.pending) {
+          timer = setTimeout(() => { void poll() }, 120)
+          return
+        }
+        if (result.annotation !== undefined) annotations.deliver(result.annotation)
+        setAnnotationTicket(undefined)
+      } catch (reason: unknown) {
+        if (stopped) return
+        setError(String(reason))
+        setAnnotationTicket(undefined)
+      }
+    }
+    void poll()
+    return () => {
+      stopped = true
+      clearTimeout(timer)
+      void annotations.cancel(annotationTicket).catch(() => {
+        // The owning tab or Browser window can close before cancellation arrives.
+      })
+    }
+  }, [active, annotationTicket, annotations])
+
+  const annotate = async () => {
+    if (annotations === undefined || tab === undefined) return
+    if (annotationTicket !== undefined) {
+      setAnnotationTicket(undefined)
+      return
+    }
+    setStartingAnnotation(true)
+    setError(undefined)
+    try { setAnnotationTicket(await annotations.begin(tab.id)) }
+    catch (reason: unknown) { setError(String(reason)) }
+    finally { setStartingAnnotation(false) }
+  }
 
   useEffect(() => {
     if (!active) return
@@ -419,6 +480,12 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       {tab?.agent && <button type="button" data-hydra-control="action"
         onClick={() => { void act({ kind: 'agentPaused', tab: tab.id, paused: !tab.agentPaused }) }}>
         {tab.agentPaused ? 'Return control' : 'Take over'}
+      </button>}
+      {annotations !== undefined && <button type="button" data-hydra-control="action"
+        aria-pressed={annotationTicket !== undefined}
+        disabled={startingAnnotation || !state.canAnnotate || !tab?.url || tab.loading || (tab.agent && !tab.agentPaused)}
+        onClick={() => { void annotate() }}>
+        {annotationTicket === undefined ? 'Annotate' : 'Cancel annotation'}
       </button>}
       {!api.basicNavigation && <button className={css.iconButton} type="button" aria-label="Bookmark this page" title="Bookmark this page (Ctrl+D)"
         aria-pressed={bookmarked} disabled={!tab?.url || tab.loading || tab.loadFailed} onClick={() => { bookmarkRequest(!bookmarked) }}>

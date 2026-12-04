@@ -359,6 +359,7 @@ export function apply(ctx: ClientContext): void {
       inject: (): NativeBrowserSettingsInjected => ({
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
+        annotationsAvailable: nativeBrowser?.annotations !== undefined,
         ...(nativeManagement === undefined ? {} : { management: {
           pickDownloadDirectory: () => nativeManagement.pickDownloadDirectory(),
           downloads: () => nativeManagement.downloads(),

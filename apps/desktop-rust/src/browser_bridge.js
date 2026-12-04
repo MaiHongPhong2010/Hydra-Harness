@@ -6,10 +6,24 @@
     pending = next.then(() => undefined, () => undefined)
     return next
   }
+  const annotationEvent = 'hydra:native-browser-annotation'
   Object.defineProperty(window, 'hydraBrowser', { value: Object.freeze({
     request,
     ...(typeof browserSession !== 'undefined' && browserSession ? {
       bindSession: session => request({ kind: 'bindSession', session }),
+    } : {}),
+    ...(typeof browserAnnotation !== 'undefined' && browserAnnotation ? {
+      annotations: Object.freeze({
+        begin: tab => request({ kind: 'beginAnnotation', tab }),
+        poll: ticket => request({ kind: 'pollAnnotation', ticket }),
+        cancel: ticket => request({ kind: 'cancelAnnotation', ticket }),
+        deliver: annotation => window.dispatchEvent(new CustomEvent(annotationEvent, { detail: annotation })),
+      }),
+      onAnnotation(listener) {
+        const receive = event => listener(event.detail)
+        window.addEventListener(annotationEvent, receive)
+        return () => window.removeEventListener(annotationEvent, receive)
+      },
     } : {}),
     openLink: url => request({ kind: 'openLink', url }).then(state => state !== null),
     setControlsFocus: focused => browserManagement ? request({ kind: 'focusControls', focused }) : Promise.resolve(),

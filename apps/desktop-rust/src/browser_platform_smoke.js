@@ -118,6 +118,56 @@
     }
     const first = new URL('first', fixture).href
     const second = new URL('second', fixture).href
+    if (cookiePhase === 'annotation') {
+      if (!api.annotations) throw new Error('The native annotation bridge is missing')
+      await api.bindSession(owner.searchParams.get('session'))
+      const selected = []
+      window.addEventListener('hydra:native-browser-annotation', event => { selected.push(event.detail) })
+      const chooseAnnotation = () => [...document.querySelectorAll('button:not(:disabled)')]
+        .find(button => button.textContent.trim() === 'Annotate')
+      const begin = async () => {
+        const button = await until('Annotate command', chooseAnnotation).catch(async (error) => {
+          const { active, canAnnotate, tabs } = await snapshot()
+          const tab = tabs.find(page => page.id === active)
+          throw new Error(`${error.message} (eligible=${canAnnotate}, loading=${tab?.loading}, url=${tab?.url})`)
+        })
+        button.click()
+        await until('annotation picker', () => [...document.querySelectorAll('button')]
+          .some(button => button.textContent.trim() === 'Cancel annotation'))
+      }
+      const gesture = region => window.__TAURI_INTERNALS__.invoke('native_browser', {
+        request: { kind: 'smokeAnnotationGesture', region },
+      })
+      const draftCards = () => document.querySelectorAll('[aria-label="Pending browser annotations"] button[aria-label^="Remove"]')
+      await enter(first + '?private=fixture#fragment')
+      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
+      await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'include' } })
+      await begin()
+      await gesture(false)
+      await until('element annotation draft', () => draftCards().length === 1)
+      const [element] = selected
+      if (element.kind !== 'browser-element' || element.preview !== '<p>Native Browser fixture'
+          || element.url !== first || element.sessionId !== owner.searchParams.get('session')
+          || element.screenshot?.mediaType !== 'image/png' || !element.screenshot?.data?.startsWith('iVBORw0KGgo')) {
+        throw new Error('The visible element, clipped screenshot, or owning chat does not match')
+      }
+      await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'never' } })
+      await begin()
+      await gesture(true)
+      await until('region annotation draft', () => draftCards().length === 2)
+      const [, region] = selected
+      if (region.kind !== 'browser-region' || region.rect.width !== 118 || region.rect.height !== 49
+          || region.screenshot !== undefined) {
+        throw new Error('The region or its screenshot preference does not match')
+      }
+      await begin()
+      await enter(second)
+      await active(second, 'Hydra fixture second')
+      await until('picker cancelled after navigation', chooseAnnotation)
+      if (draftCards().length !== 2 || selected.length !== 2) throw new Error('Navigation left a stale annotation')
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'read') {
       const persisted = new URL(first)
       persisted.searchParams.set('cookie', 'read')

@@ -17,7 +17,7 @@ pub(super) fn timestamp() -> String {
         time.wHour, time.wMinute, time.wSecond, time.wMilliseconds)
 }
 
-fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<Value, String> {
+pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<Value, String> {
     let (send, receive) = sync_channel(1);
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |status, data| {
         let _ = send.send(status.map(|_| data).map_err(|error| error.to_string()));

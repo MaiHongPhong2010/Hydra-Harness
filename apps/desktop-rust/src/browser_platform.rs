@@ -23,6 +23,9 @@ pub(crate) mod control;
 #[cfg(windows)]
 #[path = "browser_platform_agent.rs"]
 mod agent;
+#[cfg(windows)]
+#[path = "browser_platform_annotation.rs"]
+mod annotation;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -99,7 +102,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserAnnotation = {}; {} }}",
+        cfg!(windows),
         cfg!(windows),
         include_str!("browser_bridge.js"),
     )
@@ -175,6 +179,14 @@ pub enum Request {
     BindSession { session: Option<String> },
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
+    #[cfg(windows)]
+    BeginAnnotation { tab: u32 },
+    #[cfg(windows)]
+    PollAnnotation { ticket: String },
+    #[cfg(windows)]
+    CancelAnnotation { ticket: String },
+    #[cfg(windows)]
+    SmokeAnnotationGesture { region: bool },
 }
 
 #[derive(Default)]
@@ -188,6 +200,8 @@ struct Tabs {
     #[cfg(windows)]
     agent_tabs: HashMap<String, u32>,
     agent_profiles: HashMap<String, PathBuf>,
+    #[cfg(windows)]
+    annotation: Option<annotation::Pending>,
 }
 
 #[derive(Default)]
@@ -394,7 +408,8 @@ impl Tabs {
             }
             _ => None,
         };
-        Ok(json!({ "active": self.active, "tabs": rows, "placement": placement }))
+        Ok(json!({ "active": self.active, "tabs": rows, "placement": placement,
+            "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
     }
 
     fn is_visible(&self, page: &Page) -> bool {
@@ -409,11 +424,18 @@ impl Tabs {
         window: &WebviewWindow,
         browser: &Browser,
         request: Request,
+        #[cfg(windows)] policy: Option<annotation::ScreenshotPolicy>,
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
-            Request::State => return self.snapshot(window),
+            Request::State => {
+                #[cfg(windows)]
+                self.cancel_stale_annotation();
+                return self.snapshot(window);
+            }
             Request::Bounds { bounds } => {
                 self.bounds = bounds;
+                #[cfg(windows)]
+                self.cancel_stale_annotation();
                 self.sync_visibility(window)?;
                 return Ok(Value::Null);
             }
@@ -475,6 +497,7 @@ impl Tabs {
             Request::BindSession { session } => {
                 self.session = session.filter(|id| session_windows::valid_session_id(id));
                 self.select_remaining();
+                self.cancel_stale_annotation();
                 self.sync_visibility(window)?;
                 return Ok(Value::Null);
             }
@@ -490,7 +513,56 @@ impl Tabs {
                 }
                 page.signals.paused.set(paused);
             }
+            #[cfg(windows)]
+            Request::BeginAnnotation { tab } => {
+                if self.active != Some(tab) || self.bounds.rect(window)?.is_none() {
+                    return Err("Select the visible Browser tab to annotate it".into());
+                }
+                self.require_manual(tab)?;
+                self.clear_annotation();
+                let session = self.bound_session().ok_or("Open a chat before annotating a website")?;
+                let page = &self.pages[self.index(tab)?];
+                let policy = policy.ok_or("The Browser annotation setting is unavailable")?;
+                let pending = annotation::Pending::start(page, session, policy)?;
+                let result = json!(pending.ticket);
+                self.annotation = Some(pending);
+                return Ok(result);
+            }
+            #[cfg(windows)]
+            Request::PollAnnotation { ticket } => {
+                self.cancel_stale_annotation();
+                let Some(pending) = self.annotation.as_ref().filter(|pending| pending.ticket == ticket) else {
+                    return Ok(json!({"pending":false}));
+                };
+                let result = pending.poll(&self.pages[self.index(pending.tab)?], window);
+                if result.as_ref().map_or(true, |value| value["pending"] != true) {
+                    self.clear_annotation();
+                }
+                return Ok(result?);
+            }
+            #[cfg(windows)]
+            Request::CancelAnnotation { ticket } => {
+                if self.annotation.as_ref().is_some_and(|pending| pending.ticket == ticket) {
+                    self.clear_annotation();
+                }
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::SmokeAnnotationGesture { region } => {
+                self.cancel_stale_annotation();
+                let pending = self.annotation.as_ref().ok_or("Start the fixture annotation first")?;
+                let page = &self.pages[self.index(pending.tab)?];
+                let fixture = browser.fixture.as_ref().ok_or("Annotation gestures are available only in the Browser smoke")?;
+                let url = Url::parse(&page.view.url()?)?;
+                if url.origin() != fixture.origin() {
+                    return Err("The annotation gesture requires the Browser fixture origin".into());
+                }
+                annotation::fixture_gesture(page, region)?;
+                return Ok(Value::Null);
+            }
         }
+        #[cfg(windows)]
+        self.cancel_stale_annotation();
         self.sync_visibility(window)?;
         self.snapshot(window)
     }
@@ -509,6 +581,27 @@ impl Tabs {
         #[cfg(target_os = "macos")]
         return None;
     }
+
+    #[cfg(windows)]
+    fn clear_annotation(&mut self) {
+        if let Some(pending) = self.annotation.take() {
+            if let Some(page) = self.pages.iter().find(|page| page.id == pending.tab) {
+                pending.cancel(page);
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    fn cancel_stale_annotation(&mut self) {
+        if self.annotation.as_ref().is_some_and(|pending| {
+            self.active != Some(pending.tab) || self.bound_session() != Some(pending.session.as_str())
+                || !self.bounds.visible || !self.bounds.present || self.bounds.tab_menu_open
+                || self.index(pending.tab).map_or(true, |index| !pending.current(&self.pages[index]))
+                || self.require_manual(pending.tab).is_err()
+        }) {
+            self.clear_annotation();
+        }
+    }
 }
 
 #[tauri::command]
@@ -520,11 +613,17 @@ pub async fn native_browser(
     if !session_windows::trusted(&window, &browser.host) {
         return Err("Browser controls are unavailable to this window".into());
     }
+    #[cfg(windows)]
+    let policy = if matches!(&request, Request::BeginAnnotation { .. }) {
+        Some(annotation::ScreenshotPolicy::load(&browser.host).await?)
+    } else {
+        None
+    };
     let (send, receive) = tokio::sync::oneshot::channel();
     let owner = window.clone();
     window
         .run_on_main_thread(move || {
-            let result = dispatch(&owner, request);
+            let result = dispatch(&owner, request, #[cfg(windows)] policy);
             let _ = send.send(result);
         })
         .map_err(|error| error.to_string())?;
@@ -533,8 +632,8 @@ pub async fn native_browser(
         .map_err(|_| "Browser window has closed".to_owned())?
 }
 
-fn dispatch(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
-    with_tabs(owner, |tabs, browser| tabs.dispatch(owner, browser, request).map_err(|error| error.to_string()))
+fn dispatch(owner: &WebviewWindow, request: Request, #[cfg(windows)] policy: Option<annotation::ScreenshotPolicy>) -> Result<Value, String> {
+    with_tabs(owner, |tabs, browser| tabs.dispatch(owner, browser, request, #[cfg(windows)] policy).map_err(|error| error.to_string()))
 }
 
 fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> Result<T, String>) -> Result<T, String> {

@@ -1,0 +1,329 @@
+//! A manual selection in the visible WebView2 page, bound to its owning chat.
+use super::{agent::cdp, Page};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::time::Duration;
+use tauri::Url;
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+use wry::WebViewExtWindows;
+
+#[derive(Clone, Copy)]
+pub(super) enum ScreenshotPolicy {
+    Include,
+    Ask,
+    Never,
+}
+
+impl ScreenshotPolicy {
+    pub(super) async fn load(host: &Url) -> Result<Self, String> {
+        let endpoint = host
+            .join("api/settings.describe")
+            .map_err(|error| error.to_string())?;
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(5))
+            .build()
+            .map_err(|error| error.to_string())?;
+        let reply = client.post(endpoint)
+            .json(&json!({"type":"client-request","rpcId":"browser-annotation","method":"settings.describe","payload":{}}))
+            .send().await.and_then(reqwest::Response::error_for_status)
+            .map_err(|_| "Could not read Browser annotation settings")?
+            .json::<Value>().await.map_err(|_| "The Host returned invalid Browser settings")?;
+        if reply["rpcId"] != "browser-annotation" || reply["result"]["ok"] != true {
+            return Err("Could not read Browser annotation settings".into());
+        }
+        let value = reply
+            .pointer("/result/value/namespaces")
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.iter().find(|row| row["ns"] == "browser-electron"))
+            .and_then(|row| row.pointer("/value/annotationScreenshots"))
+            .and_then(Value::as_str);
+        Ok(match value {
+            Some("include") => Self::Include,
+            Some("ask") => Self::Ask,
+            _ => Self::Never,
+        })
+    }
+
+    fn include(self, owner: &tauri::WebviewWindow) -> bool {
+        match self {
+            Self::Include => true,
+            Self::Never => false,
+            Self::Ask => {
+                rfd::MessageDialog::new()
+                    .set_title("Browser annotation")
+                    .set_description("Attach a screenshot of the selected part of this page?")
+                    .set_buttons(rfd::MessageButtons::YesNo)
+                    .set_parent(owner)
+                    .show()
+                    == rfd::MessageDialogResult::Yes
+            }
+        }
+    }
+}
+
+pub(super) struct Pending {
+    pub(super) tab: u32,
+    pub(super) session: String,
+    pub(super) ticket: String,
+    context: i64,
+    document: u32,
+    url: String,
+    policy: ScreenshotPolicy,
+}
+
+#[derive(Deserialize)]
+struct Rect {
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+#[derive(Deserialize)]
+struct Viewport {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+impl Viewport {
+    fn matches(&self, viewport: &Value) -> bool {
+        [
+            ("pageX", self.x),
+            ("pageY", self.y),
+            ("clientWidth", self.width),
+            ("clientHeight", self.height),
+        ]
+        .into_iter()
+        .all(|(key, value)| {
+            viewport[key]
+                .as_f64()
+                .is_some_and(|current| (current - value).abs() <= 1.0)
+        })
+    }
+}
+
+fn controller(page: &Page) -> Result<ICoreWebView2, String> {
+    // The caller owns the WebView2 controller's UI thread.
+    unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())
+}
+
+fn evaluate(browser: &ICoreWebView2, context: i64, expression: &str) -> Result<Value, String> {
+    let result = cdp(
+        browser,
+        "Runtime.evaluate",
+        json!({
+            "contextId": context, "expression": expression, "returnByValue": true,
+        }),
+    )?;
+    if result.get("exceptionDetails").is_some() {
+        return Err("The Browser annotation picker is unavailable".into());
+    }
+    Ok(result
+        .pointer("/result/value")
+        .cloned()
+        .unwrap_or(Value::Null))
+}
+
+impl Pending {
+    pub(super) fn start(
+        page: &Page,
+        session: &str,
+        policy: ScreenshotPolicy,
+    ) -> Result<Self, String> {
+        let document = page.signals.document.get();
+        let url = page.view.url().map_err(|error| error.to_string())?;
+        let parsed = Url::parse(&url).map_err(|_| "Open a website to annotate it")?;
+        if !matches!(parsed.scheme(), "http" | "https")
+            || url.len() > 2_048
+            || page.signals.loading.get()
+        {
+            return Err("Open a finished website to annotate it".into());
+        }
+        let browser = controller(page)?;
+        let frame = cdp(&browser, "Page.getFrameTree", json!({}))?;
+        let frame = frame
+            .pointer("/frameTree/frame/id")
+            .and_then(Value::as_str)
+            .ok_or("The Browser document has closed")?;
+        let world = cdp(
+            &browser,
+            "Page.createIsolatedWorld",
+            json!({
+                "frameId": frame, "worldName": "Hydra Annotation",
+            }),
+        )?;
+        let context = world["executionContextId"]
+            .as_i64()
+            .ok_or("The Browser document has closed")?;
+        let ticket = uuid::Uuid::new_v4().simple().to_string();
+        let script = format!(
+            r#"(() => {{
+            globalThis.hydraCancelAnnotation?.();
+            const entry = {{ ticket: {ticket}, ready: false, selection: null }};
+            globalThis.hydraAnnotation = entry;
+            ({picker})(entry.ticket, null).then(selection => {{
+                if (globalThis.hydraAnnotation !== entry) return;
+                entry.selection = selection;
+                entry.ready = true;
+            }});
+            return true;
+        }})()"#,
+            ticket = json!(ticket),
+            picker = include_str!("browser_annotation_picker.js")
+        );
+        let pending = Self {
+            tab: page.id,
+            context,
+            document,
+            url,
+            ticket,
+            session: session.into(),
+            policy,
+        };
+        if !pending.current(page) {
+            return Err("The Browser document changed".into());
+        }
+        evaluate(&browser, context, &script)?;
+        if !pending.current(page) {
+            pending.cancel(page);
+            return Err("The Browser document changed".into());
+        }
+        Ok(pending)
+    }
+
+    pub(super) fn current(&self, page: &Page) -> bool {
+        page.id == self.tab
+            && page.signals.document.get() == self.document
+            && page.view.url().ok().as_deref() == Some(&self.url)
+    }
+
+    pub(super) fn cancel(&self, page: &Page) {
+        if !self.current(page) {
+            return;
+        }
+        if let Ok(browser) = controller(page) {
+            let script = format!(
+                r#"(() => {{
+                if (globalThis.hydraAnnotation?.ticket !== {ticket}) return;
+                globalThis.hydraCancelAnnotation?.({ticket});
+                delete globalThis.hydraAnnotation;
+            }})()"#,
+                ticket = json!(self.ticket)
+            );
+            let _ = evaluate(&browser, self.context, &script);
+        }
+    }
+
+    pub(super) fn poll(&self, page: &Page, owner: &tauri::WebviewWindow) -> Result<Value, String> {
+        if !self.current(page) {
+            return Ok(json!({"pending":false}));
+        }
+        let browser = controller(page)?;
+        let value = evaluate(
+            &browser,
+            self.context,
+            &format!(
+                "globalThis.hydraAnnotation?.ticket === {} ? globalThis.hydraAnnotation : null",
+                json!(self.ticket),
+            ),
+        )?;
+        if value.is_null() || !self.current(page) {
+            return Ok(json!({"pending":false}));
+        }
+        if value["ready"] != true {
+            return Ok(json!({"pending":true}));
+        }
+        let mut selection = value["selection"].clone();
+        if selection.is_null() {
+            return Ok(json!({"pending":false}));
+        }
+        let mut url = Url::parse(&self.url).map_err(|error| error.to_string())?;
+        let _ = url.set_username("");
+        let _ = url.set_password(None);
+        url.set_query(None);
+        url.set_fragment(None);
+        selection["url"] = json!(url.as_str());
+        selection["sessionId"] = json!(self.session);
+        let viewport = selection
+            .as_object_mut()
+            .and_then(|selection| selection.remove("viewport"))
+            .and_then(|viewport| serde_json::from_value::<Viewport>(viewport).ok());
+        let rectangle = serde_json::from_value::<Rect>(selection["rect"].clone()).ok();
+        let screenshot = rectangle
+            .zip(viewport)
+            .filter(|_| self.policy.include(owner) && self.current(page))
+            .and_then(|(rect, viewport)| capture(&browser, rect, &viewport).ok().flatten());
+        if let Some(screenshot) = screenshot {
+            selection["screenshot"] = screenshot;
+        }
+        if !self.current(page) {
+            return Ok(json!({"pending":false}));
+        }
+        Ok(json!({"pending":false,"annotation":selection}))
+    }
+}
+
+fn capture(
+    browser: &ICoreWebView2,
+    rect: Rect,
+    selected: &Viewport,
+) -> Result<Option<Value>, String> {
+    let layout = cdp(browser, "Page.getLayoutMetrics", json!({}))?;
+    let viewport = &layout["cssVisualViewport"];
+    let Some(x) = viewport["pageX"].as_f64() else {
+        return Ok(None);
+    };
+    let Some(y) = viewport["pageY"].as_f64() else {
+        return Ok(None);
+    };
+    let width = f64::from(rect.width);
+    let height = f64::from(rect.height);
+    if !selected.matches(viewport)
+        || width < 1.0
+        || height < 1.0
+        || f64::from(rect.x) + width > viewport["clientWidth"].as_f64().unwrap_or(0.0).ceil()
+        || f64::from(rect.y) + height > viewport["clientHeight"].as_f64().unwrap_or(0.0).ceil()
+    {
+        return Ok(None);
+    }
+    let screenshot = cdp(
+        browser,
+        "Page.captureScreenshot",
+        json!({
+            "format":"png", "captureBeyondViewport":false,
+            "clip":{"x":x + f64::from(rect.x),"y":y + f64::from(rect.y),
+                    "width":width,"height":height,"scale":(1000.0 / width.max(height)).min(1.0)}
+        }),
+    )?;
+    let layout = cdp(browser, "Page.getLayoutMetrics", json!({}))?;
+    if !selected.matches(&layout["cssVisualViewport"]) {
+        return Ok(None);
+    }
+    Ok(screenshot["data"]
+        .as_str()
+        .filter(|image| !image.is_empty() && image.len() <= 4_666_668)
+        .map(|data| json!({"mediaType":"image/png","data":data})))
+}
+
+pub(super) fn fixture_gesture(page: &Page, region: bool) -> Result<(), String> {
+    let browser = controller(page)?;
+    let (left, top) = (26, 25);
+    let (right, bottom) = if region { (144, 74) } else { (left, top) };
+    for (event, x, y) in [
+        ("mousePressed", left, top),
+        ("mouseMoved", right, bottom),
+        ("mouseReleased", right, bottom),
+    ] {
+        let pressed = event != "mouseReleased";
+        let args = json!({
+            "type":event, "x":x, "y":y, "buttons":u8::from(pressed),
+            "button":if event == "mouseMoved" {"none"} else {"left"}, "clickCount":1,
+        });
+        cdp(&browser, "Input.dispatchMouseEvent", args)?;
+    }
+    Ok(())
+}

@@ -50,6 +50,9 @@ type BrowserAnnotation = BrowserAnnotationSelection & {
 }
 
 interface DesktopAnnotationBridge {
+  hydraBrowser?: {
+    onAnnotation?: (listener: (annotation: unknown) => void) => () => void
+  }
   hydraDesktop?: {
     browser?: {
       onAnnotation?: (listener: (annotation: unknown) => void) => () => void
@@ -295,14 +298,15 @@ export function apply(ctx: Context): void {
   // ctx.conversation.input by the service below sharing this one instance).
   const inputHub = new InputHub(ctx, t)
 
-  const onBrowserAnnotation = (globalThis as typeof globalThis & DesktopAnnotationBridge)
-    .hydraDesktop?.browser?.onAnnotation
+  const annotationBridge = globalThis as typeof globalThis & DesktopAnnotationBridge
+  const onBrowserAnnotation = annotationBridge.hydraBrowser?.onAnnotation ?? annotationBridge.hydraDesktop?.browser?.onAnnotation
   if (onBrowserAnnotation !== undefined) {
     ctx.effect(() => onBrowserAnnotation((raw) => {
       const annotation = parseBrowserAnnotation(raw)
       if (annotation === undefined) return
       const sessionId = sessions.list.getSnapshot().current
       if (sessionId === undefined) return
+      if (typeof raw === 'object' && raw !== null && 'sessionId' in raw && raw.sessionId !== sessionId) return
       const shell = inputHub.shell(sessionId)
       const conversation = concreteConversation(ctx)
       const attachment = conversation.createDraftBrowserAnnotation(annotation)

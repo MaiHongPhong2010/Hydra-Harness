@@ -1,4 +1,6 @@
 //! Preview desktop shell. Use `--smoke` to verify Host lifecycle without a window.
+#![cfg_attr(all(windows, feature = "desktop"), windows_subsystem = "windows")]
+
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod browser;
 #[cfg(feature = "desktop")]
@@ -59,9 +61,21 @@ use std::{
 };
 
 fn cli_entry() -> PathBuf {
-    env::var_os("HYDRA_DESKTOP_CLI_ENTRY")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../cli/lib/bin.js"))
+    if let Some(entry) = env::var_os("HYDRA_DESKTOP_CLI_ENTRY") {
+        return entry.into();
+    }
+    #[cfg(windows)]
+    {
+        let portable = env::current_exe().ok().and_then(|exe| {
+            exe.parent().map(|directory| {
+                directory.join("node_modules/@hydraharness/harness/lib/bin.js")
+            })
+        });
+        if let Some(entry) = portable.filter(|entry| entry.is_file()) {
+            return entry;
+        }
+    }
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../cli/lib/bin.js")
 }
 
 fn node_executable() -> PathBuf {
@@ -748,6 +762,14 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("hydra desktop rust: {error}");
+            #[cfg(all(feature = "desktop", windows))]
+            if env::args_os().nth(1).is_none_or(|mode| mode == "--launch") {
+                rfd::MessageDialog::new()
+                    .set_title("Hydra Desktop could not start")
+                    .set_level(rfd::MessageLevel::Error)
+                    .set_description(error.to_string())
+                    .show();
+            }
             ExitCode::FAILURE
         }
     }

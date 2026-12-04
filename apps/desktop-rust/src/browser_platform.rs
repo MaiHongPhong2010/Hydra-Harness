@@ -319,7 +319,7 @@ pub enum Request {
     #[cfg(windows)]
     SmokeQuickAnnotation { tab: u32, zoom: bool },
     #[cfg(windows)]
-    SmokePageMenu { click: bool, #[serde(default)] host: bool },
+    SmokePageMenu { click: bool, #[serde(default)] host: bool, #[serde(default)] menu: Option<String> },
     #[cfg(windows)]
     PickDownloadDirectory,
     #[cfg(windows)]
@@ -379,6 +379,8 @@ struct Signals {
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
+    #[cfg(windows)]
+    page_menu_fixture: Cell<Option<page_menu::Navigation>>,
     #[cfg(windows)]
     source: RefCell<Option<page_menu::Source>>,
     permission_used: Cell<bool>,
@@ -1019,14 +1021,14 @@ impl Tabs {
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
-            Request::SmokePageMenu { click, host } => {
+            Request::SmokePageMenu { click, host, menu } => {
                 let fixture = browser.fixture.as_ref().ok_or("The page menu fixture is unavailable")?;
                 let tab = self.active.ok_or("The fixture tab has closed")?;
                 let page = &self.pages[self.index(tab)?];
                 if page.signals.source.borrow().is_none() && Url::parse(&page.view.url()?)?.origin() != fixture.origin() {
                     return Err("The page menu requires the Browser fixture origin".into());
                 }
-                return Ok(page_menu::fixture(page, click, host, &browser.host)?);
+                return Ok(page_menu::fixture(page, click, host, menu.as_deref(), &browser.host)?);
             }
         }
         #[cfg(windows)]

@@ -10,6 +10,8 @@ Wry's new-window callback omits WebView2's native user-gesture flag. Allowing th
 
 The [Windows Browser](../../../../apps/desktop-rust/README.md) marks native new-window events handled and queues only requests with `IsUserInitiated`. The owning window drains its source document's command during the next Browser state request. The source must remain the visible active personal tab. Rust validates the destination through the existing address and site policies and creates an independent tab without an opener. Agent tabs retain unconditional popup denial.
 
+Link and image commands use the target addresses reported by WebView2. A search command takes selected text from the target frame outside editable fields and encodes it as a Google query. These commands use the same queue and destination policy. WebView2 keeps the clipboard and download commands.
+
 Print and View page source use the same document-bound queue. Print opens WebView2's browser print UI. Source reads the cached main-document response through the private fixed DevTools operation. Escaping and a restrictive Content Security Policy keep source markup inert in an unprivileged tab. Reload and Duplicate reuse the captured response. Source content is limited to 8 MiB and does not enter agent context or session logs.
 
 ## Alternatives considered
@@ -26,4 +28,4 @@ Personal link requests open after the next Browser state poll. A tab switch or d
 
 ## Verification
 
-The source-rendering unit check confirms markup and URL escaping and the restrictive Content Security Policy. The disposable `--page-menu-only` fixture covers unsolicited popup denial, user-clicked tab ownership, Host denial, original response text, missing bridges and opener, Reload and Duplicate. Native compilation and fixture execution remain pending integration.
+Windows Rust tests check HTTP destinations, rejected targets, selection encoding, stock command replacement, and the source tab's escaping and Content Security Policy. The disposable `--page-menu-only` fixture covers unsolicited popup denial, native commands for links and images, Host denial, original response text, missing bridges and opener, Reload and Duplicate. The assembled context menu and native print dialog require an interactive Windows run.

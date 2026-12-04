@@ -89,7 +89,9 @@ const server = createServer((req, res) => {
   if (url.searchParams.has('page-menu')) {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Page menu fixture</title>
       <a style="display:block;width:300px;height:40px" href="/second" target="_blank">Open another tab</a>
-      <p id="original">Original response marker</p><script>document.getElementById('original').textContent='Changed DOM marker';
+      <p id="original">Original response marker</p>
+      <img style="position:absolute;top:100px;left:8px;width:40px;height:40px" src="/page-icon.png?menu=1" alt="Page menu image">
+      <script>document.getElementById('original').textContent='Changed DOM marker';
       window.open('/second?unsolicited=1');</script>`)
     return
   }

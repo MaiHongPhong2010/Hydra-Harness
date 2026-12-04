@@ -1,7 +1,7 @@
 //! Interpret text from a Browser address bar before platform-specific navigation checks.
 use tauri::Url;
 
-fn google_search(query: &str) -> Url {
+pub(crate) fn google_search(query: &str) -> Url {
     let mut search = Url::parse("https://www.google.com/search").expect("fixed search URL");
     search.query_pairs_mut().append_pair("q", query);
     search

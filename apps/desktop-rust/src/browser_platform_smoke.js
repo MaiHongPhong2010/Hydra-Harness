@@ -347,6 +347,20 @@
       await native({ kind: 'smokePageMenu', click: true, host: true })
       await new Promise(resolve => setTimeout(resolve, 300))
       if ((await snapshot()).tabs.length !== initial.tabs.length + 1) throw new Error('A user-clicked Host URL opened a tab')
+      await api.request({ kind: 'reload', tab: sourceTab })
+      await active(original, 'Page menu fixture')
+      for (const [menu, destination] of [['link', second], ['image', new URL('page-icon.png?menu=1', fixture).href]]) {
+        const before = (await snapshot()).tabs.length
+        await native({ kind: 'smokePageMenu', click: false, menu })
+        const opened = await until(`owned ${menu} from the context menu`, async () => {
+          const state = await snapshot()
+          return state.tabs.length === before + 1 && state.tabs.find(page => page.id === state.active
+            && page.url === destination && page.id !== sourceTab && !page.loading)
+        })
+        await api.request({ kind: 'close', tab: opened.id })
+        await api.request({ kind: 'select', tab: sourceTab })
+        await active(original, 'Page menu fixture')
+      }
       await native({ kind: 'smokeQuickAnnotation', tab: sourceTab, zoom: false })
       const source = await until('inert page source tab', async () => {
         const state = await snapshot()

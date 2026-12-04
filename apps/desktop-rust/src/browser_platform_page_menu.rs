@@ -1,17 +1,22 @@
 //! Personal page commands queued outside WebView2 callbacks on the owning window.
-use super::{agent::cdp, with_tabs, Browser, Page, Tabs};
+use super::{agent::cdp, allowed, with_tabs, Browser, Page, Signals, Tabs};
+use crate::{browser_address::google_search, sign_in::external_link};
 use base64::Engine;
 use serde_json::json;
-use tauri::Manager;
+use std::rc::Rc;
+use tauri::{Manager, Url};
 use webview2_com::{
-    take_pwstr, ContextMenuRequestedEventHandler, CustomItemSelectedEventHandler,
+    take_pwstr, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler,
+    CustomItemSelectedEventHandler,
     Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Environment9, ICoreWebView2_11, ICoreWebView2_16,
-        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND, COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
+        ICoreWebView2ContextMenuItem, ICoreWebView2ContextMenuTarget, ICoreWebView2Environment9,
+        ICoreWebView2_11, ICoreWebView2_16, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
+        COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
     },
     NewWindowRequestedEventHandler,
 };
-use windows::core::{w, Interface, BOOL, PWSTR};
+use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use wry::WebViewExtWindows;
 
 #[path = "browser_page_source.rs"]
@@ -28,10 +33,109 @@ pub(super) struct Pending {
     action: Action,
 }
 
+#[derive(Clone)]
 enum Action {
-    Open(String),
+    Open(Url),
     Print,
     Source,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Navigation {
+    Link,
+    Image,
+    Selection,
+}
+
+impl Navigation {
+    fn label(self) -> PCWSTR {
+        match self {
+            Self::Link => w!("Open link in new tab"),
+            Self::Image => w!("Open image in new tab"),
+            Self::Selection => w!("Search Google for selected text"),
+        }
+    }
+
+    fn replaces(self, name: &str) -> bool {
+        match self {
+            Self::Link => matches!(
+                name,
+                "openLinkInNewTab" | "openLinkInNewWindow" | "openLinkInPrivateWindow"
+            ),
+            Self::Image => matches!(name, "openImageInNewTab" | "openImageInNewWindow"),
+            Self::Selection => {
+                name.starts_with("searchWebFor") || name.starts_with("searchTheWebFor")
+            }
+        }
+    }
+
+    fn destination(self, value: &str, host: &Url, fixture: Option<&Url>) -> Option<Url> {
+        let url = match self {
+            Self::Link | Self::Image => external_link(value, host).ok()?,
+            Self::Selection => {
+                let query = value.trim();
+                if query.is_empty() || query.len() > 4_096 {
+                    return None;
+                }
+                google_search(query)
+            }
+        };
+        allowed(&url, host, fixture).then_some(url)
+    }
+
+    fn capture(self, target: &ICoreWebView2ContextMenuTarget) -> windows::core::Result<String> {
+        let mut value = PWSTR::null();
+        // The context menu target and its allocated strings belong to this callback.
+        unsafe {
+            match self {
+                Self::Link => target.LinkUri(&mut value)?,
+                Self::Image => {
+                    let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
+                    target.Kind(&mut kind)?;
+                    if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
+                        target.SourceUri(&mut value)?;
+                    }
+                }
+                Self::Selection => {
+                    let mut editable = BOOL::default();
+                    target.IsEditable(&mut editable)?;
+                    if !editable.as_bool() {
+                        target.SelectionText(&mut value)?;
+                    }
+                }
+            }
+        }
+        Ok(take_pwstr(value))
+    }
+}
+
+fn command_item(
+    environment: &ICoreWebView2Environment9,
+    label: PCWSTR,
+    signals: &Rc<Signals>,
+    document: u32,
+    action: Action,
+) -> windows::core::Result<ICoreWebView2ContextMenuItem> {
+    // WebView2 owns the callback and calls it on the owning window's thread.
+    unsafe {
+        let item = environment.CreateContextMenuItem(
+            label,
+            None,
+            COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        )?;
+        let signals = signals.clone();
+        item.add_CustomItemSelected(
+            &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                *signals.page_command.borrow_mut() = Some(Pending {
+                    document,
+                    action: action.clone(),
+                });
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        Ok(item)
+    }
 }
 
 pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::core::Result<()> {
@@ -40,6 +144,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
     }
     let core = unsafe { page.view.controller().CoreWebView2()? };
     let signals = page.signals.clone();
+    let host = owner.state::<Browser>().host.clone();
     unsafe {
         core.add_NewWindowRequested(
             &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
@@ -54,10 +159,12 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 }
                 let mut url = PWSTR::null();
                 args.Uri(&mut url)?;
-                *signals.page_command.borrow_mut() = Some(Pending {
-                    document: signals.document.get(),
-                    action: Action::Open(take_pwstr(url)),
-                });
+                if let Ok(url) = external_link(&take_pwstr(url), &host) {
+                    *signals.page_command.borrow_mut() = Some(Pending {
+                        document: signals.document.get(),
+                        action: Action::Open(url),
+                    });
+                }
                 Ok(())
             })),
             &mut 0,
@@ -94,49 +201,65 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 }
                 let document = signals.document.get();
                 let items = args.MenuItems()?;
+                let navigation = [Navigation::Link, Navigation::Image, Navigation::Selection];
                 let mut count = 0;
                 items.Count(&mut count)?;
                 for index in (0..count).rev() {
                     let mut name = PWSTR::null();
                     items.GetValueAtIndex(index)?.Name(&mut name)?;
-                    if matches!(take_pwstr(name).as_str(), "print" | "viewSource") {
+                    let name = take_pwstr(name);
+                    if matches!(name.as_str(), "print" | "viewSource")
+                        || navigation.iter().any(|action| action.replaces(&name))
+                    {
                         items.RemoveValueAtIndex(index)?;
                     }
                 }
-                for (label, source) in [(w!("Print…"), false), (w!("View page source"), true)] {
-                    let item = environment.CreateContextMenuItem(
-                        label,
-                        None,
-                        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+                let target = args.ContextMenuTarget()?;
+                let browser = owner.state::<Browser>();
+                let fixture = browser.fixture.is_some()
+                    && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref()
+                        == Ok("page-menu");
+                let fixture_action = fixture.then(|| signals.page_menu_fixture.take()).flatten();
+                if fixture_action.is_some() {
+                    args.SetHandled(true)?;
+                }
+                let mut index = 0;
+                for action in navigation {
+                    let value = action.capture(&target)?;
+                    let Some(url) = action
+                        .destination(&value, &browser.host, browser.fixture.as_ref())
+                        .filter(|url| browser.site_allowed(url))
+                    else {
+                        continue;
+                    };
+                    let item = command_item(
+                        &environment,
+                        action.label(),
+                        &signals,
+                        document,
+                        Action::Open(url),
                     )?;
-                    let selected = signals.clone();
-                    item.add_CustomItemSelected(
-                        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                            *selected.page_command.borrow_mut() = Some(Pending {
-                                document,
-                                action: if source {
-                                    Action::Source
-                                } else {
-                                    Action::Print
-                                },
-                            });
-                            Ok(())
-                        })),
-                        &mut 0,
-                    )?;
+                    items.InsertValueAtIndex(index, &item)?;
+                    index += 1;
+                    if fixture_action == Some(action) {
+                        let mut command = 0;
+                        item.CommandId(&mut command)?;
+                        args.SetSelectedCommandId(command)?;
+                    }
+                }
+                for (label, action) in [
+                    (w!("Print…"), Action::Print),
+                    (w!("View page source"), Action::Source),
+                ] {
+                    let source = matches!(action, Action::Source);
+                    let item = command_item(&environment, label, &signals, document, action)?;
                     items.Count(&mut count)?;
                     items.InsertValueAtIndex(count, &item)?;
-                    if source
-                        && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref()
-                            == Ok("page-menu")
-                    {
-                        let fixture = owner.state::<Browser>().fixture.is_some();
-                        if fixture {
-                            let mut command = 0;
-                            item.CommandId(&mut command)?;
-                            args.SetHandled(true)?;
-                            args.SetSelectedCommandId(command)?;
-                        }
+                    if source && fixture && fixture_action.is_none() {
+                        let mut command = 0;
+                        item.CommandId(&mut command)?;
+                        args.SetHandled(true)?;
+                        args.SetSelectedCommandId(command)?;
                     }
                 }
                 Ok(())
@@ -176,7 +299,8 @@ pub(super) fn drain(
     }
     match command.action {
         Action::Open(url) => {
-            if let Ok(url) = browser.address(&url) {
+            if allowed(&url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(&url)
+            {
                 tabs.add(owner, browser, Some(url), None)?;
             }
         }
@@ -259,7 +383,8 @@ pub(super) fn fixture(
     page: &Page,
     click: bool,
     host_click: bool,
-    host: &tauri::Url,
+    menu: Option<&str>,
+    host: &Url,
 ) -> Result<serde_json::Value, String> {
     let core = unsafe { page.view.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
     if page.signals.source.borrow().is_some() {
@@ -272,6 +397,31 @@ pub(super) fn fixture(
             .pointer("/result/value")
             .cloned()
             .unwrap_or_default());
+    }
+    if let Some(menu) = menu {
+        let (navigation, y) = match menu {
+            "link" => (Navigation::Link, 25),
+            "image" => (Navigation::Image, 118),
+            _ => return Err("Unsupported Browser context menu fixture".into()),
+        };
+        page.signals.page_menu_fixture.set(Some(navigation));
+        for (kind, buttons) in [("mousePressed", 2), ("mouseReleased", 0)] {
+            let handler =
+                CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, _| status));
+            let params = json!({
+                "type":kind, "x":26, "y":y, "button":"right", "buttons":buttons, "clickCount":1
+            });
+            // Dispatch without waiting on the native menu callback while Tabs is borrowed.
+            unsafe {
+                core.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Input.dispatchMouseEvent"),
+                    &HSTRING::from(params.to_string()),
+                    &handler,
+                )
+            }
+            .map_err(|error| error.to_string())?;
+        }
+        return Ok(serde_json::Value::Null);
     }
     if click {
         if host_click {
@@ -296,4 +446,86 @@ pub(super) fn fixture(
         )?;
     }
     Ok(serde_json::Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn link_and_image_commands_open_only_allowed_http_destinations() {
+        let host = Url::parse("http://127.0.0.1:23231").unwrap();
+        let fixture = Url::parse("http://127.0.0.1:23232").unwrap();
+        for action in [Navigation::Link, Navigation::Image] {
+            let address = "http://127.0.0.1:23232/Ti%E1%BA%BFng?q=a&n=b#top";
+            assert_eq!(
+                action
+                    .destination(address, &host, Some(&fixture))
+                    .unwrap()
+                    .as_str(),
+                address
+            );
+            for blocked in [
+                "",
+                "ordinary text",
+                "javascript:alert(1)",
+                "data:image/png;base64,x",
+                "file:///private.png",
+                "http://localhost:23231/link",
+                "http://example.test:23231/link",
+                "https://user:password@example.test/link",
+            ] {
+                assert!(
+                    action.destination(blocked, &host, None).is_none(),
+                    "{blocked}"
+                );
+            }
+            assert!(action
+                .destination("https://example.test", &host, Some(&fixture))
+                .is_none());
+        }
+    }
+
+    #[test]
+    fn selected_text_is_encoded_as_a_google_query() {
+        let host = Url::parse("http://127.0.0.1:23231").unwrap();
+        let selection = "  Tiếng Việt & café? <tag>
+Rust  ";
+        let target = Navigation::Selection
+            .destination(selection, &host, None)
+            .unwrap();
+        assert_eq!(
+            target.origin().ascii_serialization(),
+            "https://www.google.com"
+        );
+        assert_eq!(target.path(), "/search");
+        assert_eq!(
+            target.query_pairs().collect::<Vec<_>>(),
+            [("q".into(), selection.trim().into())]
+        );
+        assert!(Navigation::Selection
+            .destination("   ", &host, None)
+            .is_none());
+        assert!(Navigation::Selection
+            .destination(&"x".repeat(4_097), &host, None)
+            .is_none());
+        assert!(Navigation::Selection
+            .destination(selection, &host, Some(&host))
+            .is_none());
+    }
+
+    #[test]
+    fn menu_replacement_preserves_native_copy_and_save_items() {
+        let actions = [Navigation::Link, Navigation::Image, Navigation::Selection];
+        for name in [
+            "openLinkInNewWindow",
+            "openImageInNewTab",
+            "searchTheWebForExample",
+        ] {
+            assert!(actions.iter().any(|action| action.replaces(name)));
+        }
+        for name in ["copy", "copyLink", "copyImage", "saveImageAs", "saveLinkAs"] {
+            assert!(!actions.iter().any(|action| action.replaces(name)));
+        }
+    }
 }

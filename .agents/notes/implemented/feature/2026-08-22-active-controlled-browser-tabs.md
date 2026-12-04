@@ -52,6 +52,8 @@ Pure dialog-state tests exercise wrong chat, tab, document, origin and ticket re
 
 The headless in-flight fixture compiles the production revocation and queue modules with plain signal storage. It covers nested takeover before UI acknowledgement, preserved user dialogs, exact connection/request cancellation, late cancellation after replacement, old guard rejection, window and pop-out isolation, conversation changes, document invalidation, tab closure and deferred cleanup. This source test does not establish WebView2 event ordering in a native GUI run.
 
+The headless Host bridge fixture boots the built CLI and Browser service with the production Host bootstrap and a loopback scripted model. Two sessions use distinct authenticated stdio connections and tab inventories through a bounded synthetic Desktop endpoint. The fixture observes background-tab targeting, propagation of rejected bindings, independent pending calls, matching cancellation and resumed ownership. It sends unauthenticated, wrong-connection and obsolete-call replies and verifies that their sentinel text reaches neither model inputs nor durable session history. The endpoint supplies synthetic page state and rejection decisions; native window selection, WebView2 dispatch and the Windows-to-WSL launcher remain separate acceptance paths.
+
 ## Related
 
 The native chrome isolation decision remains in [Embedded browser chrome](2026-08-22-embedded-browser-chrome.md). Chromium-compatible SSO navigation remains in [Chromium-compatible embedded browser navigation](../architecture/2026-08-22-unrestricted-embedded-browser-navigation.md).

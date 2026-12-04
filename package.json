@@ -27,6 +27,7 @@
     "desktop:run": "pnpm hydra desktop",
     "desktop:build": "cargo build --locked --manifest-path apps/desktop-rust/Cargo.toml --release --features desktop",
     "desktop:smoke": "pnpm hydra desktop --smoke",
+    "desktop:test-browser-bridge": "node apps/desktop-rust/tests/browser-host-bridge-smoke.mjs",
     "clean": "tsx scripts/clean.ts",
     "change-scope": "tsx scripts/change-scope.ts",
     "typecheck": "npm run build:lib:host && npm run typecheck:contracts-ready",

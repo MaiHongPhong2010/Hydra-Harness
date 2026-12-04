@@ -57,9 +57,18 @@ impl CefLab {
             let mut nonce = [0u8; 16];
             getrandom::fill(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
             let suffix: String = nonce.iter().map(|byte| format!("{byte:02x}")).collect();
-            fs::create_dir_all(&build)?;
-            let path = build.join(format!("smoke-home-{suffix}"));
-            fs::create_dir(&path)?;
+            let path = env::temp_dir().join(format!("hcf-{suffix}"));
+            #[cfg(windows)]
+            validate_smoke_home(&path)?;
+            fs::create_dir(&path).map_err(|error| {
+                io::Error::new(
+                    error.kind(),
+                    format!(
+                        "Cannot create disposable CEF home {}: {error}",
+                        path.display()
+                    ),
+                )
+            })?;
             path
         } else {
             let path = build.join("hydra-home");
@@ -133,5 +142,55 @@ impl CefLab {
         } else {
             command.env_remove("HYDRA_DESKTOP_CEF_LAB_WSL_PATCH");
         }
+    }
+}
+
+#[cfg(windows)]
+fn validate_smoke_home(home: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+
+    // CEF's CacheStorage index uses the legacy Windows path limit.
+    let index = home
+        .join("desktop-cef-lab/native/Default/Service Worker/CacheStorage")
+        .join("0".repeat(40))
+        .join("0".repeat(36))
+        .join("index-dir/the-real-index");
+    if index.as_os_str().encode_wide().count() >= 260 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "Disposable CEF home {} exceeds the Windows CacheStorage path limit. Set TEMP and TMP to a shorter directory.",
+                home.display(),
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::validate_smoke_home;
+    use std::{io, path::Path};
+
+    #[test]
+    fn cache_storage_accepts_a_short_temporary_home() {
+        let home =
+            Path::new(r"C:\Users\fixture\AppData\Local\Temp\hcf-0123456789abcdef0123456789abcdef");
+        assert!(validate_smoke_home(home).is_ok());
+    }
+
+    #[test]
+    fn cache_storage_rejects_a_home_below_the_packaged_installation() {
+        let home = Path::new(
+            r"C:\Users\fixture\HydraCEF8\node_modules\@hydraharness\harness\.hydra-build\cef-lab\smoke-home-0123456789abcdef0123456789abcdef",
+        );
+        let error = validate_smoke_home(home)
+            .expect_err("CEF cannot open its nested CacheStorage index at this path");
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+        assert!(
+            error
+                .to_string()
+                .contains("Set TEMP and TMP to a shorter directory")
+        );
     }
 }

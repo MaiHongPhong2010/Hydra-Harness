@@ -70,6 +70,8 @@ Downloads can save to a Linux directory or a Windows-mounted directory. CEF writ
 
 To verify a packed Windows build, pass `--cef-browser-smoke` with the absolute path to the built lab worker. The check installs Hydra into a temporary prefix and exercises tab assignment and clean shutdown from the installed CLI.
 
+Disposable Desktop smoke and fixture homes use a random `hcf-` directory under the system temporary directory. Windows CEF needs room for its nested CacheStorage index. An overlong temporary root fails before launch with instructions to shorten `TEMP` and `TMP`. The fixture profile remains available for inspection after the run.
+
 ```powershell
 $cefWorker = (Resolve-Path '.hydra-build/cef-lab/debug/build/hydra_cef_worker.exe').Path
 pnpm run release:verify-packed-install --family hydra --from dist/npm --desktop-smoke --cef-browser-smoke $cefWorker

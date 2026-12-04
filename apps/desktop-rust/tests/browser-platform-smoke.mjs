@@ -15,9 +15,24 @@ const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
 const visited = new Set()
 let cachedResource = 0
 let unsolicitedRequests = 0
+const permissionOutcomes = []
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   if (url.searchParams.has('unsolicited')) unsolicitedRequests++
+  if (url.pathname === '/permission-outcome') {
+    permissionOutcomes.push(url.searchParams.get('value'))
+    res.writeHead(204).end()
+    return
+  }
+  if (url.pathname === '/permission-frame') {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(`
+      <!doctype html><button id="permission" style="position:absolute;left:0;top:0;width:120px;height:40px">Camera</button>
+      <script>permission.onclick = async () => {
+        try { const stream = await navigator.mediaDevices.getUserMedia({video:true}); stream.getTracks().forEach(track => track.stop()); parent.postMessage('granted', location.origin); }
+        catch { parent.postMessage('denied', location.origin); }
+      }</script>`)
+    return
+  }
   if (url.pathname === '/file') {
     res.writeHead(200, { 'Content-Type': 'text/plain', 'Content-Disposition': 'attachment; filename="report.txt"' })
       .end('Browser download fixture bytes\n')
@@ -42,6 +57,27 @@ const server = createServer((req, res) => {
     return
   }
   visited.add(url.pathname)
+  const permission = url.searchParams.get('permission')
+  if (['camera', 'microphone', 'frame'].includes(permission)) {
+    res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(`
+      <!doctype html><title>Permission ready</title>
+      <button id="permission" style="position:absolute;left:0;top:0;width:120px;height:50px">Request permission</button>
+      ${permission === 'frame' ? '<iframe src="/permission-frame" allow="camera" style="position:absolute;left:0;top:75px;width:200px;height:100px;border:0"></iframe>' : ''}
+      <script>
+      const done = async value => {
+        await fetch('/permission-outcome?value=' + encodeURIComponent(${JSON.stringify(permission)} + ':' + value));
+        document.title = 'Permission ' + value;
+      };
+      addEventListener('message', event => { if (event.origin === location.origin) void done(event.data); });
+      permission.onclick = async () => {
+        try {
+          window.fixtureStream = await navigator.mediaDevices.getUserMedia(${permission === 'microphone' ? '{audio:true}' : '{video:true}'});
+          await done('granted');
+        } catch { await done('denied'); }
+      };
+      </script>`)
+    return
+  }
   const hostPort = Number(url.searchParams.get('attemptHostPort'))
   const probe = Number.isInteger(hostPort) && hostPort > 0 && hostPort <= 65535
   const resource = probe && url.searchParams.has('resource')
@@ -104,7 +140,8 @@ const server = createServer((req, res) => {
 try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const isolated = process.argv.includes('--annotation-only') ? 'annotation'
+  const isolated = process.argv.includes('--permissions-only') ? 'permissions'
+    : process.argv.includes('--annotation-only') ? 'annotation'
     : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
       : process.argv.includes('--data-only') ? 'data'
       : process.argv.includes('--data-all-only') ? 'data-all'
@@ -126,6 +163,9 @@ try {
           HYDRA_TELEMETRY_DISABLED: '1',
           HYDRA_DESKTOP_BROWSER_FIXTURE: `http://127.0.0.1:${server.address().port}/`,
           HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: phase,
+          ...(phase === 'permissions' ? {
+            WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--use-fake-device-for-media-stream',
+          } : {}),
         },
         timeout: 90_000,
       },
@@ -145,7 +185,10 @@ try {
     assert.deepEqual(readdirSync(downloads).sort(), ['report (1).txt', 'report.txt'])
     for (const file of readdirSync(downloads)) assert.equal(readFileSync(join(downloads, file), 'utf8'), 'Browser download fixture bytes\n')
   }
-  const expected = new Set(['data', 'data-all', 'sites', 'downloads'].includes(isolated) ? ['/first'] : ['/first', '/second'])
+  if (isolated === 'permissions') {
+    assert.deepEqual(permissionOutcomes, JSON.parse(readFileSync(new URL('snapshots/browser-permissions.expected.json', import.meta.url), 'utf8')))
+  }
+  const expected = new Set(['data', 'data-all', 'sites', 'downloads', 'permissions'].includes(isolated) ? ['/first'] : ['/first', '/second'])
   if (process.platform === 'win32' && isolated === undefined) expected.add('/system-route')
   if (isolated !== 'autofill') assert.deepEqual(visited, expected)
   if (isolated === 'page-menu') assert.equal(unsolicitedRequests, 0, 'An unsolicited popup reached the fixture server')

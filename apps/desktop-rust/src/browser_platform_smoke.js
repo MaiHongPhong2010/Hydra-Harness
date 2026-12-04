@@ -103,6 +103,41 @@
       close.click()
     }
     const snapshot = () => api.request({ kind: 'state' })
+    if (cookiePhase === 'permissions') {
+      const origin = new URL(fixture).origin
+      const rule = media => ({ origin, access: 'allow', media, location: 'block', notifications: 'block' })
+      await api.siteSettings.save(rule('allow'))
+      let revision = 0
+      const visit = async permission => {
+        const url = new URL('first?permission=' + permission + '&revision=' + (++revision), fixture).href
+        await enter(url)
+        await active(url, 'Permission ready')
+        await until('loaded permission fixture', async () => (await snapshot()).tabs.some(row => row.url === url && !row.loading))
+        return url
+      }
+      const request = async (permission, allow, synthetic, expected) => {
+        const url = await visit(permission)
+        await api.request({ kind: 'smokePermissionClick', allow, frame: permission === 'frame', synthetic })
+        await active(url, 'Permission ' + expected)
+      }
+      await request('camera', false, false, 'denied')
+      await request('camera', null, true, 'denied')
+      await request('camera', true, false, 'granted')
+      const tab = (await snapshot()).active
+      await api.siteSettings.save(rule('block'))
+      await until('revoked camera document', async () => {
+        const state = await snapshot()
+        return state.active === tab && state.tabs.some(row => row.id === tab && row.url === '')
+      })
+      await request('camera', null, false, 'denied')
+      await api.siteSettings.save(rule('allow'))
+      await request('frame', null, false, 'denied')
+      await request('microphone', true, false, 'granted')
+      await api.siteSettings.remove(origin)
+      await until('revoked microphone document', async () => (await snapshot()).tabs.some(row => row.id === tab && row.url === ''))
+      finish('ok')
+      return
+    }
     if (cookiePhase.startsWith('vault-')) {
       const vault = api.autofill
       if (!vault || !(await vault.status()).available) throw new Error('The Windows Browser vault is unavailable')

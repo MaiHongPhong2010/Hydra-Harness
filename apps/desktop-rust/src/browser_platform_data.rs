@@ -170,7 +170,7 @@ mod tests {
         std::fs::write(directory.join("downloads.json"), &download_rows).unwrap();
         let receipts = downloads::History::new(directory.into());
         sites::set(directory, sites::Site {
-            origin: "https://fixture.invalid".into(), access: sites::Access::Block, media: sites::Access::Block,
+            origin: "https://fixture.invalid".into(), access: sites::Access::Block, media: sites::Access::Block, location: sites::Access::Block, notifications: sites::Access::Block,
         }).unwrap();
         for request in [json!({"operation":"saveLogin","login":{
             "origin":"https://fixture.invalid","username":"synthetic-user","password":"Synthetic password"

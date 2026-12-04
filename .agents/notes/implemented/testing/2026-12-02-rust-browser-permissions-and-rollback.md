@@ -26,4 +26,4 @@ The native Browser fixture passed on Kali X11 and nested KDE Wayland with the pi
 
 ## Consequences
 
-The account rehearsal covers local website data retained for rollback. Authenticated site migration into WebKit and real third-party login are separate acceptance items. Media grants per site remain open until the native Browser can bind the permission decision to the requesting origin. The Web and headless compositions still register the legacy Browser provider. The [desktop migration acceptance checks](../../../../apps/desktop-rust/PARITY.md) track the remaining paths and platforms.
+The account rehearsal covers local website data retained for rollback. Authenticated site migration into WebKit and real third-party login are separate acceptance items. WebKit media grants per site remain open until its permission decision can identify the requesting origin. Windows WebView2 uses [origin-bound personal-tab consent](../feature/2026-12-05-windows-website-consent.md). The Web and headless compositions still register the legacy Browser provider. The [desktop migration acceptance checks](../../../../apps/desktop-rust/PARITY.md) track the remaining paths and platforms.

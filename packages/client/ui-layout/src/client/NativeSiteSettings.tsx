@@ -5,10 +5,16 @@ import type { PropsLocale } from '@hydraharness/harness-client-ui-slots'
 import type { BrowserSitePermission } from './DesktopBrowserPanel.tsx'
 import css from './BrowserSection.module.css'
 
+/** Personal website permissions. Allow enables a separate native confirmation for each request. */
+export interface NativeSitePermission extends BrowserSitePermission {
+  location?: 'allow' | 'block'
+  notifications?: 'allow' | 'block'
+}
+
 /** Profile-local site access operations available to the trusted Settings page. */
 export interface NativeSiteSettingsApi {
-  list(): Promise<BrowserSitePermission[]>
-  save(site: BrowserSitePermission): Promise<void>
+  list(): Promise<NativeSitePermission[]>
+  save(site: NativeSitePermission): Promise<void>
   remove(origin: string): Promise<void>
 }
 
@@ -18,12 +24,12 @@ export function NativeSiteSettings({ api, disabled, t }: {
   disabled: boolean
   t: PropsLocale<'settings.browser'>['t']
 }) {
-  const [entries, setEntries] = useState<BrowserSitePermission[]>([])
+  const [entries, setEntries] = useState<NativeSitePermission[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const [manager, setManager] = useState(false)
-  const [draft, setDraft] = useState<(BrowserSitePermission & { editing: boolean })>()
+  const [draft, setDraft] = useState<(NativeSitePermission & { editing: boolean })>()
   const load = useCallback(async () => {
     setLoading(true)
     try { setEntries(await api.list()) }
@@ -40,9 +46,10 @@ export function NativeSiteSettings({ api, disabled, t }: {
     } catch (reason: unknown) { setError(String(reason)) }
     finally { setBusy(false) }
   }
-  const edit = (site?: BrowserSitePermission) => {
+  const edit = (site?: NativeSitePermission) => {
     setError(undefined)
-    setDraft({ origin: site?.origin ?? '', access: site?.access ?? 'block', media: 'block', editing: site !== undefined })
+    setDraft({ origin: site?.origin ?? '', access: site?.access ?? 'block', media: site?.media ?? 'block',
+      location: site?.location ?? 'block', notifications: site?.notifications ?? 'block', editing: site !== undefined })
   }
   const rows = <ul className={css.siteList}>
     {entries.length === 0 && <li className={css.emptySite}>{t('browser.noSiteOverrides')}</li>}
@@ -83,7 +90,8 @@ export function NativeSiteSettings({ api, disabled, t }: {
       </>}>
       <form id="native-browser-site" className={css.siteForm} onSubmit={(event) => {
         event.preventDefault()
-        if (draft !== undefined) void change(() => api.save({ origin: draft.origin, access: draft.access, media: 'block' }))
+        if (draft !== undefined) void change(() => api.save({ origin: draft.origin, access: draft.access, media: draft.media,
+          location: draft.location ?? 'block', notifications: draft.notifications ?? 'block' }))
       }}>
         <label><span>{t('browser.siteOrigin')}</span>
           <input data-hydra-control="field" value={draft?.origin ?? ''} placeholder="https://example.com"
@@ -99,11 +107,17 @@ export function NativeSiteSettings({ api, disabled, t }: {
             <option value="allow">{t('browser.allow')}</option><option value="block">{t('browser.block')}</option>
           </select>
         </label>
-        <label><span>{t('browser.siteMedia')}</span>
-          <select data-hydra-control="field" value="block" disabled>
-            <option value="block">{t('browser.block')}</option>
+        {(['media', 'location', 'notifications'] as const).map(field => <label key={field}>
+          <span>{t(field === 'media' ? 'browser.siteMedia' : field === 'location' ? 'browser.siteLocation' : 'browser.siteNotifications')}</span>
+          <select data-hydra-control="field" value={draft?.[field] ?? 'block'} disabled={disabled || busy}
+            onChange={(event) => {
+              const value = event.currentTarget.value as 'allow' | 'block'
+              setDraft(current => current && { ...current, [field]: value })
+            }}>
+            <option value="allow">{t('browser.askEachTime')}</option><option value="block">{t('browser.block')}</option>
           </select>
-        </label>
+        </label>)}
+        <p>{t('browser.nativePermissionConsent')}</p>
         {error !== undefined && <p className={css.error} role="alert">{error}</p>}
       </form>
     </Modal>

@@ -53,6 +53,9 @@ mod downloads;
 #[cfg(windows)]
 #[path = "browser_platform_page_menu.rs"]
 mod page_menu;
+#[cfg(windows)]
+#[path = "browser_platform_permissions.rs"]
+mod permissions;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -164,6 +167,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
 
 pub(crate) fn forget_window(label: &str) {
     #[cfg(windows)]
+    permissions::cancel(label);
+    #[cfg(windows)]
     control::forget_window(label);
     let removed = WINDOWS.with_borrow_mut(|windows| windows.remove(label));
     #[cfg(windows)]
@@ -175,6 +180,8 @@ pub(crate) fn forget_window(label: &str) {
 
 pub(crate) fn close_all() {
     let windows = WINDOWS.with_borrow_mut(std::mem::take);
+    #[cfg(windows)]
+    for label in windows.keys() { permissions::cancel(label); }
     #[cfg(windows)]
     for tabs in windows.values().filter_map(Option::as_ref) {
         tabs.downloads.cancel(None);
@@ -286,6 +293,8 @@ pub enum Request {
     SmokeDownloadDirectory,
     #[cfg(windows)]
     SmokeDownloadClick { #[serde(rename = "cancelDialog")] cancel_dialog: Option<String> },
+    #[cfg(windows)]
+    SmokePermissionClick { allow: Option<bool>, frame: bool, synthetic: bool },
 }
 
 #[derive(Default)]
@@ -320,6 +329,9 @@ struct Signals {
     page_command: RefCell<Option<page_menu::Pending>>,
     #[cfg(windows)]
     source: RefCell<Option<page_menu::Source>>,
+    permission_used: Cell<bool>,
+    permission_reset: Cell<bool>,
+    permission_frames_ok: Cell<bool>,
 }
 
 struct Page {
@@ -446,6 +458,7 @@ impl Tabs {
             .with_navigation_handler(move |destination| {
                 #[cfg(windows)]
                 if destination == "about:blank" && blocked.source.borrow().is_some() { return true; }
+                if destination == "about:blank" && blocked.permission_reset.replace(false) { return true; }
                 let Ok(url) = Url::parse(&destination) else {
                     return false;
                 };
@@ -467,6 +480,7 @@ impl Tabs {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
+                    loading.permission_used.set(false);
                 }
                 #[cfg(windows)]
                 if matches!(event, PageLoadEvent::Finished) {
@@ -482,6 +496,8 @@ impl Tabs {
         #[cfg(windows)]
         protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        permissions::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent)?;
         #[cfg(windows)]
         downloads::attach(&view, window.clone(), browser, id, Rc::clone(&signals), agent, Rc::clone(&self.downloads))?;
         if let Some(url) = url {
@@ -579,12 +595,15 @@ impl Tabs {
             Request::Sites => return Ok(serde_json::to_value(sites::list(&browser.profile)?)?),
             #[cfg(windows)]
             Request::SetSite { site } => {
+                let origin = Url::parse(&site.origin)?.origin().ascii_serialization();
                 sites::set(&browser.profile, site)?;
+                self.invalidate_site_permissions(&origin)?;
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
             Request::RemoveSite { origin } => {
                 sites::remove(&browser.profile, &origin)?;
+                self.invalidate_site_permissions(&Url::parse(&origin)?.origin().ascii_serialization())?;
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
@@ -611,6 +630,19 @@ impl Tabs {
                     downloads::cancel_fixture_dialog(window, title)?;
                 }
                 page.view.evaluate_script("document.getElementById('download').click()")?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::SmokePermissionClick { allow, frame, synthetic } => {
+                let fixture = browser.fixture.as_ref().ok_or("The permission fixture is unavailable")?;
+                if env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() != Ok("permissions") {
+                    return Err("The permission fixture is unavailable".into());
+                }
+                let page = &self.pages[self.index(self.active.ok_or("Select the permission fixture tab")?)?];
+                if page.agent_session.is_some() || Url::parse(&page.view.url()?)?.origin() != fixture.origin() {
+                    return Err("The permission gesture requires its personal fixture tab".into());
+                }
+                permissions::fixture_click(page, window, allow, frame, synthetic)?;
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
@@ -861,6 +893,29 @@ impl Tabs {
         Ok(())
     }
 
+    #[cfg(windows)]
+    fn invalidate_site_permissions(&self, origin: &str) -> Result<(), String> {
+        permissions::changed();
+        let revoke = |tabs: &Tabs| -> Result<(), String> {
+            for page in &tabs.pages {
+                if page.agent_session.is_none() && page.signals.permission_used.get()
+                    && Url::parse(&page.view.url().map_err(|error| error.to_string())?).is_ok_and(|url| url.origin().ascii_serialization() == origin) {
+                    // Replacing the document stops active capture even when the site's access rule blocks reload.
+                    page.signals.permission_reset.set(true);
+                    page.view.load_url("about:blank").map_err(|error| error.to_string())?;
+                    page.signals.permission_used.set(false);
+                    page.signals.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
+                }
+            }
+            Ok(())
+        };
+        revoke(self)?;
+        WINDOWS.with_borrow(|windows| {
+            for tabs in windows.values().filter_map(Option::as_ref) { revoke(tabs)?; }
+            Ok(())
+        })
+    }
+
     fn bound_session(&self) -> Option<&str> {
         #[cfg(windows)]
         return self.session.as_deref();
@@ -1000,7 +1055,7 @@ fn manual_download_owner(owner: &WebviewWindow, tab: u32, document: u32) -> bool
     }
     WINDOWS.with(|windows| windows.try_borrow().ok().is_some_and(|windows| {
         windows.get(owner.label()).and_then(Option::as_ref).is_some_and(|tabs| {
-            tabs.active == Some(tab) && tabs.bounds.visible && tabs.bounds.present
+            tabs.active == Some(tab) && tabs.bounds.visible && tabs.bounds.present && !tabs.bounds.tab_menu_open
                 && tabs.pages.iter().any(|page| page.id == tab && page.agent_session.is_none()
                     && page.signals.document.get() == document)
         })

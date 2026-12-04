@@ -20,8 +20,10 @@ it('keeps a rejected draft and refreshes canonical site rows after an accepted s
   fireEvent.click(screen.getByRole('button', { name: '+ Add' }))
   const dialog = screen.getByRole('dialog', { name: 'Add site permission' })
   fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'https://EXAMPLE.test/path' } })
-  expect(within(dialog).getByRole('combobox', { name: 'Camera and microphone' }).getAttribute('disabled')).not.toBeNull()
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Camera and microphone' }), { target: { value: 'allow' } })
+  fireEvent.change(within(dialog).getByRole('combobox', { name: 'Website location' }), { target: { value: 'allow' } })
   fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(save).toHaveBeenCalledWith({ origin: 'https://EXAMPLE.test/path', access: 'block', media: 'allow', location: 'allow', notifications: 'block' })
   await waitFor(() => { expect(within(dialog).getByRole('alert').textContent).toContain('Invalid site') })
   expect(within(dialog).getByRole<HTMLInputElement>('textbox').value).toBe('https://EXAMPLE.test/path')
   save.mockResolvedValueOnce()
@@ -43,4 +45,16 @@ it('makes site writes unavailable while Settings is read only', async () => {
   render(<NativeSiteSettings api={api} disabled t={makeTranslate(en)} />)
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '+ Add' }).disabled).toBe(true)
   expect(save).not.toHaveBeenCalled()
+})
+
+it('preserves saved permission choices when editing a website', async () => {
+  const site = { origin: 'https://example.test', access: 'allow', media: 'allow', location: 'block', notifications: 'allow' } as const
+  const api: NativeSiteSettingsApi = { list: vi.fn(async () => [site]), save: vi.fn(async () => {}), remove: vi.fn(async () => {}) }
+  render(<NativeSiteSettings api={api} disabled={false} t={makeTranslate(en)} />)
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit' }))
+  const dialog = screen.getByRole('dialog', { name: 'Edit site permission' })
+  expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Camera and microphone' }).value).toBe('allow')
+  expect(within(dialog).getByRole<HTMLSelectElement>('combobox', { name: 'Website notifications' }).value).toBe('allow')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+  expect(api.save).toHaveBeenCalledWith(site)
 })

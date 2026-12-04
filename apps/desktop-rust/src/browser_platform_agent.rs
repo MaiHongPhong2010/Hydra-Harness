@@ -15,6 +15,8 @@ mod input;
 mod drag;
 #[path = "browser_agent_click.rs"]
 mod click;
+#[path = "browser_agent_ax.rs"]
+mod ax;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -25,7 +27,7 @@ pub(super) fn timestamp() -> String {
 }
 
 pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<Value, String> {
-    cdp_wait(browser, method, args, None)
+    cdp_wait(browser, method, args, None, None)
 }
 
 fn cdp_notify(browser: &ICoreWebView2, method: &str, args: Value) -> Result<(), String> {
@@ -52,10 +54,10 @@ fn queue_input_cleanup(browser: &ICoreWebView2, signals: &super::Signals, method
 }
 
 pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value, signals: &super::Signals) -> Result<Value, String> {
-    cdp_wait(browser, method, args, Some(signals))
+    cdp_wait(browser, method, args, Some(signals), None)
 }
 
-fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>) -> Result<Value, String> {
+fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>, max_bytes: Option<usize>) -> Result<Value, String> {
     if let Some(signals)=signals { super::inflight::check(signals)?; }
     let dialog=signals.map(|signals|&signals.dialog);
     let opened = || json!({"result":{"value":{"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}}});
@@ -88,6 +90,9 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<
         super::inflight::check(signals)?;
     }
     let result = result?;
+    if max_bytes.is_some_and(|limit| result.len() > limit) {
+        return Err("Accessibility response exceeds the bounded read limit".into());
+    }
     serde_json::from_str(&result).map_err(|error| error.to_string())
 }
 
@@ -95,6 +100,7 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if method == "drag_element" { return drag::perform(page, args); }
     let view = &page.view;
     let document = page.signals.document.get();
+    let snapshot_url = if method == "snapshot" { Some(view.url().map_err(|error| error.to_string())?) } else { None };
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     if page.signals.paused.get() {
         return Err("The user took over this Browser. Wait for them to return control.".into());
@@ -124,6 +130,7 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     let mut command = args.as_object().cloned().unwrap_or_default();
     command.insert("method".into(), json!(method));
     command.insert("document".into(), json!(document));
+    if method == "snapshot" { command.insert("structuredSnapshot".into(), json!(true)); }
     let expression = format!("{}(Object.assign({}, {{feedback: {}, find: {}}}))", include_str!("browser_agent_page.js"),
         Value::Object(command), include_str!("browser_agent_feedback.js"), include_str!("browser_agent_find.js"));
     let mut evaluation = json!({
@@ -134,7 +141,7 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }
-    let value = result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".to_string())?;
+    let mut value = result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".to_string())?;
     if page.signals.paused.get() {
         clear_feedback(page);
         return Err("The user took over this Browser. Wait for them to return control.".into());
@@ -146,6 +153,32 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
             show_feedback(&browser, &page.signals, context, json!({"kind":"click","x":value["x"],"y":value["y"]}));
         }
         return Ok(result);
+    }
+    if method == "snapshot" {
+        if page.signals.loading.get() {
+            value["text"] = json!("Page loading; accessibility context pending. Observe again after it settles.");
+            return Ok(value);
+        }
+        let tree = cdp_wait(&browser, "Accessibility.getFullAXTree", json!({"frameId":frame_id,"depth":6}),
+            Some(&page.signals), Some(ax::MAX_RESPONSE_BYTES));
+        let current = super::inflight::check(&page.signals).and_then(|()| {
+            if page.signals.loading.get() || view.url().ok().as_ref() != snapshot_url.as_ref() {
+                return Err("Browser document changed; observe the page again".into());
+            }
+            Ok(())
+        });
+        if let Err(error) = current {
+            let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", json!({
+                "expression":"delete globalThis.__hydraBrowserElements", "contextId":context,
+            }));
+            return Err(error);
+        }
+        if page.signals.dialog.is_pending() { return Ok(Value::Null); }
+        value["text"] = json!(match tree {
+            Ok(tree) => ax::context(&tree, frame_id).unwrap_or("Accessibility context unavailable; observed DOM controls only. Use browser_find for page text.").to_owned(),
+            Err(_) => "Accessibility read unavailable or exceeds its limit; observed DOM controls only. Use browser_find for page text.".into(),
+        });
+        return Ok(value);
     }
     if method == "hover_element" {
         let result = input::hover(&browser, value.clone(), &page.signals)?;

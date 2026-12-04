@@ -31,7 +31,7 @@
     const content = found.map((element, index) =>
       `[${indexBase + index}]<${element.localName}> ${label(element)}`
     ).join('\n')
-    return { content, text: (document.body?.innerText || '').slice(0, 5000), capturedAt: new Date().toISOString() }
+    return { content, text: command.structuredSnapshot ? '' : (document.body?.innerText || '').slice(0, 5000), capturedAt: new Date().toISOString() }
   }
   const target = args => {
     if (Number.isSafeInteger(args.index)) return observed(args.index)

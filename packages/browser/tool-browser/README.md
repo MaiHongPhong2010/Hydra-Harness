@@ -16,6 +16,8 @@ Page action tools answer with the same object, and the model reads it as one tex
 
 On Windows Rust Desktop, Find returns visible DOM text and label snippets from the assigned top document, using native observed refs rather than Playwright refs. Page DOM mutations, URL changes and another Find invalidate those refs. Hidden content and form values are excluded. A bounded or truncated read does not prove that text is absent elsewhere in the page or its frames.
 
+Windows native state and snapshot output combines indexed DOM controls with bounded, read-only accessibility context. AX headings, text and states carry no action indexes and omit values and child frames. Use the observed DOM index or Find ref for actions; names alone do not establish a link between the two regions.
+
 ```
 did navigate
 

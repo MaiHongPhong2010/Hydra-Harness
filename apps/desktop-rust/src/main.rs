@@ -346,7 +346,7 @@ fn open_window(
             #[cfg(any(windows, target_os = "macos"))]
             if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
                 let annotation_fixture = smoke == Some(WindowSmoke::Browser)
-                    && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("annotation");
+                    && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(), Ok("annotation" | "quick-annotation"));
                 browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos") || annotation_fixture)?;
             }
             #[cfg(windows)]

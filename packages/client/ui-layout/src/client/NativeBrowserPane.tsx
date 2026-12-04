@@ -102,6 +102,7 @@ interface NativeBrowserNavigation {
   /** Manual selections on the Browser page visible in this shell. */
   annotations?: {
     begin(tab: number): Promise<string>
+    quick(ticket: string): Promise<string>
     poll(ticket: string): Promise<{ pending: boolean; annotation?: unknown }>
     cancel(ticket: string): Promise<void>
     deliver(annotation: unknown): void
@@ -287,6 +288,17 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     catch (reason: unknown) { setError(String(reason)) }
     finally { setStartingAnnotation(false) }
   }
+
+  useEffect(() => {
+    if (!active || annotations === undefined) return
+    const quick = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+      setError(undefined)
+      void annotations.quick(event.detail).then(setAnnotationTicket, (reason: unknown) => { setError(String(reason)) })
+    }
+    window.addEventListener('hydra:quick-annotation', quick)
+    return () => { window.removeEventListener('hydra:quick-annotation', quick) }
+  }, [active, annotations])
 
   useEffect(() => {
     if (!active) return

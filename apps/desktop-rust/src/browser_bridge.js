@@ -40,6 +40,7 @@
     ...(typeof browserAnnotation !== 'undefined' && browserAnnotation ? {
       annotations: Object.freeze({
         begin: tab => request({ kind: 'beginAnnotation', tab }),
+        quick: ticket => request({ kind: 'quickAnnotation', ticket }),
         poll: ticket => request({ kind: 'pollAnnotation', ticket }),
         cancel: ticket => request({ kind: 'cancelAnnotation', ticket }),
         deliver: annotation => window.dispatchEvent(new CustomEvent(annotationEvent, { detail: annotation })),

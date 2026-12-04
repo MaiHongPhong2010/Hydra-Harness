@@ -223,6 +223,8 @@ pub enum Request {
     #[cfg(windows)]
     BeginAnnotation { tab: u32 },
     #[cfg(windows)]
+    QuickAnnotation { ticket: String },
+    #[cfg(windows)]
     PollAnnotation { ticket: String },
     #[cfg(windows)]
     CancelAnnotation { ticket: String },
@@ -236,6 +238,8 @@ pub enum Request {
     RemoveVisit { id: String },
     #[cfg(windows)]
     ClearVisits,
+    #[cfg(windows)]
+    SmokeQuickAnnotation { tab: u32, zoom: bool },
 }
 
 #[derive(Default)]
@@ -251,6 +255,8 @@ struct Tabs {
     agent_profiles: HashMap<String, PathBuf>,
     #[cfg(windows)]
     annotation: Option<annotation::Pending>,
+    #[cfg(windows)]
+    quick_annotation: Option<annotation::QuickSelection>,
 }
 
 #[derive(Default)]
@@ -426,8 +432,11 @@ impl Tabs {
                 .map_err(|error| error.to_string())?;
         }
         let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
-        self.pages.push(Page { id, view, signals, agent_session: session.map(str::to_owned),
-            _agent_context: agent_context });
+        let page = Page { id, view, signals, agent_session: session.map(str::to_owned),
+            _agent_context: agent_context };
+        #[cfg(windows)]
+        annotation::install_menu(&page, window).map_err(|error| error.to_string())?;
+        self.pages.push(page);
         self.active = Some(id);
         Ok(id)
     }
@@ -661,6 +670,14 @@ impl Tabs {
                 return Ok(result);
             }
             #[cfg(windows)]
+            Request::QuickAnnotation { ticket } => {
+                let source = self.quick_annotation.take()
+                    .filter(|source| source.ticket() == ticket)
+                    .ok_or("The Browser context selection has expired")?;
+                let policy = policy.ok_or("The Browser annotation setting is unavailable")?;
+                return source.start(self, window, policy).map(|ticket| json!(ticket)).map_err(Into::into);
+            }
+            #[cfg(windows)]
             Request::PollAnnotation { ticket } => {
                 self.cancel_stale_annotation();
                 let Some(pending) = self.annotation.as_ref().filter(|pending| pending.ticket == ticket) else {
@@ -690,6 +707,17 @@ impl Tabs {
                     return Err("The annotation gesture requires the Browser fixture origin".into());
                 }
                 annotation::fixture_gesture(page, region)?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
+            Request::SmokeQuickAnnotation { tab, zoom } => {
+                let page = &self.pages[self.index(tab)?];
+                let fixture = browser.fixture.as_ref().ok_or("The context menu fixture is unavailable")?;
+                let url = Url::parse(&page.view.url()?)?;
+                if url.origin() != fixture.origin() {
+                    return Err("The context menu requires the Browser fixture origin".into());
+                }
+                annotation::fixture_context_menu(page, zoom)?;
                 return Ok(Value::Null);
             }
         }
@@ -725,6 +753,9 @@ impl Tabs {
 
     #[cfg(windows)]
     fn cancel_stale_annotation(&mut self) {
+        if self.quick_annotation.as_ref().is_some_and(|selection| !selection.current(self)) {
+            self.quick_annotation = None;
+        }
         if self.annotation.as_ref().is_some_and(|pending| {
             self.active != Some(pending.tab) || self.bound_session() != Some(pending.session.as_str())
                 || !self.bounds.visible || !self.bounds.present || self.bounds.tab_menu_open
@@ -762,7 +793,7 @@ pub async fn native_browser(
         }
     }
     #[cfg(windows)]
-    let policy = if matches!(&request, Request::BeginAnnotation { .. }) {
+    let policy = if matches!(&request, Request::BeginAnnotation { .. } | Request::QuickAnnotation { .. }) {
         Some(annotation::ScreenshotPolicy::load(&browser.host).await?)
     } else {
         None

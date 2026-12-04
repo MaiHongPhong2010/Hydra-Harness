@@ -1,10 +1,21 @@
 //! A manual selection in the visible WebView2 page, bound to its owning chat.
-use super::{agent::cdp, Page};
+use super::{agent::cdp, with_tabs, Page, Tabs};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::time::Duration;
 use tauri::Url;
-use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+use webview2_com::{
+    CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler,
+    CustomItemSelectedEventHandler,
+    Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2, ICoreWebView2Environment9, ICoreWebView2_11,
+        COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+    },
+};
+use windows::{
+    core::{w, Interface},
+    Win32::Foundation::POINT,
+};
 use wry::WebViewExtWindows;
 
 #[derive(Clone, Copy)]
@@ -73,6 +84,229 @@ pub(super) struct Pending {
     policy: ScreenshotPolicy,
 }
 
+#[derive(Clone)]
+pub(super) struct QuickSelection {
+    tab: u32,
+    document: u32,
+    session: String,
+    url: String,
+    point: [f64; 2],
+    scale: f64,
+    ticket: String,
+}
+
+impl QuickSelection {
+    pub(super) fn ticket(&self) -> &str {
+        &self.ticket
+    }
+
+    pub(super) fn current(&self, tabs: &Tabs) -> bool {
+        tabs.bound_session() == Some(self.session.as_str())
+            && tabs.active == Some(self.tab)
+            && tabs.bounds.visible
+            && tabs.bounds.present
+            && !tabs.bounds.tab_menu_open
+            && tabs.index(self.tab).is_ok_and(|index| {
+                let page = &tabs.pages[index];
+                page.signals.document.get() == self.document
+                    && page.view.url().ok().as_deref() == Some(self.url.as_str())
+                    && tabs.require_manual(self.tab).is_ok()
+            })
+    }
+
+    fn capture(
+        tabs: &Tabs,
+        owner: &tauri::WebviewWindow,
+        tab: u32,
+        point: POINT,
+    ) -> Result<Self, String> {
+        if tabs.active != Some(tab)
+            || tabs
+                .bounds
+                .rect(owner)
+                .map_err(|error| error.to_string())?
+                .is_none()
+        {
+            return Err("Select the visible Browser tab to annotate it".into());
+        }
+        tabs.require_manual(tab)?;
+        let session = tabs
+            .bound_session()
+            .ok_or("Open a chat before annotating a website")?;
+        let page = &tabs.pages[tabs.index(tab)?];
+        let url = page.view.url().map_err(|error| error.to_string())?;
+        let parsed = Url::parse(&url).map_err(|_| "Open a website to annotate it")?;
+        if !matches!(parsed.scheme(), "http" | "https") || page.signals.loading.get() {
+            return Err("Open a finished website to annotate it".into());
+        }
+        let mut zoom = 1.0;
+        let mut scale = 1.0;
+        unsafe {
+            page.view
+                .controller()
+                .ZoomFactor(&mut zoom)
+                .map_err(|error| error.to_string())?;
+            page.view
+                .controller()
+                .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3>()
+                .map_err(|error| error.to_string())?
+                .RasterizationScale(&mut scale)
+                .map_err(|error| error.to_string())?;
+        }
+        let factor = scale * zoom;
+        if !factor.is_finite() || factor <= 0.0 || point.x < 0 || point.y < 0 {
+            return Err("The Browser annotation point is unavailable".into());
+        }
+        Ok(Self {
+            tab,
+            document: page.signals.document.get(),
+            session: session.into(),
+            url,
+            point: [f64::from(point.x) / factor, f64::from(point.y) / factor],
+            scale: factor,
+            ticket: uuid::Uuid::new_v4().simple().to_string(),
+        })
+    }
+
+    pub(super) fn start(
+        self,
+        tabs: &mut Tabs,
+        owner: &tauri::WebviewWindow,
+        policy: ScreenshotPolicy,
+    ) -> Result<String, String> {
+        if tabs.bound_session() != Some(self.session.as_str())
+            || tabs.active != Some(self.tab)
+            || tabs
+                .bounds
+                .rect(owner)
+                .map_err(|error| error.to_string())?
+                .is_none()
+        {
+            return Err("The Browser annotation selection has expired".into());
+        }
+        tabs.require_manual(self.tab)?;
+        let index = tabs.index(self.tab)?;
+        let page = &tabs.pages[index];
+        if page.signals.document.get() != self.document
+            || page.view.url().ok().as_deref() != Some(self.url.as_str())
+        {
+            return Err("The Browser annotation document has changed".into());
+        }
+        let mut zoom = 1.0;
+        let mut scale = 1.0;
+        unsafe {
+            page.view
+                .controller()
+                .ZoomFactor(&mut zoom)
+                .map_err(|error| error.to_string())?;
+            page.view
+                .controller()
+                .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3>()
+                .map_err(|error| error.to_string())?
+                .RasterizationScale(&mut scale)
+                .map_err(|error| error.to_string())?;
+        }
+        if (zoom * scale - self.scale).abs() > 0.001 {
+            return Err("The Browser annotation viewport has changed".into());
+        }
+        tabs.clear_annotation();
+        let pending =
+            Pending::start_at(&tabs.pages[index], &self.session, policy, Some(self.point))?;
+        let ticket = pending.ticket.clone();
+        tabs.annotation = Some(pending);
+        Ok(ticket)
+    }
+}
+
+pub(super) fn install_menu(page: &Page, owner: &tauri::WebviewWindow) -> windows::core::Result<()> {
+    let browser = controller(page).map_err(|error| {
+        windows::core::Error::new(windows::core::HRESULT(0x80004005_u32 as i32), error)
+    })?;
+    let environment = page
+        .view
+        .environment()
+        .cast::<ICoreWebView2Environment9>()?;
+    let owner = owner.clone();
+    let tab = page.id;
+    unsafe {
+        browser.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let mut point = POINT::default();
+                args.Location(&mut point)?;
+                let source = with_tabs(&owner, |tabs, browser| {
+                    let source = QuickSelection::capture(tabs, &owner, tab, point)?;
+                    let fixture = browser.fixture.is_some()
+                        && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("quick-annotation");
+                    Ok((source, fixture))
+                });
+                let Ok((source, fixture)) = source else { return Ok(()) };
+                let item = environment.CreateContextMenuItem(w!("Quick annotate"), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+                let target = owner.clone();
+                item.add_CustomItemSelected(
+                    &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                        let ticket = source.ticket.clone();
+                        let result = with_tabs(&target, |tabs, _| {
+                            tabs.quick_annotation = Some(source.clone());
+                            Ok(())
+                        });
+                        if result.is_ok() {
+                            let script = format!("window.dispatchEvent(new CustomEvent('hydra:quick-annotation',{{detail:{}}}))", json!(ticket));
+                            if let Err(error) = target.eval(&script) {
+                                eprintln!("Browser Quick annotate: {error}");
+                            }
+                        }
+                        Ok(())
+                    })),
+                    &mut 0,
+                )?;
+                let items = args.MenuItems()?;
+                let mut count = 0;
+                items.Count(&mut count)?;
+                items.InsertValueAtIndex(count, &item)?;
+                if fixture {
+                    if count == 0 {
+                        return Err(windows::core::Error::new(
+                            windows::core::HRESULT(0x80004005_u32 as i32),
+                            "The native fixture context menu has no standard commands",
+                        ));
+                    }
+                    let mut command = 0;
+                    item.CommandId(&mut command)?;
+                    args.SetHandled(true)?;
+                    args.SetSelectedCommandId(command)?;
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )
+    }
+}
+
+pub(super) fn fixture_context_menu(page: &Page, zoom: bool) -> Result<(), String> {
+    let browser = controller(page)?;
+    unsafe {
+        page.view
+            .controller()
+            .SetZoomFactor(if zoom { 1.5 } else { 1.0 })
+    }
+    .map_err(|error| error.to_string())?;
+    for event in ["mousePressed", "mouseReleased"] {
+        let handler =
+            CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, _| status));
+        let args = json!({"type":event,"x":26,"y":25,"button":"right","buttons":if event=="mousePressed"{2}else{0},"clickCount":1});
+        unsafe {
+            browser.CallDevToolsProtocolMethod(
+                &windows::core::HSTRING::from("Input.dispatchMouseEvent"),
+                &windows::core::HSTRING::from(args.to_string()),
+                &handler,
+            )
+        }
+        .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct Rect {
     x: u32,
@@ -134,6 +368,15 @@ impl Pending {
         session: &str,
         policy: ScreenshotPolicy,
     ) -> Result<Self, String> {
+        Self::start_at(page, session, policy, None)
+    }
+
+    fn start_at(
+        page: &Page,
+        session: &str,
+        policy: ScreenshotPolicy,
+        point: Option<[f64; 2]>,
+    ) -> Result<Self, String> {
         let document = page.signals.document.get();
         let url = page.view.url().map_err(|error| error.to_string())?;
         let parsed = Url::parse(&url).map_err(|_| "Open a website to annotate it")?;
@@ -165,7 +408,7 @@ impl Pending {
             globalThis.hydraCancelAnnotation?.();
             const entry = {{ ticket: {ticket}, ready: false, selection: null }};
             globalThis.hydraAnnotation = entry;
-            ({picker})(entry.ticket, null).then(selection => {{
+            Promise.resolve(({picker})(entry.ticket, {point})).then(selection => {{
                 if (globalThis.hydraAnnotation !== entry) return;
                 entry.selection = selection;
                 entry.ready = true;
@@ -173,6 +416,7 @@ impl Pending {
             return true;
         }})()"#,
             ticket = json!(ticket),
+            point = json!(point),
             picker = include_str!("browser_annotation_picker.js")
         );
         let pending = Self {

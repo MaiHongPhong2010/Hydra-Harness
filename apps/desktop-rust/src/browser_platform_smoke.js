@@ -369,6 +369,34 @@
       finish('ok')
       return
     }
+    if (cookiePhase === 'quick-annotation') {
+      await api.bindSession(owner.searchParams.get('session'))
+      const selected = []
+      window.addEventListener('hydra:native-browser-annotation', event => { selected.push(event.detail) })
+      await enter(first + '?private=fixture#fragment')
+      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
+      await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'include' } })
+      for (const zoom of [false, true]) {
+        const before = selected.length
+        await window.__TAURI_INTERNALS__.invoke('native_browser', {
+          request: { kind: 'smokeQuickAnnotation', tab: (await snapshot()).active, zoom },
+        })
+        await until('Quick annotate draft at ' + (zoom ? '150%' : '100%'), () => selected.length === before + 1)
+        const annotation = selected.at(-1)
+        if (annotation.preview !== '<p>Native Browser fixture' || annotation.url !== first
+          || annotation.sessionId !== owner.searchParams.get('session')
+          || !annotation.screenshot?.data?.startsWith('iVBORw0KGgo')) {
+          throw new Error('Quick annotate selected an incorrect element, chat or screenshot')
+        }
+      }
+      await enter(second)
+      await active(second, 'Hydra fixture second')
+      if (document.querySelectorAll('[aria-label="Pending browser annotations"] button[aria-label^="Remove"]').length !== 2) {
+        throw new Error('Quick annotate did not attach both drafts')
+      }
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'annotation') {
       if (!api.annotations) throw new Error('The native annotation bridge is missing')
       await api.bindSession(owner.searchParams.get('session'))

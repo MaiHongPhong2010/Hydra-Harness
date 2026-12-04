@@ -91,12 +91,13 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const isolated = process.argv.includes('--annotation-only') ? 'annotation'
-    : process.argv.includes('--data-only') ? 'data'
+    : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
+      : process.argv.includes('--data-only') ? 'data'
       : process.argv.includes('--sites-only') ? 'sites'
         : process.argv.includes('--autofill-only') ? 'autofill' : undefined
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
     : isolated === 'autofill' ? ['vault-write', 'vault-read'] : isolated ? [isolated]
-      : process.platform === 'win32' ? ['write', 'read', 'annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read'] : ['']
+      : process.platform === 'win32' ? ['write', 'read', 'annotation', 'quick-annotation', 'history', 'data', 'sites-write', 'sites-read', 'vault-write', 'vault-read'] : ['']
   for (const phase of phases) {
     const { stdout, stderr } = await promisify(execFile)(
       process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {

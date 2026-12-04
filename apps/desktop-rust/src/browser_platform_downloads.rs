@@ -211,18 +211,26 @@ struct Entry {
 }
 
 #[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 struct Ledger {
     entries: Vec<Entry>,
+    #[serde(default)]
+    electron_imported: bool,
 }
 
 pub(super) struct History {
     directory: PathBuf,
+    electron: Option<(PathBuf, Url)>,
 }
 
 impl History {
     pub(super) fn new(directory: PathBuf) -> Self {
-        Self { directory }
+        Self { directory, electron: None }
+    }
+
+    pub(super) fn with_electron(mut self, directory: Option<PathBuf>, host: Url) -> Self {
+        self.electron = directory.map(|directory| (directory, host));
+        self
     }
 
     pub(super) fn recover(&self) -> io::Result<()> {
@@ -236,7 +244,7 @@ impl History {
         })
     }
 
-    fn read(&self) -> io::Result<Ledger> {
+    fn read_ledger(&self) -> io::Result<Ledger> {
         let path = self.directory.join("downloads.json");
         let metadata = match fs::symlink_metadata(&path) {
             Ok(value) => value,
@@ -265,7 +273,7 @@ impl History {
         Ok(ledger)
     }
 
-    fn update(&self, edit: impl FnOnce(&mut Ledger)) -> io::Result<()> {
+    fn update_raw(&self, edit: impl FnOnce(&mut Ledger)) -> io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::Storage::FileSystem::{
             MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH,
@@ -281,13 +289,13 @@ impl History {
             .write(true)
             .open(lock_path)?;
         lock.lock()?;
-        let mut ledger = self.read()?;
+        let mut ledger = self.read_ledger()?;
         edit(&mut ledger);
         if ledger.entries.len() > MAX_RECORDS {
             ledger.entries.drain(..ledger.entries.len() - MAX_RECORDS);
         }
         let mut retained = 0;
-        let mut bytes = b"{\"entries\":[]}\n".len();
+        let mut bytes = serde_json::to_vec(&Ledger { entries: Vec::new(), electron_imported: ledger.electron_imported })?.len() + 1;
         for entry in ledger.entries.iter().rev() {
             let size = serde_json::to_vec(entry)?.len() + usize::from(retained > 0);
             if bytes + size > MAX_BYTES as usize {
@@ -338,6 +346,61 @@ impl History {
         result
     }
 
+    fn read(&self) -> io::Result<Ledger> {
+        self.migrate()?;
+        self.read_ledger()
+    }
+
+    fn update(&self, edit: impl FnOnce(&mut Ledger)) -> io::Result<()> {
+        self.migrate()?;
+        self.update_raw(edit)
+    }
+
+    fn migrate(&self) -> io::Result<()> {
+        let Some((source, host)) = &self.electron else { return Ok(()); };
+        if self.read_ledger()?.electron_imported { return Ok(()); }
+        let rows = match super::legacy::rows(source, "downloads", MAX_RECORDS) {
+            Ok(Some(rows)) => rows,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                eprintln!("hydra desktop: Electron downloads import pending ({:?})", error.kind());
+                return Ok(());
+            }
+        };
+        let imported = rows.into_iter().filter_map(|row| {
+            let mut entry: Entry = serde_json::from_value(row).ok()?;
+            if !super::legacy::valid_id(&entry.id, 64) || entry.url.len() > 8192
+                || entry.filename.is_empty() || entry.filename.len() > 512
+                || entry.filename.chars().any(|character| character.is_control() || "<>:\"/\\|?*".contains(character))
+                || !super::legacy::valid_date(&entry.started_at)
+                || entry.ended_at.as_ref().is_some_and(|date| !super::legacy::valid_date(date))
+                || !matches!(entry.state.as_str(), "progressing" | "completed" | "cancelled" | "interrupted") {
+                return None;
+            }
+            let mut url = Url::parse(&entry.url).ok()?;
+            if !super::allowed(&url, host, None) { return None; }
+            url.set_fragment(None);
+            entry.url = url.to_string();
+            if entry.state == "completed" {
+                if !super::legacy::local_download_path(&entry.path) { return None; }
+            } else {
+                entry.path.clear();
+                if entry.state == "progressing" {
+                    entry.state = "interrupted".into();
+                    entry.ended_at = Some(super::agent::timestamp());
+                }
+            }
+            Some(entry)
+        });
+        self.update_raw(|ledger| {
+            if ledger.electron_imported { return; }
+            let mut ids: std::collections::HashSet<_> = ledger.entries.iter().map(|entry| entry.id.clone()).collect();
+            ledger.entries.extend(imported.filter(|entry| ids.insert(entry.id.clone())));
+            ledger.entries.sort_by(|left, right| left.started_at.cmp(&right.started_at));
+            ledger.electron_imported = true;
+        })
+    }
+
     pub(super) fn list(&self) -> io::Result<Value> {
         let mut entries = self.read()?.entries;
         entries.reverse();
@@ -345,11 +408,18 @@ impl History {
     }
 
     pub(super) fn remove(&self, id: &str) -> io::Result<()> {
-        self.update(|ledger| ledger.entries.retain(|entry| entry.id != id))
+        self.migrate()?;
+        self.update_raw(|ledger| {
+            ledger.entries.retain(|entry| entry.id != id);
+            ledger.electron_imported = true;
+        })
     }
 
     pub(super) fn clear(&self) -> io::Result<()> {
-        self.update(|ledger| ledger.entries.clear())
+        self.update_raw(|ledger| {
+            ledger.entries.clear();
+            ledger.electron_imported = true;
+        })
     }
 
     pub(super) fn open(&self, id: &str) -> io::Result<()> {

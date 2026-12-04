@@ -73,6 +73,13 @@ mod bookmarks;
 #[path = "browser_platform_download_permissions.rs"]
 mod download_permissions;
 
+#[cfg(windows)]
+#[path = "browser_platform_legacy.rs"]
+mod legacy;
+#[cfg(all(test, windows))]
+#[path = "browser_platform_migration_tests.rs"]
+mod migration_tests;
+
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 thread_local! {
@@ -133,21 +140,23 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         .to_string(),
     )?;
     #[cfg(windows)]
-    let downloads = std::sync::Arc::new(downloads::History::new(profile.clone()));
+    let electron = if smoke { None } else {
+        Some(crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)?
+            .join("desktop-electron"))
+    };
+    #[cfg(windows)]
+    let downloads = std::sync::Arc::new(downloads::History::new(profile.clone()).with_electron(electron.clone(), host.clone()));
     #[cfg(windows)]
     downloads.recover()?;
     app.manage(Browser {
         host: host.clone(),
         fixture,
         #[cfg(windows)]
-        visits: history::History::new(profile.clone(), host.clone()),
+        visits: history::History::new(profile.clone(), host.clone()).with_electron(electron.clone()),
         #[cfg(windows)]
         downloads,
         #[cfg(windows)]
-        bookmarks: bookmarks::Bookmarks::new(profile.clone(), if smoke { None } else {
-            Some(crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)?
-                .join("desktop-electron"))
-        }, host.clone()),
+        bookmarks: bookmarks::Bookmarks::new(profile.clone(), electron, host.clone()),
         profile,
         #[cfg(windows)]
         http: reqwest::Client::builder()

@@ -1,5 +1,6 @@
 //! Bounded personal Browser visits shared by the trusted desktop windows.
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use serde_json::Value;
 use std::{io, path::PathBuf};
 use tauri::Url;
@@ -16,15 +17,43 @@ struct Visit {
     visited_at: String,
 }
 
+#[derive(Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Ledger {
+    entries: Vec<Visit>,
+    electron_imported: bool,
+}
+
+impl<'de> Deserialize<'de> for Ledger {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Stored {
+            Ledger { entries: Vec<Visit>, #[serde(default, rename = "electronImported")] electron_imported: bool },
+            Entries(Vec<Visit>),
+        }
+        Ok(match Stored::deserialize(deserializer)? {
+            Stored::Ledger { entries, electron_imported } => Self { entries, electron_imported },
+            Stored::Entries(entries) => Self { entries, electron_imported: false },
+        })
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct History {
     directory: PathBuf,
     host: Url,
+    electron: Option<PathBuf>,
 }
 
 impl History {
     pub(super) fn new(directory: PathBuf, host: Url) -> Self {
-        Self { directory, host }
+        Self { directory, host, electron: None }
+    }
+
+    pub(super) fn with_electron(mut self, directory: Option<PathBuf>) -> Self {
+        self.electron = directory;
+        self
     }
 
     fn address(&self, input: &str) -> io::Result<Url> {
@@ -58,13 +87,7 @@ impl History {
             } else {
                 entries.insert(0, entry);
             }
-            entries.truncate(MAX_VISITS);
-            let mut bytes = 2;
-            let keep = entries.iter().take_while(|entry| {
-                bytes += serde_json::to_vec(entry).expect("Browser visits serialize").len() + 1;
-                bytes <= MAX_BYTES as usize
-            }).count();
-            entries.truncate(keep);
+
         })
     }
 
@@ -101,24 +124,84 @@ impl History {
     }
 
     pub(super) fn remove(&self, id: &str) -> io::Result<()> {
-        self.edit(|entries| entries.retain(|entry| entry.id != id))
+        self.migrate()?;
+        super::store::update::<Ledger>(&self.directory, "visits.json", MAX_BYTES, |ledger| {
+            ledger.entries.retain(|entry| entry.id != id);
+            ledger.electron_imported = true;
+        })
     }
 
     pub(super) fn clear(&self) -> io::Result<()> {
-        self.edit(Vec::clear)
+        super::store::update::<Ledger>(&self.directory, "visits.json", MAX_BYTES, |ledger| {
+            ledger.entries.clear();
+            ledger.electron_imported = true;
+        })
     }
 
     fn read(&self) -> io::Result<Vec<Visit>> {
-        let entries: Vec<Visit> = super::store::read(&self.directory, "visits.json", MAX_BYTES)?;
-        if entries.len() > MAX_VISITS {
+        self.migrate()?;
+        let ledger: Ledger = super::store::read(&self.directory, "visits.json", MAX_BYTES)?;
+        if ledger.entries.len() > MAX_VISITS {
             return Err(io::Error::other("The Browser visit history contains too many entries"));
         }
-        Ok(entries)
+        Ok(ledger.entries)
     }
 
     fn edit(&self, change: impl FnOnce(&mut Vec<Visit>)) -> io::Result<()> {
-        super::store::update(&self.directory, "visits.json", MAX_BYTES, change)
+        self.migrate()?;
+        super::store::update::<Ledger>(&self.directory, "visits.json", MAX_BYTES, |ledger| {
+            change(&mut ledger.entries);
+            trim(&mut ledger.entries);
+        })
     }
+
+    fn migrate(&self) -> io::Result<()> {
+        let Some(source) = &self.electron else { return Ok(()); };
+        let ledger: Ledger = super::store::read(&self.directory, "visits.json", MAX_BYTES)?;
+        if ledger.entries.len() > MAX_VISITS {
+            return Err(io::Error::other("The Browser visit history contains too many entries"));
+        }
+        if ledger.electron_imported { return Ok(()); }
+        let rows = match super::legacy::rows(source, "history", MAX_VISITS) {
+            Ok(Some(rows)) => rows,
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                eprintln!("hydra desktop: Electron visits import pending ({:?})", error.kind());
+                return Ok(());
+            }
+        };
+        let imported = rows.into_iter().filter_map(|row| {
+            let mut entry: Visit = serde_json::from_value(row).ok()?;
+            if !super::legacy::valid_id(&entry.id, 100) || entry.url.len() > 8192
+                || !super::legacy::valid_date(&entry.visited_at) { return None; }
+            let mut url = Url::parse(&entry.url).ok()?;
+            url.set_username("").ok()?;
+            url.set_password(None).ok()?;
+            let url = self.address(url.as_str()).ok()?;
+            entry.url = url.to_string();
+            entry.title = entry.title.chars().filter(|character| !character.is_control()).take(512).collect();
+            if entry.title.trim().is_empty() { entry.title = url.to_string(); }
+            Some(entry)
+        });
+        super::store::update::<Ledger>(&self.directory, "visits.json", MAX_BYTES, |ledger| {
+            if ledger.electron_imported { return; }
+            let mut ids: HashSet<_> = ledger.entries.iter().map(|entry| entry.id.clone()).collect();
+            ledger.entries.extend(imported.filter(|entry| ids.insert(entry.id.clone())));
+            ledger.entries.sort_by(|left, right| right.visited_at.cmp(&left.visited_at));
+            trim(&mut ledger.entries);
+            ledger.electron_imported = true;
+        })
+    }
+}
+
+fn trim(entries: &mut Vec<Visit>) {
+    entries.truncate(MAX_VISITS);
+    let mut bytes = 128;
+    let keep = entries.iter().take_while(|entry| {
+        bytes += serde_json::to_vec(entry).expect("Browser visits serialize").len() + 1;
+        bytes < MAX_BYTES as usize
+    }).count();
+    entries.truncate(keep);
 }
 
 #[cfg(test)]

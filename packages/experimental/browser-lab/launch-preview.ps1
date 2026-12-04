@@ -10,7 +10,8 @@ if ($Smoke) { $params += '--smoke-browser' }
 
 Push-Location -LiteralPath $app
 try {
-    & $exe @params
+    # The pipeline makes PowerShell wait for the GUI child's exit code.
+    & $exe @params | Out-Host
     exit $LASTEXITCODE
 } finally {
     Pop-Location

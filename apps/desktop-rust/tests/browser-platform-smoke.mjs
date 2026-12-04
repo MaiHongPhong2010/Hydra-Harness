@@ -116,7 +116,7 @@ try {
     process.stderr.write(stderr)
     assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
     if (phase === 'vault-write') {
-      const bytes = readFileSync(join(profile, 'desktop-rust', 'browser', 'autofill-vault.dpapi'))
+      const bytes = readFileSync(join(profile, 'browser-fixture', 'autofill-vault.dpapi'))
       for (const value of ['Synthetic-vault-password-731', 'fixture-edited', 'fixture@example.invalid', 'Synthetic contact']) {
         assert.ok(!bytes.includes(Buffer.from(value)), 'The vault stored fixture contents without encryption')
       }

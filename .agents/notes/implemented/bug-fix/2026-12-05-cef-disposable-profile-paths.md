@@ -10,6 +10,8 @@ The Windows Desktop CEF smoke created its Hydra home below the checkout or porta
 
 Disposable smoke and fixture homes use a random `hcf-` directory under the system temporary directory. Before creation, Windows checks the complete pinned CacheStorage index path in UTF-16 code units against MAX_PATH. An overlong temporary root fails before Host startup with the selected path and instructions to shorten TEMP and TMP. Regular lab launches use the checkout's `.hydra-build/cef-lab/hydra-home`. Disposable profiles remain available for inspection after shutdown.
 
+The profile fixture forwards remote seed exceptions through its receipt endpoint and asserts the reported value. Background Fetch seeding allows 20 seconds for two streamed chunks before clearing data. The fixture still proves that the transfer remains active after its originating tab closes, then verifies its cancellation and removal of its service-worker registration. The overall 90-second smoke watchdog and application timeouts apply throughout.
+
 ## Alternatives considered
 
 **Increase the shutdown deadline.** The failing long-path fixture exits gracefully after its storage error. More shutdown time cannot create the missing CacheStorage index.
@@ -18,6 +20,8 @@ Disposable smoke and fixture homes use a random `hcf-` directory under the syste
 
 **Change the normal lab profile.** The observed failure comes from disposable homes nested below a long installation. Moving persistent lab data would introduce a separate migration and ownership decision.
 
+**Treat Background Fetch registration as an active transfer.** Registration precedes the first scheduled HTTP request. Clearing a registered job before it starts would omit the fixture's proof that clearing cancels an in-flight download.
+
 ## Consequences
 
 Disposable storage tests use a path independent of installation depth. The Windows guard depends on the pinned CEF CacheStorage layout and must be revisited when that layout changes. A caller with an unusually long TEMP receives a startup error before the fixture mutates browser storage. Temporary profiles retain the existing diagnostic lifetime and can be inspected after the owned worker exits.
@@ -25,3 +29,5 @@ Disposable storage tests use a path independent of installation depth. The Windo
 ## Verification
 
 The exact installed preview.8 worker passes the same IndexedDB, OPFS, CacheStorage and service-worker fixture under a short D home. A long D home returns CacheStorage UnknownError with the other stores intact. Both compiled Rust path tests pass, and the rebuilt launcher rejects an overlong TEMP before Host startup. The full profile-data fixture completes cache deletion, site-data deletion, persisted-history clearing, Background Fetch cancellation and graceful worker shutdown with the rebuilt launcher and a 30-second diagnostic seed-stream wait. The six-second fixture wait intermittently expires before the first stream request. The site-permissions fixture passes through normal lab startup.
+
+The diagnostic run records the site-data job registration at 40 ms and its first stream at 4,767 ms. The all-data job registers at 118 ms and starts its first stream at 2,503 ms. Earlier six-second waits end with a registered job and no received request. Syntax checks cover the final 20-second fixture bound. Its final GUI acceptance is pending.

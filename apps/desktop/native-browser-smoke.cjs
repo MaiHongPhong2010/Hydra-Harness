@@ -1473,7 +1473,12 @@ async function reportProfile(seed) {
     if (location.pathname.startsWith('/profile-remote-')) {
       await fetch('/profile-receipt', {method:'POST', body:contents});
     }
-  } catch (error) { report.textContent = 'Profile fixture error ' + error; }
+  } catch (error) {
+    report.textContent = 'Profile fixture error ' + error;
+    if (location.pathname.startsWith('/profile-remote-')) {
+      await fetch('/profile-receipt', {method:'POST', body:report.textContent});
+    }
+  }
 }
 document.getElementById('seed-profile').onclick = () => reportProfile(true);
 document.getElementById('read-profile').onclick = () => reportProfile(false);
@@ -1597,7 +1602,8 @@ async function verifyProfileData(child, browserPanel, tabId, userTabId, url, rem
     try {
       await waitFor(() => job.receipts.length, `Background Fetch did not report registration for ${scope}`)
       assert.deepEqual(job.receipts, ['registered'], `Background Fetch did not register for ${scope}`)
-      await waitFor(() => job.chunks >= 2, `The fixture did not stream data for the ${scope} Background Fetch`)
+      // Registration precedes Chromium's first scheduled stream request.
+      await waitFor(() => job.chunks >= 2, `The fixture did not stream data for the ${scope} Background Fetch`, 20_000)
       assert.ok(job.responses.some(response => !response.destroyed), `No active transfer before closing for ${scope}: ${job.events}`)
     } finally { await close() }
     assert.ok(job.responses.some(response => !response.destroyed), `Closing the origin tab stopped Background Fetch before ${scope}: ${job.events}`)
@@ -1619,7 +1625,8 @@ async function verifyProfileData(child, browserPanel, tabId, userTabId, url, rem
   assert.equal((await child.call('navigate', { url })).success, true)
   const closeSeed = await openRemote('/profile-remote-seed')
   const full = 'yes yes yes yes yes yes yes'
-  await waitFor(() => state.remote[0] === full, 'The closed-origin fixture did not seed all seven values')
+  await waitFor(() => state.remote.length > 0, 'The closed-origin fixture did not report its seeded values')
+  assert.equal(state.remote[0], full, 'The closed-origin fixture did not seed all seven values')
   await closeSeed()
   await click('Seed profile data')
   await expectText(`Profile data 1 ${full}`)

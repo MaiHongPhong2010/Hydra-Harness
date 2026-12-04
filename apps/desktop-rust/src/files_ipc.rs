@@ -229,13 +229,9 @@ impl Runtime {
     }
 
     fn format(&self, path: &Path, content: &str) -> io::Result<String> {
-        let mut child = Command::new(&self.node)
+        let mut child = formatter_command(&self.node)
             .arg(&self.formatter)
             .arg(path)
-            .env_remove("NODE_OPTIONS")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
             .spawn()?;
         let written = child.stdin.take().expect("piped stdin").write_all(content.as_bytes());
         let output = child.wait_with_output()?;
@@ -248,6 +244,49 @@ impl Runtime {
         validate_text(&text)?;
         Ok(text)
     }
+}
+
+fn formatter_command(node: &Path) -> Command {
+    let mut command = Command::new(node);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.env_remove("NODE_OPTIONS")
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+}
+
+#[cfg(all(windows, test))]
+#[test]
+fn formatter_keeps_pipes_without_a_windows_console() {
+    let mut child = formatter_command(&std::env::current_exe().unwrap())
+        .args(["--exact", "files_ipc::formatter_console_probe", "--ignored", "--nocapture"])
+        .env("HYDRA_FORMATTER_CONSOLE_PROBE", "1")
+        .spawn().unwrap();
+    child.stdin.take().unwrap().write_all(b"formatter input").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("formatter stdout"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("formatter stderr"));
+}
+
+#[cfg(all(windows, test))]
+#[test]
+#[ignore = "child process for formatter_keeps_pipes_without_a_windows_console"]
+fn formatter_console_probe() {
+    use std::io::Read;
+    #[link(name = "kernel32")]
+    extern "system" { fn GetConsoleWindow() -> *mut std::ffi::c_void; }
+    assert_eq!(std::env::var("HYDRA_FORMATTER_CONSOLE_PROBE").as_deref(), Ok("1"));
+    assert!(unsafe { GetConsoleWindow().is_null() }, "formatter inherited or created a console");
+    let mut input = String::new();
+    std::io::stdin().read_to_string(&mut input).unwrap();
+    assert_eq!(input, "formatter input");
+    println!("formatter stdout");
+    eprintln!("formatter stderr");
 }
 
 #[cfg(unix)]

@@ -12,7 +12,7 @@ The [Rust desktop app](../../../../apps/desktop-rust/README.md) is the only impl
 
 Each release evaluation job builds an explicit native Cargo target for its OS and CPU. The CLI smoke receives the absolute path of the extracted archive executable. This checks that the package can boot the Host, open windows, and create and reopen a workspace before upload. Windows runs the build with PowerShell and uses the MSVC target's static WebView2 loader. Linux builds against Ubuntu 22.04 system libraries to lower the required glibc version. [Tauri Linux compatibility guidance](https://v2.tauri.app/distribute/appimage/#limitations)
 
-The Windows release executable uses the GUI subsystem. It starts the Node Host with `CREATE_NO_WINDOW` and keeps the inherited diagnostic streams and owned Host pipes. A portable package's executable resolves its CLI beside itself. The installed shortcut and CLI can supply an explicit CLI path.
+The Windows release executable uses the GUI subsystem. It starts the Node Host with `CREATE_NO_WINDOW` and keeps the inherited diagnostic streams and owned Host pipes. The Files formatter uses the same creation flag with its piped input, output and error streams. A portable package's executable resolves its CLI beside itself. The installed shortcut and CLI can supply an explicit CLI path.
 
 The `rust-desktop` branch carries the migration candidate and its [acceptance matrix](../../../../apps/desktop-rust/PARITY.md). The six-target desktop workflow runs for pull requests and manual dispatch. Publishing a branch leaves the native runtime checks pending until a workflow run reports results.
 

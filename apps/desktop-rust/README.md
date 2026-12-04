@@ -115,6 +115,8 @@ Appearance applies to the WebView and both terminal panels. On Linux, Light and 
 
 Files reads and edits text inside the registered workspace. Save preserves the file's BOM and line endings. It keeps Unix permission bits and the Windows discretionary access list. Rename and move reject a destination that already exists. Open in System App uses the default association. Reveal selects the item in Finder on macOS or Explorer on Windows. [Finder selection](https://developer.apple.com/documentation/appkit/nsworkspace/activatefileviewerselecting(_:))
 
+On Windows, Format runs its Node formatter without allocating a console window. Input and formatted text use pipes, and formatter failures keep their stderr message.
+
 On Windows, the main Hydra window and chat pop-outs use WebView2's HTML5 drop target. Drop supported images into the receiving chat window to add draft attachments, or drag workspace entries between folders in Files. Other document types remain unsupported by the shared image composer. These drops do not add a native filesystem-reading bridge to website tabs. Run `node apps/desktop-rust/tests/windows-file-drop.mjs` from an interactive Windows desktop with `HYDRA_TEST_DESKTOP_EXE` pointing to the built native executable and `HYDRA_TEST_CLI_ENTRY` pointing to the built CLI. The fixture uses a disposable profile and temporarily enables WebView2 debugging for its own process.
 
 **Appearance** in General Settings applies to all Hydra windows, including session pop-outs. Light and Dark set the native appearance and the WebView palette. System releases the native override and follows the operating system.

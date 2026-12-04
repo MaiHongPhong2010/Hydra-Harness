@@ -255,6 +255,7 @@ describe('BrowserSessionService', () => {
       const fiber = await ctx.plugin(BrowserRuntime, { show: false })
       expect(ctx.browsers.supportedTools?.has('browser_history_search')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_upload_file')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_find')).toBe(desktop)
       await fiber.dispose()
     } finally {
       vi.unstubAllEnvs()

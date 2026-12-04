@@ -280,7 +280,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             success("Navigated")
         }
         "click_element" | "input_text" | "fill_fields" | "scroll" | "scroll_horizontally"
-        | "hover_element" | "press" | "select_option" | "select_text" => {
+        | "hover_element" | "press" | "select_option" | "select_text" | "find_element" => {
             if page.signals.loading.get() {
                 return Err("The page is still loading. Read the page again before acting.".into());
             }

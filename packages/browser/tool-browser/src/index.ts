@@ -1065,7 +1065,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   register(defineTool({
     name: 'browser_find',
-    description: 'Search the accessibility tree for text or regex. Returns each matched node with observed ref and its own contents, plus its enclosing iframe (labeled with origin) when nested inside one, without a trailing page snapshot.',
+    description: ctx.browsers.supportedTools?.has('browser_find') === true
+      ? 'Search visible text in the selected tab\'s top document. Returns up to 20 snippets with refs. Pass a ref unchanged as target. Search again after the page changes.'
+      : 'Search the accessibility tree for text or regex. Returns each matched node with observed ref and its own contents, plus its enclosing iframe (labeled with origin) when nested inside one, without a trailing page snapshot.',
     parameters: {
       text: { type: 'string', description: 'Case-insensitive text to find; provide text or regex.' },
       regex: { type: 'string', description: 'Regular expression, optionally /pattern/i.' },

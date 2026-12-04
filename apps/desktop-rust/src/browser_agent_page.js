@@ -16,6 +16,7 @@
   const observed = index => globalThis[stateKey]?.[index - indexBase]
   const fail = message => ({ success: false, message })
   const ok = message => ({ success: true, message })
+  if (command.method === 'find_element') return command.find(command)
   const feedback = (kind, element, point) => {
     if (typeof command.feedback !== 'function') return
     const rect = element?.getBoundingClientRect()
@@ -35,6 +36,7 @@
   const target = args => {
     if (Number.isSafeInteger(args.index)) return observed(args.index)
     if (typeof args.target === 'string') {
+      if (/^e\d+f\d+$/.test(args.target)) return command.find({ method: 'resolve_find', document: command.document, target: args.target })
       if (/^e\d+$/.test(args.target)) return observed(Number(args.target.slice(1)))
       try {
         const matches = document.querySelectorAll(args.target)

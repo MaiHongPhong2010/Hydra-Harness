@@ -86,11 +86,13 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     let mut command = args.as_object().cloned().unwrap_or_default();
     command.insert("method".into(), json!(method));
     command.insert("document".into(), json!(document));
-    let expression = format!("{}(Object.assign({}, {{feedback: {}}}))", include_str!("browser_agent_page.js"),
-        Value::Object(command), include_str!("browser_agent_feedback.js"));
-    let result = cdp_with_dialog(&browser, "Runtime.evaluate", json!({
+    let expression = format!("{}(Object.assign({}, {{feedback: {}, find: {}}}))", include_str!("browser_agent_page.js"),
+        Value::Object(command), include_str!("browser_agent_feedback.js"), include_str!("browser_agent_find.js"));
+    let mut evaluation = json!({
         "expression": expression, "contextId": context, "returnByValue": true
-    }), &page.signals)?;
+    });
+    if method == "find_element" { evaluation["timeout"] = json!(1000); }
+    let result = cdp_with_dialog(&browser, "Runtime.evaluate", evaluation, &page.signals)?;
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }

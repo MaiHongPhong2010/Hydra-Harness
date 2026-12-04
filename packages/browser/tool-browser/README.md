@@ -14,6 +14,8 @@ Page action tools answer with the same object, and the model reads it as one tex
 
 `browser_find` accepts exactly one of `text`, `regex`, or the `query` text alias and returns snippets with observed Playwright refs. Find and console/network diagnostics omit trailing snapshots. Network lists accept a URL regex `filter`, keep stable request indexes, and feed `browser_network_request` for selected headers or bodies. Regex accepts a plain pattern or `/pattern/i`.
 
+On Windows Rust Desktop, Find returns visible DOM text and label snippets from the assigned top document, using native observed refs rather than Playwright refs. Page DOM mutations, URL changes and another Find invalidate those refs. Hidden content and form values are excluded. A bounded or truncated read does not prove that text is absent elsewhere in the page or its frames.
+
 ```
 did navigate
 

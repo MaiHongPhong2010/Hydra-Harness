@@ -30,7 +30,7 @@ pub(super) fn is_iframe_role(role: &str) -> bool {
 const WORLD: &str = "Hydra browser controls";
 const MAX_VIEWS: usize = 16;
 const EXPIRED: &str = "Browser iframe reference expired. Observe its parent again.";
-const OPEN_SELECTOR: &str = include_str!("frame/open-selector.js");
+const OPEN_SELECTOR: &str = include_str!(concat!(env!("OUT_DIR"), "/browser/selectors.iife.js"));
 const SELECT_FRAME: &str = "function(selector) {
     const frame = uniqueOpenSelector(selector).element;
     if (!frame?.matches('iframe,frame') || !frame.isConnected ||
@@ -50,7 +50,9 @@ pub(super) const SELECT_CONTROL: &str = "function(selector, url) {
 }";
 
 pub(super) fn with_open_selector(body: &str) -> String {
-    format!("function() {{\n{OPEN_SELECTOR}\nreturn ({body}).apply(this, arguments);\n}}")
+    format!(
+        "function() {{\n{OPEN_SELECTOR}\nconst {{ uniqueOpenSelector }} = hydraCss;\nreturn ({body}).apply(this, arguments);\n}}"
+    )
 }
 
 pub(super) fn main_document(tab: i32, page: upload::Page, done: FrameReply) {

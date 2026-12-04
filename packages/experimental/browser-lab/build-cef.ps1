@@ -2,7 +2,7 @@ param([switch] $Release)
 
 $ErrorActionPreference = 'Stop'
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'This worker builds on Windows x64.' }
-foreach ($tool in 'cargo', 'cl', 'cmake', 'ninja') {
+foreach ($tool in 'cargo', 'cl', 'cmake', 'ninja', 'node') {
     if (!(Get-Command $tool -ErrorAction SilentlyContinue)) { throw "Open x64 Developer PowerShell with $tool on PATH." }
 }
 

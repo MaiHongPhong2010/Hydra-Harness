@@ -10,7 +10,7 @@ To pack a preview, build the Desktop executable and the lab plugin, use the rele
 
 ## Run on Windows x64
 
-Run from the Hydra checkout in x64 Developer PowerShell with Rust MSVC, CMake and Ninja on `PATH`. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock`.
+Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.
 
 ```powershell
 pnpm run build:lib:host
@@ -121,7 +121,7 @@ For responsive tasks, call `browser_tab` with `operation: 'resize'`, `width`, an
 
 `browser_snapshot` can limit the tree to a ref or a unique CSS selector and a depth. With `boxes`, it includes element rectangles in the tab viewport's CSS pixels, including rectangles mapped from embedded renderers. `browser_find` returns matching nodes, their descendants, and the nearest enclosing iframe when applicable. It accepts case-insensitive text or an ECMAScript regular expression. Network URL filters use the same regex syntax. Each regex evaluation has a 500 ms deadline and can be cancelled on navigation, tab closure, or takeover.
 
-CEF evaluates each CSS selector in the current document and its open shadow roots. Use a selector local to the control's tree, such as `#street` inside a web component. The match must be unique across those trees. The same lookup resolves each iframe selector in a chain such as `#shipping-frame >> #street`, with origin checks at each iframe.
+CSS selectors resolve in the current document and may combine elements across its open shadow roots, such as `#address-editor #street`. The match must be unique. The same lookup resolves each segment of an iframe chain such as `#payment-panel iframe >> #street`, with origin checks at each iframe. Set `HYDRA_CEF_LAB_SMOKE_CSS_SELECTORS=1` with `--smoke-browser` to verify compound selectors on Windows.
 
 Automatic snapshots and searches inspect iframe documents available under the site's browsing policy and mark unavailable contents. An explicitly targeted CSS chain can request cross-origin approval. An iframe with an inherited origin, such as a same-origin `srcdoc`, uses its parent's authorization. Sandboxed frames with opaque origins appear as unavailable boundaries. Standard click, hover and form tools accept `e…` refs for the main document and `f…e…` refs for iframes from the latest explicit snapshot or search. Password values are redacted before rendering and searching.
 

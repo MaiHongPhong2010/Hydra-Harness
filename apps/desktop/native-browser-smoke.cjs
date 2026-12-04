@@ -716,7 +716,8 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   assert.equal((await call('wait_for', { seconds: 1 })).success, true)
   assert.ok(performance.now() - started >= 900, 'The timed Browser wait replied before its deadline')
 
-  const localPointer = '#local-frame >> #pointer'
+  const localFrame = '#local-component > iframe#local-frame'
+  const localPointer = `${localFrame} >> #open-component #pointer`
   assert.equal((await call('hover_element', { target: localPointer })).success, true)
   await waitFor(() => receipts.get('local:hover'), 'The same-origin iframe did not receive a trusted hover')
   assert.equal((await call('click_element', { target: localPointer })).success, true)
@@ -731,15 +732,16 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   const localSnapshot = await call('get_browser_state', { snapshot: { target: localPointer } })
   assert.match(localSnapshot.content, /Local iframe pointer/u)
   assert.doesNotMatch(localSnapshot.content, /Closed iframe pointer/u)
-  const local = await call('input_text', { target: '#local-frame >> #entry', text: 'Đơn nội bộ' })
+  const inputTarget = `${localFrame} >> #open-component #order > label > #entry`
+  const local = await call('input_text', { target: inputTarget, text: 'Đơn nội bộ' })
   assert.equal(local.success, true, JSON.stringify(local))
   assert.deepEqual(await waitFor(() => receipts.get('local'), 'The local iframe did not receive text'),
     { recipient: 'Đơn nội bộ', parcel: 'Small', textTrusted: true })
-  const selection = await call('select_text', { target: '#local-frame >> #entry' })
+  const selection = await call('select_text', { target: inputTarget })
   assert.equal(selection.selectedText, 'Đơn nội bộ')
-  assert.equal((await call('select_option', { target: '#local-frame >> #parcel', text: 'Large' })).success, true)
+  assert.equal((await call('select_option', { target: `${localFrame} >> #open-component #order #parcel`, text: 'Large' })).success, true)
   await waitFor(() => receipts.get('local')?.parcel === 'Large', 'The select in the open Shadow DOM did not change')
-  assert.equal((await call('input_text', { target: '#local-frame >> #entry', text: 'Đơn nội bộ đã chọn' })).success, true)
+  assert.equal((await call('input_text', { target: inputTarget, text: 'Đơn nội bộ đã chọn' })).success, true)
   await waitFor(() => receipts.get('local')?.recipient === 'Đơn nội bộ đã chọn', 'The second Shadow DOM edit did not arrive')
   assert.equal(permissions.length, 0, 'The same-origin iframe prompted for permission')
 
@@ -1932,6 +1934,55 @@ async function verifyScrollPanes(child, url, tabId, userTabId) {
   return { down: down[3], right: right[2], focused: focus[5], scopedUp: 45, viewport: end[1], edgeMessage }
 }
 
+const cssSelectorPage = `<!doctype html><title>Browser CSS selector fixture</title>
+  <div id="component"></div>
+  <p id="receipt">Waiting for selector action</p>
+  <script>
+    const outer = document.querySelector('#component').attachShadow({ mode: 'open' });
+    outer.innerHTML = '<section class="card"><div id="details"></div></section>';
+    const inner = outer.querySelector('#details').attachShadow({ mode: 'open' });
+    inner.innerHTML = '<i class="marker"></i><button data-key="quoted > +">Confirm selector</button><button class="alternative">Alternate selector</button>';
+    const button = inner.querySelector('button');
+    for (const [type, label] of [['pointermove', 'Trusted selector hover'], ['click', 'Trusted selector click']]) {
+      button.addEventListener(type, event => {
+        if (event.isTrusted) document.querySelector('#receipt').textContent = label;
+      });
+    }
+    const closed = document.createElement('div');
+    closed.attachShadow({ mode: 'closed' }).innerHTML = '<button data-key="quoted > +">Closed selector</button>';
+    outer.querySelector('.card').append(closed);
+  </script>`
+
+async function verifyCssSelectors(child, address, tabId, userTabId) {
+  assert.equal((await child.call('navigate', { url: address })).success, true)
+  const observed = await readUntil(child, state => state.content?.includes('Waiting for selector action'), 4_000)
+  assert.match(observed.content, /Waiting for selector action/u)
+  const base = '#component > .card #details'
+  const target = `${base} > .marker + button[data-key="quoted > +"]`
+  const alternative = `${base} :is(button[data-key], .alternative)`
+  const click = async (method, target) => {
+    const action = await child.call(method, { target })
+    assert.equal(action.success, true, JSON.stringify(action))
+  }
+  const receipt = async text => {
+    const state = await readUntil(child, state => state.content?.includes(text), 4_000)
+    assert.match(state.content, new RegExp(text, 'u'))
+    assert.equal(state.tabId, tabId)
+    if (userTabId !== undefined) assert.equal(state.activeTabId, userTabId)
+  }
+  await click('hover_element', target)
+  await receipt('Trusted selector hover')
+  await click('click_element', `${target}, ${base} button[data-key]`)
+  await receipt('Trusted selector click')
+  if (userTabId !== undefined) {
+    await assert.rejects(child.call('click_element', { target: alternative }), /one live control/)
+    const snapshot = await child.call('get_browser_state', { snapshot: { target: `#component:has(.card) #details button[data-key]`, depth: 0 } })
+    assert.match(snapshot.content, /button "Confirm selector"/u)
+    assert.doesNotMatch(snapshot.content, /Alternate selector|Closed selector/u)
+  }
+  return { compound: true, trustedHover: true, trustedClick: true }
+}
+
 function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   if (scenario !== 'browser' && browserPanel === undefined) throw new Error(`The ${scenario} smoke requires CEF`)
   const dialogs = scenario === 'dialogs'
@@ -2094,6 +2145,10 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       remoteOrigin = `http://127.0.0.1:${other.address().port}`
     }
     fixture = createServer(async (request, response) => {
+      if (request.url === '/css-selectors') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(cssSelectorPage)
+        return
+      }
       if (request.url === '/scroll-panes' || request.url === '/scroll-panes?viewport=1') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(scrollPanePage(request.url.includes('?')))
         return
@@ -3203,10 +3258,14 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       const scrollPanes = process.env.HYDRA_CEF_LAB_SMOKE_SCROLL_PANES === '1'
         ? await verifyScrollPanes(child, new URL('/scroll-panes', url).href, tab.id, otherTabId)
         : undefined
+      const cssSelectors = process.env.HYDRA_CEF_LAB_SMOKE_CSS_SELECTORS === '1'
+        ? await verifyCssSelectors(child, new URL('/css-selectors', url).href, tab.id, otherTabId)
+        : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
         ...(waitTiming === undefined ? {} : { waitTiming }),
         ...(scrollRouting === undefined ? {} : { scrollRouting }),
         ...(scrollPanes === undefined ? {} : { scrollPanes }),
+        ...(cssSelectors === undefined ? {} : { cssSelectors }),
         ...(otherTabId === undefined ? {} : { userTabId: otherTabId, tabAssignment: true, popupTabId, screenshots, agentDialogs }),
         ...(uploads ? { agentUploads: true } : {}), ...(downloads ? { agentDownloads: true } : {}), ...(drops ? { agentDrops: true } : {}),
         ...saveAsResult,

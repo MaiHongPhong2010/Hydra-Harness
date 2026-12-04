@@ -11,6 +11,8 @@ use wry::WebViewExtWindows;
 
 #[path = "browser_agent_input.rs"]
 mod input;
+#[path = "browser_agent_drag.rs"]
+mod drag;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -22,6 +24,16 @@ pub(super) fn timestamp() -> String {
 
 pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<Value, String> {
     cdp_wait(browser, method, args, None)
+}
+
+fn cdp_notify(browser: &ICoreWebView2, method: &str, args: Value) -> Result<(), String> {
+    let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    // Cleanup may have to wait for a page dialog. Queue it without pumping another wait.
+    unsafe {
+        browser.CallDevToolsProtocolMethod(
+            &HSTRING::from(method), &HSTRING::from(args.to_string()), &handler,
+        )
+    }.map_err(|error| error.to_string())
 }
 
 pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value, signals: &super::Signals) -> Result<Value, String> {
@@ -65,6 +77,7 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<
 }
 
 pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<Value, String> {
+    if method == "drag_element" { return drag::perform(page, args); }
     let view = &page.view;
     let document = page.signals.document.get();
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
@@ -131,10 +144,8 @@ fn show_feedback(browser: &ICoreWebView2, signals: &super::Signals, context: i64
 
 pub(super) fn clear_feedback(page: &super::Page) {
     let Some(context) = page.signals.feedback_context.take() else { return; };
-    if page.signals.dialog.is_pending() { return; }
-    // A navigation can destroy the isolated context before takeover clears its transient decoration.
     if let Ok(browser) = unsafe { page.view.controller().CoreWebView2() } {
-        let _=cdp(&browser, "Runtime.evaluate", json!({
+        let _ = cdp_notify(&browser, "Runtime.evaluate", json!({
             "expression":format!("{}({{kind:'clear'}})",include_str!("browser_agent_feedback.js")),
             "contextId":context,"returnByValue":true,
         }));

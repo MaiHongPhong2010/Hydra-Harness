@@ -1198,7 +1198,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   ...CORE_BROWSER_TOOLS, 'browser_history_search', 'browser_upload_file',
   'browser_press', 'browser_press_key', 'browser_hover', 'browser_scroll_horizontally',
   'browser_select_option', 'browser_select_text', 'browser_wait', 'browser_wait_for',
-  'browser_handle_dialog', 'browser_find',
+  'browser_handle_dialog', 'browser_find', 'browser_drag',
 ])
 
 export default BrowserSessionService

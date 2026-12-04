@@ -9,7 +9,7 @@
     || element.placeholder || element.innerText || element.title || '').trim().replace(/\s+/g, ' ').slice(0, 160)
   const fileInput = element => element instanceof HTMLInputElement && element.type === 'file'
   const elements = () => Array.from(document.querySelectorAll(
-    'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[contenteditable=true]'
+    'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[contenteditable=true],[draggable=true]'
   )).filter(element => visible(element) || fileInput(element)).slice(0, maxElements)
   const stateKey = '__hydraBrowserElements'
   const indexBase = command.document * maxElements

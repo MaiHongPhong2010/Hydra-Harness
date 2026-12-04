@@ -573,17 +573,19 @@ function declareSettings(slots: SlotRegistry): void {
 }
 
 describe('Browser settings registration', () => {
-  it('offers only supported native data scopes and waits for acknowledgement', async () => {
+  it.each(['cache', 'history'] as const)('requires acknowledgement before clearing native %s', async (selected) => {
     const scope = stubSettingsScope<BrowserSettings>()
     scope.publish({ status: 'ready', value: SETTINGS, writable: true })
     const clear = vi.fn(async () => {})
     render(<NativeBrowserSettingsSection {...kit} renderSlot={vi.fn(() => null)} t={makeTranslate(en)}
       agentControl={false} annotationsAvailable={false} useSnapshot={bindSnapshotSelector(scope.scope)} save={vi.fn()}
-      data={{ scopes: ['site-data', 'cache'], clear }} />)
+      data={{ scopes: ['site-data', 'cache', 'history'], clear }} />)
     const choices = screen.getByRole('combobox', { name: en['browser.clearScope'] })
     expect(within(choices).getAllByRole('option').map(option => option.getAttribute('value')))
-      .toEqual(['site-data', 'cache'])
-    fireEvent.change(choices, { target: { value: 'cache' } })
+      .toEqual(['history', 'site-data', 'cache'])
+    expect(within(choices).getByRole('option', { name: en['browser.clearSavedHistoryOnly'] })).toBeTruthy()
+    expect(screen.getByText(en['browser.nativeBrowsingDataDescription'])).toBeTruthy()
+    fireEvent.change(choices, { target: { value: selected } })
     fireEvent.click(screen.getByRole('button', { name: 'Browsing data Clear browsing data' }))
     const dialog = screen.getByRole('dialog', { name: en['browser.clearTitle'] })
     const confirm = within(dialog).getByRole<HTMLButtonElement>('button', { name: en['browser.clearData'] })
@@ -591,7 +593,7 @@ describe('Browser settings registration', () => {
     expect(clear).not.toHaveBeenCalled()
     fireEvent.click(within(dialog).getByRole('checkbox', { name: en['browser.clearAcknowledge'] }))
     fireEvent.click(confirm)
-    await waitFor(() => { expect(clear).toHaveBeenCalledExactlyOnceWith('cache') })
+    await waitFor(() => { expect(clear).toHaveBeenCalledExactlyOnceWith(selected) })
   })
 
   it('edits each link destination without profile management', async () => {

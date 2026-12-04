@@ -167,7 +167,7 @@
         const section = await until('Browser data section', () => dialog.querySelector('[aria-labelledby="settings-browser-title"]'))
         const choice = [...section.querySelectorAll('select')].find(node =>
           document.getElementById(node.getAttribute('aria-labelledby'))?.textContent === 'Data to clear')
-        if (!choice || [...choice.options].map(option => option.value).join() !== 'site-data,cache') {
+        if (!choice || [...choice.options].map(option => option.value).join() !== 'history,site-data,cache') {
           throw new Error('The Windows Browser advertised unsupported data scopes')
         }
         Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(choice, scope)
@@ -188,6 +188,13 @@
         const close = [...dialog.querySelectorAll('button')].find(node => node.textContent.trim() === 'Close')
         close.click()
       }
+      if (!(await api.history.list()).length) throw new Error('The data fixture did not record its visit')
+      await clear('history')
+      if ((await api.history.list()).length) throw new Error('Saved Browser history survived clearing')
+      await enter(inspect)
+      await active(inspect, 'Data true true true true true 1')
+      await api.request({ kind: 'back', tab: (await snapshot()).active })
+      await active(seed, 'Data true true true true true 1')
       await clear('cache')
       await enter(inspect)
       await active(inspect, 'Data true true true false true 2')

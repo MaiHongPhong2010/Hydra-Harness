@@ -131,4 +131,38 @@ mod tests {
         write.join().unwrap();
         assert_eq!(history.list().unwrap().as_array().unwrap().len(), 2);
     }
+
+    #[test]
+    fn clearing_during_a_visit_save_never_restores_older_visits_or_changes_other_records() {
+        let root = tempfile::tempdir().unwrap();
+        let host = Url::parse("http://127.0.0.1:3030/").unwrap();
+        let history = History::new(root.path().to_owned(), host.clone());
+        let unrelated = root.path().join("synthetic-site-settings.json");
+        std::fs::write(&unrelated, b"{\"fixture\":true}\n").unwrap();
+        for _ in 0..16 {
+            history.clear().unwrap();
+            history.record("https://example.test/old", "Old").unwrap();
+            let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+            let writer = history.clone();
+            let writing = barrier.clone();
+            let write = std::thread::spawn(move || {
+                writing.wait();
+                writer.record("https://example.test/new", "New").unwrap();
+            });
+            let cleaner = history.clone();
+            let clearing = barrier.clone();
+            let clear = std::thread::spawn(move || {
+                clearing.wait();
+                cleaner.clear().unwrap();
+            });
+            barrier.wait();
+            write.join().unwrap();
+            clear.join().unwrap();
+            let entries = History::new(root.path().to_owned(), host.clone()).list().unwrap();
+            let entries = entries.as_array().unwrap();
+            assert!(entries.len() <= 1);
+            assert!(entries.iter().all(|entry| entry["url"] == "https://example.test/new"));
+            assert_eq!(std::fs::read(&unrelated).unwrap(), b"{\"fixture\":true}\n");
+        }
+    }
 }

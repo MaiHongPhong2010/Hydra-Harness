@@ -364,7 +364,7 @@ export function NativeBrowserSettingsSection({
       <DestinationRows settings={settings} disabled={disabled}
         save={(field, value) => { void applyChange(() => save(field, value)) }} t={t} />
       {data !== undefined && management === undefined && <ClearDataRows
-        t={t} unavailable={unavailable} busy={busy} scopes={data.scopes}
+        t={t} unavailable={unavailable} busy={busy} savedOnly scopes={data.scopes}
         clear={scope => applyChange(() => data.clear(scope))} />}
       {annotationsAvailable && <Row
         title={t('browser.annotationScreenshots')} description={t('browser.annotationDescription')} disabled={disabled}>

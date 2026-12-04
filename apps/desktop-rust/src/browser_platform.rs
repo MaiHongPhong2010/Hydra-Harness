@@ -473,6 +473,11 @@ impl Tabs {
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
             #[cfg(windows)]
+            Request::ClearData { scope: data::Scope::History } => {
+                browser.visits.clear()?;
+                return Ok(Value::Null);
+            }
+            #[cfg(windows)]
             Request::ClearData { scope } => {
                 if let Some(page) = self.pages.iter().find(|page| page.agent_session.is_none()) {
                     data::clear(&page.view, scope)?;

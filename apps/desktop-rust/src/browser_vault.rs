@@ -23,7 +23,7 @@ const HEADER: &[u8] = b"HYDRA-AUTOFILL-1\0";
 
 #[derive(Deserialize)]
 #[serde(tag = "operation", rename_all = "camelCase", deny_unknown_fields)]
-pub(super) enum Request {
+pub(crate) enum Request {
     Status,
     ListLogins,
     SaveLogin { login: LoginInput },
@@ -36,7 +36,7 @@ pub(super) enum Request {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct LoginInput {
+pub(crate) struct LoginInput {
     id: Option<String>,
     origin: String,
     username: String,
@@ -45,7 +45,7 @@ pub(super) struct LoginInput {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct ContactInput {
+pub(crate) struct ContactInput {
     id: Option<String>,
     label: String,
     fields: BTreeMap<String, String>,

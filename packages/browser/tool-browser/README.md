@@ -35,7 +35,7 @@ Interactive elements from top layer of the current page inside the viewport:
 ... 1500 pixels below - scroll to see more ...
 ```
 
-`snapshotMode:none` skips automatic page capture and returns native loading/dialog metadata with short verification guidance. Read `browser_state` before reusing numeric indexes; verify action effects with `browser_find` or scoped `browser_snapshot`. Suppressed, scoped, saved, truncated, and transient snapshots never establish an unseen diff baseline. Readiness and dialog notices survive omission.
+`snapshotMode:none` skips automatic page capture and returns native loading/dialog metadata with short verification guidance. Read `browser_state` before reusing numeric indexes; verify action effects with `browser_find` or scoped `browser_snapshot`. Suppressed, scoped, saved, truncated, and transient snapshots never establish an unseen diff baseline. Readiness and dialog notices survive omission. Fixed download-denied and download-cancelled notices survive omission and page diffs; other footer text stays omitted in those modes.
 
 An action the page rejects — a missing index, a `select` that has no such option — comes back as `{success: false, message}` with an `Action failed:` notice. A failed trailing page read preserves the action report and returns `observationError` with live page identity, empty contents, and `settled:false`. It supplies no completion evidence and creates no saved page artifact; the model must observe before deciding whether to repeat the action.
 

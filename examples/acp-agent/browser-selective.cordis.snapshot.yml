@@ -24,6 +24,8 @@
               electronPath: /snapshot/electron
           - id: browser-snapshot-backend
             name: './browser-snapshot-backend.mjs'
+            config:
+              downloadDenied: true
           - id: tool-browser
             name: '@hydraharness/harness-tool-browser'
             config:

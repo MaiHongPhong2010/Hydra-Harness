@@ -1158,6 +1158,43 @@ describe('browser snapshot ranking', () => {
     expect(formatBrowserOutput({ ...legacy, mode: 'diff' })).toContain('Snapshot revision: 1 → 1\nAdded:\n\nChanged:\n\nRemoved:\n')
   })
 
+  it.each([
+    'BROWSER_POLICY_DENIED: Download was not approved. No file was published.',
+    'Download was cancelled before publication. No file was published.',
+  ])('retains only the fixed download outcome across omitted and compact results: %s', (notice) => {
+    const state = {
+      url: 'https://shop.test/order', title: 'Order', header: 'Current Page: Order',
+      content: '[1]<button>Save</button>',
+      footer: `Private destination: C:/private/report.txt\n${notice}\n${notice}\nNative error detail`,
+      tabs: [], tabId: 1, activeTabId: 1, settled: true, capturedAt: '2026-09-07T00:00:00.000Z',
+    }
+    const value = toValue({ state }, 16_000, {
+      compact: true, previousUrl: state.url, previousRevision: 3,
+      previousContent: state.content, previousElements: [state.content],
+    })
+    expect(value).toMatchObject({ mode: 'diff', unchanged: true, compact: true })
+    for (const response of ['state', 'result', 'none'] as const) {
+      const output = formatBrowserOutput({ ...value, response })
+      expect(output.split(notice)).toHaveLength(2)
+      expect(output).not.toContain('Private destination')
+      expect(output).not.toContain('Native error detail')
+    }
+    const compact = formatBrowserOutput({ ...value, mode: 'full', footer: notice })
+    expect(compact).toContain(notice)
+    expect(compact).toContain('Page content unchanged')
+    const changed = toValue({ state: { ...state, content: `${state.content}\n[2]<p>Ready</p>` } }, 16_000, {
+      compact: true, previousUrl: state.url, previousRevision: 3,
+      previousContent: state.content, previousElements: [state.content],
+    })
+    expect(changed.mode).toBe('diff')
+    expect(formatBrowserOutput(changed)).toContain(notice)
+    for (const footer of [`prefix ${notice}`, `${notice} C:/private/report.txt`, 'Download failed: secret']) {
+      for (const response of ['state', 'result', 'none'] as const) {
+        expect(formatBrowserOutput({ ...value, response, footer })).not.toContain(footer)
+      }
+    }
+  })
+
   it('falls back to a full snapshot when the claimed revision is stale', () => {
     const value = toValue({
       action: { success: true, message: 'did click' },

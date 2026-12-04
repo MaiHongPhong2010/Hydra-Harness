@@ -41,8 +41,10 @@ class ScriptedChild extends EventEmitter {
   ordered = false
   observedOrder = false
 
-  constructor() {
+  /** @param {boolean} downloadDenied - simulate a refused automatic receipt download. */
+  constructor(downloadDenied) {
     super()
+    this.downloadDenied = downloadDenied
     createInterface({ input: this.stdin }).on('line', line => {
       const { id, method, args } = JSON.parse(line)
       if (method === 'click_element') this.ordered = true
@@ -76,6 +78,8 @@ class ScriptedChild extends EventEmitter {
       if (args.metadataOnly !== true) this.observedOrder = this.ordered
       return {
         ...PAGE,
+        footer: this.ordered && this.downloadDenied
+          ? 'BROWSER_POLICY_DENIED: Download was not approved. No file was published.' : PAGE.footer,
         content: args.snapshot === undefined ? (this.ordered ? PAGE.after : PAGE.before) : args.snapshot.target === 'e18' ? '- paragraph [ref=e18]: Ordered l for Ada' : '- button "Place order" [ref=e17]',
         tabs: [{ id: 1, url: PAGE.url, title: PAGE.title, status: 'complete', active: true }],
         tabId: 1,
@@ -98,7 +102,10 @@ export const name = 'browser-snapshot-backend'
 /** The embedded-browser service whose spawn seam this replaces. */
 export const inject = ['browsers']
 
-/** Point the real service at a scripted child instead of Electron. */
-export function apply(ctx) {
-  ctx.browsers.spawnChild = () => new ScriptedChild()
+/** Point the real service at a scripted child instead of Electron.
+ * @param {import('@hydraharness/cordis').Context} ctx - the assembled example context.
+ * @param {{ downloadDenied?: boolean }} config - optional download rejection fixture.
+ */
+export function apply(ctx, config = {}) {
+  ctx.browsers.spawnChild = () => new ScriptedChild(config.downloadDenied === true)
 }

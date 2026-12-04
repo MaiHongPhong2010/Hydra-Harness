@@ -43,7 +43,7 @@ export interface BrowserToolValue {
   header: string
   /** The numbered element list, ranked then cut to the configured cap. */
   content: string
-  /** The scroll-position hint below the element list. */
+  /** Page-end metadata, including pending dialogs and scoped download outcomes. */
   footer: string
   /** Controlled tabs in the browser window. */
   tabs: BrowserTabState[]
@@ -329,6 +329,12 @@ function boundUiChanges(changes: BrowserUiChanges | undefined, budget: number): 
   return { shown, hidden, expanded, collapsed, changed, ...focused === undefined ? {} : { focused } }
 }
 
+/** Only fixed native download outcomes survive omitted snapshots and page diffs. */
+function downloadOutcomeNotice(footer: string): string {
+  return footer.split('\n').find(line => line === 'BROWSER_POLICY_DENIED: Download was not approved. No file was published.'
+    || line === 'Download was cancelled before publication. No file was published.') ?? ''
+}
+
 /**
  * Format one browser value as the model-facing text block.
  * @param value - the bounded tool output.
@@ -337,12 +343,14 @@ function boundUiChanges(changes: BrowserUiChanges | undefined, budget: number): 
 export function formatBrowserOutput(value: BrowserToolValue): string {
   const observation = value.observationError === undefined ? ''
     : `Page observation failed: ${value.observationError}\nThe action report is separate. Read browser_state or browser_snapshot before retrying or claiming completion.\n`
+  const downloadNotice = downloadOutcomeNotice(value.footer)
   if (value.response === 'result' || value.response === 'none') {
     const report = value.filename === undefined ? value.action?.message ?? 'Browser action completed.' : `Saved browser output: ${value.filename}`
     const notice = value.response === 'none' ? '\nSnapshot omitted. Verify with browser_find or browser_snapshot before deciding the outcome.' : ''
     const readiness = observation || (value.settled ? '' : 'Page readiness timed out; this result is transient evidence.\n')
     const failure = value.action?.success === false ? 'Action failed: ' : ''
-    return `${readiness}${failure}${report}\nTab [${value.tabId}] ${value.url}\nMetadata captured at: ${value.capturedAt}${value.footer.includes('dialog:') ? `\n${value.footer}` : ''}${notice}`
+    const footer = value.footer.includes('dialog:') ? value.footer : downloadNotice
+    return `${readiness}${failure}${report}\nTab [${value.tabId}] ${value.url}\nMetadata captured at: ${value.capturedAt}${footer.length === 0 ? '' : `\n${footer}`}${notice}`
   }
   const tabs = formatTabs(value.tabs, value.compact)
   const target = `Snapshot tab: [${value.tabId}]${value.tabId === value.activeTabId ? '' : ' (background)'}\n${value.observationError === undefined ? 'Snapshot' : 'Metadata'} captured at: ${value.capturedAt}`
@@ -356,7 +364,7 @@ export function formatBrowserOutput(value: BrowserToolValue): string {
     ...(value.uiChanges.focused === undefined ? [] : [`Focused:\n${value.uiChanges.focused}`]),
   ].join('\n')
   const page = value.mode === 'diff'
-    ? `${tabs}\n${target}\n\n${changes}${changes.length > 0 ? '\n\n' : ''}Snapshot revision: ${value.baseRevision ?? value.revision ?? 1} → ${value.revision ?? 1}\nAdded:\n${value.added?.join('\n') ?? ''}\nChanged:\n${value.changed?.join('\n') ?? ''}\nRemoved:\n${value.removed?.join('\n') ?? ''}`
+    ? `${tabs}\n${target}\n\n${changes}${changes.length > 0 ? '\n\n' : ''}Snapshot revision: ${value.baseRevision ?? value.revision ?? 1} → ${value.revision ?? 1}\nAdded:\n${value.added?.join('\n') ?? ''}\nChanged:\n${value.changed?.join('\n') ?? ''}\nRemoved:\n${value.removed?.join('\n') ?? ''}${downloadNotice.length === 0 ? '' : `\n${downloadNotice}`}`
     : `${tabs}\n${target}\n\n${changes}${changes.length > 0 ? '\n\n' : ''}${value.header}\n${value.content}\n${value.footer}`
   const notices = [
     ...value.truncated ? [TRUNCATION_NOTICE] : [],

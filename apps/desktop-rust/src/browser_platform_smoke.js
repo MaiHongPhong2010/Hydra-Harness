@@ -215,8 +215,13 @@
       if ((await api.history.list()).length) throw new Error('Saved Browser history survived clearing')
       await enter(inspect)
       await active(inspect, 'Data true true true true true 1')
-      await api.request({ kind: 'back', tab: (await snapshot()).active })
-      await active(seed, 'Data true true true true true 1')
+      const tabBeforeBack = (await snapshot()).active
+      await click('Browser back')
+      await until('Back to the seeded page after clearing saved history', async () => {
+        const { active, tabs } = await snapshot()
+        const page = tabs.find(entry => entry.id === active)
+        return active === tabBeforeBack && page?.url === seed && page.canGoForward
+      })
       await clear('cache')
       await enter(inspect)
       await active(inspect, 'Data true true true false true 2')
@@ -237,15 +242,20 @@
       window.addEventListener('hydra:native-browser-annotation', event => { selected.push(event.detail) })
       const chooseAnnotation = () => [...document.querySelectorAll('button:not(:disabled)')]
         .find(button => button.textContent.trim() === 'Annotate')
-      const begin = async () => {
+      const begin = async label => {
         const button = await until('Annotate command', chooseAnnotation).catch(async (error) => {
           const { active, canAnnotate, tabs } = await snapshot()
           const tab = tabs.find(page => page.id === active)
           throw new Error(`${error.message} (eligible=${canAnnotate}, loading=${tab?.loading}, url=${tab?.url})`)
         })
         button.click()
-        await until('annotation picker', () => [...document.querySelectorAll('button')]
-          .some(button => button.textContent.trim() === 'Cancel annotation'))
+        const panel = document.querySelector('[aria-label="Browser page"]')?.parentElement
+        await until(label + ' picker', () => {
+          const alert = panel?.querySelector('[role="alert"]')?.textContent
+          if (alert) throw new Error(label + ' picker failed: ' + alert)
+          return [...document.querySelectorAll('button')].some(button =>
+            button.textContent.trim() === 'Cancel annotation')
+        })
       }
       const gesture = region => window.__TAURI_INTERNALS__.invoke('native_browser', {
         request: { kind: 'smokeAnnotationGesture', region },
@@ -254,7 +264,7 @@
       await enter(first + '?private=fixture#fragment')
       await active(first + '?private=fixture#fragment', 'Hydra fixture first')
       await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'include' } })
-      await begin()
+      await begin('Element annotation')
       await gesture(false)
       await until('element annotation draft', () => draftCards().length === 1)
       const [element] = selected
@@ -264,7 +274,7 @@
         throw new Error('The visible element, clipped screenshot, or owning chat does not match')
       }
       await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'never' } })
-      await begin()
+      await begin('Region annotation')
       await gesture(true)
       await until('region annotation draft', () => draftCards().length === 2)
       const [, region] = selected
@@ -272,7 +282,7 @@
           || region.screenshot !== undefined) {
         throw new Error('The region or its screenshot preference does not match')
       }
-      await begin()
+      await begin('Annotation before navigation')
       await enter(second)
       await active(second, 'Hydra fixture second')
       await until('picker cancelled after navigation', chooseAnnotation)

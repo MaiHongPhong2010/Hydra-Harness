@@ -2,10 +2,10 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -13,13 +13,15 @@ import { setTimeout as delay } from 'node:timers/promises'
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
 const dialogs = process.argv.includes('--dialogs')
+const hidden = process.argv.includes('--hidden')
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
 if (dialogs) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false) }
+if (hidden) { assert.equal(surface, 'desktop'); assert.equal(dialogs, false) }
 if (surface === 'desktop') assert.equal(process.platform, 'win32')
 const home = mkdtempSync(join(tmpdir(), 'Hydra Browser Agent '))
 const cwd = fileURLToPath(new URL('../../..', import.meta.url))
-const cli = join(cwd, 'apps', 'cli', 'lib', 'bin.js')
+const cli = resolve(process.env.HYDRA_TEST_CLI_ENTRY ?? join(cwd, 'apps', 'cli', 'lib', 'bin.js'))
 const pageText = 'Hydra controlled Browser'
 const screenshotActions = surface === 'desktop' && !pageActions && !dialogs ? [
   ['browser_screenshot', { full_page: true, filename: 'native-agent-full.png' }],
@@ -28,11 +30,17 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs ? [
 ] : []
 const afterCaptures = step => step + screenshotActions.length
 const calls = []
+const pageReceipts = new Set()
 let failure
 let oldIndex
 let hydraHost
 const server = createServer(async (request, response) => {
   try {
+    if (pageActions && request.method === 'POST' && request.url === '/page-receipt') {
+      pageReceipts.add((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
+      response.writeHead(204).end()
+      return
+    }
     if (request.method === 'GET' && request.url === '/history-personal') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
         '<!doctype html><title>Personal history fixture</title><p>Personal visit</p>',
@@ -50,9 +58,10 @@ const server = createServer(async (request, response) => {
         + (dialogs ? '<button id="confirm">Confirm</button><button id="prompt">Prompt</button><button id="alert">Alert</button>' : '')
         + '<script>document.getElementById("apply").onclick = () => {'
         + ' document.getElementById("result").textContent = document.getElementById("value").value };'
-        + (pageActions ? 'document.getElementById("form").onsubmit=e=>{e.preventDefault();document.getElementById("keyboard").textContent="Keyboard "+document.getElementById("value").value};'
-          + 'document.getElementById("apply").onmouseover=()=>document.getElementById("hover").textContent="Native hover received";'
-          + 'document.getElementById("choice").onchange=()=>document.getElementById("selected").textContent="Selected "+document.getElementById("choice").value;' : '')
+        + (pageActions ? 'const record=(id,text)=>{document.getElementById(id).textContent=text;void fetch("/page-receipt",{method:"POST",body:text})};'
+          + 'document.getElementById("form").onsubmit=e=>{e.preventDefault();record("keyboard","Keyboard "+document.getElementById("value").value)};'
+          + 'document.getElementById("apply").onmouseover=()=>record("hover","Native hover received");'
+          + 'document.getElementById("choice").onchange=()=>record("selected","Selected "+document.getElementById("choice").value);' : '')
         + (dialogs ? 'const r=document.getElementById("result");'
           + 'document.getElementById("confirm").onclick=()=>r.textContent=confirm("Send fixture?")?"Confirm accepted":"Confirm dismissed";'
           + 'document.getElementById("prompt").onclick=()=>r.textContent="Prompt "+prompt("Fixture name?");'
@@ -126,9 +135,6 @@ const server = createServer(async (request, response) => {
       if (pageActions && seq >= 2 && seq <= 8) {
         const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Wait completed'][seq - 2]
         assert.match(JSON.stringify(result), new RegExp(expected))
-        if (seq >= 4) assert.match(JSON.stringify(result), /Keyboard Hydra controlled Browser/)
-        if (seq >= 5) assert.match(JSON.stringify(result), /Native hover received/)
-        if (seq >= 6) assert.match(JSON.stringify(result), /Selected Second/)
       }
       if (!pageActions && !dialogs && (seq === 2 || seq === 3)) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
       if (!pageActions && !dialogs && seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
@@ -244,16 +250,18 @@ try {
   if (surface !== 'desktop') {
     writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n  browserPermissions:\n    browsing: allow\n    downloads: block\n    uploads: block\n')
   }
-  const args = surface === 'desktop' ? ['desktop', '--smoke-browser']
+  const args = surface === 'desktop' ? ['desktop', hidden ? '--smoke-browser-hidden' : '--smoke-browser']
     : ['--profile', 'headless', 'Test the integrated Browser.']
   if (surface === 'web') await runWeb(env)
   else {
     const result = await promisify(execFile)(process.execPath, [cli, ...args], {
-      cwd: home, env, timeout: 90_000,
+      cwd: home, env, timeout: 90_000, windowsHide: hidden,
     })
     process.stdout.write(result.stdout)
     process.stderr.write(result.stderr)
-    assert.match(result.stdout, surface === 'desktop'
+    assert.match(result.stdout, hidden
+      ? /hidden WebView2 Browser agent smoke passed/
+      : surface === 'desktop'
       ? /native Browser pane navigated isolated tabs/
       : /Hydra agent fixture finished/)
   }
@@ -265,9 +273,17 @@ try {
   assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
+  if (pageActions) {
+    assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second'])
+  }
   if (screenshotActions.length > 0) {
+    const output = join(home, 'hydra-browser-output')
+    const files = readdirSync(output).flatMap(directory =>
+      readdirSync(join(output, directory)).map(filename => ({ directory, filename })))
     const dimensions = filename => {
-      const png = readFileSync(join(home, 'hydra-browser-output', filename))
+      const matches = files.filter(file => file.filename === filename)
+      assert.equal(matches.length, 1, filename)
+      const png = readFileSync(join(output, matches[0].directory, filename))
       assert.equal(png.toString('ascii', 12, 16), 'IHDR')
       return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
     }
@@ -276,7 +292,7 @@ try {
     const clip = dimensions('native-agent-clip.png')
     assert.ok(fullPage.height / fullPage.width > viewport.height / viewport.width * 2)
     assert.equal(clip.width / clip.height, 2)
-    assert.throws(() => dimensions('native-agent-invalid.png'), { code: 'ENOENT' })
+    assert.ok(files.every(file => file.filename !== 'native-agent-invalid.png'))
     console.log('Windows Agent Browser captured bounded viewport, full-page and clipped PNGs')
   }
   console.log(surface + (dialogs ? ' Browser handled alert, confirm and prompt, and dismissed a pending dialog during takeover' : pageActions ? ' Browser completed keyboard, hover, selection, scrolling and waiting' : ' Browser rejected an element index from the previous document') +

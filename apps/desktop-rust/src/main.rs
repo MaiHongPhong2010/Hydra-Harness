@@ -122,7 +122,10 @@ fn check_http(address: SocketAddrV4) -> io::Result<()> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WindowSmoke { Load, Session, Terminal, Files, General, Appearance, Notifications, Hotkeys, Zoom, NativePicker, Browser }
+enum WindowSmoke {
+    Load, Session, Terminal, Files, General, Appearance, Notifications, Hotkeys, Zoom, NativePicker,
+    Browser, HiddenBrowser,
+}
 
 #[cfg(feature = "desktop")]
 fn open_window(
@@ -169,6 +172,8 @@ fn open_window(
     } else {
         None
     };
+    let hidden_browser_fixture = smoke == Some(WindowSmoke::HiddenBrowser);
+    let smoke = if hidden_browser_fixture { Some(WindowSmoke::Browser) } else { smoke };
     let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
         || matches!(smoke, Some(WindowSmoke::Files | WindowSmoke::General | WindowSmoke::Appearance | WindowSmoke::Notifications
             | WindowSmoke::Zoom | WindowSmoke::NativePicker | WindowSmoke::Browser));
@@ -268,12 +273,15 @@ fn open_window(
         }
         #[cfg(any(windows, target_os = "macos"))]
         (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
-            if env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-downloads") {
+             if !hidden_browser_fixture
+                 && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-downloads") {
                 include_str!("browser_platform_agent_download_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
-            serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default())?,
-        ), "native Browser pane navigated isolated tabs"),
+             serde_json::to_string(&if hidden_browser_fixture { "agent".to_owned() }
+                 else { env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default() })?,
+         ), if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }
+             else { "native Browser pane navigated isolated tabs" }),
         _ => ("", String::new(), ""),
     };
     let context = tauri::generate_context!();
@@ -342,7 +350,8 @@ fn open_window(
                 eprintln!("hydra desktop: {error}");
             }
             session_windows::initialize(app, &url, smoke == Some(WindowSmoke::General),
-                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance))?;
+                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance),
+                hidden_browser_fixture)?;
             popout_hotkey::initialize(app.handle());
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             notifications::initialize(app.handle())?;
@@ -351,11 +360,11 @@ fn open_window(
                 && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"))?;
             #[cfg(any(windows, target_os = "macos"))]
             if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
-                let browser_fixture = smoke == Some(WindowSmoke::Browser)
+                let browser_fixture = hidden_browser_fixture || (smoke == Some(WindowSmoke::Browser)
                     && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(),
                         Ok("annotation" | "quick-annotation" | "downloads" | "data-all" | "page-menu" | "page-controls"
                             | "sites-write" | "sites-read" | "vault-write" | "vault-read" | "permissions"
-                            | "bookmarks-write" | "bookmarks-read" | "bookmarks-removed"));
+                             | "bookmarks-write" | "bookmarks-read" | "bookmarks-removed")));
                 browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos") || browser_fixture)?;
             }
             #[cfg(windows)]
@@ -370,13 +379,20 @@ fn open_window(
                 .devtools(false)
                 .initialization_script(terminal_ipc::bridge(&origin))
                 .initialization_script(session_bridge)
-                .visible(smoke.is_none() || visible_fixture)
+                .visible(smoke.is_none() || (visible_fixture && !hidden_browser_fixture))
                 .title("Hydra Harness")
                 .inner_size(1200.0, 800.0)
                 .on_navigation(move |destination| destination.origin() == allowed_origin)
                 .on_new_window(move |url, features| {
-                    session_windows::route(&popup_app, &popup_root, url, features, smoke_popout)
+                    if hidden_browser_fixture {
+                        tauri::webview::NewWindowResponse::Deny
+                    } else {
+                        session_windows::route(&popup_app, &popup_root, url, features, smoke_popout)
+                    }
                 });
+            if hidden_browser_fixture {
+                builder = builder.focused(false).focusable(false).skip_taskbar(true);
+            }
             #[cfg(windows)]
             {
                 // WebView2 must own drops for the shell's HTML5 attachment and Files handlers.
@@ -567,6 +583,9 @@ fn open_window(
                 chrome::verify_edit_menu(app.handle())?;
             }
             let _window = builder.build()?;
+            if hidden_browser_fixture && (_window.is_visible()? || _window.is_focused()?) {
+                return Err(io::Error::other("Hidden Browser fixture exposed or focused its window").into());
+            }
             #[cfg(target_os = "linux")]
             chrome::install_shortcuts(&_window)?;
             #[cfg(windows)]
@@ -728,6 +747,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         Some("--smoke-zoom") => Some(WindowSmoke::Zoom),
         Some("--smoke-picker") if cfg!(target_os = "linux") => Some(WindowSmoke::NativePicker),
         Some("--smoke-browser") if cfg!(any(windows, target_os = "macos", target_os = "linux")) => Some(WindowSmoke::Browser),
+        Some("--smoke-browser-hidden") if cfg!(windows) => Some(WindowSmoke::HiddenBrowser),
         _ => None,
     };
     if args.len() != 0 || (mode.is_some() && !smoke && !shortcut && window_smoke.is_none()) {
@@ -756,7 +776,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         return run_environment(node, cli, None);
     }
     #[cfg(all(feature = "desktop", windows))]
-    let (mut host, address, browser_port) = if window_smoke == Some(WindowSmoke::Browser) {
+    let (mut host, address, browser_port) = if matches!(window_smoke, Some(WindowSmoke::Browser | WindowSmoke::HiddenBrowser)) {
         let (host, address, port) = host::Host::launch_with_browser(&node, &cli)?;
         (host, address, Some(port))
     } else {

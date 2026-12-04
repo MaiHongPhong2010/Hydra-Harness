@@ -12,7 +12,13 @@ use serde_json::json;
 
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
-pub struct SessionWindows { root: Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool }
+pub struct SessionWindows {
+    root: Url,
+    general_smoke: bool,
+    browser_smoke: bool,
+    appearance_smoke: bool,
+    hidden_browser_smoke: bool,
+}
 
 fn is_session_popup(root: &Url, request: &Url) -> bool {
     if request.origin() != root.origin()
@@ -45,7 +51,10 @@ pub(crate) fn trusted(window: &tauri::WebviewWindow, root: &Url) -> bool {
         && window.url().is_ok_and(|url| url.origin() == root.origin())
 }
 
-pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool) -> tauri::Result<()> {
+pub fn initialize(
+    app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool,
+    appearance_smoke: bool, hidden_browser_smoke: bool,
+) -> tauri::Result<()> {
     let origin = root.origin().ascii_serialization();
     let mut permissions = vec!["allow-open-session-window", "allow-open-system-link"];
     if uses_native_picker(app) {
@@ -58,7 +67,7 @@ pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, brow
         "webviews": ["main", "session-popout-*"],
         "permissions": permissions,
     }).to_string())?;
-    app.manage(SessionWindows { root: root.clone(), general_smoke, browser_smoke, appearance_smoke });
+    app.manage(SessionWindows { root: root.clone(), general_smoke, browser_smoke, appearance_smoke, hidden_browser_smoke });
     Ok(())
 }
 
@@ -196,6 +205,9 @@ fn build(
     app: &AppHandle<Wry>, root: &Url, request: Url, features: Option<NewWindowFeatures>,
     smoke: bool, general_smoke: bool,
 ) -> tauri::Result<tauri::WebviewWindow> {
+    if app.state::<SessionWindows>().hidden_browser_smoke {
+        return Err(std::io::Error::other("This hidden Browser fixture uses one window").into());
+    }
     let label = format!("session-popout-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
     let origin = root.origin();
     let popup_app = app.clone();

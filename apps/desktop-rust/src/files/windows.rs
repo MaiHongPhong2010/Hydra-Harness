@@ -28,7 +28,7 @@ use windows_sys::{
     },
     Win32::{
         Foundation::{
-            LocalFree, RtlNtStatusToDosError, ERROR_NO_MORE_FILES, GENERIC_READ, GENERIC_WRITE,
+            LocalFree, RtlNtStatusToDosError, ERROR_NO_MORE_FILES, ERROR_NOT_SUPPORTED, GENERIC_READ, GENERIC_WRITE,
             OBJ_CASE_INSENSITIVE, UNICODE_STRING,
         },
         Security::{
@@ -39,10 +39,10 @@ use windows_sys::{
         },
         Storage::FileSystem::{
             FileBasicInfo, FileDispositionInfo, FileFullDirectoryInfo,
-            FileFullDirectoryRestartInfo, FileIdInfo, GetFileInformationByHandleEx,
+            FileFullDirectoryRestartInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
             SetFileInformationByHandle, DELETE, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY,
             FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
-            FILE_FULL_DIR_INFO, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
+            BY_HANDLE_FILE_INFORMATION, FILE_FULL_DIR_INFO, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
             FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE, WRITE_DAC,
         },
         System::IO::IO_STATUS_BLOCK,
@@ -243,6 +243,14 @@ impl Stamp {
 
 fn stamp(file: &impl AsRawHandle, size: u64) -> io::Result<Stamp> {
     let data = regular(file)?;
+    let (volume, identity) = file_identity(file)?;
+    Ok(Stamp {
+        identity: (volume, identity, size, data.LastWriteTime),
+        changed: data.ChangeTime,
+    })
+}
+
+fn file_identity(file: &impl AsRawHandle) -> io::Result<(u64, u128)> {
     let mut id = FILE_ID_INFO::default();
     let ok = unsafe {
         GetFileInformationByHandleEx(
@@ -252,18 +260,20 @@ fn stamp(file: &impl AsRawHandle, size: u64) -> io::Result<Stamp> {
             size_of::<FILE_ID_INFO>() as u32,
         )
     };
-    if ok == 0 {
+    if ok != 0 {
+        return Ok((id.VolumeSerialNumber, u128::from_le_bytes(id.FileId.Identifier)));
+    }
+    let error = io::Error::last_os_error();
+    if error.raw_os_error() != Some(ERROR_NOT_SUPPORTED as i32) {
+        return Err(error);
+    }
+    // WSL's share exposes a 64-bit file index but rejects FileIdInfo.
+    let mut legacy = BY_HANDLE_FILE_INFORMATION::default();
+    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut legacy) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(Stamp {
-        identity: (
-            id.VolumeSerialNumber,
-            u128::from_le_bytes(id.FileId.Identifier),
-            size,
-            data.LastWriteTime,
-        ),
-        changed: data.ChangeTime,
-    })
+    let index = (u64::from(legacy.nFileIndexHigh) << 32) | u64::from(legacy.nFileIndexLow);
+    Ok((u64::from(legacy.dwVolumeSerialNumber), u128::from(index)))
 }
 
 pub(super) fn version(file: &File, metadata: &Metadata) -> io::Result<String> {

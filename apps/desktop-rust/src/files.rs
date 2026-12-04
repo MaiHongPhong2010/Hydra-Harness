@@ -494,4 +494,47 @@ mod tests {
         }
         assert!(windows::split_root(Path::new(r"\\.\C:\Users")).is_err());
     }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "requires HYDRA_TEST_WSL_DISTRO and an installed WSL distribution"]
+    fn windows_wsl_reads_preserve_versions_and_confinement() -> io::Result<()> {
+        use std::process::Command;
+        struct Fixture { distro: String, root: String, created: bool }
+        impl Fixture {
+            fn run(&self, script: &str) -> io::Result<()> {
+                let status = Command::new("wsl.exe")
+                    .args(["--distribution", &self.distro, "--exec", "/bin/sh", "-eu", "-c", script, "hydra-files", &self.root])
+                    .status()?;
+                if status.success() { Ok(()) } else { Err(io::Error::other("WSL Files fixture command failed")) }
+            }
+        }
+        impl Drop for Fixture {
+            fn drop(&mut self) {
+                if !self.created { return; }
+                let _ = self.run(r#"case "$1" in /tmp/hydra-wsl-files-*) rm -rf -- "$1";; *) exit 1;; esac"#);
+            }
+        }
+        let distro = std::env::var("HYDRA_TEST_WSL_DISTRO").map_err(io::Error::other)?;
+        assert!(crate::wsl_share::valid_distro(&distro));
+        let mut fixture = Fixture { distro, root: format!("/tmp/hydra-wsl-files-{}", uuid::Uuid::new_v4()), created: false };
+        fixture.run(r#"mkdir -m 700 "$1""#)?;
+        fixture.created = true;
+        fixture.run(r#"mkdir "$1/work" "$1/outside"; printf '\357\273\277first\r\n' > "$1/work/note.txt"; chmod 640 "$1/work/note.txt"; printf sentinel > "$1/outside/keep.txt"; ln -s "$1/outside" "$1/work/escape""#)?;
+        let root = crate::wsl_share::windows_path(&fixture.distro, &format!("{}/work", fixture.root))?;
+        let files = WorkspaceFiles::open(root.into())?;
+        let note = files.root.join("note.txt");
+        let original = files.read(&note)?;
+        assert_eq!(original.content, "first\n");
+        assert_eq!(files.list(&files.root)?.len(), 1);
+        assert!(files.read(&files.root.join("escape/keep.txt")).is_err());
+        assert_eq!(files.read(&note)?.version, original.version);
+        assert!(files.read(&files.root.join("../outside/keep.txt")).is_err());
+        fixture.run(r#"test "$(stat -c %a "$1/work/note.txt")" = 640; printf replacement > "$1/work/new.txt"; mv "$1/work/new.txt" "$1/work/note.txt""#)?;
+        assert!(files.save(&note, "stale draft", &original.version).is_err());
+        assert_ne!(files.read(&note)?.version, original.version);
+        assert_eq!(files.read(&note)?.content, "replacement");
+        fixture.run(r#"test "$(cat "$1/outside/keep.txt")" = sentinel"#)?;
+        Ok(())
+    }
 }

@@ -57,29 +57,7 @@ pub(in crate::browser) fn link_target(
     );
 }
 
-const SCROLL_CONTROL: &str = "function(horizontal, direction, pixels, pages, url) {
-    if (url !== null && document.URL !== url) return null;
-    const root = document.scrollingElement;
-    const viewport = this === globalThis || this === document || this === root;
-    const target = viewport ? root : this;
-    if (!target?.isConnected || target.ownerDocument !== document) return null;
-    const offset = horizontal ? 'scrollLeft' : 'scrollTop';
-    for (let element = target; element; element = element.assignedSlot ?? element.parentElement ?? element.getRootNode().host) {
-        if (!viewport) {
-            if (element === root) break;
-            const style = getComputedStyle(element);
-            const overflow = horizontal ? style.overflowX : style.overflowY;
-            if (overflow !== 'auto' && overflow !== 'scroll') continue;
-        }
-        const height = viewport ? innerHeight : element.clientHeight;
-        const distance = direction * (pixels ?? (pages === null ? Math.max(80, height * 0.85) : pages * height));
-        const before = element[offset];
-        element.scrollBy({left:horizontal ? distance : 0, top:horizontal ? 0 : distance, behavior:'instant'});
-        const delta = element[offset] - before;
-        if (delta !== 0 || viewport) return delta;
-    }
-    return 0;
-}";
+const SCROLL_CONTROL: &str = include_str!("scroll.js");
 
 pub(in crate::browser) fn pointer(tab: i32, args: &Json, hover: bool, done: Reply) {
     let click = match Click::for_pointer(hover, args) {

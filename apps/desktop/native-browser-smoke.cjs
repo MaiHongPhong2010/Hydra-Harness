@@ -1854,6 +1854,84 @@ async function verifyScrollRouting(child, url, tabId, userTabId) {
   return { down: vertical.offsets[1], right: horizontal.offsets[0], messages: [down.message, right.message] }
 }
 
+function scrollPanePage(viewport) {
+  return `<!doctype html><title>Browser scroll panes</title>
+    <style>
+      html,body { margin:0; ${viewport ? 'min-height:170vh' : 'height:100%; overflow:hidden'} }
+      #main,#side { position:absolute; top:48px; height:64vh; overflow:auto }
+      #main { left:10px; width:72vw }
+      #side { right:10px; width:20vw }
+      .extent { height:1600px }
+      #main .extent { width:1800px }
+    </style>
+    <p id="position"></p>
+    <main id="main"><div class="extent">Main pane</div></main>
+    <aside id="side"><button>Focus side pane</button><p class="extent">Side pane</p></aside>
+    <script>
+      const panes = ['main', 'side'].map(id => document.getElementById(id));
+      function report() {
+        const offsets = [scrollX, scrollY, ...panes.flatMap(pane => [pane.scrollLeft, pane.scrollTop])];
+        document.getElementById('position').textContent = 'Pane offsets ' + offsets.join(',');
+      }
+      window.addEventListener('scroll', report);
+      for (const pane of panes) pane.addEventListener('scroll', report);
+      report();
+    </script>`
+}
+
+async function verifyScrollPanes(child, url, tabId, userTabId) {
+  const readOffsets = async (predicate, label) => {
+    let offsets
+    const state = await readUntil(child, current => {
+      offsets = /Pane offsets (\d+,\d+,\d+,\d+,\d+,\d+)/u.exec(current.content)?.[1].split(',').map(Number)
+      return offsets !== undefined && predicate(offsets)
+    }, 4_000)
+    assert.ok(offsets !== undefined && predicate(offsets), `${label} left pane offsets at ${offsets}`)
+    assert.equal(state.tabId, tabId)
+    if (userTabId !== undefined) assert.equal(state.activeTabId, userTabId)
+    return offsets
+  }
+  const navigate = async address => {
+    assert.equal((await child.call('navigate', { url: address })).success, true)
+    await readOffsets(offsets => offsets.every(offset => offset === 0), 'Navigation')
+  }
+  const scroll = async (method, args) => {
+    const result = await child.call(method, args)
+    assert.equal(result.success, true, JSON.stringify(result))
+    return result.message
+  }
+
+  await navigate(url)
+  await scroll('scroll', { down: true, pixels: 90 })
+  const down = await readOffsets(([x, y, mainX, mainY, sideX, sideY]) => x === 0 && y === 0 && mainX === 0 && mainY >= 90 && sideX === 0 && sideY === 0, 'Untargeted vertical scroll')
+  await scroll('scroll_horizontally', { right: true, pixels: 90 })
+  const right = await readOffsets(([x, y, mainX, mainY, sideX, sideY]) => x === 0 && y === 0 && mainX >= 90 && mainY === down[3] && sideX === 0 && sideY === 0, 'Untargeted horizontal scroll')
+  assert.equal((await child.call('click_element', { name: 'Focus side pane' })).success, true)
+  await scroll('scroll', { down: true, pixels: 80 })
+  const focus = await readOffsets(([x, y, mainX, mainY, sideX, sideY]) => x === 0 && y === 0 && mainX === right[2] && mainY === right[3] && sideX === 0 && sideY >= 80, 'Focused pane scroll')
+  if (userTabId === undefined) return { down: down[3], right: right[2], focused: focus[5] }
+
+  assert.deepEqual(focus, [0, 0, 90, 90, 0, 80])
+  const observation = await child.call('lab_observe', { tabId })
+  assert.equal(await scroll('lab_act', { tabId, document: observation.document, action: 'scroll', value: 'up', pixels: 45 }),
+    'Scrolled up by 45 CSS pixels.')
+  await readOffsets(([, , mainX, mainY, , sideY]) => mainX === 90 && mainY === 90 && sideY === 35, 'Scoped pane scroll')
+  await scroll('scroll', { down: true, pixels: 10_000 })
+  const paneEnd = await readOffsets(([, , mainX, mainY, , sideY]) => mainX === 90 && mainY === 90 && sideY > 80, 'Focused pane end')
+  assert.equal(await scroll('scroll', { down: true, pixels: 60 }), 'The Browser did not scroll further in that direction.')
+  await readOffsets(offsets => offsets.every((offset, axis) => offset === paneEnd[axis]), 'Focused pane boundary')
+
+  await navigate(new URL('?viewport=1', url).href)
+  assert.equal(await scroll('scroll', { down: true, pixels: 60 }), 'Scrolled down by 60 CSS pixels.')
+  await readOffsets(([x, y, ...panes]) => x === 0 && y === 60 && panes.every(offset => offset === 0), 'Viewport scroll')
+  await scroll('scroll', { down: true, pixels: 10_000 })
+  const end = await readOffsets(([x, y, ...panes]) => x === 0 && y > 60 && panes.every(offset => offset === 0), 'Viewport end')
+  const edgeMessage = await scroll('scroll', { down: true, pixels: 60 })
+  assert.equal(edgeMessage, 'The Browser did not scroll further in that direction.')
+  await readOffsets(offsets => offsets.every((offset, axis) => offset === end[axis]), 'Viewport boundary')
+  return { down: down[3], right: right[2], focused: focus[5], scopedUp: 45, viewport: end[1], edgeMessage }
+}
+
 function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   if (scenario !== 'browser' && browserPanel === undefined) throw new Error(`The ${scenario} smoke requires CEF`)
   const dialogs = scenario === 'dialogs'
@@ -2016,6 +2094,10 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       remoteOrigin = `http://127.0.0.1:${other.address().port}`
     }
     fixture = createServer(async (request, response) => {
+      if (request.url === '/scroll-panes' || request.url === '/scroll-panes?viewport=1') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(scrollPanePage(request.url.includes('?')))
+        return
+      }
       if (request.url === '/scroll-routing') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(scrollRoutingPage)
         return
@@ -3118,9 +3200,13 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       const scrollRouting = process.env.HYDRA_CEF_LAB_SMOKE_SCROLL_ROUTING === '1'
         ? await verifyScrollRouting(child, new URL('/scroll-routing', url).href, tab.id, otherTabId)
         : undefined
+      const scrollPanes = process.env.HYDRA_CEF_LAB_SMOKE_SCROLL_PANES === '1'
+        ? await verifyScrollPanes(child, new URL('/scroll-panes', url).href, tab.id, otherTabId)
+        : undefined
       return { tabId: tab.id, title: 'Native Browser fixture', ...(expectKeyboard && !filePicker) ? { keyboardInput: 'ab' } : {},
         ...(waitTiming === undefined ? {} : { waitTiming }),
         ...(scrollRouting === undefined ? {} : { scrollRouting }),
+        ...(scrollPanes === undefined ? {} : { scrollPanes }),
         ...(otherTabId === undefined ? {} : { userTabId: otherTabId, tabAssignment: true, popupTabId, screenshots, agentDialogs }),
         ...(uploads ? { agentUploads: true } : {}), ...(downloads ? { agentDownloads: true } : {}), ...(drops ? { agentDrops: true } : {}),
         ...saveAsResult,

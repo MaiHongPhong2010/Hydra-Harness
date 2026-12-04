@@ -118,6 +118,19 @@ pub(crate) fn host_url(app: &AppHandle<Wry>) -> &Url {
     &app.state::<SessionWindows>().inner().root
 }
 
+pub(crate) fn verify_hidden_browser_windows(app: &AppHandle<Wry>) -> Result<(), String> {
+    if !app.try_state::<SessionWindows>().is_some_and(|state| state.hidden_browser_smoke) {
+        return Ok(());
+    }
+    for window in app.webview_windows().values() {
+        if window.is_visible().map_err(|error| error.to_string())?
+            || window.is_focused().map_err(|error| error.to_string())? {
+            return Err(format!("Hidden Browser fixture exposed or focused {}", window.label()));
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn open(app: &AppHandle<Wry>, session_id: &str) -> Result<(), String> {
     if !valid_session_id(session_id) {
         return Err("invalid session window request".into());
@@ -205,7 +218,9 @@ fn build(
     app: &AppHandle<Wry>, root: &Url, request: Url, features: Option<NewWindowFeatures>,
     smoke: bool, general_smoke: bool,
 ) -> tauri::Result<tauri::WebviewWindow> {
-    if app.state::<SessionWindows>().hidden_browser_smoke {
+    let hidden = app.state::<SessionWindows>().hidden_browser_smoke;
+    let ownership = hidden && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-ownership");
+    if hidden && !ownership {
         return Err(std::io::Error::other("This hidden Browser fixture uses one window").into());
     }
     let label = format!("session-popout-{}", NEXT_WINDOW.fetch_add(1, Ordering::Relaxed));
@@ -226,7 +241,10 @@ fn build(
             .on_navigation(move |destination| {
                 (related && destination.as_str() == "about:blank") || destination.origin() == origin
             })
-            .on_new_window(move |url, features| route(&popup_app, &popup_root, url, features, smoke));
+            .on_new_window(move |url, features| {
+                if hidden { NewWindowResponse::Deny }
+                else { route(&popup_app, &popup_root, url, features, smoke) }
+            });
     #[cfg(windows)]
     {
         builder = builder.disable_drag_drop_handler()
@@ -234,6 +252,9 @@ fn build(
     }
     if let Some(features) = features {
         builder = builder.window_features(features);
+    }
+    if hidden {
+        builder = builder.visible(false).focused(false).focusable(false).skip_taskbar(true);
     }
     let origin = root.origin().ascii_serialization();
     builder = builder.initialization_script(crate::native_preferences::bridge(app, &origin, false))
@@ -293,6 +314,18 @@ fn build(
                 }
             }
         });
+    } else if ownership {
+        let fixture = std::env::var("HYDRA_DESKTOP_BROWSER_FIXTURE").map_err(std::io::Error::other)?;
+        let script = format!("{}({}, true);", include_str!("browser_platform_ownership_smoke.js"),
+            serde_json::to_string(&fixture).map_err(std::io::Error::other)?);
+        builder = builder.on_page_load(move |window, info| {
+            if info.event() == PageLoadEvent::Finished && info.url() == &request {
+                if let Err(error) = window.eval(&script) {
+                    eprintln!("hydra desktop: cannot run hidden Browser ownership pop-out: {error}");
+                    window.app_handle().exit(1);
+                }
+            }
+        });
     } else if app.state::<SessionWindows>().browser_smoke {
         builder = builder.on_page_load(move |window, info| {
             if info.event() == PageLoadEvent::Finished && info.url() == &request {
@@ -317,6 +350,10 @@ fn build(
     }
     terminal_ipc::open_window(app, &label)?;
     let result = builder.build();
+    if result.is_ok() {
+        verify_hidden_browser_windows(app).map_err(std::io::Error::other)?;
+        if hidden { println!("hydra desktop rust: hidden Browser pop-out built {label}"); }
+    }
     if result.is_err() {
         terminal_ipc::close_window(app, &label);
     }

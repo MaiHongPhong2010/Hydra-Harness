@@ -1,0 +1,169 @@
+// Bounded loopback pages and scripted model used by the real WebView2 ownership smoke.
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+
+export function ownershipFixture() {
+  const turns = new Map()
+  const receipts = []
+  let bindings
+  let verified = false
+  let failure
+  let held
+  let holdTimer
+  let acknowledged = false
+  const json = (response, value) => response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(value))
+  const server = createServer(async (request, response) => {
+    response.setHeader('Access-Control-Allow-Origin', '*')
+    try {
+      let text = ''
+      for await (const chunk of request) text += chunk.toString()
+      const data = text ? JSON.parse(text) : undefined
+      const path = new URL(request.url, 'http://127.0.0.1').pathname
+      if (request.method === 'GET' && /^\/ownership\/(alpha|beta|personal-alpha|personal-beta)$/u.test(path)) {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+          '<!doctype html><title>' + path.slice(11) + ' ownership fixture</title>'
+          + '<input id="value" aria-label="Ownership value"><button id="apply">Apply</button>'
+          + '<button id="hold">Hold native click</button><output id="result">Pending</output><script>'
+          + 'const value=document.getElementById("value"),result=document.getElementById("result");'
+          + 'const record=event=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:value.value})});'
+          + 'value.oninput=()=>void record("input");'
+          + 'document.getElementById("apply").onclick=()=>{result.textContent=value.value;void record("apply")};'
+          // The server receipt establishes that Chromium is executing the assigned document's click handler.
+          + 'document.getElementById("hold").onclick=()=>{const x=new XMLHttpRequest();x.open("GET","/ownership/hold/alpha?source="+encodeURIComponent(location.pathname),false);x.send();result.textContent="Released"};'
+          + '</script>',
+        )
+        return
+      }
+      if (path === '/ownership/receipt') {
+        assert.ok(/^\/ownership\/(alpha|beta|personal-alpha|personal-beta)$/u.test(data.path))
+        receipts.push(data)
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/register') {
+        assert.equal(bindings, undefined)
+        assert.ok(Number.isInteger(data.alpha) && Number.isInteger(data.beta))
+        assert.ok(data.alphaSession && data.betaSession && data.alphaSession !== data.betaSession)
+        bindings = data
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/hold/alpha') {
+        assert.equal(new URL(request.url, 'http://127.0.0.1').searchParams.get('source'), '/ownership/alpha')
+        assert.equal(held, undefined)
+        held = response
+        holdTimer = setTimeout(() => {
+          failure ??= new Error('Native click hold expired before takeover and independent work completed')
+          response.writeHead(504).end()
+          held = undefined
+        }, 15_000)
+        return
+      }
+      if (path === '/ownership/hold-state') { json(response, { pending: held !== undefined }); return }
+      if (path === '/ownership/takeover-ack') {
+        assert.ok(held, 'Takeover must acknowledge while the real page handler is still held')
+        assert.equal(data.tab, bindings.alpha)
+        acknowledged = true
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/release') {
+        assert.ok(held && acknowledged)
+        assert.ok(receipts.some(row => row.path === '/ownership/beta' && row.event === 'apply' && row.value === 'BETA independent'))
+        clearTimeout(holdTimer)
+        held.writeHead(200).end('Released')
+        held = undefined
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/verified') {
+        assert.deepEqual(data, bindings)
+        assert.equal(acknowledged, true)
+        assert.equal(held, undefined)
+        verified = true
+        json(response, {})
+        return
+      }
+      if (request.method !== 'POST' || !path.endsWith('/chat/completions')) {
+        response.writeHead(404).end()
+        return
+      }
+      const toolTurn = data.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
+      const goal = data.messages.filter(message => message.role === 'user')
+        .map(message => JSON.stringify(message.content)).findLast(content => /OWNERSHIP (ALPHA|BETA) /u.test(content))
+      const task = /OWNERSHIP (ALPHA|BETA) (setup|background|pending|independent|paused|resumed)/u.exec(goal ?? '')
+      if (toolTurn) assert.ok(task, 'The model request must retain its own conversation goal')
+      const [, role, phase] = task ?? ['', 'TITLE', 'title']
+      const key = role + ' ' + phase
+      const seq = turns.get(key) ?? 0
+      const base = 'http://127.0.0.1:' + server.address().port
+      const own = role.toLowerCase()
+      const tab_id = bindings?.[own]
+      if (toolTurn && phase !== 'setup') assert.ok(Number.isInteger(tab_id))
+      const typed = value => ['browser_type', { target: '#value', text: role + ' ' + value, ...(tab_id === undefined ? {} : { tab_id }) }]
+      const clicked = target => ['browser_click', { target, ...(tab_id === undefined ? {} : { tab_id }) }]
+      const actions = phase === 'setup' ? [
+        ['browser_navigate', { url: base + '/ownership/' + own }], typed('setup'), clicked('#apply'),
+      ] : phase === 'pending' ? [typed('pending'), clicked('#hold'), typed('forbidden')]
+        : phase === 'paused' ? [typed('forbidden')]
+        : [typed(phase), clicked('#apply')]
+      if (toolTurn && seq > 0) {
+        const result = JSON.stringify(data.messages.findLast(message => message.role === 'tool'))
+        assert.ok(result)
+        if (phase === 'paused' || phase === 'pending' && seq === 3) {
+          assert.match(result, /The user took over this Browser/u)
+        } else if (phase === 'pending' && seq === 2) {
+          assert.match(result, /cancel|took over|revoked|stopped|aborted/iu)
+        } else {
+          assert.match(result, new RegExp('/ownership/' + own, 'u'))
+          assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
+          if (seq === actions.length && phase !== 'pending') assert.ok(result.includes(role + ' ' + phase), result)
+        }
+      }
+      const action = toolTurn ? actions[seq] : undefined
+      if (action) assert.ok(data.tools.some(tool => tool.function?.name === action[0]), action[0])
+      if (toolTurn) turns.set(key, seq + 1)
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({
+        id: 'ownership-fixture', model: data.model, object: 'chat.completion.chunk', created: 0,
+        choices: [{ index: 0, delta, finish_reason }],
+      }) + '\n\n')
+      if (action) {
+        send({ role: 'assistant', tool_calls: [{ index: 0, id: 'ownership-' + role + '-' + phase + '-' + seq,
+          type: 'function', function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
+        send({}, 'tool_calls')
+      } else {
+        send({ role: 'assistant', content: toolTurn ? 'Ownership ' + key + ' complete' : 'Ownership fixture' }, null)
+        send({}, 'stop')
+      }
+      response.end('data: [DONE]\n\n')
+    } catch (error) {
+      failure ??= error
+      response.writeHead(500).end(String(error))
+    }
+  })
+  return {
+    server,
+    check() {
+      if (failure) throw failure
+      assert.ok(verified, 'The native shell must confirm both source tabs after returning control')
+      assert.deepEqual(Object.fromEntries(turns), {
+        'ALPHA setup': 4, 'BETA setup': 4, 'ALPHA background': 3, 'BETA background': 3,
+        'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,
+      })
+      const applied = receipts.filter(row => row.event === 'apply').map(row => [row.path, row.value])
+      assert.deepEqual(applied.sort(), [
+        ['/ownership/alpha', 'ALPHA setup'], ['/ownership/beta', 'BETA setup'],
+        ['/ownership/alpha', 'ALPHA background'], ['/ownership/beta', 'BETA background'],
+        ['/ownership/beta', 'BETA independent'], ['/ownership/alpha', 'ALPHA resumed'],
+      ].sort())
+      assert.ok(receipts.every(row => !row.path.includes('personal') && !row.value.includes('forbidden')))
+    },
+    close() {
+      clearTimeout(holdTimer)
+      held?.end()
+      server.closeAllConnections()
+      return new Promise(resolve => server.close(resolve))
+    },
+  }
+}

@@ -281,6 +281,9 @@ fn open_window(
              } else if !hidden_browser_fixture
                  && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-downloads") {
                 include_str!("browser_platform_agent_download_smoke.js")
+            } else if hidden_browser_fixture
+                && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-ownership") {
+                include_str!("browser_platform_ownership_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
              serde_json::to_string(&if hidden_browser_fixture { "agent".to_owned() }
@@ -318,6 +321,12 @@ fn open_window(
             environment_ipc::desktop_environment,
         ])
         .on_window_event(|window, event| {
+            if !matches!(event, tauri::WindowEvent::Destroyed) {
+                if let Err(error) = session_windows::verify_hidden_browser_windows(window.app_handle()) {
+                    eprintln!("hydra desktop: {error}");
+                    window.app_handle().exit(1);
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if let Some(webview) = window.get_webview_window(window.label()) {
                     if native_preferences::confirm_close(&webview, false) {
@@ -516,6 +525,11 @@ fn open_window(
                             .find_map(|(name, value)| (name == smoke_marker).then_some(value));
                         match result.as_deref() {
                             Some("ok") => {
+                                if let Err(error) = session_windows::verify_hidden_browser_windows(window.app_handle()) {
+                                    eprintln!("hydra desktop: {error}");
+                                    window.app_handle().exit(1);
+                                    return;
+                                }
                                 #[cfg(target_os = "linux")]
                                 if smoke == Some(WindowSmoke::Hotkeys)
                                     && payload.url().query_pairs().any(|(name, _)| name == "opened")

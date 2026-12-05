@@ -23,7 +23,10 @@ public static class HydraCoordinateDesktop {
   private delegate bool EnumProc(IntPtr hwnd, IntPtr parameter);
   [DllImport("user32.dll", SetLastError=true)] private static extern bool GetCursorPos(out Point point);
   [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+  [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+  [DllImport("kernel32.dll")] private static extern void SetLastError(uint error);
+  [DllImport("user32.dll", SetLastError=true)] private static extern IntPtr GetThreadDesktop(uint thread);
+  [DllImport("user32.dll", SetLastError=true)] private static extern bool EnumDesktopWindows(IntPtr desktop, EnumProc callback, IntPtr parameter);
   [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hwnd);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd, StringBuilder name, int count);
   public static State Read(bool cursor) {
@@ -36,19 +39,29 @@ public static class HydraCoordinateDesktop {
       }
       state.X=point.X; state.Y=point.Y;
     }
-    bool complete = EnumWindows((window, parameter) => {
+    IntPtr desktop = GetThreadDesktop(GetCurrentThreadId());
+    if (desktop==IntPtr.Zero) throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Could not identify the runner desktop");
+    state.Menus=CountMenus(desktop);
+    return state;
+  }
+  private static int CountMenus(IntPtr desktop) {
+    int menus=0;
+    SetLastError(0);
+    bool complete = EnumDesktopWindows(desktop, (window, parameter) => {
       StringBuilder name = new StringBuilder(128);
       GetClassName(window, name, name.Capacity);
-      if (IsWindowVisible(window) && name.ToString()=="#32768") state.Menus++;
+      if (IsWindowVisible(window) && name.ToString()=="#32768") menus++;
       return true;
     }, IntPtr.Zero);
-    if (!complete) throw new InvalidOperationException("Could not inspect Windows popup menus");
-    return state;
+    int error=Marshal.GetLastWin32Error();
+    if (!complete && error!=0) throw new System.ComponentModel.Win32Exception(error, "Could not inspect Windows popup menus");
+    return menus;
   }
 }
 '@`
 
-async function compileDesktopProbe(environment) {
+/** Compile the read-only desktop menu probe in the caller's disposable directory. */
+export async function compileDesktopProbe(environment) {
   await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', desktopProbeSource], {
     windowsHide: true, env: environment, timeout: 15_000,
   })

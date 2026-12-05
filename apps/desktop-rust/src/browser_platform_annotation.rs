@@ -462,7 +462,7 @@ impl Pending {
             rfd::MessageDialog::new()
                 .set_title("Browser annotation")
                 .set_description("Attach a screenshot of the selected part of this page?")
-                .set_buttons(rfd::MessageButtons::YesNo)
+                .set_buttons(rfd::MessageButtons::YesNoCancel)
                 .set_parent(owner)
                 .show()
         })

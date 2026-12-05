@@ -48,6 +48,7 @@ fn defer(owner: &WebviewWindow, action: Box<dyn FnOnce()>) -> Result<(), String>
     let id = uuid::Uuid::new_v4().simple().to_string();
     CHOICES.with_borrow_mut(|choices| choices.insert(id.clone(), action));
     let queued = id.clone();
+    let label = owner.label().to_owned();
     let owner = owner.clone();
     // Posting from another thread prevents Tauri from running this inline in DownloadStarting.
     let dispatch = std::thread::Builder::new()
@@ -56,7 +57,11 @@ fn defer(owner: &WebviewWindow, action: Box<dyn FnOnce()>) -> Result<(), String>
             if let Err(error) = owner.run_on_main_thread(move || {
                 let action = CHOICES.with_borrow_mut(|choices| choices.remove(&queued));
                 if let Some(action) = action {
-                    action();
+                    // Nested protocol waits temporarily remove the Browser inventory.
+                    match super::inflight::defer(&label, action) {
+                        Ok(()) => {}
+                        Err(action) => action(),
+                    }
                 }
             }) {
                 eprintln!("hydra desktop: could not dispatch a Browser download decision: {error}");

@@ -1,13 +1,54 @@
 //! A CSS viewport override belongs to one Agent WebView2 and ends on takeover.
 use super::super::Page;
-use super::{cdp, cdp_with_dialog};
+use super::{cdp_notify, cdp_with_dialog};
 use serde_json::{Value, json};
+use std::{cell::Cell, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use wry::WebViewExtWindows;
 
-fn apply(browser: &ICoreWebView2, size: Option<(u32, u32)>) -> Result<(), String> {
-    let (method, args) = command(size);
-    cdp(browser, method, args).map(|_| ())
+fn cancel_cleanup(signals: &super::super::Signals) {
+    if let Some(ticket) = signals.viewport_cleanup.borrow_mut().take() {
+        ticket.set(false);
+    }
+}
+
+fn cleanup_ticket(signals: &super::super::Signals) -> Rc<Cell<bool>> {
+    cancel_cleanup(signals);
+    let ticket = Rc::new(Cell::new(true));
+    *signals.viewport_cleanup.borrow_mut() = Some(Rc::clone(&ticket));
+    ticket
+}
+
+fn restore(page: &Page, browser: &ICoreWebView2, size: Option<(u32, u32)>) -> Result<(), String> {
+    // Restoration can itself open a dialog; protocol completion must never hold user control.
+    if !page.signals.dialog.is_pending() {
+        cancel_cleanup(&page.signals);
+        let (method, args) = command(size);
+        cdp_notify(browser, method, args)?;
+        page.signals.viewport_override.set(size);
+        return Ok(());
+    }
+    let ticket = cleanup_ticket(&page.signals);
+    page.signals.viewport_override.set(size);
+    let signals = Rc::downgrade(&page.signals);
+    let browser = browser.clone();
+    // A later resize or takeover replaces this restoration before the dialog resumes.
+    page.signals.dialog.after_dialog(Box::new(move || {
+        if !ticket.replace(false) {
+            return;
+        }
+        let Some(signals) = signals.upgrade() else {
+            return;
+        };
+        signals.viewport_cleanup.borrow_mut().take();
+        let size = if signals.paused.get() { None } else { size };
+        signals.viewport_override.set(size);
+        let (method, args) = command(size);
+        if let Err(error) = cdp_notify(&browser, method, args) {
+            eprintln!("hydra desktop: could not queue Browser viewport restoration: {error}");
+        }
+    }));
+    Ok(())
 }
 
 fn command(size: Option<(u32, u32)>) -> (&'static str, Value) {
@@ -39,11 +80,15 @@ pub(in crate::browser_platform) fn resize(page: &Page, args: &Value) -> Result<V
         unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     super::super::inflight::check(&page.signals)?;
     let document = page.signals.document.get();
+    cancel_cleanup(&page.signals);
     let previous = page.signals.viewport_override.replace(Some(size));
     let result = (|| {
         let (method, args) = command(Some(size));
         cdp_with_dialog(&browser, method, args, &page.signals)?;
         let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+        if page.signals.dialog.is_pending() {
+            return Err("Viewport resize opened a JavaScript dialog. Use browser_handle_dialog before continuing.".into());
+        }
         if page.signals.document.get() != document || page.signals.loading.get() {
             return Err("Browser document changed; observe the page again".into());
         }
@@ -61,32 +106,31 @@ pub(in crate::browser_platform) fn resize(page: &Page, args: &Value) -> Result<V
         )
     })();
     if result.is_err() {
-        let restore = if page.signals.paused.get() || page.signals.document.get() != document {
+        let previous = if page.signals.paused.get() || page.signals.document.get() != document {
             None
         } else {
             previous
         };
-        apply(&browser, restore)
+        restore(page, &browser, previous)
             .map_err(|error| format!("Viewport restoration failed: {error}"))?;
-        page.signals.viewport_override.set(restore);
     }
     result
 }
 
 pub(in crate::browser_platform) fn clear(page: &Page) -> Result<(), String> {
-    if page.signals.viewport_override.get().is_none() {
+    if page.signals.viewport_override.get().is_none()
+        && page.signals.viewport_cleanup.borrow().is_none()
+    {
         return Ok(());
     }
     let browser =
         unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
-    apply(&browser, None)?;
-    page.signals.viewport_override.set(None);
-    Ok(())
+    restore(page, &browser, None)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::dimensions;
+    use super::{cancel_cleanup, cleanup_ticket, dimensions};
     use serde_json::json;
 
     #[test]
@@ -106,5 +150,17 @@ mod tests {
             dimensions(&json!({"width":8192,"height":1})).unwrap(),
             (8192, 1)
         );
+    }
+
+    #[test]
+    fn replaced_or_closed_viewports_revoke_deferred_restoration() {
+        let signals = super::super::super::Signals::default();
+        let original = cleanup_ticket(&signals);
+        let replacement = cleanup_ticket(&signals);
+        assert!(!original.replace(false));
+        assert!(replacement.get());
+        cancel_cleanup(&signals);
+        assert!(!replacement.replace(false));
+        assert!(signals.viewport_cleanup.borrow().is_none());
     }
 }

@@ -431,6 +431,8 @@ struct Signals {
     control_revision: Cell<u32>,
     #[cfg(windows)]
     viewport_override: Cell<Option<(u32,u32)>>,
+    #[cfg(windows)]
+    viewport_cleanup: RefCell<Option<Rc<Cell<bool>>>>,
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
@@ -462,7 +464,10 @@ struct Page {
 
 #[cfg(windows)]
 impl Drop for Page {
-    fn drop(&mut self) { self.signals.dialog.cancel(); }
+    fn drop(&mut self) {
+        if let Some(ticket) = self.signals.viewport_cleanup.borrow_mut().take() { ticket.set(false); }
+        self.signals.dialog.cancel();
+    }
 }
 
 #[cfg(windows)]

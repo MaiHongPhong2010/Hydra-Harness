@@ -48,6 +48,12 @@
             await run(phase);
             await verify(phase);
         }
+        await site('mode',{alert:true});
+        await run('alert');await verify('alert');
+        if((await agent()).dialog?.message!=='Resize viewport fixture')throw new Error('Resize alert was not exposed to the model');
+        await run('dismiss');await verify('dismiss');
+        await site('mode',{alert:true});
+        await run('cancel');await verify('cancel');
         await api.request({ kind: 'agentPaused', tab: assigned.id, paused: true });
         await verify('takeover');
         if (!(await agent()).agentPaused)

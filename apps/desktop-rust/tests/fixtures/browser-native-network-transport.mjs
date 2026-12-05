@@ -6,8 +6,9 @@ import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
 export function networkTransport(send, deliver, report) {
-  let original, current, settings, replacement, prepared, pending, busy = false
+  let original, current, settings, replacement, prepared, pending, busy = false, ready = false
   return {
+    get ready() { return ready },
     outgoing(message) {
       if (message.type === 'hydra-browser-connect') {
         assert.equal(original, undefined, 'The lifecycle fixture owns exactly one Host Browser connection')
@@ -35,6 +36,7 @@ export function networkTransport(send, deliver, report) {
       }
       if ([original, current].includes(message.connectionId) && message.type === 'hydra-browser-line') {
         const line = JSON.parse(message.line)
+        if (message.connectionId === original && line.event === 'ready') ready = true
         if (line.id === pending) {
           if (busy) { assert.equal(line.ok, false, 'The revoked native read returned evidence'); report({ kind: 'revoked-read', error: line.error }); busy = false }
           pending = undefined
@@ -89,7 +91,7 @@ async function main() {
   } })
   let polling = false
   const timer = setInterval(async () => {
-    if (polling) return
+    if (polling || !transport.ready) return
     polling = true
     try {
       const response = await fetch(new URL('network/transport', base), { method: 'POST',

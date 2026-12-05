@@ -158,8 +158,11 @@ test('trusted transport preserves the fixed cancel id and fences old completion 
   const transport = networkTransport(message => sent.push(message), message => delivered.push(message), report => reports.push(report))
   const settings = { ownerSession: 'fixture-owned-session' }
   const line = (connectionId, value) => ({ type: 'hydra-browser-line', connectionId, line: JSON.stringify(value) })
+  assert.equal(transport.ready, false)
   transport.outgoing({ type: 'hydra-browser-connect', connectionId: 'old', settings })
+  assert.equal(transport.ready, false)
   transport.incoming(line('old', { event: 'ready' }))
+  assert.equal(transport.ready, true)
   transport.outgoing(line('old', { id: 7, method: 'network_request', args: { index: 4, tabId: 3 } }))
   transport.intervene('cancel')
   assert.deepEqual(JSON.parse(sent.at(-1).line), { method: 'cancel_browser_call', args: { id: 7 } })

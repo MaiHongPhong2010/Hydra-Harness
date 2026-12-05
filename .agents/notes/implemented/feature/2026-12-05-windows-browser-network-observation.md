@@ -1,0 +1,39 @@
+# Agent Note: Windows Agent network metadata
+
+Status: implemented
+
+Date: 2026-12-05
+
+## Problem
+
+The Electron Browser exposes typed request diagnostics. Windows Agent tabs need comparable request metadata while preserving their assigned controller, current document and origin. Raw Network events can contain credentials and request content that a metadata read does not need.
+
+## Decision
+
+The Windows provider registers the two typed Network tools when the controller advertises `agentNetworkObservation` at first ready. A bounded per-controller state retains sanitized metadata and allowlisted request and response headers. A fixed frame-tree read verifies the current main frame and loader under the action guard. Browsing permission applies. Host and native execution reject both body selections.
+
+The controller retains up to 100 entries and 32 KiB of encoded metadata, accepts events up to 64 KiB and caps each complete result at 16 KiB. The shared result-only Browser path records the model-visible result in the session log. Raw events live only within the native callback.
+
+Subscriptions start before initial navigation. Event callbacks capture weak state and signals with an epoch, independently of the borrowed tab inventory. Main-document loader changes, navigation starts and takeover expire observed indexes. Redirect reuse retires the prior index. After manual control, a guarded disable/enable acknowledgement fences queued manual events before capture resumes. Subscription disposal expires its epoch and removes each native registration before controller destruction.
+
+## Alternatives considered
+
+**Animation-frame fencing on an invisible controller.** A real hidden WebView2 run delivered a trusted pointer move to the observed button after navigation, with matching focus and geometry, but no press, release or click. The document remained at its initial status and no second request reached any fixture server. A fence alone then exhausted its two-second frame deadline before the first press. Focus emulation changes page visibility without creating the missing compositor frame. Clicks and form fills therefore use the existing non-activating offscreen capture surface, confirm a rendered frame before resolving targets, and retain the normal document, dialog, target and action guards. The geometry guard restores the child bounds and visibility on every exit.
+
+**Raw Electron event retention.** It includes headers and body fields that the scoped metadata operation does not need. Native projection keeps an explicit header allowlist and removes user information, query and fragment from URLs before retention.
+
+**Generic Full CDP.** It requires separate permissions and exposes a broader operation set. The two typed commands use fixed Network enables and frame-tree reads, with no body command or script execution.
+
+**JavaScript regex filtering.** The existing filter accepts regex syntax. A bounded compilation with the already locked Rust regex crate provides predictable matching time and accepts common `i`, `m`, `s` and `u` flags. Unsupported constructs fail explicitly.
+
+## Verification
+
+Source tests establish safe headers and URL projection, main-frame and loader attribution, origin isolation, redirect and navigation expiry, suspension, bounded retention and explicit body refusal. Host tests establish first-ready negotiation, requested-tab dispatch, normal permission denial and unchanged legacy tools. The paired hidden WebView2 fixture checks event delivery, personal-tab isolation, takeover and exact replay from the session log.
+
+The dedicated `browser-native-network-smoke.mjs` driver binds explicit CLI and native paths to a fresh profile and two owned loopback servers. Its synthetic request data distinguishes safe headers from omitted credential, query and body values. Independent main-document, child-frame, foreign-origin and personal-tab receipts verify the source of each request. Seventeen model phases require expired indexes after navigation and takeover and exact replay of all 25 tool results. Protocol tests execute the scripted model exchanges. The paired fixture uses the matching native executable and Host.
+
+The paired MSVC and hidden WebView2 run passed all 42 model requests and replayed 25 tool results. It received three trusted press/release/click sequences on the actual source button across navigation and return from takeover, with main-document, child-frame, foreign-origin and personal-tab request counts of 3/3/3/1. Credential header names and values, query values and raw bodies were absent from model results. Existing coordinate, form-fill and Resize fixtures passed on the same compositor candidate, including stale targets, pending takeover, real JavaScript dialogs and profile removal. The initial no-frame run and the rejected frame-only candidate remain distinct failed observations. The Windows x64 Network Metadata preview at commit `5fba25c271` passed all 24 cases from the extracted ZIP, including the dedicated Network case and the 23 inherited cases. Ubuntu 22.04 startup, Browser ownership, rootfs upload and mounted upload passed on the same build. [Release and checksums](https://github.com/MaiHongPhong2010/Hydra-Harness/releases/tag/rust-desktop-v0.1.1-browser-agent-network.1)
+
+## Consequences
+
+The shipped scope covers metadata and safe headers. Native body reads and a dedicated runtime regression for pending-read cancellation and connection replacement remain open. Query matching uses sanitized URLs. Retention is limited to main-frame requests with a known loader. Navigation-start invalidation can discard the initial document request when its event arrives first. Same-document Fetch and XHR remain observable.

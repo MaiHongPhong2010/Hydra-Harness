@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "op": "initialize"
+    },
+    {
+      "op": "newSession"
+    },
+    {
+      "op": "prompt",
+      "text": "Read the response body for request 3, reject request 4, read the POST body for request 5 in tab 1, then reply DONE."
+    }
+  ],
+  "permissionAnswers": [
+    {
+      "kind": "allow_once"
+    },
+    {
+      "kind": "reject_once"
+    },
+    {
+      "kind": "allow_once"
+    }
+  ]
+}

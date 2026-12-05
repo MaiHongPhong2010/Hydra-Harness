@@ -4,7 +4,7 @@
  * Only the child process is faked, through the service's own `spawnChild` test
  * seam: the real service, its per-owner queue, the real NDJSON framing, the
  * real tools, bounding, and rendering all run. A real window would need a
- * 200 MB binary, a display, and would report host-dependent viewport metrics —
+ * 200 MB binary, a display, and would report host-dependent viewport metrics â€”
  * exactly the expensive, non-deterministic boundary a snapshot may replace.
  */
 
@@ -34,15 +34,17 @@ const PAGE = {
 }
 
 /** A child speaking the real protocol over real streams, with canned answers. */
-class ScriptedChild extends EventEmitter {
+export class ScriptedChild extends EventEmitter {
   stdin = new PassThrough()
   stdout = new PassThrough()
   stderr = new PassThrough()
   ordered = false
   observedOrder = false
 
-  /** @param {boolean} downloadDenied - simulate a refused automatic receipt download. */
-  constructor(downloadDenied) {
+  /** @param {boolean} downloadDenied - simulate a refused automatic receipt download.
+   * @param {Record<string, boolean>} [capabilities] - native features on the first ready frame.
+   */
+  constructor(downloadDenied, capabilities) {
     super()
     this.downloadDenied = downloadDenied
     createInterface({ input: this.stdin }).on('line', line => {
@@ -51,7 +53,7 @@ class ScriptedChild extends EventEmitter {
       this.stdout.write(`${JSON.stringify({ id, ok: true, result: this.answer(method, args) })}\n`)
     })
     this.stdin.on('finish', () => this.emit('exit'))
-    queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready' })}\n`))
+    queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready', ...capabilities === undefined ? {} : { capabilities } })}\n`))
   }
 
   /**

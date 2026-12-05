@@ -1,0 +1,39 @@
+# Native body tools and one-use ACP approvals use the real service and executor.
+# Only the Desktop process and model are scripted for portable keyless replay.
+- id: base
+  name: '@hydraharness/cordis-plugin-include'
+  config:
+    path: ./cordis.yml
+    patches:
+      - id: llm-deepseek
+        name: '@hydraharness/harness-llm-deepseek'
+        disabled: true
+      - id: approval
+        name: '@hydraharness/harness-user-approval'
+        config:
+          policy: ask
+      - insert:
+          - id: browser-electron
+            name: '@hydraharness/harness-browser-electron'
+            config:
+              show: false
+              browserPermissions:
+                browsing: allow
+                downloads: allow
+                uploads: allow
+              # Never spawned: the scripted child replaces the spawn itself,
+              # and this only keeps the launcher from resolving a real binary.
+              electronPath: /snapshot/electron
+          - id: browser-native-body-snapshot-backend
+            name: './browser-native-body-snapshot-backend.mjs'
+          - id: tool-browser
+            name: '@hydraharness/harness-tool-browser'
+          - id: llm-replay
+            name: '@hydraharness/harness-llm-replay'
+            config:
+              providers:
+                - id: deepseek-official
+                  name: DeepSeek
+                  models:
+                    - id: deepseek-v4-flash
+                    - id: deepseek-v4-pro

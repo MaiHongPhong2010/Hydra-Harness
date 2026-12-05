@@ -75,6 +75,7 @@ const LSP_UNAVAILABLE_CONFIG = fileURLToPath(new URL('./lsp-unavailable.cordis.y
 const WEB_CONFIG = fileURLToPath(new URL('../web.cordis.yml', import.meta.url))
 const BROWSER_SELECTIVE_CONFIG = fileURLToPath(new URL('../browser-selective.cordis.snapshot.yml', import.meta.url))
 const BROWSER_CONFIG = fileURLToPath(new URL('../browser.cordis.yml', import.meta.url))
+const BROWSER_NATIVE_BODY_CONFIG = fileURLToPath(new URL('../browser-native-body.cordis.snapshot.yml', import.meta.url))
 const PAGE_MEMORY_CONFIG = fileURLToPath(new URL('../page-memory.cordis.yml', import.meta.url))
 const FS_SEARCH_CONFIG = fileURLToPath(new URL('./fs-search.cordis.yml', import.meta.url))
 const PARTIAL_LANDLOCK_CONFIG = fileURLToPath(new URL('../partial-landlock.cordis.yml', import.meta.url))
@@ -372,6 +373,15 @@ const SCENARIOS: Scenario[] = [
     pinsHeader: true,
     headerClass: 'browser',
     configPath: BROWSER_CONFIG,
+  },
+  {
+    name: 'browser-native-body-turn',
+    hasModelTurn: true,
+    recorded: false,
+    pinsHeader: true,
+    headerClass: 'browser-native-body',
+    configPath: BROWSER_NATIVE_BODY_CONFIG,
+    env: { HYDRA_RUST_DESKTOP_HOST: '1', HYDRA_DESKTOP_BROWSER_BRIDGE: 'stdio' },
   },
   {
     name: 'browser-selective-turn',
@@ -931,4 +941,18 @@ it('packed ACP fixture retains every chunk row kind without changing the logical
     ]
   }
   expect(logicalRecords(packedText)).toStrictEqual(logicalRecords(source))
+})
+
+it('browser-native-body-turn logs approved bodies and the exact refusal without native permits', () => {
+  const events = parseSessionLog(readFileSync(join(SNAPSHOTS_DIR, 'browser-native-body-turn', 'session.jsonl'), 'utf8'))
+  const results = events.filter(event => event.type === 'tool/result').flatMap(event => event.data.message.content)
+  expect(results.map(result => result.isError)).toEqual([false, true, false])
+  const texts = results.map(result => result.content.filter(block => block.type === 'text').map(block => block.text).join('\n'))
+  expect(texts[0]).toContain('Response body [3]\n{"public":true}')
+  expect(texts[1]).toBe('Error: Network body read was not approved (rejected)')
+  expect(texts[2]).toContain('Request body [5]\napproved=fixture')
+  expect(events.filter(event => event.type === 'approval/decided').map(event => event.data.outcome))
+    .toEqual(['allowed-once', 'rejected', 'allowed-once'])
+  expect(JSON.stringify(events)).not.toContain('a'.repeat(32))
+  expect(JSON.stringify(events)).not.toMatch(/bodyPermit|expectedControlRevision|networkBodyIndex/u)
 })

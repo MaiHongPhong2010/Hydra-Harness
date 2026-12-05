@@ -1,0 +1,54 @@
+{"type":"session","version":0,"id":"{{sessionId}}","createdAt":0,"cwd":"{{cwd}}","delegationDepth":0}
+{"type":"agent/inbox/spliced","data":{"target":"next-turn","start":0,"inserted":[{"content":[{"type":"text","text":"Read the response body for request 3, reject request 4, read the POST body for request 5 in tab 1, then reply DONE."}],"source":{"kind":"user"},"role":"user","id":"2f6b1c04-7a1e-4c9d-9b3a-5d7e1f2a4c60"}]}}
+{"type":"turn/start","data":{"turn":1}}
+{"type":"agent/inbox/spliced","data":{"target":"next-turn","start":0,"removedCount":1,"inserted":[]}}
+{"type":"step/start","data":{"turn":1,"step":1}}
+{"type":"user/message","data":{"content":[{"type":"text","text":"Read the response body for request 3, reject request 4, read the POST body for request 5 in tab 1, then reply DONE."}],"source":{"kind":"user"},"role":"user","id":"2f6b1c04-7a1e-4c9d-9b3a-5d7e1f2a4c60"},"surfaceOp":"append"}
+{"type":"user/message","data":{"content":[{"type":"text","text":"Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent Hydra file policy: danger-full-access. The Hydra file sandbox does not restrict file modifications by available operations.\n\nApproval policy: ask. Operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed."}],"source":{"kind":"plugin","plugin":"@hydraharness/harness-system-prompt","form":"snapshot","sections":[{"name":"sandbox:policy","text":"Current Hydra file policy: danger-full-access. The Hydra file sandbox does not restrict file modifications by available operations."},{"name":"approval:policy","text":"Approval policy: ask. Operations that require approval may ask through the configured answerers; without an available answerer, the request fails closed."}]},"role":"user","id":"625362f9-5ce6-44c2-a1dd-c64b34bb5ee2"},"surfaceOp":"append"}
+{"type":"session/title","data":{"title":"Read the response body for","messageSeqs":[4],"source":{"kind":"fallback"}}}
+{"type":"request/header","data":{"header":{"config":{"provider":"deepseek-official","model":"deepseek-v4-pro"},"system":"{{system}}","tools":"{{tools}}"},"reason":"initial"}}
+{"type":"request/context","data":{"provider":"deepseek-official","model":"deepseek-v4-pro"}}
+{"type":"assistant/chunk","data":{"turn":1,"step":1,"chunk":{"type":"block-start","index":0,"blockType":"tool-call"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":1,"chunk":{"type":"tool-call-delta","index":0,"id":"body-approved-response","name":"browser_network_request","argumentsDelta":"{\"index\":3,\"part\":\"response-body\",\"tab_id\":1}"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":1,"chunk":{"type":"block-end","index":0,"block":{"type":"tool-call","id":"body-approved-response","name":"browser_network_request","arguments":"{\"index\":3,\"part\":\"response-body\",\"tab_id\":1}"}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":1,"chunk":{"type":"usage","usage":{"inputTokens":10,"outputTokens":5}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":1,"chunk":{"type":"finish","reason":{"kind":"tool-calls"}}}}
+{"type":"assistant/message","data":{"turn":1,"step":1,"message":{"role":"assistant","content":[{"type":"tool-call","id":"body-approved-response","name":"browser_network_request","arguments":"{\"index\":3,\"part\":\"response-body\",\"tab_id\":1}"}],"source":{"kind":"model","provider":"deepseek-official","model":"deepseek-v4-pro"},"id":"2a7484ee-bc42-4de7-b9c1-924e1d7e23d2"},"usage":{"inputTokens":10,"outputTokens":5}},"sourceEventSeqs":[9,10,11,12,13],"surfaceOp":"append"}
+{"type":"tool/call","data":{"turn":1,"step":1,"callId":"body-approved-response","name":"browser_network_request","arguments":"{\"index\":3,\"part\":\"response-body\",\"tab_id\":1}"}}
+{"type":"approval/asked","data":{"id":"b2fa649b-b422-40ab-877b-da407e25813e","toolName":"browser_network_request","callId":"body-approved-response","reason":"Read response-body for https://shop.test/api/order in tab [1], request [3]. The body may contain private page data."}}
+{"type":"approval/decided","data":{"id":"b2fa649b-b422-40ab-877b-da407e25813e","outcome":"allowed-once"}}
+{"type":"tool/result","data":{"turn":1,"step":1,"message":{"source":{"kind":"tool","callId":"body-approved-response"},"content":[{"type":"tool-result","toolCallId":"body-approved-response","content":[{"type":"text","text":"Response body [3]\n{\"public\":true}\nTab [1] https://shop.test/order\nMetadata captured at: 2026-08-24T00:00:00.000Z"}],"isError":false}],"role":"user","id":"21206c18-9ddd-45e8-b576-878864ab7aca"},"meta":{}},"sourceEventSeqs":[15],"surfaceOp":"append"}
+{"type":"step/end","data":{"turn":1,"step":1}}
+{"type":"step/start","data":{"turn":1,"step":2}}
+{"type":"assistant/chunk","data":{"turn":1,"step":2,"chunk":{"type":"block-start","index":0,"blockType":"tool-call"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":2,"chunk":{"type":"tool-call-delta","index":0,"id":"body-refused","name":"browser_network_request","argumentsDelta":"{\"index\":4,\"part\":\"response-body\",\"tab_id\":1}"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":2,"chunk":{"type":"block-end","index":0,"block":{"type":"tool-call","id":"body-refused","name":"browser_network_request","arguments":"{\"index\":4,\"part\":\"response-body\",\"tab_id\":1}"}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":2,"chunk":{"type":"usage","usage":{"inputTokens":10,"outputTokens":5}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":2,"chunk":{"type":"finish","reason":{"kind":"tool-calls"}}}}
+{"type":"assistant/message","data":{"turn":1,"step":2,"message":{"role":"assistant","content":[{"type":"tool-call","id":"body-refused","name":"browser_network_request","arguments":"{\"index\":4,\"part\":\"response-body\",\"tab_id\":1}"}],"source":{"kind":"model","provider":"deepseek-official","model":"deepseek-v4-pro"},"id":"f5de7c5e-ad16-4ebc-adaf-bd07ecbabe9f"},"usage":{"inputTokens":10,"outputTokens":5}},"sourceEventSeqs":[21,22,23,24,25],"surfaceOp":"append"}
+{"type":"tool/call","data":{"turn":1,"step":2,"callId":"body-refused","name":"browser_network_request","arguments":"{\"index\":4,\"part\":\"response-body\",\"tab_id\":1}"}}
+{"type":"approval/asked","data":{"id":"b361ee66-d78e-4663-ad51-7f90f19d181b","toolName":"browser_network_request","callId":"body-refused","reason":"Read response-body for https://shop.test/api/order in tab [1], request [4]. The body may contain private page data."}}
+{"type":"approval/decided","data":{"id":"b361ee66-d78e-4663-ad51-7f90f19d181b","outcome":"rejected"}}
+{"type":"tool/result","data":{"turn":1,"step":2,"message":{"source":{"kind":"tool","callId":"body-refused"},"content":[{"type":"tool-result","toolCallId":"body-refused","content":[{"type":"text","text":"Error: Network body read was not approved (rejected)"}],"isError":true}],"role":"user","id":"e7e17993-6a8d-4c4d-ad96-3eef65e00987"}},"sourceEventSeqs":[27],"surfaceOp":"append"}
+{"type":"step/end","data":{"turn":1,"step":2}}
+{"type":"step/start","data":{"turn":1,"step":3}}
+{"type":"assistant/chunk","data":{"turn":1,"step":3,"chunk":{"type":"block-start","index":0,"blockType":"tool-call"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":3,"chunk":{"type":"tool-call-delta","index":0,"id":"body-approved-post","name":"browser_network_request","argumentsDelta":"{\"index\":5,\"part\":\"request-body\",\"tab_id\":1}"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":3,"chunk":{"type":"block-end","index":0,"block":{"type":"tool-call","id":"body-approved-post","name":"browser_network_request","arguments":"{\"index\":5,\"part\":\"request-body\",\"tab_id\":1}"}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":3,"chunk":{"type":"usage","usage":{"inputTokens":10,"outputTokens":5}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":3,"chunk":{"type":"finish","reason":{"kind":"tool-calls"}}}}
+{"type":"assistant/message","data":{"turn":1,"step":3,"message":{"role":"assistant","content":[{"type":"tool-call","id":"body-approved-post","name":"browser_network_request","arguments":"{\"index\":5,\"part\":\"request-body\",\"tab_id\":1}"}],"source":{"kind":"model","provider":"deepseek-official","model":"deepseek-v4-pro"},"id":"dd22c015-a3dd-4b16-8a01-44471a547912"},"usage":{"inputTokens":10,"outputTokens":5}},"sourceEventSeqs":[33,34,35,36,37],"surfaceOp":"append"}
+{"type":"tool/call","data":{"turn":1,"step":3,"callId":"body-approved-post","name":"browser_network_request","arguments":"{\"index\":5,\"part\":\"request-body\",\"tab_id\":1}"}}
+{"type":"approval/asked","data":{"id":"5b89b901-9d61-4486-a7f9-868ed59b0aac","toolName":"browser_network_request","callId":"body-approved-post","reason":"Read request-body for https://shop.test/api/order in tab [1], request [5]. The body may contain private page data."}}
+{"type":"approval/decided","data":{"id":"5b89b901-9d61-4486-a7f9-868ed59b0aac","outcome":"allowed-once"}}
+{"type":"tool/result","data":{"turn":1,"step":3,"message":{"source":{"kind":"tool","callId":"body-approved-post"},"content":[{"type":"tool-result","toolCallId":"body-approved-post","content":[{"type":"text","text":"Request body [5]\napproved=fixture\nTab [1] https://shop.test/order\nMetadata captured at: 2026-08-24T00:00:00.000Z"}],"isError":false}],"role":"user","id":"a8e667c3-00fa-49b6-9c0c-a3e2e26f794e"},"meta":{}},"sourceEventSeqs":[39],"surfaceOp":"append"}
+{"type":"step/end","data":{"turn":1,"step":3}}
+{"type":"step/start","data":{"turn":1,"step":4}}
+{"type":"assistant/chunk","data":{"turn":1,"step":4,"chunk":{"type":"block-start","index":0,"blockType":"text"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":4,"chunk":{"type":"text-delta","index":0,"text":"DONE"}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":4,"chunk":{"type":"block-end","index":0,"block":{"type":"text","text":"DONE"}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":4,"chunk":{"type":"usage","usage":{"inputTokens":10,"outputTokens":3}}}}
+{"type":"assistant/chunk","data":{"turn":1,"step":4,"chunk":{"type":"finish","reason":{"kind":"stop"}}}}
+{"type":"assistant/message","data":{"turn":1,"step":4,"message":{"role":"assistant","content":[{"type":"text","text":"DONE"}],"source":{"kind":"model","provider":"deepseek-official","model":"deepseek-v4-pro"},"id":"ef00a500-3136-4cff-a651-24b03589f6d7"},"usage":{"inputTokens":10,"outputTokens":3}},"sourceEventSeqs":[45,46,47,48,49],"surfaceOp":"append"}
+{"type":"step/end","data":{"turn":1,"step":4}}
+{"type":"turn/end","data":{"turn":1,"reason":{"kind":"completed"}}}

@@ -12,7 +12,8 @@ import { promisify } from 'node:util'
 import { observeDropSession } from './browser-native-drop-smoke.mjs'
 import { coordinateFixture } from './fixtures/browser-native-coordinate-server.mjs'
 
-const desktopProbe = `Add-Type -TypeDefinition @'
+const desktopProbeSource = `$ErrorActionPreference = 'Stop'
+Add-Type -OutputAssembly $env:HYDRA_COORDINATE_PROBE_ASSEMBLY -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -45,11 +46,20 @@ public static class HydraCoordinateDesktop {
     return state;
   }
 }
-'@
-[HydraCoordinateDesktop]::Read($env:HYDRA_COORDINATE_CURSOR_PROOF -eq '1') | ConvertTo-Json -Compress`
+'@`
+
+async function compileDesktopProbe(environment) {
+  await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', desktopProbeSource], {
+    windowsHide: true, env: environment, timeout: 15_000,
+  })
+  assert.ok(existsSync(environment.HYDRA_COORDINATE_PROBE_ASSEMBLY), 'The read-only desktop probe was not compiled')
+}
 
 export async function coordinateDesktopState(environment, cursor = false) {
-  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', desktopProbe], {
+  const script = `$ErrorActionPreference = 'Stop'
+Add-Type -Path $env:HYDRA_COORDINATE_PROBE_ASSEMBLY
+[HydraCoordinateDesktop]::Read($env:HYDRA_COORDINATE_CURSOR_PROOF -eq '1') | ConvertTo-Json -Compress`
+  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     windowsHide: true, env: { ...environment, HYDRA_COORDINATE_CURSOR_PROOF: cursor ? '1' : '0' }, timeout: 15_000,
   })
   const state = JSON.parse(stdout.trim())
@@ -103,7 +113,8 @@ async function main() {
   const home = mkdtempSync(join(parent, 'Hydra Coordinate '))
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     !/^(HYDRA_|WEBVIEW2_|NODE_OPTIONS$)|KEY|TOKEN|PASSWORD|SECRET/iu.test(name)))
-  Object.assign(environment, { TEMP: home, TMP: home, TMPDIR: home })
+  Object.assign(environment, { TEMP: home, TMP: home, TMPDIR: home,
+    HYDRA_COORDINATE_PROBE_ASSEMBLY: join(home, 'coordinate-desktop-probe.dll') })
   let desktop
   const observations = []
   const fixture = coordinateFixture({ onVerify: async phase => {
@@ -117,6 +128,7 @@ async function main() {
   let hashes
   let proof
   try {
+    await compileDesktopProbe(environment)
     desktop = await coordinateDesktopState(environment, proveCursor)
     hashes = await Promise.all(sources.map(sha))
     fixture.server.listen(0, '127.0.0.1')

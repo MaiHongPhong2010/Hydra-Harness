@@ -102,7 +102,11 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         assert.ok(Number.isSafeInteger(data.document))
         if (['document', 'takeover', 'paused', 'returned'].includes(data.phase)) assert.notEqual(data.document, binding.document)
         else assert.equal(data.document, binding.document)
-        await onVerify(data.phase)
+        try {
+          await onVerify(data.phase)
+        } catch (error) {
+          throw new Error('Native desktop sample failed during ' + data.phase + ': ' + error.message, { cause: error })
+        }
         verified.push(data.phase)
         json(response, {})
         return

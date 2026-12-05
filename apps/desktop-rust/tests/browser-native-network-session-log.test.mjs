@@ -12,7 +12,7 @@ function events() {
   return [{ type: 'session', id: target.sessionId },
     { type: 'tool/call', seq: 10, data: { turn: 2, name: 'browser_network_request', callId: 'network-pendingsession-0', arguments: { tab_id: 3, index: 19 } } },
     { type: 'tool/result', seq: 11, data: { turn: 2, message: { source: { callId: 'network-pendingsession-0' }, content: [
-      { type: 'tool-result', toolCallId: 'network-pendingsession-0', isError: true, content: [{ type: 'text', text: 'Error: tool call aborted' }] },
+      { type: 'tool-result', toolCallId: 'network-pendingsession-0', isError: true, content: [{ type: 'text', text: 'Error: browser action cancelled' }] },
     ] } } },
     { type: 'turn/end', seq: 12, data: { turn: 2, reason: { kind: 'aborted', reason: { kind: 'user' } } } }]
 }
@@ -43,5 +43,5 @@ for (const compressed of [false, true]) test('live log waits for a complete appe
   writeFileSync(file, full.subarray(0, full.length - 2))
   assert.equal(observeSessionAbort(home, target), undefined)
   writeFileSync(file, full)
-  assert.equal(observeSessionAbort(home, target).resultText, 'Error: tool call aborted')
+  assert.equal(observeSessionAbort(home, target).resultText, 'Error: browser action cancelled')
 })

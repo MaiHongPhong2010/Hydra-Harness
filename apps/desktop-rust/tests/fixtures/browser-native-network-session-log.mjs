@@ -19,11 +19,11 @@ export function sessionAbortProof(events, { sessionId, tabId, index }) {
   if (!result || !end) return undefined
   assert.equal(result.data.turn, turn)
   assert.deepEqual(result.data.message.content, [{ type: 'tool-result', toolCallId: callId, isError: true,
-    content: [{ type: 'text', text: 'Error: tool call aborted' }] }])
+    content: [{ type: 'text', text: 'Error: browser action cancelled' }] }])
   assert.deepEqual(end.data.reason, { kind: 'aborted', reason: { kind: 'user' } })
   assert.ok(call.seq < result.seq && result.seq < end.seq)
   return { sessionId, tabId, turn, callId, callSeq: call.seq, resultSeq: result.seq, endSeq: end.seq,
-    resultText: 'Error: tool call aborted', userAbortedTurn: true }
+    resultText: 'Error: browser action cancelled', userAbortedTurn: true }
 }
 
 export function observeSessionAbort(home, target) {

@@ -23,7 +23,7 @@ async function start(t, lifecycle = false, sessionCancel = false) {
   const tools = ['browser_navigate', 'browser_wait_for', 'browser_snapshot', 'browser_state', 'browser_click', 'browser_network_requests', 'browser_network_request'].map(name => ({ function: { name } }))
   const model = (phase, seq, text) => post('/v1/chat/completions', { model: 'fixture', tools, messages: [
     { role: 'user', content: 'NETWORK ' + phase },
-    ...phase === 'aftersession' && seq === 0 ? [{ role: 'tool', tool_call_id: 'network-pendingsession-0', content: 'Error: tool call aborted' }] : [],
+    ...phase === 'aftersession' && seq === 0 ? [{ role: 'tool', tool_call_id: 'network-pendingsession-0', content: 'Error: browser action cancelled' }] : [],
     ...text === undefined ? [] : [{ role: 'tool', tool_call_id: 'network-' + phase + '-' + (seq - 1), content: text }],
   ] })
   const setup = async () => {
@@ -46,7 +46,7 @@ async function start(t, lifecycle = false, sessionCancel = false) {
 function abortEvents() {
   return [{ type: 'session', id: 'fixture-session' },
     { type: 'tool/call', seq: 21, data: { turn: 4, name: 'browser_network_request', callId: 'network-pendingsession-0', arguments: { tab_id: 9, index: 44 } } },
-    { type: 'tool/result', seq: 22, data: { turn: 4, message: { source: { callId: 'network-pendingsession-0' }, content: [{ type: 'tool-result', toolCallId: 'network-pendingsession-0', isError: true, content: [{ type: 'text', text: 'Error: tool call aborted' }] }] } } },
+    { type: 'tool/result', seq: 22, data: { turn: 4, message: { source: { callId: 'network-pendingsession-0' }, content: [{ type: 'tool-result', toolCallId: 'network-pendingsession-0', isError: true, content: [{ type: 'text', text: 'Error: browser action cancelled' }] }] } } },
     { type: 'turn/end', seq: 23, data: { turn: 4, reason: { kind: 'aborted', reason: { kind: 'user' } } } }]
 }
 

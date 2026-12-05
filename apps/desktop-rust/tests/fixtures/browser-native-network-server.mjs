@@ -204,7 +204,7 @@ export function networkFixture({ lifecycle = false, sessionCancel = false, trans
       if (phase === 'aftersession' && seq === 0) {
         const cancelled = data.messages.find(message => message.role === 'tool' && message.tool_call_id === 'network-pendingsession-0')
         assert.ok(cancelled, 'The next model context must retain its cancelled tool result')
-        assert.equal(cancelled.content, 'Error: tool call aborted')
+        assert.equal(cancelled.content, 'Error: browser action cancelled')
         toolResults.set(cancelled.tool_call_id, { text: cancelled.content, isError: true })
       }
       const target = { tab_id: binding?.tabId }

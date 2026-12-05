@@ -3,11 +3,13 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, lstatSync, readdirSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, lstatSync, readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
-import { dirname, isAbsolute, join, parse } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { promisify } from 'node:util'
+import { zstdDecompressSync } from 'node:zlib'
 import { dropFixture } from './fixtures/browser-native-drop-server.mjs'
 
 
@@ -21,17 +23,43 @@ export function observeProductSpool(home) {
   return { productSpoolEmptyBeforeProfileRemoval: true }
 }
 
+export function observeDropSession(home, dropResults) {
+  const sessions = join(home, 'sessions')
+  const matched = new Set()
+  for (const file of readdirSync(sessions, { recursive: true })) {
+    if (!/\.jsonl(?:\.zstd)?$/u.test(file)) continue
+    const bytes = readFileSync(join(sessions, file))
+    const jsonl = (file.endsWith('.zstd') ? zstdDecompressSync(bytes) : bytes).toString('utf8')
+    for (const line of jsonl.split('\n')) {
+      if (!line.trim()) continue
+      const event = JSON.parse(line)
+      if (event.type !== 'tool/result') continue
+      const { source, content } = event.data.message
+      const callId = source.callId
+      const observed = dropResults.get(callId)
+      if (!observed) continue
+      assert.equal(matched.has(callId), false, 'The durable log repeated a drop result')
+      assert.deepEqual(content, [{
+        type: 'tool-result', toolCallId: callId, isError: observed.isError,
+        content: [{ type: 'text', text: observed.text }],
+      }], 'The durable drop result differs from the model input')
+      matched.add(callId)
+    }
+  }
+  assert.equal(matched.size, dropResults.size, 'A model-visible drop result is missing from the durable log')
+  return { dropResultsReplayed: matched.size }
+}
+
 async function main() {
   assert.equal(process.platform, 'win32')
   const cli = process.env.HYDRA_TEST_CLI_ENTRY
   const native = process.env.HYDRA_DESKTOP_RUST_BIN
   assert.ok(cli && native && isAbsolute(cli) && isAbsolute(native) && existsSync(cli) && existsSync(native),
     'Set explicit HYDRA_TEST_CLI_ENTRY and HYDRA_DESKTOP_RUST_BIN candidate paths')
-  const scratch = process.env.HYDRA_TEST_BROWSER_DROP_ROOT ?? 'D:/HydraWindowsNativeDropChecks/runtime'
-  assert.equal(parse(scratch).root.toLowerCase().replaceAll(String.fromCharCode(92), '/'), 'd:/')
+  const scratch = process.env.HYDRA_TEST_BROWSER_DROP_ROOT ?? tmpdir()
+  assert.ok(isAbsolute(scratch), 'Set an absolute HYDRA_TEST_BROWSER_DROP_ROOT')
   mkdirSync(scratch, { recursive: true })
   const parent = realpathSync(scratch)
-  assert.equal(parse(parent).root.toLowerCase().replaceAll(String.fromCharCode(92), '/'), 'd:/')
   const home = mkdtempSync(join(parent, 'Hydra Browser Drop '))
   const approved = [
     { name: 'approved first.bin', contents: Buffer.from([0, 1, 2, 127, 128, 255]) },
@@ -65,7 +93,7 @@ async function main() {
     assert.match(stdout, /hidden WebView2 Agent drop approvals passed/u)
     const dropProof = fixture.check()
     const spoolProof = observeProductSpool(home)
-    proof = { ...dropProof, ...spoolProof }
+    proof = { ...dropProof, ...observeDropSession(home, fixture.dropResults), ...spoolProof }
     console.log(JSON.stringify({ event: 'native-drop-spool-teardown-observed', directory: join(home, 'browser-fixture', 'upload-spool'), ...spoolProof }))
     assert.deepEqual(bindings, { nativeSha256: await sha(native), cliEntrySha256: await sha(cli), driverSha256: await sha(source), serverSha256: await sha(serverSource) })
   } catch (error) {

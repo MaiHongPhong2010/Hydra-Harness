@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test from 'node:test'
 import vm from 'node:vm'
-import { mkdtempSync, realpathSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { observeProductSpool } from './browser-native-drop-smoke.mjs'
+import { observeDropSession, observeProductSpool } from './browser-native-drop-smoke.mjs'
 import { dropFixture } from './fixtures/browser-native-drop-server.mjs'
 
 async function start(t) {
@@ -115,4 +115,29 @@ test('the driver requires an existing empty product spool before outer fixture c
   assert.deepEqual(observeProductSpool(home), { productSpoolEmptyBeforeProfileRemoval: true })
   mkdirSync(join(spool, 'run-leftover'))
   assert.throws(() => observeProductSpool(home), /retained entries/u)
+})
+
+
+test('the driver compares each model-visible result and failure flag to durable session replay', t => {
+  const home = mkdtempSync(join(tmpdir(), 'hydra-drop-log-test '))
+  t.after(() => rmSync(home, { recursive: true }))
+  const sessions = join(home, 'sessions')
+  mkdirSync(sessions)
+  const file = join(sessions, 'drop.jsonl')
+  const dropResults = new Map([['drop-assigned-tab', { text: 'Observe the page again', isError: true }]])
+  const result = {
+    type: 'tool/result',
+    data: { message: { source: { callId: 'drop-assigned-tab' }, content: [{
+      type: 'tool-result', toolCallId: 'drop-assigned-tab', isError: true,
+      content: [{ type: 'text', text: 'Observe the page again' }],
+    }] } },
+  }
+  writeFileSync(file, JSON.stringify(result) + '\n')
+  assert.deepEqual(observeDropSession(home, dropResults), { dropResultsReplayed: 1 })
+  result.data.message.content[0].isError = false
+  writeFileSync(file, JSON.stringify(result) + '\n')
+  assert.throws(() => observeDropSession(home, dropResults), /differs from the model input/u)
+  result.data.message.source.callId = 'another-call'
+  writeFileSync(file, JSON.stringify(result) + '\n')
+  assert.throws(() => observeDropSession(home, dropResults), /missing from the durable log/u)
 })

@@ -14,6 +14,8 @@ export function dropFixture({ approved, revokedPath, plainText }) {
   const turns = new Map()
   const indexes = new Map()
   const receipts = []
+  const issuedDrops = new Map()
+  const observedDrops = new Map()
   const controls = new Set()
   let tabId
   let verified = false
@@ -39,6 +41,8 @@ export function dropFixture({ approved, revokedPath, plainText }) {
     assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(GOALS.map((goal, index) => [goal, COUNTS[index]])))
     assert.equal(replaced, true)
     assert.equal(receipts.length, 3)
+    assert.equal(issuedDrops.size, GOALS.length - 1)
+    assert.equal(observedDrops.size, issuedDrops.size)
     if (requireVerified) assert.equal(verified, true, 'The renderer must verify personal foreground and text-only policy')
     return { tabId, dropEvents: receipts.length, fileSha256: receipts.flatMap(receipt => receipt.files.map(file => hash(Buffer.from(file.base64, 'base64')))),
       textSha256: hash(Buffer.from(plainText)), trustedEvents: true, explicitAssignedTab: true,
@@ -127,7 +131,15 @@ export function dropFixture({ approved, revokedPath, plainText }) {
       const phase = GOALS.find(goal_ => goal?.includes(goal_))
       if (toolTurn) assert.ok(phase, 'The model request must retain the explicit fixture goal')
       const seq = turns.get(phase) ?? 0
-      const last = JSON.stringify(data.messages?.findLast(message => message.role === 'tool'))
+      const result = data.messages?.findLast(message => message.role === 'tool')
+      const last = JSON.stringify(result)
+      const callId = result?.tool_call_id
+      if (toolTurn && issuedDrops.has(callId)) {
+        assert.equal(typeof result.content, 'string')
+        const entry = { text: result.content, isError: issuedDrops.get(callId) }
+        if (observedDrops.has(callId)) assert.deepEqual(observedDrops.get(callId), entry)
+        observedDrops.set(callId, entry)
+      }
       const base = 'http://127.0.0.1:' + server.address().port
       if (toolTurn && phase !== GOALS[0]) {
         assert.ok(Number.isSafeInteger(tabId))
@@ -164,7 +176,9 @@ export function dropFixture({ approved, revokedPath, plainText }) {
       const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({ id: 'native-drop', model: data.model,
         object: 'chat.completion.chunk', created: 0, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
       if (action) {
-        send({ role: 'assistant', tool_calls: [{ index: 0, id: 'drop-' + phase + '-' + seq, type: 'function',
+        const id = 'drop-' + phase + '-' + seq
+        if (action[0] === 'browser_drop') issuedDrops.set(id, ![GOALS[1], GOALS[2], GOALS[8]].includes(phase))
+        send({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function',
           function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null); send({}, 'tool_calls')
       } else {
         send({ role: 'assistant', content: toolTurn ? phase === GOALS[0] ? 'Drop tab ready' : phase + ' finished' : 'Drop fixture' }, null); send({}, 'stop')
@@ -175,7 +189,7 @@ export function dropFixture({ approved, revokedPath, plainText }) {
       response.writeHead(500).end(String(error))
     }
   })
-  return { server, check, get failure() { return failure },
+  return { server, check, get dropResults() { return new Map(observedDrops) }, get failure() { return failure },
     close() { closed = true; for (const control of controls) control.response.end(); controls.clear(); server.closeAllConnections(); return new Promise(resolve => server.close(resolve)) },
   }
 }

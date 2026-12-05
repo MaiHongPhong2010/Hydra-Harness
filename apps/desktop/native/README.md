@@ -14,3 +14,15 @@ Account sign-in opens the HTTP(S) URL with the Windows default browser. The sign
 Run the smoke commands with a temporary `HYDRA_HOME`. `native:smoke` verifies renderer startup and Host exit. `native:smoke:files` exercises workspace file operations, path confinement, and a live terminal. `native:smoke:browser` verifies same-tab browser actions, modal visibility, and zoom. `native:smoke:windows` verifies session windows, native preferences, and terminal cleanup after a window closes.
 
 Run `pnpm --filter @hydraharness/harness-desktop run native:smoke:browser --smoke-browser-keyboard` from an interactive Windows desktop to verify keyboard focus. The smoke opens a foreground window and sends a mouse click, three letters, and Backspace to its own Browser fixture.
+
+## Verify CEF permission policy on a private desktop
+
+On Windows x64 with Python 3.11 or newer, Node.js 24, WebView2 and a normally built sandboxed CEF worker, run the policy fixture from the repository root. Set the five executable/module variables to absolute paths for one compatible installed Desktop and CLI, its Host script, Node.js and the CEF worker. The Host must include `HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY`; an older installation requires a separate test Host overlay with its installed dependencies.
+
+```powershell
+python packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --desktop $desktopExe --entry $cliEntry --host $hostScript --node $nodeExe --worker $workerExe --temporary-root D:/hcf9tmp
+```
+
+The temporary root must already exist. Add `--probe-only` to verify the suspended process launch, owned Job Object and benign Python-to-Node child desktop inheritance before running Desktop. The full fixture uses a disposable Hydra home and an unswitched private Windows desktop. It mediates approvals on one assigned tab, checks exact-origin isolation, reads the Host's persisted permission file, exercises takeover and stale replies, and starts Desktop again to verify restoration. Each phase requires normal Host exit and an empty Job before cleanup. The JSON receipt identifies the binaries, Host scripts, private windows and process cleanup.
+
+Granted location is queried without acquiring a position. Location requests are refused and the page blocks notification construction. The fixture sends no global input and does not certify physical keyboard routing, delivered locations or Windows toast presentation.

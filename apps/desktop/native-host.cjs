@@ -105,6 +105,7 @@ async function main() {
     : process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_MENU === '1' ? 'context-menu'
     : process.env.HYDRA_CEF_LAB_SMOKE_AGENT_POINTER === '1' ? 'agent-pointer'
     : process.env.HYDRA_CEF_LAB_SMOKE_AUTOFILL === '1' ? 'autofill'
+    : process.env.HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY === '1' ? 'site-permission-policy'
     : process.env.HYDRA_CEF_LAB_SMOKE_SITE_PERMISSIONS === '1' ? 'site-permissions'
     : process.env.HYDRA_CEF_LAB_SMOKE_DIALOGS === '1' ? 'dialogs' : 'browser'
   const browserSmoke = process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1'

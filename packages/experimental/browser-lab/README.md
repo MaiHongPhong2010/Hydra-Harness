@@ -28,6 +28,8 @@ python packages/experimental/browser-lab/tests/cef-site-permissions.py --worker 
 
 The fixture records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup. It supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
 
+The [private-desktop policy fixture](../../../apps/desktop/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes the assembled Desktop and actual Host settings persistence, same-tab approvals, origin isolation, takeover and graceful shutdown, then verifies restored decisions after restarting Desktop. It also avoids location and notification delivery.
+
 ## Run on Windows x64
 
 Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.

@@ -16,6 +16,10 @@ The Site Permissions fixture uses the same private launcher to compare live `nav
 
 The fixture also checks Chromium's notification-denial cooldown: resetting site settings does not immediately permit another prompt in that document. A browser navigation starts the next document before another decision is requested, following the [pinned Chromium behavior](https://github.com/chromium/chromium/blob/158.0.8127.89/components/permissions/README.md#automatic-actions).
 
+The Desktop policy fixture uses the installed Desktop and CLI with a Host that includes the policy smoke scenario. A separate Host test overlay is identified in the receipt when the installed Host lacks that scenario. The launcher starts Desktop suspended on its private desktop, assigns an owned kill-on-close Job and resumes it only after assignment. A benign Python-to-Node child chain verifies desktop inheritance first. Both Desktop phases require normal exit and no remaining Job processes before cleanup. The input desktop is monitored for owned visible or foreground windows; unrelated user activity is not controlled.
+
+This assembled fixture mediates refused location and granted notification decisions through the actual Host. It checks live page state and the serialized permission file, confirms a second origin does not inherit those decisions on the same assigned tab, and rejects a late grant after takeover. A second Desktop launch on the same disposable home and loopback origin verifies restored decisions. Granted location is queried without acquisition, and the authored page prevents notification construction.
+
 ## Alternatives considered
 
 **Infer completion from the marker.** The marker precedes CEF shutdown and cannot establish process exit or pipe closure.
@@ -28,4 +32,4 @@ The fixture also checks Chromium's notification-denial cooldown: resetting site 
 
 ## Consequences
 
-The fixtures use only Python's standard library and a Windows CEF runtime. They need no model, Desktop window, provider account or capture device. They do not certify product foreground activation, Host settings-file persistence, notification display, location delivery, granted device access or Desktop's shutdown deadline.
+The direct worker fixtures use only Python's standard library and a Windows CEF runtime. The assembled fixture also needs Desktop, its compatible CLI/Host, Node.js and WebView2. None needs a model, provider account or capture device. The assembled policy path verifies Host persistence and graceful lifecycle within existing product deadlines. Foreground behavior on the user's desktop, physical input, notification display, location delivery and granted device access still require separate acceptance.

@@ -9,6 +9,7 @@ const { basename, join } = require('node:path')
 const { setTimeout: delay } = require('node:timers/promises')
 const { promisify } = require('node:util')
 const assert = require('node:assert/strict')
+const { sitePermissionPolicyFixture, verifySitePermissionPolicy } = require('./native-browser-site-permission-policy.cjs')
 
 const uploadFilename = 'upload-fixture.txt'
 const uploadContents = 'HYDRA_CEF_APPROVED_UPLOAD_FIXTURE\n'
@@ -2058,7 +2059,8 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   const contextSearch = contextMenu && process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_SEARCH === '1'
   const contextCopyReceipt = contextMenu && process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_COPY_RECEIPT === '1'
   const agentPointer = scenario === 'agent-pointer'
-  const sitePermissions = scenario === 'site-permissions'
+  const sitePermissionPolicy = scenario === 'site-permission-policy'
+  const sitePermissions = scenario === 'site-permissions' || sitePermissionPolicy
   const saveAs = scenario === 'save-as'
   const shutdownWithSaveAs = saveAs && process.env.HYDRA_CEF_LAB_SMOKE_SHUTDOWN_WITH_SAVE_AS === '1'
   const saveAsInterruption = shutdownWithSaveAs ? 'shutdown'
@@ -2347,7 +2349,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         return
       }
       if (sitePermissions) {
-        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(sitePermissionFixture)
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(sitePermissionPolicy ? sitePermissionPolicyFixture : sitePermissionFixture)
         return
       }
       if (profileData && await serveProfileData(profileState, request, response)) return
@@ -2707,7 +2709,12 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
           document.getElementById('takeover-blob').href = blobUrl;
         </script>` : ''}`)
     })
-    fixture.listen(0, '127.0.0.1')
+    const requestedPort = sitePermissionPolicy ? process.env.HYDRA_CEF_LAB_SMOKE_POLICY_PORT : undefined
+    const fixturePort = requestedPort === undefined ? 0 : Number(requestedPort)
+    if (!Number.isInteger(fixturePort) || fixturePort < 0 || fixturePort > 65535 || requestedPort === '') {
+      throw new Error('The Site Permissions policy smoke requires a valid loopback port')
+    }
+    fixture.listen(fixturePort, '127.0.0.1')
     await once(fixture, 'listening')
     const smoke = filePicker ? '?smoke=file-picker' : annotation ? '?smoke=annotation#fixture'
       : pageControls ? '?smoke=page-controls' : bookmarks ? '?smoke=bookmarks#saved'
@@ -3005,6 +3012,8 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         return { tabId }
       } finally { await browser.close() }
     }
+    if (sitePermissionPolicy) return await verifySitePermissionPolicy({ launch, permissions, browserPanel, fixture: url,
+      profile, waitFor, readUntil, restore: process.env.HYDRA_CEF_LAB_SMOKE_POLICY_RESTORE === '1' })
     if (sitePermissions) return await verifySitePermissions(launch, permissions, browserPanel, url)
     if (autofill) {
       const origin = new URL(url).origin

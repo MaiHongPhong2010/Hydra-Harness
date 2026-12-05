@@ -38,9 +38,9 @@ class ProcessInfo(ctypes.Structure):
 
 
 class PrivateProcess:
-    """CreateProcessW explicitly carries the desktop omitted by Python's STARTUPINFO wrapper."""
+    """CreateProcessW carries the desktop; an optional callback contains the suspended process before resume."""
 
-    def __init__(self, command, directory, environment, desktop):
+    def __init__(self, command, directory, environment, desktop, before_resume=None):
         self.command = command
         self.api = ctypes.WinDLL("kernel32", use_last_error=True)
         self.api.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE),
@@ -54,6 +54,8 @@ class PrivateProcess:
         self.api.WaitForSingleObject.restype = wintypes.DWORD
         self.api.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
         self.api.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+        self.api.ResumeThread.argtypes = [wintypes.HANDLE]
+        self.api.ResumeThread.restype = wintypes.DWORD
         handles = []
 
         def pipe(parent_reads):
@@ -79,11 +81,17 @@ class PrivateProcess:
             startup.stdin, startup.stdout, startup.stderr = child_input, child_output, child_error
             block = ctypes.create_unicode_buffer("\0".join(f"{key}={value}" for key, value in sorted(environment.items())) + "\0\0")
             flags = subprocess.CREATE_NO_WINDOW | 0x400  # CREATE_UNICODE_ENVIRONMENT
+            if before_resume is not None:
+                flags |= 0x4  # CREATE_SUSPENDED
             if not self.api.CreateProcessW(str(command[0]), ctypes.create_unicode_buffer(subprocess.list2cmdline(command)),
                                           None, None, True, flags, block, str(directory),
                                           ctypes.byref(startup), ctypes.byref(self.info)):
                 raise ctypes.WinError(ctypes.get_last_error())
             self.pid = self.info.pid
+            if before_resume is not None:
+                before_resume(self.info.process)
+                if self.api.ResumeThread(self.info.thread) == 0xffffffff:
+                    raise ctypes.WinError(ctypes.get_last_error())
             for name, handle, mode in (("stdin", parent_input, "w"), ("stdout", parent_output, "r"),
                                        ("stderr", parent_error, "r")):
                 descriptor = msvcrt.open_osfhandle(handle, os.O_WRONLY if mode == "w" else os.O_RDONLY)

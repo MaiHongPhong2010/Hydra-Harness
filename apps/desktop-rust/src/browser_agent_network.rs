@@ -8,7 +8,7 @@ mod state;
 use super::{agent, inflight, Browser, Page, Signals};
 use serde_json::{json, Value};
 pub(super) use state::State;
-use state::{identity, MAX_EVENT};
+use state::{identity, EVENTS, MAX_EVENT};
 use std::{
     cell::RefCell,
     rc::{Rc, Weak},
@@ -61,22 +61,15 @@ pub(in crate::browser_platform) fn attach(
         epoch,
         receivers: Vec::new(),
     };
-    for event in [
-        "Page.frameNavigated",
-        "Network.requestWillBeSent",
-        "Network.requestWillBeSentExtraInfo",
-        "Network.responseReceived",
-        "Network.loadingFailed",
-        "Network.loadingFinished",
-    ] {
+    for event in EVENTS {
         let receiver = unsafe { browser.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)) }
             .map_err(|error| error.to_string())?;
         let weak = weak.clone();
         let signals = signals.clone();
         let handler =
             DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
-                let (Some(state), Some(signals), Some(args)) =
-                    (weak.upgrade(), signals.upgrade(), args)
+                let (Some(state), Some(signals)) =
+                    (weak.upgrade(), signals.upgrade())
                 else {
                     return Ok(());
                 };
@@ -87,30 +80,31 @@ pub(in crate::browser_platform) fn attach(
                     state.borrow_mut().suspend();
                     return Ok(());
                 }
+                let Some(args) = args else {
+                    state.borrow_mut().observation_lost(epoch, event);
+                    return Ok(());
+                };
                 let mut raw = PWSTR::null();
-                unsafe {
-                    args.ParameterObjectAsJson(&mut raw)?;
-                }
+                let read = unsafe { args.ParameterObjectAsJson(&mut raw) };
                 let _memory = CoTaskMemPWSTR::from(raw);
+                if let Err(error) = read {
+                    state.borrow_mut().observation_lost(epoch, event);
+                    return Err(error);
+                }
                 if raw.is_null() {
+                    state.borrow_mut().observation_lost(epoch, event);
                     return Ok(());
                 }
                 let wide = unsafe { raw.as_wide() };
                 if wide.len() > MAX_EVENT {
+                    state.borrow_mut().observation_lost(epoch, event);
                     return Ok(());
                 }
-                let payload = String::from_utf16_lossy(wide);
-                if payload.len() <= MAX_EVENT {
-                    if let Ok(value) = serde_json::from_str::<Value>(&payload) {
-                        state.borrow_mut().event(
-                            epoch,
-                            event,
-                            &value,
-                            false,
-                            signals.agent_origin.borrow().as_deref(),
-                        );
-                    }
-                }
+                let Ok(payload) = String::from_utf16(wide) else {
+                    state.borrow_mut().observation_lost(epoch, event);
+                    return Ok(());
+                };
+                state.borrow_mut().observe(epoch, event, &payload, signals.agent_origin.borrow().as_deref());
                 Ok(())
             }));
         let mut token = 0;

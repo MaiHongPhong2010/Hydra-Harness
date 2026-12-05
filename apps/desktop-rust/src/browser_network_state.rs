@@ -8,6 +8,10 @@ const MAX_ENTRIES: usize = 100;
 const MAX_BYTES: usize = 32 * 1024;
 const MAX_READ: usize = 16 * 1024;
 pub(super) const MAX_EVENT: usize = 64 * 1024;
+pub(super) const EVENTS: [&str; 6] = [
+    "Page.frameNavigated", "Network.requestWillBeSent", "Network.requestWillBeSentExtraInfo",
+    "Network.responseReceived", "Network.loadingFailed", "Network.loadingFinished",
+];
 const MAX_ID: usize = 256;
 const MAX_INDEX: u64 = 9_007_199_254_740_991;
 
@@ -261,6 +265,22 @@ impl State {
             self.entries.pop_front();
         }
     }
+    pub(super) fn observation_lost(&mut self, epoch: u64, method: &str) {
+        if epoch == self.epoch && EVENTS.contains(&method) {
+            self.suspend();
+        }
+    }
+    pub(super) fn observe(&mut self, epoch: u64, method: &str, payload: &str, origin: Option<&str>) {
+        if epoch != self.epoch || !EVENTS.contains(&method) {return;}
+        if payload.len() > MAX_EVENT {
+            self.observation_lost(epoch, method);
+            return;
+        }
+        match serde_json::from_str::<Value>(payload) {
+            Ok(value) => self.event(epoch, method, &value, false, origin),
+            Err(_) => self.observation_lost(epoch, method),
+        }
+    }
     pub(super) fn event(
         &mut self,
         epoch: u64,
@@ -276,16 +296,18 @@ impl State {
             self.suspend();
             return;
         }
-        if !self.active || self.failed {
+        if !self.active || self.failed || !EVENTS.contains(&method) {
             return;
         }
         if method == "Page.frameNavigated" {
             let frame = &value["frame"];
-            if frame.get("parentId").is_some() {
+            if let Some(parent) = frame.get("parentId") {
+                if id(parent).is_some() && id(&frame["id"]).is_some_and(|frame| frame != self.frame) {return;}
+                self.observation_lost(epoch, method);
                 return;
             }
             let Some(identity) = identity(frame) else {
-                self.clear();
+                self.observation_lost(epoch, method);
                 return;
             };
             self.frame = identity.frame.clone();
@@ -293,11 +315,13 @@ impl State {
             return;
         }
         let Some(request) = id(&value["requestId"]) else {
+            self.observation_lost(epoch, method);
             return;
         };
         if method == "Network.requestWillBeSent" {
             // Redirect request ids cannot identify a late size event's original hop.
-            let redirected = value.get("redirectResponse").is_some() || self.entries.iter().any(|entry|entry.request == request);
+            let tracked = self.entries.iter().any(|entry|entry.request == request);
+            let redirected = value.get("redirectResponse").is_some() || tracked;
             self.entries.retain(|entry| entry.request != request);
             let (Some(frame), Some(loader), Some(url), Some(verb)) = (
                 id(&value["frameId"]),
@@ -305,9 +329,11 @@ impl State {
                 value["request"]["url"].as_str(),
                 value["request"]["method"].as_str(),
             ) else {
+                if tracked {self.observation_lost(epoch, method);}
                 return;
             };
             let Some((request_origin, url)) = safe_url(url) else {
+                if tracked {self.observation_lost(epoch, method);}
                 return;
             };
             if frame != self.frame
@@ -317,6 +343,7 @@ impl State {
                 || !verb.bytes().all(|byte| byte.is_ascii_uppercase())
                 || self.next == MAX_INDEX
             {
+                if tracked {self.observation_lost(epoch, method);}
                 return;
             }
             self.next += 1;
@@ -379,7 +406,7 @@ impl State {
                         origin == entry.identity.origin && url == entry.url
                     });
             if !valid {
-                self.entries.remove(index);
+                self.observation_lost(epoch, method);
                 return;
             }
             let entry = &mut self.entries[index];
@@ -1039,6 +1066,59 @@ mod tests {
     }
 
     #[test]
+    fn observer_identity_loss_retires_pending_consumed_and_completed_body_authority() {
+        for phase in ["pending","consumed","completed"] {
+            for loss in ["callback","json","size","request-id","request-fields","response-fields","frame"] {
+                let (mut state,epoch,proof)=body_setup();
+                let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
+                let args=body_args(&target);
+                let consumed=if phase=="pending" {None}else{Some(state.consume_body(&proof,"connection",4,7,0,&args).unwrap())};
+                if phase=="completed" {state.complete_body(consumed.as_ref().unwrap().clone()).unwrap();}
+                match loss {
+                    "callback"=>state.observation_lost(epoch,"Network.requestWillBeSent"),
+                    "json"=>state.observe(epoch,"Network.requestWillBeSent","{",Some(&proof.origin)),
+                    "size"=>state.observe(epoch,"Network.responseReceived",&" ".repeat(MAX_EVENT+1),Some(&proof.origin)),
+                    "request-id"=>send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({})),
+                    "request-fields"=>send(&mut state,epoch,"Network.requestWillBeSent",&json!({"requestId":"body"})),
+                    "response-fields"=>send(&mut state,epoch,"Network.responseReceived",&json!({"requestId":"body"})),
+                    "frame"=>send(&mut state,epoch,"Page.frameNavigated",&json!({"frame":{"id":"top"}})),
+                    _=>unreachable!()
+                }
+                assert!(!state.active,"{phase} {loss}");
+                assert!(state.entries.is_empty()&&state.body_permit.is_none()&&state.body_receipt.is_none());
+                if let Some(permit)=&consumed {assert!(state.validate_body(&proof,permit).is_err());}
+                assert!(state.consume_body(&proof,"connection",4,7,0,&args).is_err());
+                state.resume(&proof);
+                let mut fresh=request("fresh");
+                fresh["request"]["method"]=json!("POST");
+                fresh["request"]["headers"]=json!({"Content-Type":"text/plain"});
+                fresh["request"]["hasPostData"]=json!(true);
+                send(&mut state,epoch,"Network.requestWillBeSent",&fresh);
+                send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({"requestId":"fresh","headers":{"Content-Length":"12"}}));
+                assert_eq!(state.entries[0].index,2);
+                if let Some(permit)=&consumed {assert!(state.validate_body(&proof,permit).is_err());}
+                let fresh=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":2,"part":"request-body"}),"b".repeat(32)).unwrap();
+                assert!(state.consume_body(&proof,"connection",4,7,0,&body_args(&fresh)).is_ok());
+            }
+        }
+    }
+
+    #[test]
+    fn old_epochs_unrelated_events_and_known_foreign_requests_do_not_retire_current_authority() {
+        let (mut state,epoch,proof)=body_setup();
+        let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
+        state.observation_lost(epoch-1,"Network.responseReceived");
+        state.observe(epoch-1,"Network.requestWillBeSent","{",Some(&proof.origin));
+        state.observe(epoch,"Runtime.consoleAPICalled","{",Some(&proof.origin));
+        send(&mut state,epoch,"Unrelated.event",&Value::Null);
+        let mut foreign=request("child");foreign["frameId"]=json!("child");
+        send(&mut state,epoch,"Network.requestWillBeSent",&foreign);
+        assert!(state.active);
+        assert_eq!(state.entries.len(),1);
+        assert!(state.consume_body(&proof,"connection",4,7,0,&body_args(&target)).is_ok());
+    }
+
+    #[test]
     fn post_body_reads_require_a_small_known_length_without_retaining_the_payload() {
         assert_eq!(post_data_length(&json!({"Content-Length":"12"})), Some(12));
         for value in [
@@ -1300,6 +1380,9 @@ mod tests {
             &json!({"requestId":"one","frameId":"child","loaderId":"current",
             "response":{"url":"https://fixture.test/api","status":200}}),
         );
+        assert!(!state.active && state.entries.is_empty());
+        assert!(state.read(&proof, "network_requests", &json!({"includeStatic":true})).is_err());
+        state.resume(&proof);
         assert_eq!(list(&state, &proof), "No retained network requests.");
         state.enable(epoch, "Network.enable", false);
         assert!(state

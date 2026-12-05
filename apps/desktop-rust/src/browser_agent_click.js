@@ -8,6 +8,10 @@
     || element.matches(':disabled') || element.hidden || element.getAttribute('aria-disabled') === 'true') {
     return fail('The click target changed. Observe the page again.')
   }
+  const fill = globalThis.__hydraBrowserFill
+  if (fill?.element === element && (fill.document !== command.document || element.type !== fill.type || element.checked !== fill.before)) {
+    return fail('The checked field changed before input. Observe the page again.')
+  }
   const rect = element.getBoundingClientRect()
   const style = getComputedStyle(element)
   const hit = document.elementFromPoint(state.x, state.y)

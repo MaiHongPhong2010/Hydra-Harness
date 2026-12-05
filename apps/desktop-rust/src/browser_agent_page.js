@@ -50,6 +50,44 @@
   }
   const usable = element => element?.isConnected && visible(element)
     && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true'
+  const clickPoint = element => {
+    if (!usable(element)) return fail('Observe the page again and select a visible element.')
+    element.scrollIntoView({ block: 'center', inline: 'nearest' })
+    const rect = element.getBoundingClientRect()
+    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
+    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2
+    const hit = document.elementFromPoint(x, y)
+    if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) || !hit || !(hit === element || element.contains(hit))) {
+      return fail('The element is covered. Observe the page again.')
+    }
+    return { success: true, x, y }
+  }
+  const selectOption = (element, text) => {
+    if (!usable(element) || !(element instanceof HTMLSelectElement) || typeof text !== 'string') return fail('Choose a visible dropdown.')
+    const options = Array.from(element.options).filter(option => option.label.trim() === text
+      && !option.disabled && !option.parentElement?.disabled)
+    if (options.length !== 1) return fail('Choose one enabled option by its unique visible label.')
+    element.focus({ preventScroll: true })
+    if (!usable(element) || !options[0].isConnected || !element.contains(options[0])
+      || options[0].label.trim() !== text || options[0].disabled || options[0].parentElement?.disabled) {
+      return fail('The dropdown changed. Observe the page again.')
+    }
+    for (const option of element.options) option.selected = option === options[0]
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+    if (!usable(element) || !options[0].isConnected || !options[0].selected) return fail('The field changed before its selection was confirmed. Observe the page again.')
+    feedback('select', element)
+    return ok('Selected option')
+  }
+  if (command.method === 'verify_fill') {
+    const pending = globalThis.__hydraBrowserFill
+    delete globalThis.__hydraBrowserFill
+    if (!pending || pending.document !== command.document || !usable(pending.element)
+      || pending.element.type !== pending.type || pending.element.checked !== pending.checked) {
+      return fail('The checked field changed or did not accept the requested state. Observe the page again.')
+    }
+    return ok('Set checked state')
+  }
   if (command.method === 'scroll' || command.method === 'scroll_horizontally') {
     const horizontal = command.method === 'scroll_horizontally'
     const element = command.index === undefined ? undefined : observed(command.index)
@@ -70,29 +108,12 @@
     if (command.method === 'click_element' && (fileInput(element) || fileInput(element.closest('label')?.control))) {
       return fail('File selection is unavailable. Use the approved upload tool.')
     }
-    element.scrollIntoView({ block: 'center', inline: 'nearest' })
-    const rect = element.getBoundingClientRect()
-    const x = (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2
-    const y = (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2
-    const hit = document.elementFromPoint(x, y)
-    if (!(x >= 0 && y >= 0 && x < innerWidth && y < innerHeight) || !hit || !(hit === element || element.contains(hit))) {
-      return fail('The element is covered. Observe the page again.')
-    }
-    if (command.method === 'click_element') globalThis.__hydraBrowserClick = { element, x, y, document: command.document }
-    return { success: true, x, y }
+    const point = clickPoint(element)
+    if (point.success && command.method === 'click_element') globalThis.__hydraBrowserClick = { element, x: point.x, y: point.y, document: command.document }
+    return point
   }
   if (command.method === 'select_option') {
-    const element = target(command)
-    if (!usable(element) || !(element instanceof HTMLSelectElement) || typeof command.text !== 'string') return fail('Choose a visible dropdown.')
-    const options = Array.from(element.options).filter(option => option.label.trim() === command.text
-      && !option.disabled && !option.parentElement?.disabled)
-    if (options.length !== 1) return fail('Choose one enabled option by its unique visible label.')
-    element.focus({ preventScroll: true })
-    for (const option of element.options) option.selected = option === options[0]
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-    element.dispatchEvent(new Event('change', { bubbles: true }))
-    feedback('select', element)
-    return ok('Selected option')
+    return selectOption(target(command), command.text)
   }
   if (command.method === 'select_text') {
     const coordinates = [command.startX, command.startY, command.endX, command.endY]
@@ -127,23 +148,35 @@
     const element = observed(command.index)
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
   }
-  if (command.method === 'input_text' || command.method === 'fill_fields') {
-    const fields = command.method === 'fill_fields' ? command.fields : [command]
-    if (!Array.isArray(fields) || fields.length > 32) return fail('Too many fields.')
-    const targets = fields.map(field => ({ field, element: target(field) }))
-    for (const {field, element} of targets) {
-      element.focus({ preventScroll: true })
-      if (!usable(element) || typeof field.text !== 'string'
-        || !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement)
-        || ['file', 'password'].includes(element.type)) return fail('Choose a visible text field.')
+  if (command.method === 'input_text' || command.method === 'fill_field') {
+    const element = target(command)
+    if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
+    if (command.method === 'fill_field') {
+      delete globalThis.__hydraBrowserFill
+      if (element instanceof HTMLSelectElement) return selectOption(element, command.text)
+      if (element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)) {
+        if (!['true', 'false'].includes(command.text)) return fail('Checkbox and radio values must be true or false.')
+        const checked = command.text === 'true'
+        if (element.type === 'radio' && !checked) return fail('Select another radio option to clear this one.')
+        if (element.checked === checked) return ok('Checked state already set')
+        const point = clickPoint(element)
+        if (!point.success) return point
+        globalThis.__hydraBrowserFill = { element, document: command.document, type: element.type, checked, before: element.checked }
+        globalThis.__hydraBrowserClick = { element, document: command.document, x: point.x, y: point.y }
+        return { ...point, fillChecked: checked }
+      }
     }
-    for (const {field, element} of targets) {
-      const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
-      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, field.text)
-      element.dispatchEvent(new Event('input', { bubbles: true }))
-      element.dispatchEvent(new Event('change', { bubbles: true }))
-      feedback('type', element)
-    }
+    const textField = () => usable(element) && (element instanceof HTMLTextAreaElement
+      || element instanceof HTMLInputElement && !['file', 'password', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'hidden'].includes(element.type))
+    if (!textField()) return fail('Choose a visible text field.')
+    element.focus({ preventScroll: true })
+    if (!textField()) return fail('The field changed. Observe the page again.')
+    const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
+    Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, command.text)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+    if (!textField() || element.value !== command.text) return fail('The field changed before its value was confirmed. Observe the page again.')
+    feedback('type', element)
     return ok('Entered text')
   }
   return fail('This operation is unavailable in the desktop Browser.')

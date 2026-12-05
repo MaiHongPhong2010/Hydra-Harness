@@ -12,10 +12,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
+const formFill = process.argv.includes('--form-fill')
 const dialogs = process.argv.includes('--dialogs')
 const hidden = process.argv.includes('--hidden')
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
+if (formFill) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false); assert.equal(dialogs, false) }
 if (dialogs) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false) }
 if (hidden) { assert.equal(surface, 'desktop'); assert.equal(dialogs, false) }
 if (surface === 'desktop') assert.equal(process.platform, 'win32')
@@ -23,20 +25,22 @@ const home = mkdtempSync(join(tmpdir(), 'Hydra Browser Agent '))
 const cwd = fileURLToPath(new URL('../../..', import.meta.url))
 const cli = resolve(process.env.HYDRA_TEST_CLI_ENTRY ?? join(cwd, 'apps', 'cli', 'lib', 'bin.js'))
 const pageText = 'Hydra controlled Browser'
-const screenshotActions = surface === 'desktop' && !pageActions && !dialogs ? [
+const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !formFill ? [
   ['browser_screenshot', { full_page: true, filename: 'native-agent-full.png' }],
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 1 : 0)
 const calls = []
 const pageReceipts = new Set()
 let failure
+let primaryFailure
 let oldIndex
+let formIndex
 let hydraHost
 const server = createServer(async (request, response) => {
   try {
-    if (pageActions && request.method === 'POST' && request.url === '/page-receipt') {
+    if ((pageActions || formFill) && request.method === 'POST' && request.url === '/page-receipt') {
       pageReceipts.add((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
       response.writeHead(204).end()
       return
@@ -48,7 +52,13 @@ const server = createServer(async (request, response) => {
       return
     }
     if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
-      const controls = pageActions ? '<form id="form"><input id="value" aria-label="Value"></form>'
+      const controls = formFill ? '<form id="form"><input id="value" aria-label="Value">'
+        + '<input id="check" aria-label="Agree" type="checkbox"><input id="radio" aria-label="Plan" type="radio">'
+        + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
+        + '<input id="replace-first" aria-label="First"><input id="second" aria-label="Second">'
+        + '<input id="focus-replace" aria-label="Focus"><input id="disabled-check" type="checkbox" disabled></form>'
+        + '<output id="resolved">Replacement pending</output><output id="focus-result">Focus pending</output>'
+        : pageActions ? '<form id="form"><input id="value" aria-label="Value"></form>'
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
         + '<output id="keyboard">Keyboard pending</output><output id="hover">Hover pending</output><output id="selected">Selection pending</output>'
         : '<input id="value" aria-label="Value">'
@@ -62,6 +72,13 @@ const server = createServer(async (request, response) => {
           + 'document.getElementById("form").onsubmit=e=>{e.preventDefault();record("keyboard","Keyboard "+document.getElementById("value").value)};'
           + 'document.getElementById("apply").onmouseover=()=>record("hover","Native hover received");'
           + 'document.getElementById("choice").onchange=()=>record("selected","Selected "+document.getElementById("choice").value);' : '')
+        + (formFill ? 'const record=text=>void fetch("/page-receipt",{method:"POST",body:text});'
+          + 'document.getElementById("value").oninput=e=>record("value:"+e.target.value);'
+          + 'for(const id of ["check","radio"])document.getElementById(id).onchange=e=>record(id+":"+e.target.checked+":"+e.isTrusted);'
+          + 'document.getElementById("choice").onchange=e=>record("choice:"+e.target.value);'
+          + 'document.getElementById("replace-first").oninput=()=>{const old=document.getElementById("second"),next=old.cloneNode();next.value="";old.replaceWith(next);record("replaced")};'
+          + 'document.addEventListener("input",e=>{if(e.target.id==="second"){document.getElementById("resolved").textContent="Resolved "+e.target.value;record("second:"+e.target.value)}});'
+          + 'document.getElementById("focus-replace").onfocus=e=>{const next=e.target.cloneNode();next.value="";e.target.replaceWith(next);document.getElementById("focus-result").textContent="Focus replaced";record("focus-replaced")};' : '')
         + (dialogs ? 'const r=document.getElementById("result");'
           + 'document.getElementById("confirm").onclick=()=>r.textContent=confirm("Send fixture?")?"Confirm accepted":"Confirm dismissed";'
           + 'document.getElementById("prompt").onclick=()=>r.textContent="Prompt "+prompt("Fixture name?");'
@@ -79,7 +96,7 @@ const server = createServer(async (request, response) => {
     const seq = calls.length
     const url = 'http://127.0.0.1:' + server.address().port + '/agent'
     const result = body.messages?.findLast(message => message.role === 'tool')
-    if (!pageActions && !dialogs && toolTurn && seq === 4) {
+    if (!pageActions && !dialogs && !formFill && toolTurn && seq === 4) {
       const snapshot = JSON.stringify(result)
       assert.ok(snapshot.includes(pageText), snapshot)
       const element = /\[(\d+)\]<button> Apply/u.exec(snapshot)
@@ -95,6 +112,19 @@ const server = createServer(async (request, response) => {
       ['browser_click', { target:'#alert' }],
       ['browser_handle_dialog', { accept:false }],
       ['browser_click', { target:'#confirm' }],
+    ] : formFill ? [
+      ['browser_navigate', { url }],
+      ['browser_snapshot', {}],
+      ['browser_fill_form', { fields: [
+        { target: '#value', text: pageText }, { target: '#check', text: 'true' },
+        { target: '#radio', text: 'true' }, { target: '#choice', text: 'Second' },
+      ] }],
+      ['browser_fill_form', { fields: [{ target: '#check', text: 'false' }, { target: '#radio', text: 'false' }] }],
+      ['browser_fill', { fields: [{ target: '#replace-first', text: 'trigger' }, { index: formIndex, text: 'wrong' }] }],
+      ['browser_fill_form', { fields: [{ name: 'Second', text: 'beta' }] }],
+      ['browser_fill_form', { fields: [{ target: '#focus-replace', text: 'wrong' }] }],
+      ['browser_fill_form', { fields: [{ target: '#disabled-check', text: 'true' }] }],
+      ['browser_wait_for', { text: 'Resolved beta', time: 2 }],
     ] : pageActions ? [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -136,19 +166,34 @@ const server = createServer(async (request, response) => {
         const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Wait completed'][seq - 2]
         assert.match(JSON.stringify(result), new RegExp(expected))
       }
-      if (!pageActions && !dialogs && (seq === 2 || seq === 3)) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
-      if (!pageActions && !dialogs && seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
+      if (formFill) {
+        const text = JSON.stringify(result)
+        if (seq === 2) {
+          const observed = /\[(\d+)\]<input> Second/u.exec(text)
+          assert.ok(observed, text)
+          formIndex = Number(observed[1])
+        }
+        if (seq === 3) assert.match(text, /Filled 4 browser fields/)
+        if (seq === 4) assert.match(text, /confirming 1 of 2 fields[\s\S]*Select another radio option/)
+        if (seq === 5) assert.match(text, /Action failed:[\s\S]*confirming 1 of 2 fields[\s\S]*Choose a visible form field/)
+        if (seq === 6) assert.match(text, /Filled 1 browser fields/)
+        if (seq === 7) assert.match(text, /confirming 0 of 1 fields[\s\S]*field changed/)
+        if (seq === 8) assert.match(text, /confirming 0 of 1 fields[\s\S]*visible form field/)
+        if (seq === 9) assert.match(text, /Wait completed/)
+      }
+      if (!pageActions && !dialogs && !formFill && (seq === 2 || seq === 3)) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
+      if (!pageActions && !dialogs && !formFill && seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
       if (screenshotActions.length > 0) {
         if (seq === 6) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: full-page/s)
         if (seq === 7) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: clip/s)
         if (seq === 8) assert.match(JSON.stringify(result), /clip must fit inside the visible viewport/u)
       }
-      if (!pageActions && !dialogs && seq === afterCaptures(7)) {
+      if (!pageActions && !dialogs && !formFill && seq === afterCaptures(7)) {
         const element = /\[(\d+)\]<button> Apply/u.exec(JSON.stringify(result))
         assert.ok(element, JSON.stringify(result))
         assert.notEqual(Number(element[1]), oldIndex)
       }
-      if (!pageActions && !dialogs && seq === afterCaptures(8)) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
+      if (!pageActions && !dialogs && !formFill && seq === afterCaptures(8)) assert.match(JSON.stringify(result), /Observe the page (again and select a visible element|and choose a current element)/)
       if (surface === 'web' && seq === 9) assert.match(JSON.stringify(result), /The Hydra Host address cannot be opened/)
       if (seq === afterCaptures(10)) assert.match(JSON.stringify(result), /The user took over this Browser/)
       if (seq === afterCaptures(12)) assert.match(JSON.stringify(result), /<button> Apply/)
@@ -182,7 +227,9 @@ const server = createServer(async (request, response) => {
     }
     response.end('data: [DONE]\n\n')
   } catch (error) {
+    const firstFailure = failure === undefined
     failure ??= error
+    if (firstFailure) process.stderr.write('Browser fixture model failed: ' + String(error.stack ?? error) + '\n')
     response.writeHead(500).end(String(error))
   }
 })
@@ -266,7 +313,8 @@ try {
       : /Hydra agent fixture finished/)
   }
   if (failure !== undefined) throw failure
-  const pageCalls = dialogs ? ['browser_navigate','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click'] : pageActions
+  const pageCalls = dialogs ? ['browser_navigate','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click'] : formFill
+    ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for'] : pageActions
     ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_wait_for']
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
@@ -275,6 +323,13 @@ try {
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
   if (pageActions) {
     assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second'])
+  }
+  if (formFill) {
+    assert.equal(pageReceipts.has('second:wrong'), false)
+    assert.deepEqual([...pageReceipts].sort(), [
+      'value:' + pageText, 'check:true:true', 'radio:true:true', 'choice:Second', 'check:false:true',
+      'replaced', 'second:beta', 'focus-replaced',
+    ].sort())
   }
   if (screenshotActions.length > 0) {
     const output = join(home, 'hydra-browser-output')
@@ -295,14 +350,19 @@ try {
     assert.ok(files.every(file => file.filename !== 'native-agent-invalid.png'))
     console.log('Windows Agent Browser captured bounded viewport, full-page and clipped PNGs')
   }
-  console.log(surface + (dialogs ? ' Browser handled alert, confirm and prompt, and dismissed a pending dialog during takeover' : pageActions ? ' Browser completed keyboard, hover, selection, scrolling and waiting' : ' Browser rejected an element index from the previous document') +
+  console.log(surface + (formFill ? ' Browser form-fill verified typed controls, trusted checkbox/radio input, sequential resolution and stale-field rejection' : dialogs ? ' Browser handled alert, confirm and prompt, and dismissed a pending dialog during takeover' : pageActions ? ' Browser completed keyboard, hover, selection, scrolling and waiting' : ' Browser rejected an element index from the previous document') +
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {
+  primaryFailure = failure ?? error
+  if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
-  if (failure !== undefined) throw failure
-  throw error
+  throw primaryFailure
 } finally {
   server.close()
   server.closeAllConnections()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  try { rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) }
+  catch (error) {
+    if (primaryFailure === undefined) throw error
+    process.stderr.write('Browser fixture cleanup also failed: ' + String(error) + '\n')
+  }
 }

@@ -97,6 +97,22 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<
 }
 
 pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<Value, String> {
+    if method == "fill_fields" {
+        let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)
+            .ok_or("Provide between 1 and 32 form fields")?;
+        let total=fields.len();
+        for (completed,field) in fields.iter().enumerate() {
+            let result=perform(page,"fill_field",field)
+                .map_err(|error|format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. {error}"))?;
+            if page.signals.dialog.is_pending() {
+                return Ok(json!({"success":false,"message":format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. Handle the JavaScript dialog before continuing. Use browser_handle_dialog.")}));
+            }
+            if result["success"]!=true {
+                return Ok(json!({"success":false,"message":format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. {}",result["message"].as_str().unwrap_or("The field could not be confirmed"))}));
+            }
+        }
+        return Ok(json!({"success":true,"message":format!("Filled {total} browser fields.")}));
+    }
     if method == "drag_element" { return drag::perform(page, args); }
     let view = &page.view;
     let document = page.signals.document.get();
@@ -147,12 +163,24 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
     if page.signals.dialog.is_pending() { return Ok(value); }
-    if method == "click_element" {
-        let result = click::perform(page, &browser, context, value.clone())?;
-        if result["success"] == true && !page.signals.dialog.is_pending() && page.signals.document.get() == document && !page.signals.paused.get() {
+    let checked_fill=value["fillChecked"].is_boolean();
+    if method == "click_element" || checked_fill {
+        let result=(|| {
+            let result=click::perform(page,&browser,context,value.clone())?;
+            if checked_fill && result["success"]==true && !page.signals.dialog.is_pending() {
+                let verified=cdp_with_dialog(&browser,"Runtime.evaluate",json!({"contextId":context,"returnByValue":true,
+                    "expression":format!("{}({})",include_str!("browser_agent_page.js"),json!({"method":"verify_fill","document":document}))}),&page.signals)?;
+                return verified.pointer("/result/value").cloned().ok_or_else(||"The checked field could not be confirmed".into());
+            }
+            Ok(result)
+        })();
+        if checked_fill {
+            let _=queue_input_cleanup(&browser,&page.signals,"Runtime.evaluate",json!({"contextId":context,"expression":"delete globalThis.__hydraBrowserFill"}));
+        }
+        if result.as_ref().is_ok_and(|result|result["success"]==true) && !page.signals.dialog.is_pending() && page.signals.document.get() == document && !page.signals.paused.get() {
             show_feedback(&browser, &page.signals, context, json!({"kind":"click","x":value["x"],"y":value["y"]}));
         }
-        return Ok(result);
+        return result;
     }
     if method == "snapshot" {
         if page.signals.loading.get() {

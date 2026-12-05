@@ -3,6 +3,9 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 #[cfg(windows)]
+pub(crate) use crate::native_volume::resolve_volume_root;
+
+#[cfg(windows)]
 pub(crate) fn confirm_window_close(window: &tao::window::Window) -> bool {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::HWND;

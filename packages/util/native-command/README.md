@@ -26,4 +26,4 @@ None; this package neither assembles nor sends a provider request.
 
 The desktop-bridge export routes directory selection and native open operations to an owning Electron parent. Native utility processes use parentPort; WSL uses token-authenticated frames over the child process pipes. Only allowlisted operations are accepted; cancellation removes the request listener and settles the caller.
 
-The Rust Desktop shell also accepts private Autofill protection, contact-confirmation, Browser annotation screenshot, and download-reveal requests from its local Host. The WSL relay forwards only the public Host operations.
+The Rust Desktop shell also accepts private Autofill protection, contact-confirmation, Browser annotation screenshot, download-reveal and volume-root resolution requests from its local Host. Volume resolution uses its own request/result names, so its Windows result stays local while generic Host results retain WSL path translation. The WSL relay forwards only the public Host operations.

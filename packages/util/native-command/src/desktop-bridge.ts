@@ -71,6 +71,15 @@ export function desktopNativeRevealDownload(path: string, signal: AbortSignal): 
   return requestDesktop({ type: 'desktop-native-reveal-download', path }, 'desktop-native-reveal-download-result', signal)
 }
 
+/** Resolve a Windows volume GUID root through the local Rust Desktop.
+ * @param path - volume GUID root without destination components.
+ * @param signal - caller lifetime.
+ * @returns the same volume's conventional DOS root, or a rejection.
+ */
+export function desktopNativeResolveVolumeRoot(path: string, signal: AbortSignal): Promise<unknown> {
+  return requestDesktop({ type: 'desktop-native-volume-root', path }, 'desktop-native-volume-root-result', signal)
+}
+
 /** Apply Windows user-scoped encryption through the local Desktop shell.
  * @param operation - the vault's encryption or decryption request.
  * @param data - base64-encoded bytes.

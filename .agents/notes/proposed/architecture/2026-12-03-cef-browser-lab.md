@@ -22,7 +22,7 @@ The Windows bridge records Browser connection IDs received through the owned WSL
 
 The WSL Host resolves local file paths before asking for approval. The Windows bridge translates the approved upload path and each file path in a Browser drop command. The Windows worker sees paths in its own filesystem namespace and the existing native checks remain on the dispatch path. A translation failure returns an error for the originating Browser request.
 
-Desktop resolves a Windows volume GUID at the root of a configured download directory before passing it to CEF. Resolving the root preserves the destination even if its subdirectory has yet to be created. The completed CEF path then crosses the existing WSL reply translation and remains readable from the delegated session.
+Desktop resolves a Windows volume GUID at the root of a configured download directory before passing it to CEF. The [native volume resolution decision](../../implemented/bug-fix/2026-12-06-cef-volume-download-roots.md) owns same-volume verification and preservation of a destination that has yet to be created. The completed CEF path crosses the existing WSL reply translation and remains readable from the delegated session.
 
 Keep the agent's tab ID separate from the selected tab ID. The worker confirms the tab assignment before the child starts and before reading the page. This lets the Browser panel mark the agent tab even when loading or accessibility work is pending. Capture the assigned tab and document revision before starting an asynchronous operation. An agent-opened popup receives its own tab ID and preserves the user's selection. Closing the assigned tab revokes the lease. Listing tabs reads tab metadata without observing page content.
 

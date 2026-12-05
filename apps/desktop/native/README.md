@@ -21,6 +21,10 @@ The Windows CEF Host uses the matching native Desktop executable as a hidden sup
 
 The four-second worker grace, ten-second CEF-shutdown grace and one-second forced-exit wait remain unchanged. Forced termination, failed Job accounting or failed temporary-file removal fail shutdown. A hard-killed supervisor can retain its private directory for diagnosis; it never scans or cleans the surrounding TEMP directory. Standalone worker fixtures keep their direct-launch lifecycle unless launched by the supervisor.
 
+## CEF download volume paths
+
+The Windows Host resolves a configured volume GUID root through the local Rust Desktop before sending download settings to CEF. Rust canonicalizes only that root and checks the resulting DOS mount path against the original volume GUID. The Host appends the unchanged destination suffix without opening or creating it. A missing destination is valid; an unresolved volume, changed mount identity or suffix whose DOS spelling changes its meaning fails configuration. This conversion does not grant a download approval or choose another directory. Completed Windows paths retain the existing WSL reply translation.
+
 ## Verify CEF permission policy on a private desktop
 
 On Windows x64 with Python 3.11 or newer, Node.js 24, WebView2 and a normally built sandboxed CEF worker, run the policy fixture from the repository root. Set the five executable/module variables to absolute paths for one compatible installed Desktop and CLI, its Host script, Node.js and the CEF worker. The Host must include `HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY`; an older installation requires a separate test Host overlay with its installed dependencies.

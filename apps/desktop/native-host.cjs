@@ -44,7 +44,7 @@ async function main() {
   if (scopeSource !== undefined && labExecutable === undefined) throw new Error('The WSL scope requires a CEF lab worker')
   const cefLabWslScope = scopeSource === undefined ? undefined : JSON.parse(scopeSource)
   const requireHost = createRequire(entry)
-  const { desktopNativeRequest, desktopNativeRevealDownload, desktopNativeAutofillCrypt, desktopNativeConfirmAutofill, desktopNativeConfirmAnnotation, desktopPort } =
+  const { desktopNativeRequest, desktopNativeRevealDownload, desktopNativeResolveVolumeRoot, desktopNativeAutofillCrypt, desktopNativeConfirmAutofill, desktopNativeConfirmAnnotation, desktopPort } =
     await import(pathToFileURL(requireHost.resolve('@hydraharness/harness-native-command/desktop-bridge')).href)
   const { scrubbedParentEnv } = await import('@hydraharness/harness-subprocess')
   const transport = desktopPort()
@@ -83,7 +83,8 @@ async function main() {
       return environment.selection.value === 'native' ? desktopNativeRequest('open-path', path, AbortSignal.timeout(10_000))
         : openWorkspacePath(path, false)
     }, fixtureRedirectOrigin,
-    { crypt: desktopNativeAutofillCrypt, confirm: desktopNativeConfirmAutofill }, desktopNativeConfirmAnnotation)
+    { crypt: desktopNativeAutofillCrypt, confirm: desktopNativeConfirmAutofill }, desktopNativeConfirmAnnotation,
+    root => desktopNativeResolveVolumeRoot(root, AbortSignal.timeout(4_000)))
   const smokeScenario = process.env.HYDRA_CEF_LAB_SMOKE_FILE_PICKER === '1' ? 'file-picker'
     : process.env.HYDRA_CEF_LAB_SMOKE_OS_DROP === '1' ? 'os-drop'
     : process.env.HYDRA_CEF_LAB_SMOKE_FORMS === '1' ? 'forms'

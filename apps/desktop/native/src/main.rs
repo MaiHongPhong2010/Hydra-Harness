@@ -11,6 +11,8 @@ mod cef_worker_temp;
 mod host;
 mod native_actions;
 #[cfg(windows)]
+mod native_volume;
+#[cfg(windows)]
 mod native_autofill;
 mod native_notifications;
 mod native_preferences;
@@ -951,6 +953,16 @@ fn send_renderer(view: &WebView, message: &Value) {
 
 fn reply_to_host(host: &mut Host, window: Option<&Window>, message: &Value) {
     let reply = match message.get("type").and_then(Value::as_str) {
+        #[cfg(windows)]
+        Some("desktop-native-volume-root") => {
+            let result = message["path"].as_str()
+                .ok_or_else(|| io::Error::other("Invalid download volume root"))
+                .and_then(native_actions::resolve_volume_root);
+            match result {
+                Ok(value) => json!({"type":"desktop-native-volume-root-result","requestId":message["requestId"],"value":value}),
+                Err(error) => json!({"type":"desktop-native-volume-root-result","requestId":message["requestId"],"error":error.to_string()}),
+            }
+        }
         #[cfg(windows)]
         Some("desktop-native-reveal-download") => {
             let result = message["path"]

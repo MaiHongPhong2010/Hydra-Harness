@@ -2,13 +2,12 @@
 
 const { spawn } = require('node:child_process')
 const { randomUUID } = require('node:crypto')
-const { constants, realpath: realpathCallback } = require('node:fs')
+const { constants } = require('node:fs')
 const { access, readFile, realpath, stat } = require('node:fs/promises')
 const { isAbsolute, join, normalize } = require('node:path')
 const { createInterface } = require('node:readline')
 const { setTimeout: delay } = require('node:timers/promises')
 const { Worker } = require('node:worker_threads')
-const { promisify } = require('node:util')
 const { createBookmarkStore } = require('./native-bookmarks.cjs')
 const { createCefIdentity } = require('./native-browser-supervisor.cjs')
 
@@ -17,7 +16,6 @@ const WORKER_CLOSE_TIMEOUT_MS = 4_000
 const CEF_SHUTDOWN_TIMEOUT_MS = 10_000
 const REGEX_TIMEOUT_MS = 500
 const AUTOFILL_UNAVAILABLE = 'Secure autofill storage is unavailable'
-const windowsRealpath = promisify(realpathCallback.native)
 const REGEX_WORKER_SOURCE = String.raw`
   const { parentPort, workerData } = require('node:worker_threads')
   const { pattern, subjects } = workerData
@@ -109,17 +107,31 @@ async function validateNativeUpload(path) {
   }
 }
 
-async function cefDownloadSettings(settings) {
+function dosSuffix(value) {
+  return !/[\0-\x1f<>:"|?*/]/u.test(value) && !value.startsWith('\\')
+    && value.split('\\').every((part, index, parts) => (part !== '' || index === parts.length - 1)
+      && part !== '.' && part !== '..' && !/[. ]$/u.test(part)
+      && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(part))
+}
+
+async function cefDownloadSettings(settings, resolveVolumeRoot) {
   const directory = settings?.downloadDirectory
-  const volume = typeof directory === 'string' ? /^\\\\\?\\Volume\{[a-f\d-]+\}\\/iu.exec(directory)?.[0] : undefined
-  if (volume === undefined) return settings
-  const root = await windowsRealpath(volume)
-  const prefix = root.endsWith('\\') ? root : `${root}\\`
-  return { ...settings, downloadDirectory: prefix + directory.slice(volume.length) }
+  if (typeof directory !== 'string' || !/^\\\\\?\\Volume/iu.test(directory)) return settings
+  const volume = /^\\\\\?\\Volume\{[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}\}\\/iu.exec(directory)?.[0]
+  const suffix = volume === undefined ? '' : directory.slice(volume.length)
+  if (volume === undefined || directory.length > 32_767 || !dosSuffix(suffix)) {
+    throw new Error('The Windows download directory cannot be represented without changing its path')
+  }
+  if (typeof resolveVolumeRoot !== 'function') throw new Error('The native download volume resolver is unavailable')
+  const root = await resolveVolumeRoot(volume)
+  if (typeof root !== 'string' || !/^[A-Za-z]:\\/u.test(root) || !root.endsWith('\\') || !dosSuffix(root.slice(3))) {
+    throw new Error('The native download volume resolver returned an invalid DOS root')
+  }
+  return { ...settings, downloadDirectory: root + suffix }
 }
 
 /** Supervise the browser worker independently of the native application shell. */
-function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrigin, openDownload, fixtureRedirectOrigin, nativeAutofill, confirmAnnotation) {
+function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrigin, openDownload, fixtureRedirectOrigin, nativeAutofill, confirmAnnotation, resolveVolumeRoot) {
   let worker
   let attachment
   let owner
@@ -783,7 +795,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
         || (pageAgentCommand && message.method !== 'page_agent_run')
       const allowed = labExecutable === undefined ? Promise.resolve() : agentSettingsWrite.then(async () => {
         if (settingsUpdate) {
-          message.args = await cefDownloadSettings(message.args)
+          message.args = await cefDownloadSettings(message.args, resolveVolumeRoot)
           return
         }
         if (inventoryOnly) return
@@ -836,7 +848,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
         await request({ type: 'cancel' })
         setLabRunning(false)
       }
-      const settings = labExecutable === undefined ? frame.settings : await cefDownloadSettings({ ...frame.settings, cefAgentSettings: true })
+      const settings = labExecutable === undefined ? frame.settings : await cefDownloadSettings({ ...frame.settings, cefAgentSettings: true }, resolveVolumeRoot)
       await request({ type: 'command', method: 'configure_browser', args: settings })
       agentSettingsWrite = Promise.resolve()
       owner = connectionId
@@ -1034,7 +1046,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     const method = rendererCommands.get(operation)
     if (method === undefined) throw new Error('Unsupported browser operation')
     if (operation === 'configure') {
-      if (labExecutable !== undefined) value = await cefDownloadSettings({ ...value, cefAgentSettings: false, experimentalScriptExecution: false })
+      if (labExecutable !== undefined) value = await cefDownloadSettings({ ...value, cefAgentSettings: false, experimentalScriptExecution: false }, resolveVolumeRoot)
       config = value
     }
     if (labExecutable === undefined || operation !== 'open-url') return await request({ type: 'command', method, args: value })

@@ -2,7 +2,7 @@
 
 The `ctx.browsers` service gives a Browser provider, tool consumer, and `page-memory` one set of action, observation, and error types. Callers supply the owning agent and pass cancellation through the execution context.
 
-Providers advertise raw CDP access and read-only native CDP diagnostics separately. Consumers refresh their available tools when the effective capability changes.
+Providers advertise raw CDP access and native CDP diagnostics separately. Native diagnostics cover approved metrics and lifecycle reads. Consumers refresh their available tools when the effective capability changes.
 
 ## Model Experience
 

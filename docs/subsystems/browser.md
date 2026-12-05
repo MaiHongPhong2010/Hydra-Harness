@@ -284,7 +284,7 @@ searchHistory(owner: Agent, query: string, execution?: BrowserExecutionContext):
 sendCdpCommand(owner: Agent, method: string, params: unknown, tabId?: number, execution?: BrowserExecutionContext): Promise<BrowserCdpCommandResult>
 
 /**
- * Read retained CDP events after the supplied cursor if the provider supports them.
+ * Read approved CDP events after the supplied cursor if the provider supports them.
  *
  * @param owner - agent that owns the tab.
  * @param options - cursor, limit, method filter, and target tab.
@@ -314,13 +314,13 @@ Source: [`packages/browser/browser/src/index.ts`](../../packages/browser/browser
 
 #### `browser/cdp-diagnostics-access` — emit
 
-Native CDP metrics tools follow the effective organization and user settings.
+Native CDP diagnostics tools follow the effective organization and user settings.
 
 ```ts cordis-catalog
 /**
- * Native CDP metrics tools follow the effective organization and user settings.
+ * Native CDP diagnostics tools follow the effective organization and user settings.
  * @mode emit
- * @param enabled - whether approved native metrics reads are available.
+ * @param enabled - whether approved native diagnostics reads are available.
  */
 'browser/cdp-diagnostics-access'(enabled: boolean): void
 ```

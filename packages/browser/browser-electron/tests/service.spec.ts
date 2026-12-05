@@ -222,7 +222,7 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
-  it('pins approved native metrics to the exact tab and document and withholds the event reader', async () => {
+  it('pins approved native metrics to the exact tab and document', async () => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
     const approvals: ApprovalRequest[] = []
@@ -251,9 +251,133 @@ describe('BrowserSessionService', () => {
         { method: 'get_cdp_target', args: { tabId: 4 } },
       ])
       expect(approvals).toMatchObject([{ toolName: 'browser_cdp_command', callId, reason: 'Run CDP Page.getLayoutMetrics on https://native-metrics.test in tab [4].' }])
-      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4 })).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(ctx.browsers.supportedTools?.has('browser_cdp_read_events')).toBe(true)
       await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
       expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(false)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('reads approved native lifecycle milestones with document cursors and unchanged empty cursors', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-events')
+    const target = { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-events.test' }
+    const dom = { sequence: 15, method: 'Page.lifecycleEvent', params: { name: 'DOMContentLoaded', timestamp: 12.5 }, receivedAt: '2026-12-05T00:00:00.000Z' }
+    const load = { ...dom, sequence: 16, params: { name: 'load', timestamp: 13 } }
+    child.responses.set('get_cdp_target', target)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-events')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4 })).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      const callId = CallId('native-events-call')
+      child.responses.set('cdp_read_events', { events: [dom], nextSequence: 15 })
+      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4, method: 'Page.lifecycleEvent', limit: 1 }, { callId })).resolves.toEqual({ events: [dom], nextSequence: 15 })
+      expect(child.requests).toEqual([
+        { method: 'get_cdp_target', args: { tabId: 4 } },
+        { method: 'cdp_read_events', args: { tabId: 4, afterSequence: 0, limit: 1, method: 'Page.lifecycleEvent', expectedOrigin: target.origin, expectedDocument: 7, expectedControlRevision: 0 } },
+        { method: 'get_cdp_target', args: { tabId: 4 } },
+      ])
+      child.responses.set('cdp_read_events', { events: [load], nextSequence: 16 })
+      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4, afterSequence: 15 }))
+        .resolves.toEqual({ events: [load], nextSequence: 16 })
+      for (const afterSequence of [16, Number.MAX_SAFE_INTEGER]) {
+        child.responses.set('cdp_read_events', { events: [], nextSequence: afterSequence })
+        await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4, afterSequence }))
+          .resolves.toEqual({ events: [], nextSequence: afterSequence })
+      }
+      expect(approvals).toHaveLength(4)
+      expect(approvals[0]).toMatchObject({
+        toolName: 'browser_cdp_read_events', callId, reason: 'Read CDP events from https://native-events.test in tab [4].',
+      })
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('rejects unsupported native event filters before creating a connection', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, spawned, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    try {
+      const owner = stubAgent(ctx, 'native-event-filter')
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.readCdpEvents(owner, { method: 'Network.responseReceived' })).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      await expect(ctx.browsers.readCdpEvents(owner, { afterSequence: Number.MAX_SAFE_INTEGER + 1 })).rejects.toThrow('cursor')
+      expect(spawned).toHaveLength(0)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['page-fields', 'event-fields', 'params-fields', 'method', 'name', 'timestamp', 'zero-timestamp', 'received-at', 'old-document', 'order', 'capacity', 'limit', 'cursor', 'old-cursor', 'empty-cursor'] as const)('rejects malformed native lifecycle event responses (%s)', async (change) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const dom = { sequence: 15, method: 'Page.lifecycleEvent', params: { name: 'DOMContentLoaded', timestamp: 12.5 }, receivedAt: '2026-12-05T00:00:00.000Z' }
+    const load = { ...dom, sequence: 16, params: { name: 'load', timestamp: 13 } }
+    const cases: Record<typeof change, unknown> = {
+      'page-fields': { events: [], nextSequence: 0, frameId: 'secret' },
+      'event-fields': { events: [{ ...dom, frameId: 'secret' }], nextSequence: 15 },
+      'params-fields': { events: [{ ...dom, params: { ...dom.params, frameId: 'secret' } }], nextSequence: 15 },
+      method: { events: [{ ...dom, method: 'Runtime.consoleAPICalled' }], nextSequence: 15 },
+      name: { events: [{ ...dom, params: { ...dom.params, name: 'networkIdle' } }], nextSequence: 15 },
+      timestamp: { events: [{ ...dom, params: { ...dom.params, timestamp: -1 } }], nextSequence: 15 },
+      'zero-timestamp': { events: [{ ...dom, params: { ...dom.params, timestamp: 0 } }], nextSequence: 15 },
+      'received-at': { events: [{ ...dom, receivedAt: 'invalid' }], nextSequence: 15 },
+      'old-document': { events: [{ ...dom, sequence: 13 }], nextSequence: 13 },
+      order: { events: [load, dom], nextSequence: 15 },
+      capacity: { events: [dom, load, load], nextSequence: 16 },
+      limit: { events: [dom, load], nextSequence: 16 },
+      cursor: { events: [dom], nextSequence: 16 },
+      'old-cursor': { events: [dom], nextSequence: 15 },
+      'empty-cursor': { events: [], nextSequence: 0 },
+    }
+    const child = new ScriptedChild('native-event-result')
+    child.responses.set('get_cdp_target', { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-event-result.test' })
+    child.responses.set('cdp_read_events', cases[change])
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-event-result')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.readCdpEvents(owner, {
+        tabId: 4, ...change === 'limit' ? { limit: 1 } : {},
+        ...change === 'old-cursor' || change === 'empty-cursor' ? { afterSequence: 15 } : {},
+      })).rejects.toThrow('lifecycle event')
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['denied', 'abort', 'reenable', 'document', 'control'] as const)('withholds native lifecycle events after revocation (%s)', async (change) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const controller = new AbortController()
+    const { ctx, dispose } = await harness({ approval: async () => {
+      if (change === 'reenable') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      }
+      if (change === 'abort') controller.abort()
+      return change === 'denied' ? 'rejected' : 'allowed-once'
+    } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const target = { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-revoked.test' }
+    const child = new ScriptedChild('native-revoked', async (method) => {
+      if (method === 'cdp_read_events') child.responses.set('get_cdp_target', {
+        ...target, ...change === 'document' ? { document: 8 } : { controlRevision: 1 },
+      })
+    })
+    child.responses.set('get_cdp_target', target)
+    child.responses.set('cdp_read_events', { events: [], nextSequence: 0 })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-revoked')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4 }, { signal: controller.signal })).rejects.toThrow()
+      if (!['document', 'control'].includes(change)) expect(child.seen).not.toContain('cdp_read_events')
     } finally { await dispose(); vi.unstubAllEnvs() }
   })
 

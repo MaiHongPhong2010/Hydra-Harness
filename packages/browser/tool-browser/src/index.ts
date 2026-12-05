@@ -1357,13 +1357,17 @@ export function apply(ctx: Context, config: Config = {}): void {
       isConcurrencySafe: targetsTab,
       presentCall: (args: { method: string }) => presentBrowserCall(`Run CDP ${args.method}`),
     }))
-    const disposeEvents = diagnostics ? undefined : ctx.tools.register(defineTool({
+    const disposeEvents = ctx.tools.register(defineTool({
       name: 'browser_cdp_read_events',
-      description: 'Elevated risk: read a bounded cursor page of Chrome DevTools Protocol events captured from the selected controlled Browser tab. Every read requires explicit approval.',
+      description: diagnostics
+        ? 'Read the assigned Browser document’s DOMContentLoaded and load milestones after explicit approval.'
+        : 'Elevated risk: read a bounded cursor page of Chrome DevTools Protocol events captured from the selected controlled Browser tab. Every read requires explicit approval.',
       parameters: {
         after_sequence: { type: 'integer', description: 'Return events after this sequence. Defaults to 0.' },
         limit: { type: 'integer', description: 'Maximum events, from 1 to 100. Defaults to 100.' },
-        method: { type: 'string', description: 'Optional exact CDP event method, such as Network.responseReceived.' },
+        method: { type: 'string', ...diagnostics
+          ? { enum: ['Page.lifecycleEvent'], description: 'Optional lifecycle event filter.' }
+          : { description: 'Optional exact CDP event method, such as Network.responseReceived.' } },
         tab_id: TAB_ID_PARAMETER,
       },
       output: CDP_EVENTS_OUTPUT,
@@ -1384,7 +1388,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       presentCall: () => presentBrowserCall('Read Browser CDP events'),
     }))
     disposeCdp = () => {
-      disposeEvents?.()
+      disposeEvents()
       disposeCommand()
     }
   }

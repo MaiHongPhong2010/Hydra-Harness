@@ -144,7 +144,7 @@ export interface BrowserCdpCommandResult {
   result: Record<string, BrowserJsonValue>
 }
 
-/** One bounded CDP event retained for cursor-based reads. */
+/** One approved CDP event in a cursor-based read. */
 export interface BrowserCdpEvent {
   sequence: number
   method: string
@@ -152,7 +152,7 @@ export interface BrowserCdpEvent {
   receivedAt: string
 }
 
-/** Cursor page over the current tab's bounded CDP event ring. */
+/** Bounded cursor page of the current tab's approved CDP events. */
 export interface BrowserCdpEventPage {
   events: BrowserCdpEvent[]
   nextSequence: number

@@ -271,7 +271,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             "tabs": [], "tabId": 0, "activeTabId": 0, "settled": true, "capturedAt": agent::timestamp()
         }));
     }
-    let diagnostic = matches!(method, "get_cdp_target" | "cdp_command")
+    let diagnostic = matches!(method, "get_cdp_target" | "cdp_command" | "cdp_read_events")
         .then(|| agent::diagnostics::Request::parse(method, args)).transpose()?;
     let target = if let Some(request) = &diagnostic { request.tab() }
         else { args["tabId"].as_u64().map(u32::try_from).transpose().map_err(|_| "Invalid Browser tab")? }

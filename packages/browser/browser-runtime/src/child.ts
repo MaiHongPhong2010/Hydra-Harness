@@ -74,7 +74,7 @@ export interface LaunchOptions {
   readonly fullCdpAccessAllowed?: boolean | undefined
   /** User opt-in for full CDP access. */
   readonly fullCdpAccess?: boolean | undefined
-  /** Effective permission for approved read-only native CDP metrics. */
+  /** Effective permission for approved native CDP metrics and lifecycle reads. */
   readonly nativeCdpDiagnostics?: boolean | undefined
   /** Destination for user-opened public HTTP(S) URLs. */
   readonly webDestination?: 'hydra' | 'system' | undefined

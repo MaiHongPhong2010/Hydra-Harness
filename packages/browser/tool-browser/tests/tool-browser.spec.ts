@@ -272,7 +272,7 @@ function text(content: readonly ContentBlock[]): string {
 }
 
 describe('tool-browser registration', () => {
-  it('exposes only approved native metrics methods and removes the schema after opt-out', async () => {
+  it('exposes approved native metrics and lifecycle reads and removes both schemas after opt-out', async () => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
     const { ctx, call, agent, children } = await harness({ autoApproveCdp: true })
@@ -287,7 +287,9 @@ describe('tool-browser registration', () => {
         method: { enum: ['Page.getLayoutMetrics', 'Performance.getMetrics'] },
       } } })
       expect(JSON.stringify(schema)).not.toContain('"params"')
-      expect(ctx.tools.get('browser_cdp_read_events')).toBeUndefined()
+      expect(ctx.tools.schemas().find(tool => tool.name === 'browser_cdp_read_events')).toMatchObject({ parameters: { properties: {
+        method: { enum: ['Page.lifecycleEvent'] },
+      } } })
       electronBrowser(ctx).spawnChild = () => {
         const child = new ScriptedChild(PAGE)
         child.responses.set('get_cdp_target', { origin: 'https://shop.test', tabId: 2, document: 3, controlRevision: 0 })
@@ -301,8 +303,14 @@ describe('tool-browser registration', () => {
       expect(children[0]?.requests).toContainEqual({ method: 'cdp_command', args: {
         method: 'Performance.getMetrics', params: {}, expectedOrigin: 'https://shop.test', tabId: 2, expectedDocument: 3, expectedControlRevision: 0,
       } })
+      children[0]?.responses.set('cdp_read_events', { events: [{ sequence: 7, method: 'Page.lifecycleEvent',
+        params: { name: 'DOMContentLoaded', timestamp: 12.5 }, receivedAt: '2026-12-05T00:00:00.000Z' }], nextSequence: 7 })
+      const events = await call('browser_cdp_read_events', { tab_id: 2, method: 'Page.lifecycleEvent' })
+      expect(events.isError).toBe(false)
+      expect(text(events.content)).toBe('[7] Page.lifecycleEvent\n{"name":"DOMContentLoaded","timestamp":12.5}\nCursor: 7')
       await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
       expect(ctx.tools.get('browser_cdp_command')).toBeUndefined()
+      expect(ctx.tools.get('browser_cdp_read_events')).toBeUndefined()
     } finally { await ctx.fiber.dispose(); vi.unstubAllEnvs() }
   })
 

@@ -82,7 +82,7 @@ export interface BrowserSettings {
   historyAccessPolicy: BrowserDecision
   /** User opt-in for raw, tab-scoped Chrome DevTools Protocol commands. */
   fullCdpAccess: boolean
-  /** User opt-in for approved read-only native CDP metrics. */
+  /** User opt-in for approved native CDP metrics and lifecycle reads. */
   nativeCdpDiagnostics: boolean
 }
 
@@ -334,6 +334,52 @@ function boundedCdpEventPage(value: unknown): BrowserCdpEventPage {
   return page as unknown as BrowserCdpEventPage
 }
 
+interface NativeCdpTarget {
+  tabId: number
+  origin: string
+  document: number
+  controlRevision: number
+}
+
+function nativeCdpTarget(value: unknown, tabId: number | undefined): NativeCdpTarget {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+  }
+  const target = value as Record<string, unknown>
+  const origin = typeof target.origin === 'string' && URL.canParse(target.origin) ? new URL(target.origin) : undefined
+  if ((origin?.protocol !== 'http:' && origin?.protocol !== 'https:') || origin.origin !== target.origin
+    || !Number.isSafeInteger(target.tabId) || (target.tabId as number) < 1
+    || tabId !== undefined && target.tabId !== tabId
+    || !Number.isSafeInteger(target.document) || (target.document as number) < 1 || (target.document as number) > 0xffff_ffff
+    || !Number.isSafeInteger(target.controlRevision) || (target.controlRevision as number) < 0
+    || (target.controlRevision as number) > 0xffff_ffff) {
+    throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+  }
+  return target as unknown as NativeCdpTarget
+}
+
+function nativeCdpEventPage(value: unknown, document: number, afterSequence: number, limit: number): BrowserCdpEventPage {
+  const page = boundedCdpEventPage(value)
+  if (Object.keys(page).length !== 2 || page.events.length > Math.min(2, limit)) {
+    throw new Error('native Browser returned an invalid lifecycle event page')
+  }
+  let previous = afterSequence
+  for (const event of page.events) {
+    const { params } = event
+    const offset = params.name === 'DOMContentLoaded' ? 1 : params.name === 'load' ? 2 : undefined
+    if (Object.keys(event).length !== 4 || event.method !== 'Page.lifecycleEvent'
+      || Object.keys(params).length !== 2 || offset === undefined
+      || typeof params.timestamp !== 'number' || !Number.isFinite(params.timestamp) || params.timestamp <= 0
+      || event.sequence !== 2 * document + offset || event.sequence <= previous
+      || !Number.isFinite(Date.parse(event.receivedAt))) {
+      throw new Error('native Browser returned an invalid lifecycle event')
+    }
+    previous = event.sequence
+  }
+  if (page.nextSequence !== previous) throw new Error('native Browser returned an invalid lifecycle event cursor')
+  return page
+}
+
 /** Resolve and validate the file before the Uploads permission decision. */
 async function prepareAction(action: BrowserAction): Promise<BrowserAction> {
   if (action.method === 'drop') {
@@ -465,7 +511,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     return !this.rustDesktop && !this.usesCoreBrowser && this.settings.allowFullCdpAccess && this.browserSettings().fullCdpAccess
   }
 
-  /** Whether the native Browser permits approved read-only CDP metrics. */
+  /** Whether the native Browser permits approved CDP diagnostics. */
   get cdpDiagnosticsEnabled(): boolean {
     return this.rustDesktop && this.settings.allowFullCdpAccess
       && this.browserSettings().controlEnabled && this.browserSettings().nativeCdpDiagnostics
@@ -805,11 +851,16 @@ export class BrowserSessionService extends Service implements BrowserService {
     if (tabId !== undefined && (!Number.isSafeInteger(tabId) || tabId < 1)) {
       throw new Error('tabId must be a positive integer')
     }
+    if (this.rustDesktop) {
+      return this.nativeCdpRead(owner, 'browser_cdp_command', tabId, execution, `Run CDP ${method} on`,
+        async (child, target) => boundedCdpResult(method, await child.call('cdp_command', {
+          method, params: boundedParams, tabId: target.tabId, expectedOrigin: target.origin,
+          expectedDocument: target.document, expectedControlRevision: target.controlRevision,
+        }, execution.signal)))
+    }
     return this.serialized(owner, tabId, async () => {
-      this.assertCdpAccess(this.rustDesktop)
-      const authorization = this.rustDesktop ? this.nativeCdpAuthorization : undefined
+      this.assertCdpAccess()
       await this.approveBrowserPermission(owner, 'browsing', 'browser_cdp_command', undefined, execution)
-      if (this.rustDesktop) this.assertCdpAccess(true, authorization)
       if (method === 'DOM.setFileInputFiles' || method === 'Input.dispatchDragEvent') {
         throw new BrowserError('Use browser_upload_file for local file transfers.', 'BROWSER_POLICY_DENIED')
       }
@@ -818,22 +869,9 @@ export class BrowserSessionService extends Service implements BrowserService {
       const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }) as {
         origin?: unknown
         tabId?: unknown
-        document?: unknown
-        controlRevision?: unknown
       }
       if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
         throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-      }
-      if (this.rustDesktop) {
-        const origin = URL.canParse(target.origin) ? new URL(target.origin) : undefined
-        if ((origin?.protocol !== 'http:' && origin?.protocol !== 'https:') || origin.origin !== target.origin
-          || (target.tabId as number) < 1 || tabId !== undefined && target.tabId !== tabId
-          || !Number.isSafeInteger(target.document) || (target.document as number) < 1
-          || !Number.isSafeInteger(target.controlRevision) || (target.controlRevision as number) < 0
-          || (target.controlRevision as number) > 0xffff_ffff) {
-          throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-        }
-        this.assertCdpAccess(true, authorization)
       }
       await this.approveCdpAccess(
         owner,
@@ -842,39 +880,20 @@ export class BrowserSessionService extends Service implements BrowserService {
         execution,
       )
       execution.signal?.throwIfAborted()
-      this.assertCdpAccess(this.rustDesktop, authorization)
+      this.assertCdpAccess()
       this.checkPermission('browsing')
       const result = await child.call('cdp_command', {
-        method,
-        params: boundedParams,
-        expectedOrigin: target.origin,
-        tabId: target.tabId,
-        ...this.rustDesktop ? { expectedDocument: target.document, expectedControlRevision: target.controlRevision } : {},
+        method, params: boundedParams, expectedOrigin: target.origin, tabId: target.tabId,
       }, execution.signal)
       execution.signal?.throwIfAborted()
-      this.assertCdpAccess(this.rustDesktop, authorization)
+      this.assertCdpAccess()
       this.checkPermission('browsing')
-      if (this.rustDesktop) {
-        const current = await child.call('get_cdp_target', { tabId: target.tabId }, execution.signal) as {
-          origin?: unknown
-          tabId?: unknown
-          document?: unknown
-          controlRevision?: unknown
-        }
-        execution.signal?.throwIfAborted()
-        this.assertCdpAccess(true, authorization)
-        this.checkPermission('browsing')
-        if (current.origin !== target.origin || current.tabId !== target.tabId || current.document !== target.document
-          || current.controlRevision !== target.controlRevision) {
-          throw new BrowserError('native Browser CDP document changed before its result could be read', 'BROWSER_POLICY_DENIED')
-        }
-      }
       return boundedCdpResult(method, result)
     })
   }
 
   /**
-   * Read a bounded cursor page of events captured from an approved controlled tab.
+   * Read a bounded cursor page of approved controlled-tab events.
    * @param owner - agent whose controlled browser owns the target tab.
    * @param options - cursor, page-size, method filter, and optional tab id.
    * @param execution - tool-call identity and cancellation for approval.
@@ -898,6 +917,17 @@ export class BrowserSessionService extends Service implements BrowserService {
     }
     if (options.tabId !== undefined && (!Number.isSafeInteger(options.tabId) || options.tabId < 1)) {
       throw new Error('tabId must be a positive integer')
+    }
+    if (this.rustDesktop) {
+      if (options.method !== undefined && options.method !== 'Page.lifecycleEvent') {
+        throw new BrowserError('Native CDP events support Page.lifecycleEvent only.', 'BROWSER_POLICY_DENIED')
+      }
+      return this.nativeCdpRead(owner, 'browser_cdp_read_events', options.tabId, execution, 'Read CDP events from',
+        async (child, target) => nativeCdpEventPage(await child.call('cdp_read_events', {
+          afterSequence, limit, ...options.method === undefined ? {} : { method: options.method },
+          tabId: target.tabId, expectedOrigin: target.origin, expectedDocument: target.document,
+          expectedControlRevision: target.controlRevision,
+        }, execution.signal), target.document, afterSequence, limit))
     }
     return this.serialized(owner, options.tabId, async () => {
       this.assertCdpAccess()
@@ -952,6 +982,45 @@ export class BrowserSessionService extends Service implements BrowserService {
     }
     await Promise.all([...children].map(async current => current.close()))
     return true
+  }
+
+  private nativeCdpRead<T>(
+    owner: Agent,
+    toolName: 'browser_cdp_command' | 'browser_cdp_read_events',
+    tabId: number | undefined,
+    execution: BrowserExecutionContext,
+    reason: string,
+    read: (child: BrowserChild, target: NativeCdpTarget) => Promise<T>,
+  ): Promise<T> {
+    return this.serialized(owner, tabId, async () => {
+      this.assertCdpAccess(true)
+      const authorization = this.nativeCdpAuthorization
+      await this.approveBrowserPermission(owner, 'browsing', toolName, undefined, execution)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(true, authorization)
+      const child = await this.session(owner, execution.signal)
+      const target = nativeCdpTarget(await child.call('get_cdp_target',
+        tabId === undefined ? {} : { tabId }, execution.signal), tabId)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(true, authorization)
+      await this.approveCdpAccess(owner, toolName, `${reason} ${target.origin} in tab [${target.tabId}].`, execution)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(true, authorization)
+      this.checkPermission('browsing')
+      const result = await read(child, target)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(true, authorization)
+      this.checkPermission('browsing')
+      const current = nativeCdpTarget(await child.call('get_cdp_target', { tabId: target.tabId }, execution.signal), target.tabId)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(true, authorization)
+      this.checkPermission('browsing')
+      if (current.origin !== target.origin || current.document !== target.document
+        || current.controlRevision !== target.controlRevision) {
+        throw new BrowserError('native Browser CDP document changed before its result could be read', 'BROWSER_POLICY_DENIED')
+      }
+      return result
+    })
   }
 
   private assertCdpAccess(diagnostics = false, authorization?: object): void {
@@ -1303,7 +1372,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_select_option', 'browser_select_text', 'browser_wait', 'browser_wait_for',
   'browser_handle_dialog', 'browser_find', 'browser_drag', 'browser_console_messages',
   'browser_back', 'browser_navigate_back', 'browser_forward',
-  'browser_cdp_command',
+  'browser_cdp_command', 'browser_cdp_read_events',
 ])
 
 export default BrowserSessionService

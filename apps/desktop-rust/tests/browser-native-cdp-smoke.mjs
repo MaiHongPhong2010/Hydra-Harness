@@ -1,4 +1,4 @@
-// Exercise approved CDP metrics through the packaged Host and hidden WebView2.
+// Exercise approved CDP metrics and document lifecycle events through the packaged Host and hidden WebView2.
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
@@ -14,13 +14,34 @@ for (const key of ['HYDRA_TEST_CLI_ENTRY', 'HYDRA_DESKTOP_RUST_BIN']) {
   assert.ok(process.env[key] && isAbsolute(process.env[key]) && existsSync(process.env[key]), key)
 }
 const turns = new Map()
+const modelEvidence = []
 const layout = 'Page.getLayoutMetrics'
 const performance = 'Performance.getMetrics'
 const diagnostics = 'browser_cdp_command'
 const read = method => [diagnostics, { method }]
-const span = { '/cdp/page-1': 2468, '/cdp/page-2': 3456, '/personal': 10010 }
+const lifecycle = 'Page.lifecycleEvent'
+const events = 'browser_cdp_read_events'
+const readEvents = args => [events, args ?? {}]
+const span = { '/cdp/page-1': 2468, '/cdp/page-2': 3456, '/cdp/page-3': 5678, '/personal': 10010 }
 let base
-let advance = false
+let revision = 1
+let initialEvents
+
+const lifecyclePage = output => {
+  const lines = output.split('\n')
+  const cursor = /Cursor: (\d+)$/u.exec(lines.pop())
+  assert.ok(cursor, output)
+  const milestones = []
+  while (lines.length > 0) {
+    const event = /^\[(\d+)\] Page\.lifecycleEvent$/u.exec(lines.shift())
+    assert.ok(event, output)
+    const params = JSON.parse(lines.shift())
+    assert.deepEqual(Object.keys(params).sort(), ['name', 'timestamp'])
+    assert.ok(Number.isFinite(params.timestamp) && params.timestamp > 0)
+    milestones.push({ sequence: Number(event[1]), ...params })
+  }
+  return { milestones, cursor: Number(cursor[1]) }
+}
 let verified = false
 let failure
 const json = (response, data) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(data))
@@ -29,26 +50,39 @@ const server = createServer(async (request, response) => {
   try {
     const url = new URL(request.url, base)
     if (request.method === 'GET' && Object.hasOwn(span, url.pathname)) {
-      const first = url.pathname === '/cdp/page-1'
-      const poll = first ? '<script>const timer=setInterval(async()=>{if(await (await fetch("/cdp/advance",{cache:"no-store"})).json()){clearInterval(timer);location.assign("/cdp/page-2")}},100)</script>' : ''
+      const page = Number(url.pathname.at(-1))
+      const poll = page < 3 ? '<script>const timer=setInterval(async()=>{const next=await (await fetch("/cdp/advance",{cache:"no-store"})).json();if(next>'
+        + page + '){clearInterval(timer);location.assign("/cdp/page-"+next)}},100)</script>' : ''
       response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
         '<!doctype html><title>CDP metrics fixture</title><style>body{margin:0}main{width:' + span[url.pathname]
-        + 'px;height:2345px}</style><main>CDP metrics fixture</main>' + poll,
+        + 'px;height:2345px;position:relative}iframe{position:absolute;top:0;left:0;width:1px;height:1px;border:0}</style>'
+        + '<main>CDP metrics fixture<iframe title="Child document" src="/cdp/frame"></iframe></main>' + poll,
       )
       return
     }
-    if (url.pathname === '/cdp/advance') {
-      if (request.method === 'POST') { request.resume(); advance = true }
-      json(response, advance)
+    if (url.pathname === '/cdp/frame' && request.method === 'GET') {
+      response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html><p>Child document</p>')
+      return
+    }
+    if (url.pathname === '/cdp/advance' && request.method === 'GET') {
+      json(response, revision)
       return
     }
     if (request.method !== 'POST') { response.writeHead(404).end(); return }
     let raw = ''
     for await (const chunk of request) raw += chunk.toString()
     const body = JSON.parse(raw)
+    if (url.pathname === '/cdp/advance') {
+      assert.equal(body.revision, revision + 1)
+      assert.ok(body.revision <= 3)
+      revision = body.revision
+      json(response, revision)
+      return
+    }
     if (url.pathname === '/cdp/verified') {
       assert.ok(Number.isSafeInteger(body.agent) && Number.isSafeInteger(body.personal) && body.agent !== body.personal)
-      assert.equal(advance, true)
+      assert.equal(revision, 3)
+      assert.deepEqual(body.loggedLifecycle.sort(), modelEvidence.slice().sort())
       verified = true
       json(response, {})
       return
@@ -56,32 +90,55 @@ const server = createServer(async (request, response) => {
     if (!url.pathname.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
     const modelTools = body.tools?.map(tool => tool.function) ?? []
     const toolTurn = modelTools.some(tool => tool.name === 'browser_navigate')
-    const task = body.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content))
-      .findLast(text => /CDP (setup|layout|performance|reject|takeover|changed|refresh|disabled)/u.test(text))
-    const phase = /CDP ([a-z]+)/u.exec(task ?? '')?.[1]
-    const seq = turns.get(phase) ?? 0
     const plans = {
       setup: [['browser_navigate', { url: base + '/cdp/page-1' }], ['browser_wait_for', { text: 'CDP metrics fixture', time: 5 }]],
       layout: [read(layout)], performance: [read(performance)], reject: [read(layout)],
       takeover: [read(layout)], changed: [read(layout)], refresh: [read(layout)], disabled: [],
+      events: [readEvents()], eventpage: [readEvents({
+        method: lifecycle, limit: 1, after_sequence: initialEvents?.milestones[0].sequence,
+      })], eventempty: [readEvents({ after_sequence: initialEvents?.cursor })],
+      eventreject: [readEvents()], eventtakeover: [readEvents()], eventchanged: [readEvents()],
+      eventcurrent: [readEvents({ after_sequence: initialEvents?.cursor })],
     }
+    const task = body.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content))
+      .findLast(text => Object.hasOwn(plans, /CDP ([a-z]+)/u.exec(text)?.[1]))
+    const phase = /CDP ([a-z]+)/u.exec(task ?? '')?.[1]
+    const seq = turns.get(phase) ?? 0
     if (toolTurn) {
       assert.ok(phase && Object.hasOwn(plans, phase), task)
       const command = modelTools.find(tool => tool.name === diagnostics)
       assert.equal(command !== undefined, phase !== 'setup' && phase !== 'disabled', 'CDP tool registration in ' + phase)
-      assert.equal(modelTools.some(tool => tool.name === 'browser_cdp_read_events'), false)
+      const reader = modelTools.find(tool => tool.name === events)
+      assert.equal(reader !== undefined, command !== undefined, 'CDP event registration in ' + phase)
       if (command) {
         assert.deepEqual(command.parameters.properties.method.enum, [layout, performance])
         assert.equal('params' in command.parameters.properties, false)
+        assert.deepEqual(reader.parameters.properties.method.enum, [lifecycle])
       }
       if (seq > 0) {
         const output = body.messages.findLast(message => message.role === 'tool')?.content
         assert.equal(typeof output, 'string')
         const [header, ...lines] = output.split('\n')
+        if (['events', 'eventpage', 'eventcurrent'].includes(phase)) modelEvidence.push(output)
         if (phase === 'setup') assert.match(header, /^(Navigated|Wait completed)/u)
-        else if (phase === 'reject') assert.match(header, /not approved|rejected/u)
-        else if (phase === 'takeover' || phase === 'changed') {
+        else if (phase === 'reject' || phase === 'eventreject') assert.match(header, /not approved|rejected/u)
+        else if (['takeover', 'changed', 'eventtakeover', 'eventchanged'].includes(phase)) {
           assert.match(header, /The approved CDP origin, document or control revision changed/u)
+        }
+        else if (phase === 'events' || phase === 'eventcurrent') {
+          const page = lifecyclePage(output)
+          assert.deepEqual(page.milestones.map(item => item.name), ['DOMContentLoaded', 'load'])
+          assert.equal(page.cursor, page.milestones[1].sequence)
+          assert.equal(page.milestones[0].sequence + 1, page.cursor)
+          assert.ok(page.milestones[0].timestamp <= page.milestones[1].timestamp)
+          if (phase === 'events') initialEvents = page
+          else assert.ok(page.milestones[0].sequence > initialEvents.cursor)
+        }
+        else if (phase === 'eventpage') {
+          assert.deepEqual(lifecyclePage(output), { milestones: [initialEvents.milestones[1]], cursor: initialEvents.cursor })
+        }
+        else if (phase === 'eventempty') {
+          assert.equal(output, 'No matching CDP events. Cursor: ' + initialEvents.cursor)
         }
         else if (phase === 'performance') {
           assert.equal(header, performance)
@@ -133,8 +190,10 @@ try {
   process.stderr.write(result.stderr)
   if (failure) throw failure
   assert.equal(verified, true)
-  assert.deepEqual(Object.fromEntries(turns), { setup: 3, layout: 2, performance: 2, reject: 2, takeover: 2, changed: 2, refresh: 2, disabled: 1 })
-  console.log('Native CDP diagnostics verified opt-in, layout, performance, approval rejection, takeover, stale document and personal tab')
+  assert.deepEqual(Object.fromEntries(turns), { setup: 3, layout: 2, performance: 2, reject: 2,
+    events: 2, eventpage: 2, eventempty: 2, eventreject: 2, eventtakeover: 2, takeover: 2,
+    changed: 2, refresh: 2, eventchanged: 2, eventcurrent: 2, disabled: 1 })
+  console.log('Native CDP diagnostics verified metrics, lifecycle events, cursor pages, session log, approval, takeover, stale document and personal tab')
 } catch (error) {
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)

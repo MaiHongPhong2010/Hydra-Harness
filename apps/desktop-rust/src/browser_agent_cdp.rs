@@ -1,4 +1,4 @@
-//! Read two fixed CDP metric methods only for the approved, settled Agent document.
+//! Read fixed CDP metrics and lifecycle milestones for the approved, settled Agent document.
 use super::super::{Browser, Page, inflight};
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
@@ -8,6 +8,8 @@ use wry::WebViewExtWindows;
 #[path = "browser_cdp_policy.rs"]
 mod policy;
 pub(in crate::browser_platform) use policy::{Policy, Request};
+#[path = "browser_agent_cdp_lifecycle.rs"]
+mod lifecycle;
 
 struct Collection<'a> {
     core: &'a ICoreWebView2,
@@ -49,27 +51,34 @@ pub(in crate::browser_platform) fn perform(page: &Page, browser: &Browser, polic
         Ok(())
     };
     check()?;
-    let Request::Command { origin: expected_origin, document: expected_document, control_revision: expected_control_revision, method, .. } = request else {
-        return Ok(json!({"tabId":page.id,"origin":origin,"document":document,"controlRevision":control_revision}));
+    let (expected_origin, expected_document, expected_control_revision) = match &request {
+        Request::Target { .. } => return Ok(json!({"tabId":page.id,"origin":origin,"document":document,"controlRevision":control_revision})),
+        Request::Command { origin, document, control_revision, .. }
+        | Request::Events { origin, document, control_revision, .. } => (origin, *document, *control_revision),
     };
-    if expected_origin != origin || expected_document != document || expected_control_revision != control_revision {
+    if *expected_origin != origin || expected_document != document || expected_control_revision != control_revision {
         return Err("The approved CDP origin, document or control revision changed. Observe the page again.".into());
     }
     let core = unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
-    let read = |method: &str| {
+    let read = |method: &str, params: Value| {
         check()?;
-        let result = super::cdp_wait(&core, method, json!({}), Some(&page.signals), Some(policy::MAX_RESPONSE_BYTES));
+        let result = super::cdp_wait(&core, method, params, Some(&page.signals), Some(policy::MAX_RESPONSE_BYTES));
         check()?;
         result
     };
+    let method = match request {
+        Request::Events { after_sequence, limit, .. } => return lifecycle::read(&core, page, &lease, after_sequence, limit, &read, &check),
+        Request::Command { method, .. } => method,
+        Request::Target { .. } => unreachable!("Target identity returned before a protocol read"),
+    };
     let mut collection = Collection { core: &core, armed: method == "Performance.getMetrics" };
-    if collection.armed && read("Performance.enable")? != json!({}) {
+    if collection.armed && read("Performance.enable", json!({}))? != json!({}) {
         return Err("CDP metric collection could not be confirmed".into());
     }
-    let result = read(method)?;
+    let result = read(method, json!({}))?;
     policy::validate_result(method, &result)?;
     if collection.armed {
-        if read("Performance.disable")? != json!({}) {
+        if read("Performance.disable", json!({}))? != json!({}) {
             return Err("CDP metric collection cleanup could not be confirmed".into());
         }
         collection.armed = false;

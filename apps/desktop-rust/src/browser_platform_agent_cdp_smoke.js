@@ -1,4 +1,4 @@
-// Drive the real Settings control and per-command approval cards in hidden WebView2.
+// Drive the real Settings control and per-read approval cards in hidden WebView2.
 (async fixture => {
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
@@ -72,7 +72,7 @@
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'CDP ' + phase }] })
       if (options) {
         const approval = await until('approval for ' + phase, () => [...document.querySelectorAll('[data-approval-key]')]
-          .find(card => card.textContent.includes('Run CDP ' + options.method)
+          .find(card => card.textContent.includes(options.label)
             && card.textContent.includes(new URL(fixture).origin)
             && card.textContent.includes('[' + options.tab + ']')))
         if (options.before) await options.before()
@@ -85,28 +85,45 @@
     if (!agent || agent.id === personal || agent.url !== address(1)) throw new Error('CDP setup did not create the owned page')
     await api.request({ kind: 'select', tab: personal })
     await setDiagnostics(true)
-    const layout = { method: 'Page.getLayoutMetrics', choice: 'Allow once', tab: agent.id }
-    await run('layout', layout)
-    await run('performance', { ...layout, method: 'Performance.getMetrics' })
-    await run('reject', { ...layout, choice: 'Reject' })
-    await run('takeover', { ...layout, before: async () => {
+    const layout = { label: 'Run CDP Page.getLayoutMetrics', choice: 'Allow once', tab: agent.id }
+    const events = { ...layout, label: 'Read CDP events' }
+    const takeover = async () => {
       await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
       await api.request({ kind: 'agentPaused', tab: agent.id, paused: false })
-    } })
-    await run('changed', { ...layout, before: async () => {
-      await report('cdp/advance', {})
+    }
+    const navigateDuringApproval = async revision => {
+      const previous = (await api.request({ kind: 'state' })).tabs.find(tab => tab.id === agent.id)
+      await report('cdp/advance', { revision })
       await until('new document during approval', async () => (await api.request({ kind: 'state' })).tabs
-        .some(tab => tab.id === agent.id && tab.url === address(2) && tab.document !== agent.document && !tab.loading))
-    } })
+        .some(tab => tab.id === agent.id && tab.url === address(revision) && tab.document !== previous.document && !tab.loading))
+    }
+    await run('layout', layout)
+    await run('performance', { ...layout, label: 'Run CDP Performance.getMetrics' })
+    await run('reject', { ...layout, choice: 'Reject' })
+    await run('events', events)
+    await run('eventpage', events)
+    await run('eventempty', events)
+    await run('eventreject', { ...events, choice: 'Reject' })
+    await run('eventtakeover', { ...events, before: takeover })
+    await run('takeover', { ...layout, before: takeover })
+    await run('changed', { ...layout, before: () => navigateDuringApproval(2) })
     await run('refresh', layout)
+    await run('eventchanged', { ...events, before: () => navigateDuringApproval(3) })
+    await run('eventcurrent', events)
     await setDiagnostics(false)
     await run('disabled')
     const after = await api.request({ kind: 'state' })
     if (after.active !== personal || after.tabs.filter(tab => tab.agent).length !== 1
-      || !after.tabs.some(tab => tab.agent && tab.id === agent.id && tab.url === address(2))) {
-      throw new Error('CDP metrics changed the owned tab or personal selection')
+      || !after.tabs.some(tab => tab.agent && tab.id === agent.id && tab.url === address(3))) {
+      throw new Error('CDP diagnostics changed the owned tab or personal selection')
     }
-    await report('cdp/verified', { agent: agent.id, personal })
+    const history = await rpc('session.history', { sessionId, maxMessages: 100 })
+    const loggedLifecycle = history.events.filter(entry => entry.event.type === 'tool/result')
+      .flatMap(entry => entry.event.data.message.content.flatMap(result => result.content))
+      .filter(block => block.type === 'text' && /^\[\d+\] Page\.lifecycleEvent/u.test(block.text))
+      .map(block => block.text)
+    if (loggedLifecycle.length !== 3) throw new Error('CDP lifecycle evidence was missing from the session log')
+    await report('cdp/verified', { agent: agent.id, personal, loggedLifecycle })
     finish('ok')
   } catch (error) {
     finish('error', String(error.message ?? error))

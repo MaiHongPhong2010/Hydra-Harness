@@ -1,8 +1,9 @@
 //! Fixed read-only CDP requests, revocable opt-in and bounded metric response validation.
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{cell::{Cell, RefCell}, rc::Rc};
 
 pub(crate) const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+const MAX_SAFE_SEQUENCE: u64 = 9_007_199_254_740_991;
 
 pub(crate) struct Policy(RefCell<Rc<Cell<bool>>>);
 
@@ -40,6 +41,7 @@ pub(crate) fn check_lease(lease: &Cell<bool>) -> Result<(), String> {
 pub(crate) enum Request {
     Target { tab: Option<u32> },
     Command { tab: u32, origin: String, document: u32, control_revision: u32, method: &'static str },
+    Events { tab: u32, origin: String, document: u32, control_revision: u32, after_sequence: u64, limit: usize },
 }
 
 impl Request {
@@ -51,6 +53,22 @@ impl Request {
         if method == "get_cdp_target" {
             if object.keys().any(|key| key != "tabId") { return Err("Invalid native CDP target request".into()); }
             return Ok(Self::Target { tab: object.contains_key("tabId").then(|| tab("tabId")).transpose()? });
+        }
+        if method == "cdp_read_events" {
+            if !(6..=7).contains(&object.len())
+                || object.keys().any(|key| !["tabId", "expectedOrigin", "expectedDocument", "expectedControlRevision", "afterSequence", "limit", "method"].contains(&key.as_str()))
+                || object.get("method").is_some_and(|method| method != "Page.lifecycleEvent") {
+                return Err("Only approved Page.lifecycleEvent reads are available".into());
+            }
+            let after_sequence = object.get("afterSequence").and_then(Value::as_u64).filter(|sequence| *sequence <= MAX_SAFE_SEQUENCE)
+                .ok_or("Invalid CDP lifecycle cursor")?;
+            let limit = object.get("limit").and_then(Value::as_u64).filter(|limit| (1..=100).contains(limit))
+                .ok_or("CDP lifecycle limit must be from 1 to 100")? as usize;
+            let origin = object.get("expectedOrigin").and_then(Value::as_str).filter(|origin| !origin.is_empty() && origin.len() <= 2048)
+                .ok_or("Invalid native CDP origin")?.to_owned();
+            let control_revision = object.get("expectedControlRevision").and_then(Value::as_u64).and_then(|value| u32::try_from(value).ok())
+                .ok_or("Invalid native CDP control revision")?;
+            return Ok(Self::Events { tab: tab("tabId")?, origin, document: tab("expectedDocument")?, control_revision, after_sequence, limit });
         }
         if method != "cdp_command" || object.len() != 6
             || object.keys().any(|key| !["tabId", "expectedOrigin", "expectedDocument", "expectedControlRevision", "method", "params"].contains(&key.as_str()))
@@ -70,7 +88,47 @@ impl Request {
     }
 
     pub(crate) fn tab(&self) -> Option<u32> {
-        match self { Self::Target { tab } => *tab, Self::Command { tab, .. } => Some(*tab) }
+        match self { Self::Target { tab } => *tab, Self::Command { tab, .. } | Self::Events { tab, .. } => Some(*tab) }
+    }
+}
+
+/// Only the current top-frame loader supplies the two projected lifecycle milestones.
+pub(crate) struct Lifecycle {
+    frame: String,
+    loader: String,
+    milestones: [Option<(f64, String)>; 2],
+}
+
+pub(crate) fn lifecycle_frame(tree: &Value) -> Result<(String, String), String> {
+    let frame = tree.pointer("/frameTree/frame").and_then(Value::as_object)
+        .filter(|frame| !frame.contains_key("parentId")).ok_or("CDP lifecycle requires the top document frame")?;
+    let id = |name: &str| frame.get(name).and_then(Value::as_str).filter(|value| !value.is_empty() && value.len() <= 256)
+        .map(str::to_owned).ok_or_else(|| "CDP lifecycle frame or loader is unavailable".to_owned());
+    Ok((id("id")?, id("loaderId")?))
+}
+
+impl Lifecycle {
+    pub(crate) fn new(frame: String, loader: String) -> Self {
+        Self { frame, loader, milestones: [None, None] }
+    }
+
+    pub(crate) fn event(&mut self, value: &Value, received_at: String) {
+        if value["frameId"].as_str() != Some(self.frame.as_str()) || value["loaderId"].as_str() != Some(self.loader.as_str()) { return; }
+        let index = match value["name"].as_str() { Some("DOMContentLoaded") => 0, Some("load") => 1, _ => return };
+        let Some(timestamp) = value["timestamp"].as_f64().filter(|timestamp| timestamp.is_finite() && *timestamp > 0.) else { return };
+        if self.milestones[index].is_none() { self.milestones[index] = Some((timestamp, received_at)); }
+    }
+
+    pub(crate) fn page(&self, document: u32, after_sequence: u64, limit: usize) -> Value {
+        let events = self.milestones.iter().enumerate().filter_map(|(index, milestone)| {
+            let sequence = 2 * u64::from(document) + index as u64 + 1;
+            milestone.as_ref().filter(|_| sequence > after_sequence).map(|(timestamp, received_at)| json!({
+                "sequence":sequence,"method":"Page.lifecycleEvent",
+                "params":{"name":if index==0 {"DOMContentLoaded"} else {"load"},"timestamp":timestamp},"receivedAt":received_at,
+            }))
+        }).take(limit).collect::<Vec<_>>();
+        let next = events.last().and_then(|event| event["sequence"].as_u64()).unwrap_or(after_sequence);
+        json!({"events":events,"nextSequence":next})
     }
 }
 
@@ -118,6 +176,45 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn lifecycle_reads_require_pinned_authority_a_safe_cursor_and_the_fixed_event() {
+        let read = json!({"tabId":1,"expectedOrigin":"https://example.com","expectedDocument":2,"expectedControlRevision":0,"afterSequence":0,"limit":100});
+        match Request::parse("cdp_read_events", &read).unwrap() {
+            Request::Events { tab, document, control_revision, after_sequence, limit, .. } => {
+                assert_eq!((tab, document, control_revision, after_sequence, limit), (1, 2, 0, 0, 100));
+            }
+            _ => panic!("Expected the fixed lifecycle read"),
+        }
+        let mut filtered = read.clone(); filtered["method"] = json!("Page.lifecycleEvent");
+        assert!(Request::parse("cdp_read_events", &filtered).is_ok());
+        for (key, value) in [("afterSequence",json!(9_007_199_254_740_992u64)),("afterSequence",json!(-1)),("afterSequence",json!(0.5)),("limit",json!(0)),("limit",json!(101)),("method",json!("Runtime.consoleAPICalled")),("method",json!(null)),("params",json!({})),("expectedControlRevision",json!(-1))] {
+            let mut invalid = read.clone(); invalid[key] = value;
+            assert!(Request::parse("cdp_read_events", &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn lifecycle_projection_pins_frame_loader_names_and_document_sequences() {
+        let tree = json!({"frameTree":{"frame":{"id":"top","loaderId":"current"},"childFrames":[{"frame":{"id":"child","loaderId":"child-loader"}}]}});
+        assert_eq!(lifecycle_frame(&tree).unwrap(), ("top".into(), "current".into()));
+        for invalid in [json!({}),json!({"frameTree":{"frame":{"id":"top"}}}),json!({"frameTree":{"frame":{"id":"child","loaderId":"current","parentId":"top"}}})] {
+            assert!(lifecycle_frame(&invalid).is_err());
+        }
+        let mut state = Lifecycle::new("top".into(), "current".into());
+        for (frame, loader, name, timestamp) in [("child","current","load",json!(1)),("top","old","load",json!(1)),("top","current","networkIdle",json!(1)),("top","current","load",json!(0)),("top","current","load",json!(-1)),("top","current","load",json!("1"))] {
+            state.event(&json!({"frameId":frame,"loaderId":loader,"name":name,"timestamp":timestamp,"url":"private"}), "ignored".into());
+        }
+        assert_eq!(state.page(7, 999, 100), json!({"events":[],"nextSequence":999}));
+        state.event(&json!({"frameId":"top","loaderId":"current","name":"load","timestamp":2}), "load receipt".into());
+        state.event(&json!({"frameId":"top","loaderId":"current","name":"DOMContentLoaded","timestamp":1}), "dom receipt".into());
+        state.event(&json!({"frameId":"top","loaderId":"current","name":"load","timestamp":99}), "duplicate".into());
+        let first = state.page(7, 0, 1);
+        assert_eq!(first, json!({"events":[{"sequence":15,"method":"Page.lifecycleEvent","params":{"name":"DOMContentLoaded","timestamp":1.0},"receivedAt":"dom receipt"}],"nextSequence":15}));
+        assert_eq!(state.page(7, 15, 100), json!({"events":[{"sequence":16,"method":"Page.lifecycleEvent","params":{"name":"load","timestamp":2.0},"receivedAt":"load receipt"}],"nextSequence":16}));
+        assert_eq!(state.page(7, 16, 100), json!({"events":[],"nextSequence":16}));
+        assert_eq!(state.page(u32::MAX, MAX_SAFE_SEQUENCE, 100), json!({"events":[],"nextSequence":MAX_SAFE_SEQUENCE}));
+    }
+
+    #[test]
     fn diagnostics_require_explicit_opt_in_and_revocation_survives_reenable() {
         let policy = Policy::new(&json!({}));
         assert!(policy.lease().is_err());
@@ -153,7 +250,7 @@ mod tests {
                 assert_eq!(origin, "https://example.com");
                 assert_eq!(method, "Page.getLayoutMetrics");
             }
-            Request::Target { .. } => panic!("Expected the fixed metric command"),
+            Request::Target { .. } | Request::Events { .. } => panic!("Expected the fixed metric command"),
         }
         for (key, value) in [("params",json!(null)),("params",json!({"expression":"secret"})),("method",json!("Runtime.evaluate")),("expectedDocument",json!(0)),("expectedControlRevision",json!(-1)),("expectedControlRevision",json!(4294967296u64)),("tabId",json!(4294967296u64)),("extra",json!(true))] {
             let mut invalid = command.clone(); invalid[key] = value;

@@ -16,7 +16,7 @@ export type BrowserExecutionContext = Pick<ApprovalRequest, 'callId' | 'signal'>
 export interface BrowserService {
   readonly experimentalScriptExecution: boolean
   readonly fullCdpAccess: boolean
-  /** Whether approved read-only native CDP metrics are available. */
+  /** Whether approved native CDP metrics and lifecycle reads are available. */
   readonly cdpDiagnosticsEnabled?: boolean
   /** Optional set of tool names implemented by this provider. */
   readonly supportedTools?: ReadonlySet<string> | undefined
@@ -80,7 +80,7 @@ export interface BrowserService {
     execution?: BrowserExecutionContext): Promise<BrowserCdpCommandResult>
 
   /**
-   * Read retained CDP events after the supplied cursor if the provider supports them.
+   * Read approved CDP events after the supplied cursor if the provider supports them.
    *
    * @param owner - agent that owns the tab.
    * @param options - cursor, limit, method filter, and target tab.
@@ -111,9 +111,9 @@ declare module '@hydraharness/cordis' {
      */
     'browser/full-cdp-access'(enabled: boolean): void
     /**
-     * Native CDP metrics tools follow the effective organization and user settings.
+     * Native CDP diagnostics tools follow the effective organization and user settings.
      * @mode emit
-     * @param enabled - whether approved native metrics reads are available.
+     * @param enabled - whether approved native diagnostics reads are available.
      */
     'browser/cdp-diagnostics-access'(enabled: boolean): void
   }

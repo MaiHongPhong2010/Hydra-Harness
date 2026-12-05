@@ -588,7 +588,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'readonly cdpDiagnosticsEnabled?: boolean',
-        description: 'Whether approved read-only native CDP metrics are available.',
+        description: 'Whether approved native CDP metrics and lifecycle reads are available.',
         parameters: [],
       },
       {
@@ -633,7 +633,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readCdpEvents(owner: Agent, options: { afterSequence?: number; limit?: number; method?: string; tabId?: number }, execution?: BrowserExecutionContext): Promise<BrowserCdpEventPage>',
-        description: 'Read retained CDP events after the supplied cursor if the provider supports them.',
+        description: 'Read approved CDP events after the supplied cursor if the provider supports them.',
         parameters: [{ name: 'owner', description: 'agent that owns the tab.' }, { name: 'options', description: 'cursor, limit, method filter, and target tab.' }, { name: 'execution', description: 'tool identity and cancellation.' }],
         returns: 'the bounded page of events and its next cursor.',
       },
@@ -3144,9 +3144,9 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'browser/cdp-diagnostics-access',
     mode: 'emit',
     signature: '\'browser/cdp-diagnostics-access\'(enabled: boolean): void',
-    summary: 'Native CDP metrics tools follow the effective organization and user settings.',
-    description: 'Native CDP metrics tools follow the effective organization and user settings.',
-    parameters: [{ name: 'enabled', description: 'whether approved native metrics reads are available.' }],
+    summary: 'Native CDP diagnostics tools follow the effective organization and user settings.',
+    description: 'Native CDP diagnostics tools follow the effective organization and user settings.',
+    parameters: [{ name: 'enabled', description: 'whether approved native diagnostics reads are available.' }],
   },
   {
     name: 'browser/full-cdp-access',

@@ -40,6 +40,21 @@ pub(super) fn cdp(browser: &ICoreWebView2, method: &str, args: Value) -> Result<
     cdp_wait(browser, method, args, None, None)
 }
 
+fn main_frame_world(
+    browser: &ICoreWebView2,
+    signals: &super::Signals,
+) -> Result<(String, i64), String> {
+    let frame = cdp_with_dialog(browser, "Page.getFrameTree", json!({}), signals)?;
+    let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
+        .ok_or("Browser document has closed")?;
+    let world = cdp_with_dialog(browser, "Page.createIsolatedWorld", json!({
+        "frameId": frame_id, "worldName": "Hydra Agent"
+    }), signals)?;
+    let context = world.get("executionContextId").and_then(Value::as_i64)
+        .ok_or("Browser document has closed")?;
+    Ok((frame_id.to_owned(), context))
+}
+
 fn cdp_notify(browser: &ICoreWebView2, method: &str, args: Value) -> Result<(), String> {
     let handler = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
     // Cleanup may have to wait for a page dialog. Queue it without pumping another wait.
@@ -157,14 +172,8 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value, fixture: O
     if page.signals.paused.get() {
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
-    let frame = cdp_with_dialog(&browser, "Page.getFrameTree", json!({}), &page.signals)?;
-    let frame_id = frame.pointer("/frameTree/frame/id").and_then(Value::as_str)
-        .ok_or("Browser document has closed")?;
-    let world = cdp_with_dialog(&browser, "Page.createIsolatedWorld", json!({
-        "frameId": frame_id, "worldName": "Hydra Agent"
-    }), &page.signals)?;
-    let context = world.get("executionContextId").and_then(Value::as_i64)
-        .ok_or("Browser document has closed")?;
+    let (frame_id, context) = main_frame_world(&browser, &page.signals)?;
+    let frame_id = frame_id.as_str();
     if page.signals.document.get() != document {
         return Err("Browser document changed; observe the page again".into());
     }

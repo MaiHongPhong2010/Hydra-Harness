@@ -36,7 +36,7 @@ WebView2 can begin or complete a download after the tool call returns. The conne
 
 ## Source checkpoint
 
-The dedicated [Agent download runner](../../../../apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs) drives a built Host and native executable against synthetic loopback pages. It holds the model turn open while the owning chat handles the download. Thirteen cases cover Allow, Ask, rejection, Block, background targeting, duplicate preservation, document replacement, takeover, control and policy changes, and turn cancellation. The five native permission-state tests and focused Host service and settings tests passed. Acceptance in the integrated WebView2 window remains pending.
+The dedicated [Agent download runner](../../../../apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs) drives a built Host and native executable against synthetic loopback pages. It holds the model turn open while the owning chat handles the download. Thirteen cases cover Allow, Ask, rejection, Block, background targeting, duplicate preservation, document replacement, takeover, control and policy changes, and turn cancellation. The five native permission-state tests and focused Host service and settings tests passed. Acceptance in the integrated WebView2 window remains pending. The runner supports `--hidden` and retains all thirteen cases. A missing first approval reports the issued model step, actual file-request signal, last tool result and bounded native state instead of treating every timeout as a permission-service failure. The hidden path uses the existing invisible-window assertions and disposable shell and Browser directories; it needs no native-dialog answer helper.
 
 ## Observation verification
 

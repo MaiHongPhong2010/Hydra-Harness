@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
 assert.equal(process.platform, 'win32')
+const hidden = process.argv.includes('--hidden')
 const home = mkdtempSync(join(tmpdir(), 'Hydra Agent Downloads '))
 const directory = join(home, 'downloads')
 mkdirSync(directory)
@@ -39,6 +40,7 @@ const runs = new Map()
 let current
 let failure
 let verified = false
+const diagnostics = () => current ? ({ scenario: current.scenario.name, step: current.step, requested: current.requested === true, calls: current.calls, lastTool: current.lastTool }) : { scenario: null }
 const staged = () => readdirSync(directory).some(name => {
   if (!name.endsWith('.part')) return false
   try { return statSync(join(directory, name)).size > 0 } catch (error) {
@@ -87,6 +89,7 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && url.pathname === '/fixture/config') { json(response, { directory, scenarios }); return }
     if (request.method === 'GET' && url.pathname === '/fixture/state') { json(response, { staged: staged() }); return }
+    if (request.method === 'GET' && url.pathname === '/fixture/diagnostics') { json(response, diagnostics()); return }
     if (request.method === 'POST' && url.pathname.startsWith('/fixture/')) {
       const body = await readBody(request)
       const run = runs.get(body.name)
@@ -135,6 +138,7 @@ const server = createServer(async (request, response) => {
     const run = current
     if (toolTurn) {
       assert.ok(run)
+      run.lastTool = JSON.stringify(body.messages.findLast(message => message.role === 'tool') ?? null).slice(0, 6000)
       const step = run.step++
       const actions = [
         ['browser_open_tab', { url: origin + '/agent-download-page?case=' + run.scenario.name }],
@@ -172,12 +176,17 @@ try {
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const origin = 'http://127.0.0.1:' + server.address().port
-  const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('HYDRA_')))
-  const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, 'desktop', '--smoke-browser'], {
+  const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) => {
+    const key = name.toUpperCase()
+    return !key.startsWith('HYDRA_') && !/KEY|TOKEN|SECRET|PASSWORD/u.test(key)
+      && (!hidden || !key.startsWith('WEBVIEW2_'))
+  }))
+  const { stdout, stderr } = await promisify(execFile)(process.execPath, [cli, 'desktop', hidden ? '--smoke-browser-hidden' : '--smoke-browser'], {
     cwd: home, windowsHide: true,
     env: { ...environment,
       ...(process.env.HYDRA_DESKTOP_RUST_BIN ? { HYDRA_DESKTOP_RUST_BIN: process.env.HYDRA_DESKTOP_RUST_BIN } : {}),
       HYDRA_HOME: home, HYDRA_AGENTS_HOME: join(home, '.agents'), HYDRA_TELEMETRY_DISABLED: '1',
+      ...(hidden ? { TEMP: home, TMP: home, TMPDIR: home } : {}),
       DEEPSEEK_API_KEY: 'agent-download-fixture', DEEPSEEK_BASE_URL: origin,
       HYDRA_DESKTOP_BROWSER_FIXTURE: origin + '/', HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent-downloads',
     }, timeout: 300_000,
@@ -185,11 +194,13 @@ try {
   process.stdout.write(stdout)
   process.stderr.write(stderr)
   if (failure) throw failure
-  assert.match(stdout, /native Browser pane navigated isolated tabs/)
+  assert.match(stdout, hidden ? /^hydra desktop rust: hidden WebView2 Agent download approvals passed$/m : /native Browser pane navigated isolated tabs/)
   assert.equal(verified, true)
   assert.equal([...runs.values()].reduce((total, run) => total + run.calls.length, 0), scenarios.length * 3)
   console.log('Windows Agent downloads passed ' + scenarios.length + ' approval, tab, publication and revocation cases.')
 } catch (error) {
+  console.error('Agent download fixture diagnostics: ' + JSON.stringify(diagnostics()))
+  if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
   if (failure) throw failure
   throw error
@@ -199,5 +210,5 @@ try {
   server.closeAllConnections()
   assert.equal(dirname(resolve(home)), resolve(tmpdir()))
   assert.ok(home.startsWith(join(tmpdir(), 'Hydra Agent Downloads ')))
-  rmSync(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+  rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
 }

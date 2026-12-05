@@ -182,6 +182,8 @@ fn open_window(
     #[cfg(any(windows, target_os = "macos"))]
     let hidden_upload_fixture = hidden_browser_fixture && browser_fixture_phase == "uploads";
     #[cfg(any(windows, target_os = "macos"))]
+    let hidden_download_fixture = hidden_browser_fixture && browser_fixture_phase == "agent-downloads";
+    #[cfg(any(windows, target_os = "macos"))]
     let hidden_shortcut_fixture = hidden_browser_fixture && browser_fixture_phase == "shortcut-guards";
     #[cfg(any(windows, target_os = "macos"))]
     let site_migration_fixture = hidden_browser_fixture && browser_fixture_phase == "site-migration";
@@ -287,7 +289,7 @@ fn open_window(
         (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
              if site_migration_fixture {
                 include_str!("browser_platform_site_migration_smoke.js")
-             } else if !hidden_browser_fixture && browser_fixture_phase == "agent-downloads" {
+             } else if browser_fixture_phase == "agent-downloads" {
                 include_str!("browser_platform_agent_download_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-ownership" {
                 include_str!("browser_platform_ownership_smoke.js")
@@ -307,6 +309,7 @@ fn open_window(
              else if hidden_page_controls_fixture { "hidden WebView2 Browser page controls passed" }
              else if hidden_annotation_ask_fixture { "hidden WebView2 annotation Ask injected decisions passed" }
              else if hidden_upload_fixture { "hidden WebView2 Agent upload approval passed" }
+             else if hidden_download_fixture { "hidden WebView2 Agent download approvals passed" }
              else if hidden_shortcut_fixture { "hidden WebView2 queued Browser shortcut guards passed" }
              else if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }
              else { "native Browser pane navigated isolated tabs" }),

@@ -65,7 +65,14 @@
         page.agent && page.url === new URL('agent-download-page?case=' + scenario.name, fixture).href && !page.loading))
       const agent = (await state()).tabs.find(page => page.agent && page.url.includes('case=' + scenario.name))
       if (scenario.policy === 'ask') {
-        const card = await until('owning-chat Downloads question', () => approvals().at(-1))
+        const card = await until('owning-chat Downloads question', () => approvals().at(-1)).catch(async error => {
+          const diagnostics = await command('diagnostics')
+          const native = await Promise.race([state(), new Promise(resolve =>
+            setTimeout(() => resolve({ fixtureStateTimeout: true }), 1500))])
+          throw new Error(error.message + ': ' + JSON.stringify({ diagnostics,
+            nativeStateTimedOut: native.fixtureStateTimeout === true,
+            downloadStatus: native.downloadStatus, agent: native.tabs?.find(page => page.id === agent.id) }))
+        })
         if (!card.textContent.includes('agent-report.txt')) throw new Error('Downloads approval omitted its file')
         if (scenario.name === 'background') {
           const personal = await api.request({ kind: 'new' })

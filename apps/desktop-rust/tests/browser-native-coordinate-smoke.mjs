@@ -146,7 +146,7 @@ async function main() {
     proof = fixture.check()
     const replay = observeDropSession(home, fixture.toolResults)
     proof.coordinateResultsReplayed = replay.dropResultsReplayed
-    assert.equal(proof.coordinateResultsReplayed, 16)
+    assert.equal(proof.coordinateResultsReplayed, 17)
     proof.backgroundScreenshots = await verifyScreenshots(home, environment)
     assert.equal(observations.length, 15)
     const after = await coordinateDesktopState(environment, proveCursor)

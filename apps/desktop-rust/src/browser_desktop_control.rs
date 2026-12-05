@@ -18,6 +18,7 @@ struct Connection {
     session: String,
     replies: Replies,
     uploads: Rc<Cell<bool>>,
+    diagnostics: Rc<agent::diagnostics::Policy>,
     downloads: Rc<super::download_permissions::State>,
 }
 
@@ -67,6 +68,7 @@ pub(super) fn forget_window(label: &str) {
             return true;
         }
         connection.uploads.set(false);
+        connection.diagnostics.close();
         connection.downloads.close();
         close(&connection.replies, id);
         false
@@ -109,6 +111,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             if let Some(existing) = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id)) {
                 super::inflight::disconnect(&existing.window,&existing.session,id);
                 existing.uploads.set(false);
+                existing.diagnostics.close();
                 existing.downloads.close();
                 close(replies, id);
                 return;
@@ -120,6 +123,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             CONNECTIONS.with_borrow_mut(|connections| connections.insert(id.into(), Connection {
                 window: window.label().into(), session: session.into(), replies: replies.clone(),
                 uploads: Rc::new(Cell::new(uploads_allowed(&frame["settings"]))),
+                diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
             send(replies, id, json!({"event":"ready"}));
@@ -129,6 +133,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             if let Some(connection) = connection {
                 super::inflight::disconnect(&connection.window,&connection.session,id);
                 connection.uploads.set(false);
+                connection.diagnostics.close();
                 connection.downloads.close();
                 if let Some(window) = app.get_webview_window(&connection.window) {
                     let label=window.label().to_owned();
@@ -172,12 +177,14 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             else {
                 super::inflight::disconnect(&connection.window,&connection.session,id);
                 CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
+                connection.diagnostics.close();
                 connection.downloads.close();
                 close(replies, id);
                 return;
             };
             if method == "configure_browser" {
                 connection.uploads.set(uploads_allowed(&call["args"]));
+                connection.diagnostics.configure(&call["args"]);
                 connection.downloads.configure(&call["args"]);
                 send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
                 return;
@@ -189,7 +196,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
                 }
                 let before = (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
-                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, id, request, method, &call["args"], &mut reveal);
+                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, &connection.diagnostics, id, request, method, &call["args"], &mut reveal);
                 changed = before != (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
                 if before.1 != tabs.active { tabs.cancel_stale_annotation(); }
                 tabs.sync_visibility(&window).map_err(|error| error.to_string())?;
@@ -215,7 +222,7 @@ fn uploads_allowed(settings: &Value) -> bool {
     matches!(settings["uploadPolicy"].as_str(), Some("allow" | "ask"))
 }
 
-fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>, connection:&str,call:u64,
+fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>, diagnostics: &agent::diagnostics::Policy, connection:&str,call:u64,
     method: &str, args: &Value, reveal: &mut bool) -> Result<Value, String> {
     let owned = |page: &super::Page| page.agent_session.as_deref() == Some(session);
     if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
@@ -264,7 +271,10 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             "tabs": [], "tabId": 0, "activeTabId": 0, "settled": true, "capturedAt": agent::timestamp()
         }));
     }
-    let target = args["tabId"].as_u64().map(u32::try_from).transpose().map_err(|_| "Invalid Browser tab")?
+    let diagnostic = matches!(method, "get_cdp_target" | "cdp_command")
+        .then(|| agent::diagnostics::Request::parse(method, args)).transpose()?;
+    let target = if let Some(request) = &diagnostic { request.tab() }
+        else { args["tabId"].as_u64().map(u32::try_from).transpose().map_err(|_| "Invalid Browser tab")? }
         .or(selected).ok_or("Agent Browser tab has closed")?;
     let index = tabs.index(target)?;
     let page = &tabs.pages[index];
@@ -280,6 +290,9 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     if page.signals.dialog.is_pending() && !matches!(method,
         "get_browser_state" | "get_page_identity" | "handle_dialog" | "navigate" | "close_tab" | "switch_to_tab") {
         return Err("Handle the pending JavaScript dialog before another page action".into());
+    }
+    if let Some(request) = diagnostic {
+        return agent::diagnostics::perform(page, browser, diagnostics, request);
     }
     let status = match method {
         "get_history_target" => {

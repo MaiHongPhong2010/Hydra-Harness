@@ -366,6 +366,7 @@ export function apply(ctx: ClientContext): void {
         hooks: { snapshot: scope },
         agentControl: nativeAgentControl,
         uploadsAvailable: nativeAgentControl && nativeBrowser?.agentUploads === true,
+        cdpDiagnosticsAvailable: nativeAgentControl && nativeBrowser?.agentCdpDiagnostics === true,
         ...(nativeBrowser?.siteSettings === undefined ? {} : { sites: nativeBrowser.siteSettings }),
 
         ...(nativeAutofill === undefined ? {} : { autofill: {

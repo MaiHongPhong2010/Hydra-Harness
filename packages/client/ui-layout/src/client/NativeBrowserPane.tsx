@@ -94,6 +94,8 @@ interface NativeBrowserNavigation {
   }
   /** Host-approved file selection through the Windows session-owned Browser connection. */
   agentUploads?: true
+  /** Read-only CDP metrics are available on the session-owned Browser connection. */
+  agentCdpDiagnostics?: true
   /** Bind Agent actions to the conversation displayed by this window. */
   bindSession?(session: string | null): Promise<void>
   /**

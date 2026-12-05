@@ -82,6 +82,8 @@ export interface BrowserSettings {
   historyAccessPolicy: BrowserDecision
   /** User opt-in for raw, tab-scoped Chrome DevTools Protocol commands. */
   fullCdpAccess: boolean
+  /** User opt-in for approved read-only native CDP metrics. */
+  nativeCdpDiagnostics: boolean
 }
 
 /** Schema for the small user-facing browser policy section. */
@@ -102,6 +104,7 @@ const BrowserSettingsSchema: z<BrowserSettings> = z.object({
   uploadPolicy: z.union(['allow', 'ask', 'block'] as const).default('ask').loose(),
   historyAccessPolicy: z.union(['allow', 'ask', 'block'] as const).default('ask'),
   fullCdpAccess: z.boolean().default(false),
+  nativeCdpDiagnostics: z.boolean().default(false),
 })
 
 const DEFAULT_BROWSER_SETTINGS: BrowserSettings = Object.freeze({
@@ -117,6 +120,7 @@ const DEFAULT_BROWSER_SETTINGS: BrowserSettings = Object.freeze({
   uploadPolicy: 'ask',
   historyAccessPolicy: 'ask',
   fullCdpAccess: false,
+  nativeCdpDiagnostics: false,
 })
 const DISABLED_BROWSER_SETTINGS: BrowserSettings = Object.freeze({
   ...DEFAULT_BROWSER_SETTINGS,
@@ -378,7 +382,7 @@ function stateTabId(action: BrowserAction): number | undefined {
 function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean): Pick<
   BrowserSettings,
   'controlEnabled' | 'webDestination' | 'localDestination' | 'annotationScreenshots'
-  | 'downloadDirectory' | 'askWhereToSave' | 'navigationPolicy' | 'downloadPolicy' | 'uploadPolicy' | 'fullCdpAccess'
+  | 'downloadDirectory' | 'askWhereToSave' | 'navigationPolicy' | 'downloadPolicy' | 'uploadPolicy' | 'fullCdpAccess' | 'nativeCdpDiagnostics'
 > & { fullCdpAccessAllowed: boolean } {
   return {
     controlEnabled: settings.controlEnabled,
@@ -391,6 +395,7 @@ function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean
     downloadPolicy: settings.browserPermissions?.downloads ?? settings.downloadPolicy,
     uploadPolicy: settings.browserPermissions?.uploads ?? settings.uploadPolicy,
     fullCdpAccess: settings.fullCdpAccess,
+    nativeCdpDiagnostics: settings.controlEnabled && fullCdpAccessAllowed && settings.nativeCdpDiagnostics,
     fullCdpAccessAllowed,
   }
 }
@@ -427,6 +432,8 @@ export class BrowserSessionService extends Service implements BrowserService {
   private browserSettings: () => BrowserSettings = () => DEFAULT_BROWSER_SETTINGS
   /* v8 ignore stop */
   private lastFullCdpAccess = false
+  private lastCdpDiagnosticsEnabled = false
+  private nativeCdpAuthorization = {}
   private disposing = false
 
   /** The Rust launcher owns the tab and exposes its control through the process pipe. */
@@ -455,7 +462,13 @@ export class BrowserSessionService extends Service implements BrowserService {
 
   /** Whether organization policy and the user's elevated-risk opt-in both allow CDP. */
   get fullCdpAccess(): boolean {
-    return !this.usesCoreBrowser && this.settings.allowFullCdpAccess && this.browserSettings().fullCdpAccess
+    return !this.rustDesktop && !this.usesCoreBrowser && this.settings.allowFullCdpAccess && this.browserSettings().fullCdpAccess
+  }
+
+  /** Whether the native Browser permits approved read-only CDP metrics. */
+  get cdpDiagnosticsEnabled(): boolean {
+    return this.rustDesktop && this.settings.allowFullCdpAccess
+      && this.browserSettings().controlEnabled && this.browserSettings().nativeCdpDiagnostics
   }
 
   constructor(ctx: Context, config: Config) {
@@ -477,7 +490,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     /* v8 ignore stop */
     installSettingsSection(ctx, BROWSER_SETTINGS_NAMESPACE, BrowserSettingsSchema, settingsEntry, {
       validate: (value) => {
-        if (value.fullCdpAccess && !this.settings.allowFullCdpAccess) {
+        if ((value.fullCdpAccess || value.nativeCdpDiagnostics) && !this.settings.allowFullCdpAccess) {
           throw new Error('browser-electron: organization policy disables full CDP access')
         }
       },
@@ -492,6 +505,12 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (fullCdpAccess !== this.lastFullCdpAccess) {
           this.lastFullCdpAccess = fullCdpAccess
           this.ctx.emit('browser/full-cdp-access', fullCdpAccess)
+        }
+        const diagnostics = this.cdpDiagnosticsEnabled
+        if (diagnostics !== this.lastCdpDiagnosticsEnabled) {
+          this.lastCdpDiagnosticsEnabled = diagnostics
+          this.nativeCdpAuthorization = {}
+          this.ctx.emit('browser/cdp-diagnostics-access', diagnostics)
         }
       },
     })
@@ -778,12 +797,18 @@ export class BrowserSessionService extends Service implements BrowserService {
     execution: BrowserExecutionContext = {},
   ): Promise<BrowserCdpCommandResult> {
     const boundedParams = boundedCdpParams(method, params)
+    if (this.rustDesktop && (!['Page.getLayoutMetrics', 'Performance.getMetrics'].includes(method)
+      || Object.keys(boundedParams).length !== 0)) {
+      throw new BrowserError('Native CDP diagnostics support Page.getLayoutMetrics and Performance.getMetrics with empty parameters.', 'BROWSER_POLICY_DENIED')
+    }
     if (tabId !== undefined && (!Number.isSafeInteger(tabId) || tabId < 1)) {
       throw new Error('tabId must be a positive integer')
     }
     return this.serialized(owner, tabId, async () => {
-      this.assertCdpAccess()
+      this.assertCdpAccess(this.rustDesktop)
+      const authorization = this.rustDesktop ? this.nativeCdpAuthorization : undefined
       await this.approveBrowserPermission(owner, 'browsing', 'browser_cdp_command', undefined, execution)
+      if (this.rustDesktop) this.assertCdpAccess(true, authorization)
       if (method === 'DOM.setFileInputFiles' || method === 'Input.dispatchDragEvent') {
         throw new BrowserError('Use browser_upload_file for local file transfers.', 'BROWSER_POLICY_DENIED')
       }
@@ -792,9 +817,22 @@ export class BrowserSessionService extends Service implements BrowserService {
       const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }) as {
         origin?: unknown
         tabId?: unknown
+        document?: unknown
+        controlRevision?: unknown
       }
       if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
         throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+      }
+      if (this.rustDesktop) {
+        const origin = URL.canParse(target.origin) ? new URL(target.origin) : undefined
+        if ((origin?.protocol !== 'http:' && origin?.protocol !== 'https:') || origin.origin !== target.origin
+          || (target.tabId as number) < 1 || tabId !== undefined && target.tabId !== tabId
+          || !Number.isSafeInteger(target.document) || (target.document as number) < 1
+          || !Number.isSafeInteger(target.controlRevision) || (target.controlRevision as number) < 0
+          || (target.controlRevision as number) > 0xffff_ffff) {
+          throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+        }
+        this.assertCdpAccess(true, authorization)
       }
       await this.approveCdpAccess(
         owner,
@@ -803,13 +841,34 @@ export class BrowserSessionService extends Service implements BrowserService {
         execution,
       )
       execution.signal?.throwIfAborted()
+      this.assertCdpAccess(this.rustDesktop, authorization)
       this.checkPermission('browsing')
-      return boundedCdpResult(method, await child.call('cdp_command', {
+      const result = await child.call('cdp_command', {
         method,
         params: boundedParams,
         expectedOrigin: target.origin,
         tabId: target.tabId,
-      }))
+        ...this.rustDesktop ? { expectedDocument: target.document, expectedControlRevision: target.controlRevision } : {},
+      }, execution.signal)
+      execution.signal?.throwIfAborted()
+      this.assertCdpAccess(this.rustDesktop, authorization)
+      this.checkPermission('browsing')
+      if (this.rustDesktop) {
+        const current = await child.call('get_cdp_target', { tabId: target.tabId }, execution.signal) as {
+          origin?: unknown
+          tabId?: unknown
+          document?: unknown
+          controlRevision?: unknown
+        }
+        execution.signal?.throwIfAborted()
+        this.assertCdpAccess(true, authorization)
+        this.checkPermission('browsing')
+        if (current.origin !== target.origin || current.tabId !== target.tabId || current.document !== target.document
+          || current.controlRevision !== target.controlRevision) {
+          throw new BrowserError('native Browser CDP document changed before its result could be read', 'BROWSER_POLICY_DENIED')
+        }
+      }
+      return boundedCdpResult(method, result)
     })
   }
 
@@ -894,13 +953,16 @@ export class BrowserSessionService extends Service implements BrowserService {
     return true
   }
 
-  private assertCdpAccess(): void {
+  private assertCdpAccess(diagnostics = false, authorization?: object): void {
     if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
     if (!this.browserSettings().controlEnabled) {
       throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
     }
-    if (!this.fullCdpAccess) {
+    if (!(diagnostics ? this.cdpDiagnosticsEnabled : this.fullCdpAccess)) {
       throw new BrowserError('full browser CDP access is disabled by settings or organization policy', 'BROWSER_POLICY_DENIED')
+    }
+    if (diagnostics && authorization !== undefined && authorization !== this.nativeCdpAuthorization) {
+      throw new BrowserError('native Browser CDP permission changed; request approval again', 'BROWSER_POLICY_DENIED')
     }
   }
 
@@ -1239,6 +1301,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_select_option', 'browser_select_text', 'browser_wait', 'browser_wait_for',
   'browser_handle_dialog', 'browser_find', 'browser_drag', 'browser_console_messages',
   'browser_back', 'browser_navigate_back', 'browser_forward',
+  'browser_cdp_command',
 ])
 
 export default BrowserSessionService

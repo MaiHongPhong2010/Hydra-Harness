@@ -17,6 +17,8 @@ mod drag;
 mod click;
 #[path = "browser_agent_ax.rs"]
 mod ax;
+#[path = "browser_agent_cdp.rs"]
+pub(super) mod diagnostics;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -91,7 +93,7 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<
     }
     let result = result?;
     if max_bytes.is_some_and(|limit| result.len() > limit) {
-        return Err("Accessibility response exceeds the bounded read limit".into());
+        return Err("Browser protocol response exceeds the bounded read limit".into());
     }
     serde_json::from_str(&result).map_err(|error| error.to_string())
 }

@@ -74,7 +74,9 @@ Every page-local browser tool accepts optional `tab_id`. Omission uses the selec
 
 `browser_history_search` returns at most 20 case-insensitive title/URL matches from the app-owned Browser ledger. The Browser owner applies the separate history-access policy first: `allow` proceeds, `block` denies, and `ask` requires an `allowed-once` approval bound to the exact query and tool call. This model path is separate from the user's history manager in Settings.
 
-`browser_cdp_command` and `browser_cdp_read_events` exist only while both the deployment ceiling and the user's Full CDP opt-in are enabled. Every call still requires a fresh approval bound to the selected controlled tab, its HTTP(S) origin, and the requested command or event read; cross-target domains are unavailable and values are bounded. Turning the effective setting off removes both schemas again.
+Electron's `browser_cdp_command` and `browser_cdp_read_events` exist only while both the deployment ceiling and the user's Full CDP opt-in are enabled. Every call still requires a fresh approval bound to the selected controlled tab, its HTTP(S) origin, and the requested command or event read; cross-target domains are unavailable and values are bounded. Turning the effective setting off removes both schemas again.
+
+Windows Rust Desktop exposes `browser_cdp_command` when native CDP diagnostics are enabled. Its schema permits `Page.getLayoutMetrics` and `Performance.getMetrics` with empty parameters. Each metrics read requires fresh approval and remains bound to the assigned tab, origin and document. Opt-out removes its schema. Native diagnostics add one schema while enabled.
 
 ## Separate coding/test automation
 

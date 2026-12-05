@@ -10,7 +10,7 @@ import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 import { apply, inject } from '@hydraharness/harness-client-ui-layout/client'
 import { BrowserSection, NativeBrowserSettingsSection } from '../src/client/BrowserSection.tsx'
 import type {
-  BrowserSectionInjected, BrowserSectionProps, BrowserSettings, NativeBrowserSettingsInjected,
+  BrowserSectionInjected, BrowserSectionProps, BrowserSettings, NativeBrowserSettings, NativeBrowserSettingsInjected,
 } from '../src/client/BrowserSection.tsx'
 import type {
   BrowserContact, BrowserContactInput, BrowserContactMetadata, BrowserDownloadEntry, BrowserHistoryEntry,
@@ -686,6 +686,24 @@ describe('Browser settings registration', () => {
     expect(history.visits).toHaveBeenCalledOnce()
   })
 
+  it('uses the acknowledged Windows CDP diagnostics setting', async () => {
+    const settings = stubSettingsScope<NativeBrowserSettings>()
+    settings.publish({ status: 'ready', value: SETTINGS, writable: true })
+    const save = vi.fn(async () => {})
+    render(<NativeBrowserSettingsSection {...kit} agentControl cdpDiagnosticsAvailable annotationsAvailable={false}
+      useSnapshot={bindSnapshotSelector(settings.scope)} renderSlot={() => null} t={makeTranslate(en)} save={save} />)
+    const diagnostics = screen.getByRole('switch', { name: en['browser.cdpDiagnostics'] })
+    expect(diagnostics.getAttribute('aria-checked')).toBe('false')
+    expect(screen.queryByRole('switch', { name: en['browser.fullCdp'] })).toBeNull()
+    fireEvent.click(diagnostics)
+    await waitFor(() => { expect(save).toHaveBeenCalledWith('nativeCdpDiagnostics', true) })
+    expect(diagnostics.getAttribute('aria-checked')).toBe('false')
+    settings.publish({ status: 'ready', value: { ...SETTINGS, nativeCdpDiagnostics: true }, writable: true })
+    await waitFor(() => { expect(diagnostics.getAttribute('aria-checked')).toBe('true') })
+    fireEvent.click(diagnostics)
+    await waitFor(() => { expect(save).toHaveBeenCalledWith('nativeCdpDiagnostics', false) })
+  })
+
   it('edits each link destination without profile management', async () => {
     const settings = stubSettingsScope<BrowserSettings>()
     settings.publish({ status: 'ready', value: { ...SETTINGS }, writable: true })
@@ -732,7 +750,7 @@ describe('Browser settings registration', () => {
       setBounds: vi.fn(),
       history,
       autofill: vault,
-      ...(uploads ? { agentUploads: true as const } : {}),
+      ...(uploads ? { agentUploads: true as const, agentCdpDiagnostics: true as const } : {}),
     }
     const desktop = await bench()
     await desktop.ctx.plugin({ inject: [...inject], apply }).await()
@@ -746,6 +764,7 @@ describe('Browser settings registration', () => {
     const injected = (entry.inject as unknown as () => NativeBrowserSettingsInjected)()
     expect(injected.agentControl).toBe(true)
     expect(injected.uploadsAvailable).toBe(uploads)
+    expect(injected.cdpDiagnosticsAvailable).toBe(uploads)
     expect(injected.management).toBeUndefined()
     await expect(injected.autofill?.autofillStatus()).resolves.toEqual({ available: true })
     await expect(injected.autofill?.logins()).resolves.toEqual([LOGIN])

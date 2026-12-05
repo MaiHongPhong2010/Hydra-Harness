@@ -19,6 +19,7 @@
       }),
     } : {}),
     ...(typeof browserAgentUploads !== 'undefined' && browserAgentUploads ? { agentUploads: true } : {}),
+    ...(typeof browserCdpDiagnostics !== 'undefined' && browserCdpDiagnostics ? { agentCdpDiagnostics: true } : {}),
     ...(typeof browserPageControls !== 'undefined' && browserPageControls ? { pageControls: true } : {}),
     ...(typeof browserKeyboardShortcuts !== 'undefined' && browserKeyboardShortcuts ? { keyboardShortcuts: true } : {}),
     ...(typeof browserSession !== 'undefined' && browserSession ? {

@@ -129,6 +129,7 @@ describe('browser-electron settings', () => {
       uploadPolicy: 'ask',
       historyAccessPolicy: 'ask',
       fullCdpAccess: false,
+      nativeCdpDiagnostics: false,
     }
     expect(descriptor?.value).toEqual(defaults)
     expect(descriptor?.base).toEqual(defaults)
@@ -171,6 +172,7 @@ describe('browser-electron settings', () => {
         downloadPolicy: 'allow',
         uploadPolicy: 'ask',
         fullCdpAccess: true,
+        nativeCdpDiagnostics: false,
         fullCdpAccessAllowed: true,
       })
     })

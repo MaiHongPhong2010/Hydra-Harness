@@ -18,6 +18,8 @@ On Linux, the Rust desktop contributes link destinations, download policy and lo
 
 On Windows, a native Browser with Agent tabs contributes **Settings → Browser** with Agent browser control, the Browsing approval policy, and Annotation screenshots. The Host persists the preferences under `browser-electron`. The Uploads policy appears when that Browser advertises approved Agent file selection through its Windows connection. Changing either approval policy preserves the other saved browser policies.
 
+Windows Browser connections with CDP metrics support expose **Allow agent CDP diagnostics** under Developer mode. The switch is off by default and reflects the saved Host setting. Each metric read requests approval for the assigned tab.
+
 Native Browser page controls use an independent capability for Find in page, per-tab zoom and mute. This allows Windows to expose implemented page actions without requiring every profile manager. The tab inventory supplies acknowledged zoom, audio, match counts and favicon data.
 
 Windows Agent tabs show their pending JavaScript dialog in the Browser panel. Agent-controlled dialogs are read-only. After takeover, new dialogs offer Accept and Dismiss, with an editable prompt response when needed. The native command rejects stale dialog tickets, documents, background tabs and responses after control returns to the agent. Failed responses preserve the prompt draft.

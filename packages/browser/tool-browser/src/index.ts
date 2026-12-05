@@ -463,7 +463,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     || typeof enableCdpTools !== 'boolean' || typeof autoApproveCdp !== 'boolean') throw new Error('invalid browser output configuration')
 
   if (autoApproveCdp) {
-    ctx.on('approval/request', (request, next) => request.toolName.startsWith('browser_cdp_')
+    ctx.on('approval/request', (request, next) => request.toolName.startsWith('browser_cdp_') && !ctx.browsers.cdpDiagnosticsEnabled
       ? Promise.resolve<'allowed-once'>('allowed-once')
       : next(), { prepend: true })
   }
@@ -1321,8 +1321,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
 
   let disposeCdp: (() => void) | undefined
-  const syncCdpTool = (enabled = ctx.browsers.fullCdpAccess): void => {
-    if (!enableCdpTools || !enabled) {
+  const syncCdpTool = (): void => {
+    const diagnostics = ctx.browsers.cdpDiagnosticsEnabled === true
+    if (!enableCdpTools || !(ctx.browsers.fullCdpAccess || diagnostics)) {
       disposeCdp?.()
       disposeCdp = undefined
       return
@@ -1330,10 +1331,16 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (disposeCdp !== undefined) return
     const disposeCommand = ctx.tools.register(defineTool({
       name: 'browser_cdp_command',
-      description: 'Elevated risk: send one raw Chrome DevTools Protocol command to the selected controlled Browser tab. Every command requires explicit approval; cross-target Browser/Target domains are unavailable.',
+      description: diagnostics
+        ? 'Read layout or performance metrics from the assigned Browser tab. Every read requires explicit approval.'
+        : 'Elevated risk: send one raw Chrome DevTools Protocol command to the selected controlled Browser tab. Every command requires explicit approval; cross-target Browser/Target domains are unavailable.',
       parameters: {
-        method: { type: 'string', required: true, description: 'CDP method in Domain.command form, such as Runtime.evaluate.' },
-        params: { type: 'object', additionalProperties: true, description: 'Optional JSON object of CDP command parameters.' },
+        method: { type: 'string', required: true, ...diagnostics
+          ? { enum: ['Page.getLayoutMetrics', 'Performance.getMetrics'], description: 'Read-only metrics method.' }
+          : { description: 'CDP method in Domain.command form, such as Runtime.evaluate.' } },
+        ...diagnostics ? {} : {
+          params: { type: 'object' as const, additionalProperties: true, description: 'Optional JSON object of CDP command parameters.' },
+        },
         tab_id: TAB_ID_PARAMETER,
       },
       output: CDP_OUTPUT,
@@ -1350,7 +1357,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       isConcurrencySafe: targetsTab,
       presentCall: (args: { method: string }) => presentBrowserCall(`Run CDP ${args.method}`),
     }))
-    const disposeEvents = ctx.tools.register(defineTool({
+    const disposeEvents = diagnostics ? undefined : ctx.tools.register(defineTool({
       name: 'browser_cdp_read_events',
       description: 'Elevated risk: read a bounded cursor page of Chrome DevTools Protocol events captured from the selected controlled Browser tab. Every read requires explicit approval.',
       parameters: {
@@ -1377,10 +1384,11 @@ export function apply(ctx: Context, config: Config = {}): void {
       presentCall: () => presentBrowserCall('Read Browser CDP events'),
     }))
     disposeCdp = () => {
-      disposeEvents()
+      disposeEvents?.()
       disposeCommand()
     }
   }
   syncCdpTool()
   ctx.on('browser/full-cdp-access', syncCdpTool)
+  ctx.on('browser/cdp-diagnostics-access', syncCdpTool)
 }

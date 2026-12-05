@@ -222,6 +222,132 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it('pins approved native metrics to the exact tab and document and withholds the event reader', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-metrics')
+    const target = { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-metrics.test' }
+    child.responses.set('get_cdp_target', target)
+    child.responses.set('cdp_command', { cssVisualViewport: { clientWidth: 640, clientHeight: 480 } })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-metrics')
+      owner.session.append('turn/start', { turn: 1 })
+      expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(false)
+      await expect(ctx.browsers.sendCdpCommand(owner, 'Page.getLayoutMetrics', {}, 4)).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true, fullCdpAccess: true })
+      expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(true)
+      expect(ctx.browsers.fullCdpAccess).toBe(false)
+      const callId = CallId('native-metrics-call')
+      await expect(ctx.browsers.sendCdpCommand(owner, 'Page.getLayoutMetrics', {}, 4, { callId })).resolves.toEqual({
+        method: 'Page.getLayoutMetrics', result: { cssVisualViewport: { clientWidth: 640, clientHeight: 480 } },
+      })
+      expect(child.requests).toEqual([
+        { method: 'get_cdp_target', args: { tabId: 4 } },
+        { method: 'cdp_command', args: { method: 'Page.getLayoutMetrics', params: {}, tabId: 4, expectedOrigin: target.origin, expectedDocument: 7, expectedControlRevision: 0 } },
+        { method: 'get_cdp_target', args: { tabId: 4 } },
+      ])
+      expect(approvals).toMatchObject([{ toolName: 'browser_cdp_command', callId, reason: 'Run CDP Page.getLayoutMetrics on https://native-metrics.test in tab [4].' }])
+      await expect(ctx.browsers.readCdpEvents(owner, { tabId: 4 })).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+      expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(false)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each([
+    { method: 'Runtime.evaluate', params: {} },
+    { method: 'Page.getLayoutMetrics', params: { frameId: 'foreign' } },
+    { method: 'Performance.getMetrics', params: { sessionId: 'foreign' } },
+  ])('rejects unsupported native CDP methods and parameters before opening a tab ($method)', async ({ method, params }) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, spawned, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    try {
+      const owner = stubAgent(ctx, 'native-method-policy')
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.sendCdpCommand(owner, method, params, undefined)).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(spawned).toHaveLength(0)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['rejected', 'cancelled', 'disable', 'reenable', 'preflight-reenable', 'abort', 'result-disable', 'result-reenable', 'result-abort', 'document', 'control', 'tab', 'origin', 'malformed', 'revision-missing', 'revision-negative', 'revision-overflow'] as const)('withholds native metrics when the approval or pinned target changes (%s)', async (change) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const controller = new AbortController()
+    const { ctx, dispose } = await harness({ approval: async () => {
+      if (change === 'disable') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+      if (change === 'reenable') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      }
+      if (change === 'abort') controller.abort()
+      return change === 'rejected' || change === 'cancelled' ? change : 'allowed-once'
+    } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-race', async (method) => {
+      if (method === 'cdp_command' && change === 'document') child.responses.set('get_cdp_target', { ...target, document: 8 })
+      if (method === 'cdp_command' && change === 'control') child.responses.set('get_cdp_target', { ...target, controlRevision: 1 })
+      if (method === 'cdp_command' && change === 'result-disable') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+      if (method === 'get_cdp_target' && change === 'preflight-reenable'
+        || method === 'cdp_command' && change === 'result-reenable') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: false })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      }
+      if (method === 'cdp_command' && change === 'result-abort') controller.abort()
+    })
+    const target = {
+      tabId: change === 'tab' ? 5 : 4, document: 7, origin: change === 'origin' ? 'file:///tmp' : 'https://native-race.test',
+      controlRevision: change === 'revision-missing' ? undefined : change === 'revision-negative' ? -1 : change === 'revision-overflow' ? 0x1_0000_0000 : 0,
+    }
+    child.responses.set('get_cdp_target', change === 'malformed' ? { ...target, document: null } : target)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-race')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.sendCdpCommand(owner, 'Performance.getMetrics', {}, 4, { signal: controller.signal })).rejects.toThrow()
+      if (!['document', 'control', 'result-disable', 'result-reenable', 'result-abort'].includes(change)) expect(child.seen).not.toContain('cdp_command')
+      if (change.includes('reenable')) expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(true)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('enforces the deployment ceiling for native CDP diagnostics', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness({ allowFullCdpAccess: false })
+    try {
+      await expect(ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })).rejects.toThrow('organization policy')
+      expect(ctx.browsers.cdpDiagnosticsEnabled).toBe(false)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('forwards the pre-approval control revision after takeover and return invalidate a queued approval', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    let currentRevision = 0
+    const { ctx, dispose } = await harness({ approval: async () => { currentRevision = 1; return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-takeover', async (method, args) => {
+      if (method !== 'cdp_command') return
+      expect(args.expectedControlRevision).toBe(0)
+      expect(currentRevision).toBe(1)
+      throw new Error('The native Browser control revision changed')
+    })
+    child.responses.set('get_cdp_target', { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-takeover.test' })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-takeover')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { nativeCdpDiagnostics: true })
+      await expect(ctx.browsers.sendCdpCommand(owner, 'Page.getLayoutMetrics', {}, 4)).rejects.toThrow('control revision changed')
+      expect(child.seen).toEqual(['get_cdp_target', 'cdp_command'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each([true, false])('revokes detached downloads only for the aborted Rust connection (%s)', async (desktop) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', desktop ? '1' : '')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', desktop ? 'stdio' : '')

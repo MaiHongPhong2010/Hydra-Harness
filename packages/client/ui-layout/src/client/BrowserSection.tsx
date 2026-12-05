@@ -293,13 +293,17 @@ function ClearDataRows({ t, unavailable, busy, savedOnly = false, scopes, clear 
 }
 
 /** Agent control is exposed by the Host connected to a session-aware Browser. */
-export type NativeBrowserSettings = NativeBrowserPreferences & Partial<Pick<BrowserSettings, 'controlEnabled' | 'annotationScreenshots' | 'historyAccessPolicy'>>
+export type NativeBrowserSettings = NativeBrowserPreferences
+  & Partial<Pick<BrowserSettings, 'controlEnabled' | 'annotationScreenshots' | 'historyAccessPolicy'>>
+  & { nativeCdpDiagnostics?: boolean }
 
 /** Host settings and optional profile managers for the native Browser. */
 export interface NativeBrowserSettingsInjected {
   agentControl: boolean
   /** Whether the session-owned native connection supports approved Agent file selection. */
   uploadsAvailable?: boolean
+  /** Whether the native Browser can read approved CDP metrics. */
+  cdpDiagnosticsAvailable?: boolean
   sites?: NativeSiteSettingsApi
   autofill?: BrowserAutofillManagement
   data?: NativeBrowserApi['data']
@@ -320,8 +324,8 @@ export interface NativeBrowserSettingsInjected {
 
 /** Render the settings available to the Rust Browser and the shared Browser contributions. */
 export function NativeBrowserSettingsSection({
-  useSnapshot, save, agentControl, uploadsAvailable, annotationsAvailable, data, management, history, sites, autofill,
-  downloadManagement, t, renderSlot,
+  useSnapshot, save, agentControl, uploadsAvailable, cdpDiagnosticsAvailable, annotationsAvailable,
+  data, management, history, sites, autofill, downloadManagement, t, renderSlot,
 }: PropsRuntime<'settings.section'>
   & PropsRenderSlots<'settings.browser.item'> & PropsLocale<'settings.browser'> & InjectFace<NativeBrowserSettingsInjected>) {
   const snapshot = useSnapshot(value => value)
@@ -432,6 +436,12 @@ export function NativeBrowserSettingsSection({
     </Group>}
     {sites !== undefined && <NativeSiteSettings api={sites} disabled={disabled} t={t} />}
     {autofill !== undefined && <AutofillManagers {...autofill} unavailable={unavailable} t={t} />}
+    {agentControl && cdpDiagnosticsAvailable === true && <Group title={t('browser.developerMode')}>
+      <Row title={t('browser.cdpDiagnostics')} description={t('browser.cdpDiagnosticsDescription')} disabled={disabled}>
+        {a11y => <Toggle checked={settings.nativeCdpDiagnostics === true} disabled={disabled} a11y={a11y}
+          onChange={(value) => { void applyChange(() => save('nativeCdpDiagnostics', value)) }} />}
+      </Row>
+    </Group>}
     <div className={css.browserItems} role="list">{renderSlot('settings.browser.item', {})}</div>
   </section>
 }

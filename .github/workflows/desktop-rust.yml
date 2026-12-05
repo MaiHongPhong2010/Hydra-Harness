@@ -167,6 +167,7 @@ jobs:
           node apps/desktop-rust/tests/browser-native-console-smoke.mjs &&
           node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --form-fill &&
           node apps/desktop-rust/tests/browser-native-scroll-smoke.mjs &&
+          node apps/desktop-rust/tests/browser-native-cdp-smoke.mjs &&
           node apps/desktop-rust/tests/browser-native-ownership-smoke.mjs
       - name: Verify Linux desktop integrations
         if: matrix.target == 'x86_64-unknown-linux-gnu'

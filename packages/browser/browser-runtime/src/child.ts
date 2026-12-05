@@ -74,6 +74,8 @@ export interface LaunchOptions {
   readonly fullCdpAccessAllowed?: boolean | undefined
   /** User opt-in for full CDP access. */
   readonly fullCdpAccess?: boolean | undefined
+  /** Effective permission for approved read-only native CDP metrics. */
+  readonly nativeCdpDiagnostics?: boolean | undefined
   /** Destination for user-opened public HTTP(S) URLs. */
   readonly webDestination?: 'hydra' | 'system' | undefined
   /** Destination for user-opened loopback HTTP(S) URLs. */
@@ -218,6 +220,7 @@ export async function launchManagedBrowser(
     experimentalScriptExecution: options.experimentalScriptExecution,
     ...options.fullCdpAccessAllowed === undefined ? {} : { fullCdpAccessAllowed: options.fullCdpAccessAllowed },
     ...options.fullCdpAccess === undefined ? {} : { fullCdpAccess: options.fullCdpAccess },
+    ...options.nativeCdpDiagnostics === undefined ? {} : { nativeCdpDiagnostics: options.nativeCdpDiagnostics },
     ...options.webDestination === undefined ? {} : { webDestination: options.webDestination },
     ...options.localDestination === undefined ? {} : { localDestination: options.localDestination },
     ...options.annotationScreenshots === undefined ? {} : { annotationScreenshots: options.annotationScreenshots },

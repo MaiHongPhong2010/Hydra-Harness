@@ -16,6 +16,8 @@ export type BrowserExecutionContext = Pick<ApprovalRequest, 'callId' | 'signal'>
 export interface BrowserService {
   readonly experimentalScriptExecution: boolean
   readonly fullCdpAccess: boolean
+  /** Whether approved read-only native CDP metrics are available. */
+  readonly cdpDiagnosticsEnabled?: boolean
   /** Optional set of tool names implemented by this provider. */
   readonly supportedTools?: ReadonlySet<string> | undefined
   /** Whether captures accept full-page and viewport clip arguments. */
@@ -108,5 +110,11 @@ declare module '@hydraharness/cordis' {
      * @param enabled - whether the deployment and user permit CDP tools.
      */
     'browser/full-cdp-access'(enabled: boolean): void
+    /**
+     * Native CDP metrics tools follow the effective organization and user settings.
+     * @mode emit
+     * @param enabled - whether approved native metrics reads are available.
+     */
+    'browser/cdp-diagnostics-access'(enabled: boolean): void
   }
 }

@@ -217,7 +217,7 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserKeyboardShortcuts = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserBookmarks = {windows}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserKeyboardShortcuts = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserCdpDiagnostics = {windows}; const browserBookmarks = {windows}; {} }}",
         include_str!("browser_bridge.js"),
         windows = cfg!(windows),
     )
@@ -424,6 +424,8 @@ struct Signals {
     blocked_host_request: Cell<bool>,
     document: Cell<u32>,
     paused: Cell<bool>,
+    #[cfg(windows)]
+    cdp_control_revision: Cell<u32>,
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
@@ -1040,6 +1042,9 @@ impl Tabs {
                 let page = &self.pages[self.index(tab)?];
                 if page.agent_session.is_none() {
                     return Err("Select an Agent tab".into());
+                }
+                if paused {
+                    page.signals.cdp_control_revision.set(page.signals.cdp_control_revision.get().saturating_add(1));
                 }
                 if !paused {
                     page_controls::find(&page.view, Rc::clone(&page.signals), String::new())?;

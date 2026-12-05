@@ -104,6 +104,8 @@ export const en = {
   'browser.add': 'Add',
   'browser.noSiteOverrides': 'Only sites with custom permissions appear here',
   'browser.developerMode': 'Developer mode',
+  'browser.cdpDiagnostics': 'Allow agent CDP diagnostics',
+  'browser.cdpDiagnosticsDescription': 'Read layout and performance metrics from the assigned tab. Each read requires approval.',
   'browser.fullCdp': 'Enable full CDP access',
   'browser.fullCdpDescription': 'Allow full Chrome DevTools Protocol access in connected browser sessions. Full CDP access may let Hydra harness inspect and control sensitive browser internals.',
   'browser.fullCdpLocked': 'Full CDP access is disabled by your administrator.',

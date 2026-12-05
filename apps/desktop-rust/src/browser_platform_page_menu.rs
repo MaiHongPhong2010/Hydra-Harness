@@ -104,18 +104,30 @@ impl Navigation {
         // The context menu target and its allocated strings belong to this callback.
         unsafe {
             match self {
-                Self::Link => target.LinkUri(&mut value)?,
+                Self::Link => {
+                    let mut has_link = BOOL::default();
+                    target.HasLinkUri(&mut has_link)?;
+                    if has_link.as_bool() {
+                        target.LinkUri(&mut value)?;
+                    }
+                }
                 Self::Image => {
                     let mut kind = COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND::default();
                     target.Kind(&mut kind)?;
                     if kind == COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE {
-                        target.SourceUri(&mut value)?;
+                        let mut has_source = BOOL::default();
+                        target.HasSourceUri(&mut has_source)?;
+                        if has_source.as_bool() {
+                            target.SourceUri(&mut value)?;
+                        }
                     }
                 }
                 Self::Selection => {
                     let mut editable = BOOL::default();
+                    let mut has_selection = BOOL::default();
                     target.IsEditable(&mut editable)?;
-                    if !editable.as_bool() {
+                    target.HasSelection(&mut has_selection)?;
+                    if !editable.as_bool() && has_selection.as_bool() {
                         target.SelectionText(&mut value)?;
                     }
                 }
@@ -265,12 +277,17 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 if fixture_action.is_some() {
                     args.SetHandled(true)?;
                 }
+                let inspector_step = |name: &str, error: &windows::core::Error| {
+                    if inspector_fixture {
+                        eprintln!("hydra desktop: Inspector fixture {name} failed: {error}");
+                    }
+                };
                 if fixture_action == Some(FixtureMenu::DeveloperTools) {
                     eprintln!("hydra desktop: Inspector fixture received the WebView2 page menu");
                 }
                 let mut index = 0;
                 for action in navigation {
-                    let value = action.capture(&target)?;
+                    let value = action.capture(&target).inspect_err(|error| inspector_step("target capture", error))?;
                     let Some(url) = action
                         .destination(&value, &browser.host, browser.fixture.as_ref())
                         .filter(|url| browser.site_allowed(url))
@@ -300,15 +317,18 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 ] {
                     let selected = (matches!(action, Action::Source) && fixture && fixture_action.is_none())
                         || (matches!(action, Action::DeveloperTools) && fixture_action == Some(FixtureMenu::DeveloperTools));
-                    let item = command_item(&environment, label, &signals, document, action)?;
-                    items.Count(&mut count)?;
-                    items.InsertValueAtIndex(count, &item)?;
+                    let item = command_item(&environment, label, &signals, document, action)
+                        .inspect_err(|error| inspector_step("command creation", error))?;
+                    items.Count(&mut count).inspect_err(|error| inspector_step("item count", error))?;
+                    items.InsertValueAtIndex(count, &item)
+                        .inspect_err(|error| inspector_step("command insertion", error))?;
                     current_items.borrow_mut().push(item.clone());
                     if selected {
                         let mut command = 0;
-                        item.CommandId(&mut command)?;
-                        args.SetHandled(true)?;
-                        args.SetSelectedCommandId(command)?;
+                        item.CommandId(&mut command).inspect_err(|error| inspector_step("command ID", error))?;
+                        args.SetHandled(true).inspect_err(|error| inspector_step("handled selection", error))?;
+                        args.SetSelectedCommandId(command)
+                            .inspect_err(|error| inspector_step("command selection", error))?;
                         if inspector_fixture {
                             eprintln!("hydra desktop: Inspector fixture submitted the selected menu item {command}");
                         }

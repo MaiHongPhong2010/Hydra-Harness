@@ -124,6 +124,10 @@ Find in Page uses a separate WebKit find controller per tab. Rust serializes sea
 
 Electron persists page zoom by hostname. Rust imports the Electron partition's levels into its own bounded store and converts Chromium's logarithmic levels to percentages. Rust applies the stored level when a WebKit navigation commits and updates open pages for the same host when the level changes. GTK routes zoom keys according to focused WebKit content or the trusted Browser controls. Other shell controls use window zoom. Tab mute uses each WebKit view's native audio state.
 
+The hidden Windows queued-shortcut fixture captures a source through the production native tab registry, then replays the same Close action through the production dispatcher after selected-tab, document, conversation-binding, shell-view visibility and tab-closure changes. Each replay must reject and preserve the resulting native inventory. The helper accepts only the hidden fixture phase and loopback pages, and checks the window's trust, visibility and foreground before and after dispatch. It does not inject keyboard events. Native execution of this guard fixture remains a separate acceptance run.
+
+Hidden target-local Tab messages sent to an owned `Chrome_RenderWidgetHostHWND` produced no WebView2 accelerator callbacks in the Windows probe. The probe restored its thread-local keyboard table, kept the foreground unchanged and left the window hidden. That result does not establish physical shortcut routing. WebView2 documents accelerator events for a focused WebView; CDP keyboard delivery or direct dispatcher invocation cannot substitute for that event. Physical accelerator ingestion requires separate acceptance. [WebView2 accelerator events](https://learn.microsoft.com/en-us/microsoft-edge/webview2/reference/win32/icorewebview2controller#add_acceleratorkeypressed)
+
 ## Alternatives considered
 
 **Keep Electron as an automatic fallback.** That would retain both desktop runtimes and hide setup or compatibility errors in the native implementation.

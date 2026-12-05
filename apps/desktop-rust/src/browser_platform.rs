@@ -68,6 +68,9 @@ mod page_controls;
 #[cfg(windows)]
 #[path = "browser_shortcut.rs"]
 mod shortcut;
+#[cfg(windows)]
+#[path = "browser_shortcut_guard_smoke.rs"]
+mod shortcut_guard_smoke;
 
 #[cfg(windows)]
 #[path = "browser_platform_bookmarks.rs"]
@@ -274,6 +277,8 @@ impl Bounds {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
+    #[cfg(windows)]
+    SmokeShortcutGuard { capture: bool },
     #[cfg(windows)]
     Autofill { request: vault::Request },
     #[cfg(windows)]
@@ -699,6 +704,8 @@ impl Tabs {
         #[cfg(windows)] policy: Option<annotation::ScreenshotPolicy>,
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
+            #[cfg(windows)]
+            Request::SmokeShortcutGuard { .. } => return Err("Run the shortcut guard fixture outside the tab inventory".into()),
             #[cfg(windows)]
             Request::Sites => return Ok(serde_json::to_value(sites::list(&browser.profile)?)?),
             #[cfg(windows)]
@@ -1131,6 +1138,10 @@ pub async fn native_browser(
 ) -> Result<Value, String> {
     if !session_windows::trusted(&window, &browser.host) {
         return Err("Browser controls are unavailable to this window".into());
+    }
+    #[cfg(windows)]
+    if let Request::SmokeShortcutGuard { capture } = request {
+        return shortcut_guard_smoke::run(window, capture).await;
     }
     #[cfg(windows)]
     if let Request::Autofill { request } = request {

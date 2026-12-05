@@ -178,6 +178,8 @@ fn open_window(
     #[cfg(any(windows, target_os = "macos"))]
     let hidden_page_controls_fixture = hidden_browser_fixture && browser_fixture_phase == "page-controls";
     #[cfg(any(windows, target_os = "macos"))]
+    let hidden_shortcut_fixture = hidden_browser_fixture && browser_fixture_phase == "shortcut-guards";
+    #[cfg(any(windows, target_os = "macos"))]
     let site_migration_fixture = hidden_browser_fixture && browser_fixture_phase == "site-migration";
     let smoke = if hidden_browser_fixture { Some(WindowSmoke::Browser) } else { smoke };
     let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
@@ -285,12 +287,15 @@ fn open_window(
                 include_str!("browser_platform_agent_download_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-ownership" {
                 include_str!("browser_platform_ownership_smoke.js")
+            } else if hidden_shortcut_fixture {
+                include_str!("browser_platform_shortcut_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
              serde_json::to_string(if hidden_browser_fixture && !hidden_page_controls_fixture { "agent" }
                  else { browser_fixture_phase.as_str() })?,
          ), if site_migration_fixture { "hidden WebView2 Site settings migration passed" }
              else if hidden_page_controls_fixture { "hidden WebView2 Browser page controls passed" }
+             else if hidden_shortcut_fixture { "hidden WebView2 queued Browser shortcut guards passed" }
              else if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }
              else { "native Browser pane navigated isolated tabs" }),
         _ => ("", String::new(), ""),

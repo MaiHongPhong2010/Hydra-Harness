@@ -77,7 +77,7 @@ const server = createServer(async (request, response) => {
       ['browser_snapshot', {}],
       ['browser_upload_file', { index: oldIndex, path }],
       ['browser_click', { target: '#submit' }],
-      ['browser_snapshot', {}],
+      ['browser_wait_for', { text: 'Upload delivered', time: 6 }],
       ['browser_navigate', { url: url + '?new-document' }],
       ['browser_upload_file', { index: oldIndex, path }],
       undefined,
@@ -86,7 +86,7 @@ const server = createServer(async (request, response) => {
       ['browser_snapshot', {}],
       ['browser_upload_file', { index: currentIndex, path }],
       ['browser_click', { target: '#submit' }],
-      ['browser_snapshot', {}],
+      ['browser_wait_for', { text: 'Upload delivered', time: 6 }],
       undefined,
       ['browser_upload_file', { index: currentIndex, path }],
       undefined,
@@ -96,12 +96,12 @@ const server = createServer(async (request, response) => {
       undefined,
       ['browser_upload_file', { index: returnedIndex, path }],
       ['browser_click', { target: '#submit' }],
-      ['browser_snapshot', {}],
+      ['browser_wait_for', { text: 'Upload delivered', time: 6 }],
       undefined,
     ]
     const action = toolTurn ? actions[seq] : undefined
     if (toolTurn) {
-      if ([5, 14, 24].includes(seq)) assert.match(result, /Upload delivered/)
+      if ([5, 14, 24].includes(seq)) assert.match(result, /Wait completed/)
       if (seq === 20) assert.match(result, /upload target or tab control changed/i)
       if (seq === 7) assert.match(result, /current file input|Observe the page again|upload document changed/i)
       if (seq === 9) assert.match(result, /uploads is blocked by Browser permissions/i)

@@ -18,7 +18,7 @@ class FrameFindChild extends ScriptedChild {
       return { success: true, message: 'Document and same-origin iframes 7: 2 matching nodes.\n'
         + '[ref=e7f1]<input> Requester\n[ref=e7i2]<input> (iframe) Requester\n'
         + 'Use observed refs as targets. Find again after the page changes.'
-        + ' Use iframe refs for type, select-option or form fill. Other iframe matches are read-only.' }
+        + ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.' }
     }
     if (method === 'input_text') {
       assert.ok(this.observed)

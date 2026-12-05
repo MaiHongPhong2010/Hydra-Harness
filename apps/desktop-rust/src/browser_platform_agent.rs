@@ -29,6 +29,8 @@ mod ax;
 pub(super) mod diagnostics;
 #[path = "browser_agent_frame_forms.rs"]
 mod frame_forms;
+#[path = "browser_agent_frame_pointer.rs"]
+mod frame_pointer;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -150,7 +152,8 @@ pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value,
 }
 
 pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
-    if !matches!(method,"click_element"|"click_at"|"fill_fields"|"fill_field") {
+    if !matches!(method,"click_element"|"click_at"|"fill_fields"|"fill_field")
+        && !(method == "hover_element" && frame_pointer::observed_ref(args).is_some()) {
         return perform_in_document(page,method,args,fixture);
     }
     let browser = unsafe {page.view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
@@ -204,6 +207,11 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
     page.signals.feedback_context.set(Some(context));
+    if matches!(method, "click_element" | "hover_element") {
+        if let Some(target) = frame_pointer::observed_ref(args) {
+            return frame_pointer::perform(page, &browser, context, method, args, target);
+        }
+    }
     if method == "click_at" {
         return input::with_focus_emulation(page, &browser, || {
             if let Some(fixture) = fixture {

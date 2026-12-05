@@ -8,6 +8,7 @@ import { JSDOM, requestInterceptor } from 'jsdom'
 const source = await readFile(new URL('../src/browser_agent_find.js', import.meta.url), 'utf8')
 const pageSource = await readFile(new URL('../src/browser_agent_page.js', import.meta.url), 'utf8')
 const owner = await readFile(new URL('../src/browser_agent_frame_owner.js', import.meta.url), 'utf8')
+const framePointer = await readFile(new URL('../src/browser_agent_frame_pointer.js', import.meta.url), 'utf8')
 
 function fixture(html, document = 1) {
   const dom = new JSDOM(html, { url: 'https://example.test/first', runScripts: 'outside-only' })
@@ -135,6 +136,7 @@ async function frameFixture() {
           + '<input type="password" aria-label="Order password" value="child-password-secret">'
           + '<iframe src="/nested"></iframe>',
         '/second': '<input aria-label="Second order">',
+        '/nested': '<button>Prepare nested order</button>',
       }[pathname] ?? `<input aria-label="Order ${pathname.slice(1)} marker">`
       return new Response(content, { headers: { 'content-type': 'text/html' } })
   })
@@ -146,7 +148,8 @@ async function frameFixture() {
   const { window } = dom
   await new Promise(resolve => window.addEventListener('load', resolve, { once: true }))
   const nodes = [...window.document.querySelectorAll('iframe')]
-  for (const view of [window, ...nodes.map(frame => frame.contentWindow)]) {
+  const nested = nodes[0].contentDocument.querySelector('iframe')
+  for (const view of [window, ...nodes.map(frame => frame.contentWindow), nested.contentWindow]) {
     view.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 30 })
   }
   const find = window.eval(source)
@@ -162,12 +165,13 @@ const scopedRef = (found, label) => found.message.split('\n')
   .find(line => line.startsWith('[ref=') && line.includes('(iframe)') && line.includes(label))
   ?.match(/^\[ref=(e\d+i\d+)\]/u)?.[1]
 
-test('find shows accessible direct iframe text and gives safe controls scoped refs with no form values', async () => {
+test('find shows accessible same-origin iframe text and control refs without form values', async () => {
   const { dom, window, form, run } = await frameFixture()
   try {
     const found = run({ method: 'find_element', text: 'order' })
     assert.match(found.message, /<h2> \(iframe\) Order details/u)
-    for (const marker of ['foreign', 'hidden', 'sandbox', 'nested', 'secret', 'Order password', 'Pickup']) {
+    assert.ok(scopedRef(found, 'Prepare nested order'))
+    for (const marker of ['foreign', 'hidden', 'sandbox', 'secret', 'Order password', 'Pickup']) {
       assert.ok(!found.message.includes(marker), marker)
     }
     const email = scopedRef(found, 'Email order')
@@ -246,7 +250,7 @@ test('Chromium resolves a scoped ref from its isolated world and rejects it afte
   assert.equal(found.message, 'Document and same-origin iframes 1: 2 matching nodes.\n'
     + '[ref=e1f1]<input> Request\n[ref=e1i2]<input> (iframe) Request\n'
     + 'Use observed refs as targets. Find again after the page changes.'
-    + ' Use iframe refs for type, select-option or form fill. Other iframe matches are read-only.')
+    + ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.')
   const target = scopedRef(found, 'Request')
   const child = page.frameLocator('iframe').locator('input')
   await child.evaluate(() => history.pushState({}, '', '#other'))
@@ -256,4 +260,60 @@ test('Chromium resolves a scoped ref from its isolated world and rejects it afte
   assert.equal((await run({ method: 'input_text', target: fresh, text: 'fresh' })).success, true)
   assert.equal(await child.inputValue(), 'fresh')
   assert.equal(await page.locator('input').inputValue(), 'main')
+})
+
+test('Chromium hits the exact control through transformed nested frames and rejects an ancestor change', {
+  skip: !process.env.HYDRA_TEST_PLAYWRIGHT_MODULE,
+}, async t => {
+  const { chromium } = await import(process.env.HYDRA_TEST_PLAYWRIGHT_MODULE)
+  const browser = await chromium.launch({ headless: true })
+  const pages = {
+    '/': '<style>body{height:1500px}iframe{margin-top:530px;width:410px;height:220px;transform:rotate(7deg) scale(.9);border:9px solid}</style>'
+      + '<button id="main">Open</button><iframe src="/outer"></iframe>',
+    '/outer': '<style>iframe{margin:24px;width:190px;height:140px;border:11px solid}</style><iframe src="/inner"></iframe>',
+    '/inner': '<button id="target" style="margin:20px;padding:0"><span>Open</span></button><output></output>'
+      + '<script>document.querySelector("#target").onclick=e=>document.querySelector("output").textContent=String(e.isTrusted)</script>',
+  }
+  const server = createServer((request, response) =>
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pages[request.url] ?? ''))
+  t.after(async () => {
+    await browser.close()
+    server.closeAllConnections()
+    if (server.listening) await new Promise(resolve => server.close(resolve))
+  })
+  const page = await browser.newPage({ viewport: { width: 800, height: 650 } })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  const cdp = await page.context().newCDPSession(page)
+  const { frameTree } = await cdp.send('Page.getFrameTree')
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'Hydra Agent' })
+  const evaluateFind = (args, returnByValue) => cdp.send('Runtime.evaluate', { contextId: executionContextId, returnByValue,
+    expression: `${source}(Object.assign(${JSON.stringify({ document: 1, controlRevision: 4, ...args })}, { frameOwner: ${owner} }))` })
+  const found = await evaluateFind({ method: 'find_element', text: 'Open' }, true)
+  const target = scopedRef(found.result.value, 'Open')
+  assert.ok(target)
+  const { result: ref } = await evaluateFind({ method: 'resolve_frame_find', target }, false)
+  const { result: node } = await cdp.send('Runtime.callFunctionOn', {
+    objectId: ref.objectId, functionDeclaration: 'function () { return this.element }',
+  })
+  await cdp.send('DOM.scrollIntoViewIfNeeded', { objectId: node.objectId })
+  const { quads: [quad] } = await cdp.send('DOM.getContentQuads', { objectId: node.objectId })
+  const center = offset => Math.floor(quad.filter((_, index) => index % 2 === offset).reduce((sum, value) => sum + value, 0) / 4)
+  const x = center(0), y = center(1)
+  const validate = async () => {
+    const { backendNodeId } = await cdp.send('DOM.getNodeForLocation', { x, y })
+    const { object } = await cdp.send('DOM.resolveNode', { backendNodeId, executionContextId })
+    const { result } = await cdp.send('Runtime.callFunctionOn', { objectId: ref.objectId, returnByValue: true,
+      functionDeclaration: framePointer, arguments: [{ objectId: object.objectId }] })
+    return result.value
+  }
+  assert.equal(await validate(), null)
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await cdp.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  }
+  const outer = page.frameLocator('iframe')
+  assert.equal(await outer.frameLocator('iframe').locator('output').textContent(), 'true')
+  await outer.locator('iframe').evaluate(node => node.replaceWith(node.cloneNode()))
+  assert.match((await evaluateFind({ method: 'resolve_frame_find', target }, true)).result.type, /undefined/u)
 })

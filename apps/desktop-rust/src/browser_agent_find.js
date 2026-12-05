@@ -3,8 +3,8 @@
   let state = globalThis[key]
   const clear = () => {
     state.refs.clear()
-    for (const frame of state.frames.values()) frame.observer.disconnect()
-    state.frames.clear()
+    for (const frame of state.frames) frame.observer.disconnect()
+    state.frames.length = 0
   }
   const changed = records => {
     const feedback = globalThis.__hydraAgentFeedback?.host
@@ -22,7 +22,7 @@
     state?.observer.disconnect()
     if (state) clear()
     const next = state?.next || 0
-    state = { document: command.document, url: location.href, next, refs: new Map(), frames: new Map(), feedback: new WeakSet() }
+    state = { document: command.document, url: location.href, next, refs: new Map(), frames: [], feedback: new WeakSet() }
     const feedback = globalThis.__hydraAgentFeedback?.host
     if (feedback) state.feedback.add(feedback)
     state.observer = new MutationObserver(records => { if (changed(records)) clear() })
@@ -53,17 +53,19 @@
     const field = state.refs.get(command.target)
     if (!field?.frame || typeof command.frameOwner !== 'function') return undefined
     const { frame, element, control } = field
-    const { owner, child, url } = frame.scope
     const current = beforeWrite => {
       if (control !== command.controlRevision || location.href !== state.url || !element.isConnected
-        || element.ownerDocument !== child || command.frameOwner.call(frame.scope, owner, url) !== true) return false
-      if (!beforeWrite) return true
-      if (changed(state.observer.takeRecords())) clear()
-      if (frame.observer.takeRecords().length) {
-        frame.changed = true
-        frame.observer.disconnect()
+        || element.ownerDocument !== frame.scope.child) return false
+      if (beforeWrite && changed(state.observer.takeRecords())) clear()
+      for (let entry = frame; entry; entry = entry.parent) {
+        const { owner, parent, url } = entry.scope
+        if (command.frameOwner.call(entry.scope, owner, url, parent) !== true) return false
+        if (beforeWrite) {
+          if (entry.observer.takeRecords().length) entry.changed = true
+          if (entry.changed) return false
+        }
       }
-      return state.refs.get(command.target) === field && !frame.changed && visible(element)
+      return !beforeWrite || state.refs.get(command.target) === field && visible(element)
     }
     return current(true) ? { element, current } : undefined
   }
@@ -86,9 +88,12 @@
   let characters = 0
   let truncated = false
   let iframeMatch = false
-  const frames = []
+  const frames = state.frames
   const frameField = element => element.localName === 'textarea' || element.localName === 'select'
     || element.localName === 'input' && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+  const frameControl = element => frameField(element) || element.matches(
+    'button,a[href],input:is([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio]),[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch]'
+  )
   const labelText = label => {
     if (!label || !visible(label)) return ''
     const walk = label.ownerDocument.createTreeWalker(label, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, node =>
@@ -102,28 +107,34 @@
     }
     return text.trim()
   }
-  const search = (root, owner) => {
+  const search = (root, frame) => {
     const walk = root.createTreeWalker(root.body || root.documentElement, NodeFilter.SHOW_ELEMENT)
     for (let element = walk.currentNode; element; element = walk.nextNode()) {
       if (++scanned > 5000 || characters >= 100_000) { truncated = true; break }
       if (element.localName === 'iframe') {
-        if (owner || typeof command.frameOwner !== 'function') continue
+        if (typeof command.frameOwner !== 'function') continue
         if (frames.length < 4) {
-          const frame = command.frameOwner(element)
-          if (frame) frames.push(frame)
+          const scope = command.frameOwner(element, undefined, root)
+          if (scope) {
+            const entry = { scope, parent: frame, changed: false }
+            entry.observer = new MutationObserver(() => { entry.changed = true; entry.observer.disconnect() })
+            entry.observer.observe(scope.child, { subtree: true, childList: true, characterData: true, attributes: true })
+            frames.push(entry)
+          }
         } else truncated = true
         continue
       }
-      const field = owner && frameField(element)
+      const field = frame && frameField(element)
       if (element.closest('script,style,noscript,template,option,[type=password],[type=hidden]')
         || !field && element.closest('textarea,select') || !visible(element)) continue
+      const control = frame && frameControl(element)
       let direct = ''
       let children = 0
-      for (let child = field ? null : element.firstChild; child; child = child.nextSibling) {
+      for (let child = control ? null : element.firstChild; child; child = child.nextSibling) {
         if (++children > 64 || direct.length > 4096) { truncated = true; break }
         if (child.nodeType === Node.TEXT_NODE) direct += ' ' + child.textContent.slice(0, 4097)
       }
-      const labels = field ? labelText(element.labels?.[0]) : undefined
+      const labels = field ? labelText(element.labels?.[0]) : control ? labelText(element) : undefined
       const label = (element.getAttribute('aria-label') || labels || element.getAttribute('placeholder') || '').slice(0, 4097)
       const original = (label + ' ' + direct).trim().replace(/\s+/g, ' ')
       if (!original) continue
@@ -132,36 +143,29 @@
       if (text.length < original.length) truncated = true
       const found = pattern ? text.search(pattern) : text.toLowerCase().indexOf(needle)
       if (found < 0) continue
-      if (owner) iframeMatch = true
+      if (frame) iframeMatch = true
       let ref
-      if (field) {
-        let frame = state.frames.get(owner.owner)
-        if (!frame) {
-          frame = { scope: owner, changed: false }
-          frame.observer = new MutationObserver(() => { frame.changed = true; frame.observer.disconnect() })
-          frame.observer.observe(root, { subtree: true, childList: true, characterData: true, attributes: true })
-          state.frames.set(owner.owner, frame)
-        }
+      if (control) {
         ref = `e${command.document}i${++state.next}`
         state.refs.set(ref, { frame, element, control: command.controlRevision })
-      } else if (!owner) {
+      } else if (!frame) {
         ref = `e${command.document}f${++state.next}`
         state.refs.set(ref, element)
       }
       const start = Math.max(0, found - 80)
       const snippet = (start ? '…' : '') + text.slice(start, start + 200) + (start + 200 < text.length ? '…' : '')
-      matches.push(`${ref ? `[ref=${ref}]` : ''}<${element.localName.slice(0, 32)}>${owner ? ' (iframe)' : ''} ${snippet}`)
+      matches.push(`${ref ? `[ref=${ref}]` : ''}<${element.localName.slice(0, 32)}>${frame ? ' (iframe)' : ''} ${snippet}`)
       if (matches.length === 20) { truncated = true; break }
     }
   }
   search(document)
   for (const frame of frames) {
     if (matches.length >= 20 || scanned >= 5000 || characters >= 100_000) { truncated = true; break }
-    search(frame.child, frame)
+    search(frame.scope.child, frame)
   }
   const scope = frames.length ? 'Document and same-origin iframes' : 'Top document'
   const guidance = iframeMatch
-    ? ' Use iframe refs for type, select-option or form fill. Other iframe matches are read-only.'
+    ? ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.'
     : ''
   return { success: true, message: `${scope} ${command.document}: ${matches.length} matching nodes${truncated ? ' (search truncated; narrow the query)' : ''}.\n`
     + (matches.length ? matches.join('\n') + '\nUse observed refs as targets. Find again after the page changes.' + guidance : 'No visible matching text within the searched region.') }

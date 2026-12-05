@@ -45,6 +45,7 @@ try {
 } catch (error) {
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
+  console.error(JSON.stringify({ event: 'native-frame-forms-diagnostic', ...fixture.diagnostics() }))
   throw fixture.failure ?? error
 } finally {
   try {

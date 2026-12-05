@@ -123,23 +123,34 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
     let action = action.pointer("/result/objectId").and_then(Value::as_str)
         .filter(|_| action.pointer("/result/type").and_then(Value::as_str) == Some("function"))
         .ok_or(CHANGED)?.to_owned();
-    validate()?;
+    let action_args = |command: Value| json!({
+        "objectId":action,"returnByValue":true,
+        "functionDeclaration":"function (command) { return this(command) }",
+        "arguments":[{"value":command}],
+    });
+    let invoke = |command: Value| -> Result<Value, String> {
+        validate()?;
+        let result = object_read("Runtime.callFunctionOn", action_args(command), Some(&pin))?;
+        validate()?;
+        result.pointer("/result/value").cloned().ok_or(CHANGED.into())
+    };
     let total = plan.fields.len();
     for (completed, field) in plan.fields.iter().enumerate() {
         let apply = || -> Result<Value, String> {
-            validate()?;
             let mut command = field.as_object().cloned().ok_or("Provide a CSS field target")?;
             command.insert("method".into(), json!(plan.method));
             command.insert("document".into(), json!(document));
             command.insert("frameForm".into(), json!(true));
-            let result = object_read("Runtime.callFunctionOn", json!({
-                "objectId":action,"returnByValue":true,
-                "functionDeclaration":"function (command) { return this(command) }",
-                "arguments":[{"value":Value::Object(command)}],
-            }), Some(&pin))?;
-            validate()?;
-            let result = result.pointer("/result/value").cloned().ok_or(CHANGED)?;
-            if result.get("editableText").is_some() || result.get("fillChecked").is_some() { return Err("This iframe control is unavailable for structured form input".into()); }
+            let result = invoke(Value::Object(command))?;
+            if let Some(text) = result["editableText"].as_str() {
+                let edited = super::input::replace_editable(page, &browser, text, |method| {
+                    invoke(json!({"method":method,"document":document}))
+                });
+                let _ = super::queue_input_cleanup(&browser, &page.signals, "Runtime.callFunctionOn",
+                    action_args(json!({"method":"clear_editable"})));
+                return edited;
+            }
+            if result.get("fillChecked").is_some() { return Err("This iframe control is unavailable for structured form input".into()); }
             Ok(result)
         };
         let result = apply().map_err(|error| if plan.batch {

@@ -145,7 +145,9 @@ test('frame forms refuse unsupported controls before focus, mutation or trusted 
     const doc = f.child.document
     const events = []
     for (const name of ['focusin', 'input', 'change', 'click']) doc.addEventListener(name, event => events.push(event.type))
-    Object.defineProperty(doc.querySelector('#editor'), 'isContentEditable', { value: true })
+    const editor = doc.querySelector('#editor')
+    Object.defineProperty(editor, 'isContentEditable', { value: true })
+    editor.setAttribute('aria-readonly', 'true')
     for (const target of ['#check', '#radio', '#secret', '#file', '#editor', '#number']) {
       const result = f.run({ method: 'fill_field', frameForm: true, document: 1, target, text: 'true' })
       assert.equal(result.success, false, target)

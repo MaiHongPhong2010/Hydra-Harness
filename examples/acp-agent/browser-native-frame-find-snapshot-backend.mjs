@@ -1,4 +1,4 @@
-/** Supply two native form results from one iframe ref through the managed Desktop transport. */
+/** Supply native editor results from one iframe ref through the managed Desktop transport. */
 import assert from 'node:assert/strict'
 import { ScriptedChild } from './browser-snapshot-backend.mjs'
 
@@ -16,7 +16,7 @@ class FrameFindChild extends ScriptedChild {
       assert.equal(args.tabId, 1)
       this.observed = true
       return { success: true, message: 'Document and same-origin iframes 7: 2 matching nodes.\n'
-        + '[ref=e7f1]<input> Requester\n[ref=e7i2]<input> (iframe) Requester\n'
+        + '[ref=e7f1]<input> Requester\n[ref=e7i2]<div> (iframe) Requester\n'
         + 'Use observed refs as targets. Find again after the page changes.'
         + ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.' }
     }

@@ -43,6 +43,25 @@ pub(super) fn animation_frame(page: &super::super::Page, browser: &ICoreWebView2
     Ok(page.signals.dialog.is_pending() || paint.pointer("/result/value") == Some(&Value::Bool(true)))
 }
 
+pub(super) fn replace_editable(
+    page: &super::super::Page,
+    browser: &ICoreWebView2,
+    text: &str,
+    inspect: impl Fn(&'static str) -> Result<Value, String>,
+) -> Result<Value, String> {
+    with_focus_emulation(page, browser, || {
+        let ready = inspect("validate_editable")?;
+        if ready["success"] != true || page.signals.dialog.is_pending() {
+            return Ok(ready);
+        }
+        super::cdp_with_dialog(browser, "Input.insertText", json!({"text": text}), &page.signals)?;
+        if page.signals.dialog.is_pending() {
+            return Ok(json!({"success":false,"message":"The editor opened a JavaScript dialog. Handle it before continuing."}));
+        }
+        inspect("verify_editable")
+    })
+}
+
 fn key_event(value: &str) -> Result<Value, String> {
     let key = keys::parse(value)?;
     let mut event = json!({"key":key.key,"code":key.code,

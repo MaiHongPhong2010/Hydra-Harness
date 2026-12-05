@@ -89,8 +89,10 @@
   let truncated = false
   let iframeMatch = false
   const frames = state.frames
+  const editors = '[contenteditable=""],[contenteditable=true i],[contenteditable=plaintext-only i]'
   const frameField = element => element.localName === 'textarea' || element.localName === 'select'
     || element.localName === 'input' && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+    || element.matches(editors) && !element.matches('input,textarea,select') && element.getAttribute('aria-readonly') !== 'true'
   const frameControl = element => frameField(element) || element.matches(
     'button,a[href],input:is([type=button],[type=submit],[type=reset],[type=checkbox],[type=radio]),[role=button],[role=link],[role=tab],[role=menuitem],[role=checkbox],[role=radio],[role=switch]'
   )
@@ -126,7 +128,8 @@
       }
       const field = frame && frameField(element)
       if (element.closest('script,style,noscript,template,option,[type=password],[type=hidden]')
-        || !field && element.closest('textarea,select') || !visible(element)) continue
+        || !field && element.closest('textarea,select')
+        || frame && !field && element.closest(editors) || !visible(element)) continue
       const control = frame && frameControl(element)
       let direct = ''
       let children = 0

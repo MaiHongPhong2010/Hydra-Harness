@@ -61,15 +61,27 @@
   }
   const usable = element => element?.isConnected && visible(element)
     && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true'
-  const editable = element => usable(element) && element instanceof HTMLElement && element.isContentEditable
-    && !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)
-    && element.getAttribute('aria-readonly') !== 'true'
+  const editable = element => usable(element) && element instanceof element.ownerDocument.defaultView.HTMLElement
+    && element.isContentEditable && !element.matches('input, textarea, select') && element.getAttribute('aria-readonly') !== 'true'
+  const editorFocused = element => {
+    for (let node = element; node; node = node.ownerDocument.defaultView.frameElement) {
+      if (node.ownerDocument.activeElement !== node) return false
+    }
+    return true
+  }
+  if (command.method === 'clear_editable') {
+    delete globalThis.__hydraBrowserEditable
+    return
+  }
   if (command.method === 'validate_editable' || command.method === 'verify_editable') {
     const pending = globalThis.__hydraBrowserEditable
-    if (command.method === 'verify_editable') delete globalThis.__hydraBrowserEditable
+    const verifying = command.method === 'verify_editable'
+    if (verifying) delete globalThis.__hydraBrowserEditable
     if (!pending || pending.document !== command.document || !editable(pending.element)
-      || document.activeElement !== pending.element) return fail('The editor changed. Observe the page again.')
-    if (command.method === 'verify_editable') {
+      || !editorFocused(pending.element) || pending.frame && !pending.frame.current(!verifying)) {
+      return fail('The editor changed. Observe the page again.')
+    }
+    if (verifying) {
       const text = pending.text.replace(/\r\n/g, '\n')
       let actual = pending.element.innerText.replace(/\r\n/g, '\n')
       const last = pending.element.lastElementChild
@@ -79,8 +91,9 @@
       return actual === text
         ? ok('Entered text') : fail('The editor did not retain the requested text. Observe the page again.')
     }
-    const selection = window.getSelection()
-    const range = document.createRange()
+    const editorDocument = pending.element.ownerDocument
+    const selection = editorDocument.getSelection()
+    const range = editorDocument.createRange()
     range.selectNodeContents(pending.element)
     if (!selection || selection.rangeCount !== 1
       || selection.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, range) !== 0
@@ -286,10 +299,11 @@
     if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
     const realm = element.ownerDocument.defaultView
     const textInput = element instanceof realm.HTMLInputElement
-    if (command.frameForm === true && !(element instanceof realm.HTMLTextAreaElement
+    const editing = editable(element)
+    if (command.frameForm === true && !(editing || element instanceof realm.HTMLTextAreaElement
       || textInput && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
       || command.method === 'fill_field' && element instanceof realm.HTMLSelectElement)) {
-      return fail('Iframe forms support text fields, textareas and native dropdowns.')
+      return fail('Iframe forms support text fields, editors, textareas and native dropdowns.')
     }
     if (command.method === 'fill_field') {
       delete globalThis.__hydraBrowserFill
@@ -306,13 +320,15 @@
         return { ...point, fillChecked: checked }
       }
     }
-    if (editable(element)) {
+    if (editing) {
       element.focus({ preventScroll: true })
-      if (!editable(element) || document.activeElement !== element) return fail('The editor changed. Observe the page again.')
-      const selection = window.getSelection()
+      if (!editable(element) || !editorFocused(element) || frameField && !frameField.current(true)) {
+        return fail('The editor changed. Observe the page again.')
+      }
+      const selection = element.ownerDocument.getSelection()
       if (!selection) return fail('The editor selection is unavailable.')
       selection.selectAllChildren(element)
-      globalThis.__hydraBrowserEditable = { element, document: command.document, text: command.text }
+      globalThis.__hydraBrowserEditable = { element, frame: frameField, document: command.document, text: command.text }
       return { success: true, editableText: command.text }
     }
     const textField = () => usable(element) && (element instanceof realm.HTMLTextAreaElement

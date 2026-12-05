@@ -56,6 +56,7 @@ export function frameFormsFixture() {
   const observed = new Map()
   const nestedRefs = new Map()
   const nestedEvents = []
+  const editorEvents = []
   let failure
   let finished = false
   let binding
@@ -67,7 +68,10 @@ export function frameFormsFixture() {
     + '<input id="check" type="checkbox"><div id="editor" contenteditable="true">draft</div>'
     + '<iframe src="/frames/nested" style="width:320px;height:155px;border:7px solid;transform:rotate(4deg) scale(.92)"></iframe><script>'
     + 'const generation=' + JSON.stringify(generation) + ',base=' + JSON.stringify(base) + ';let sequence=0;'
+    + 'const editor=document.getElementById("editor");editor.oninput=event=>void fetch("/frames/editor",{method:"POST",'
+    + 'body:JSON.stringify({id:editor.id,event:event.type,trusted:event.isTrusted,value:editor.innerText})});'
     + 'for(const name of ["input","change"])document.addEventListener(name,event=>{'
+    + 'if(event.target===editor)return;'
     + 'void fetch(base+"/frames/event",{method:"POST",keepalive:true,body:JSON.stringify({generation,sequence:++sequence,id:event.target.id,name,value:event.target.value,trusted:event.isTrusted})});'
     + 'if(name!=="input"||event.target.id!=="text")return;'
     + 'if(event.target.value==="replace-root")document.documentElement.replaceWith(document.documentElement.cloneNode(true));'
@@ -96,7 +100,10 @@ export function frameFormsFixture() {
           + '<input id="nested-key" aria-label="Nested keyboard marker">'
           + '<button id="nested-moving">Nested moving marker</button>'
           + '<div style="position:relative;width:140px;margin-top:6px"><button id="nested-covered">Nested covered marker</button>'
-          + '<div style="position:absolute;inset:0"></div></div><script>'
+          + '<div style="position:absolute;inset:0"></div></div>'
+          + '<div id="nested-editor" contenteditable="plaintext-only" aria-label="Nested draft marker"><span>draft-secret</span></div>'
+          + '<div id="nested-replace" contenteditable aria-label="Nested focus replacement">original</div>'
+          + '<div id="nested-cancel" contenteditable aria-label="Nested input cancellation">protected</div><script>'
           + 'const post=(event,value)=>void fetch("/frames/pointer",{method:"POST",'
           + 'body:JSON.stringify({event:event.type,id:event.currentTarget.id,trusted:event.isTrusted,value})});'
           + 'const button=document.getElementById("nested-button");'
@@ -104,7 +111,16 @@ export function frameFormsFixture() {
           + 'const moving=document.getElementById("nested-moving");'
           + 'moving.onpointerover=event=>{post(event);const next=moving.cloneNode(true);next.onclick=click=>post(click);moving.replaceWith(next)};'
           + 'document.getElementById("nested-covered").onclick=event=>post(event);'
-          + 'document.getElementById("nested-key").oninput=event=>post(event,event.target.value);</script>')
+          + 'document.getElementById("nested-key").oninput=event=>post(event,event.target.value);'
+          + 'const edit=(event,value)=>void fetch("/frames/editor",{method:"POST",'
+          + 'body:JSON.stringify({event:event.type,id:event.currentTarget.id,trusted:event.isTrusted,value})});'
+          + 'document.getElementById("nested-editor").oninput=event=>edit(event,event.target.innerText);'
+          + 'const replacing=document.getElementById("nested-replace");'
+          + 'replacing.onfocus=event=>{edit(event,replacing.innerText);const next=replacing.cloneNode(true);'
+          + 'next.oninput=input=>edit(input,next.innerText);replacing.replaceWith(next)};'
+          + 'const cancel=document.getElementById("nested-cancel");'
+          + 'cancel.onbeforeinput=event=>{edit(event,cancel.innerText);event.preventDefault()};'
+          + 'cancel.oninput=event=>edit(event,cancel.innerText);</script>')
         return
       }
       if (request.method === 'GET' && url.pathname === '/frames/top') {
@@ -139,6 +155,16 @@ export function frameFormsFixture() {
           || data.id === 'nested-moving' && data.event === 'pointerover'
           || data.id === 'nested-key' && data.event === 'input' && data.value === '!')
         nestedEvents.push(data)
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/frames/editor') {
+        assert.equal(data.trusted, true)
+        assert.ok(data.id === 'editor' && data.event === 'input' && data.value === 'Direct edited draft'
+          || data.id === 'nested-editor' && data.event === 'input' && data.value === '<b>literal</b>'
+          || data.id === 'nested-replace' && data.event === 'focus' && data.value === 'original'
+          || data.id === 'nested-cancel' && data.event === 'beforeinput' && data.value === 'protected', 'Unexpected editor input')
+        editorEvents.push(data)
         json(response, {})
         return
       }
@@ -193,7 +219,7 @@ export function frameFormsFixture() {
         setup: [action('browser_navigate', { url: base + '/frames/top' }), wait('Frame initial ready')],
         fallback: [find('initial'), useRef('initial', 'found-initial'), type('#form >> #text', 'direct')],
         scoped: [fill([field('#form >> #text', 'batch'), field('#form >> #notes', 'notes'), field('#form >> #choice', 'Second')]), action('browser_select_option', { target: '#form >> #choice', text: 'First' })],
-        focused: [type('#form >> #check', 'true', denied, false), type('#form >> #editor', 'must-never', denied, false),
+        focused: [type('#form >> #check', 'true', denied, false), type('#form >> #editor', 'Direct edited draft'),
           fill([field('#form >> #text', 'must-never'), field('#text', 'must-never')], denied, true),
           findNested('Nested action marker'), pointer('browser_hover', 'Nested action marker', /Hovered element/u),
           pointer('browser_click', 'Nested action marker', /Clicked element/u),
@@ -202,14 +228,17 @@ export function frameFormsFixture() {
           findNested('Nested moving marker'), pointer('browser_click', 'Nested moving marker', /iframe target changed/i, true),
           findNested('Nested keyboard marker'), pointer('browser_click', 'Nested keyboard marker', /Clicked element/u),
           action('browser_press', { key: 'Shift+1' }, /Pressed key/u)],
-        edges: [type('#foreign >> #text', 'must-never', denied, true), type('#opaque >> #text', 'must-never', denied, true)],
+        edges: [type('#foreign >> #text', 'must-never', denied, true), type('#opaque >> #text', 'must-never', denied, true),
+          findNested('Nested draft marker'), { ...fill([field('', '<b>literal</b>')]), editor: 'Nested draft marker' },
+          findNested('Nested focus replacement'), { ...type('', 'must-never', /editor changed/i), nested: 'Nested focus replacement' },
+          findNested('Nested input cancellation'), { ...type('', 'must-never', /editor did not retain/i), nested: 'Nested input cancellation' }],
         page: [interrupted('replace-root', 'notes'), type('#form >> #text', 'fresh-root')],
         'page-edge': [interrupted('replace-owner', ''), wait('Frame replacement ready'), type('#form >> #text', 'fresh-owner')],
         rtl: [interrupted('navigate-child', ''), wait('Frame navigated ready'), type('#form >> #text', 'fresh-loader')],
         stale: [useRef('initial', 'must-never', /iframe field changed/i), find('navigated'), useRef('navigated', 'found-navigated'),
           type('#form >> e160', 'must-never', /CSS field selector/u, true), type('#form >> iframe >> #text', 'must-never', /Nested iframe/u, true),
           fill([field('#form >> #text', 'final'), field('#form >> #missing', 'must-never')], /confirming 1 of 2 fields/u, false)],
-        paused: [type('#form >> #text', 'must-never', /took over/u, true)],
+        paused: [type('#form >> #editor', 'must-never', /took over/u, true)],
       }
       const seq = turns.get(phase) ?? 0
       const plan = plans[phase]
@@ -235,9 +264,10 @@ export function frameFormsFixture() {
           observed.set(previous.generation, refs[0][1])
         }
         if (previous.label) {
-          const refs = Array.from(result.content.matchAll(/^\[ref=(e\d+i\d+)\]<(?:button|input)> \(iframe\) (.+)$/gmu))
+          const refs = Array.from(result.content.matchAll(/^\[ref=(e\d+i\d+)\]<(?:button|input|div)> \(iframe\) (.+)$/gmu))
             .filter(match => match[2] === previous.label)
           assert.equal(refs.length, 1)
+          assert.doesNotMatch(result.content, /draft-secret/u)
           nestedRefs.set(previous.label, refs[0][1])
         }
         if (previous.trigger) {
@@ -262,6 +292,10 @@ export function frameFormsFixture() {
         assert.ok(nestedRefs.has(next.nested))
         next.args.target = nestedRefs.get(next.nested)
       }
+      if (next?.editor) {
+        assert.ok(nestedRefs.has(next.editor))
+        next.args.fields[0].target = nestedRefs.get(next.editor)
+      }
       if (toolTurn) turns.set(phase, seq + 1)
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({ id: 'frame-forms-fixture', model: data.model, object: 'chat.completion.chunk', created: 0, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
@@ -276,7 +310,7 @@ export function frameFormsFixture() {
   const foreign = createServer((req, res) => void request(req, res, true))
   return {
     server, foreign, results, providerResults, expectedDurableResults: results,
-    diagnostics() { return { verified, phaseEvidence, events, attemptedEvents, states, modelEvidence, interruptedEvidence, nestedEvents,
+    diagnostics() { return { verified, phaseEvidence, events, attemptedEvents, states, modelEvidence, interruptedEvidence, nestedEvents, editorEvents,
       expectedDurableResults: Array.from(results), providerResults: Array.from(providerResults),
       failure: failure ? { message: failure.message, stack: failure.stack } : undefined } },
     setForeignOrigin(value) { assert.equal(new URL(value).hostname, '127.0.0.1'); foreignOrigin = value },
@@ -293,8 +327,8 @@ export function frameFormsFixture() {
         assert.ok(names.length === 1 || names.length === 2 && names[1] === 'change')
       }
       assert.ok(events.length >= 25 && events.length <= 28, 'Unexpected child event beyond the three interrupted fields')
-      assert.equal(results.size, 38, 'Missing durable tool-result candidates')
-      assert.equal(providerResults.size, 38, 'Missing raw provider messages')
+      assert.equal(results.size, 44, 'Missing durable tool-result candidates')
+      assert.equal(providerResults.size, 44, 'Missing raw provider messages')
       assert.equal(observed.size, 2)
       assert.notEqual(observed.get('initial'), observed.get('navigated'))
       assert.equal(interruptedEvidence.length, 3)
@@ -303,9 +337,10 @@ export function frameFormsFixture() {
       assert.equal(nestedEvents.filter(event => event.event === 'click').length, 1)
       assert.deepEqual(nestedEvents.filter(event => event.event === 'input'),
         [{ event: 'input', id: 'nested-key', trusted: true, value: '!' }])
+      assert.deepEqual(editorEvents.map(event => event.id).sort(), ['editor', 'nested-cancel', 'nested-editor', 'nested-replace'])
       return { assignedTab: binding, phases: verified, childDomEvents: events.length, events, toolResults: results.size,
         interruptedEvidence, iframeFindRefs: Object.fromEntries(observed), inheritedHiddenOrchestrator: 'browser_platform_agent_scroll_smoke.js',
-        nestedRefs: Object.fromEntries(nestedRefs), nestedEvents, trustedKeyboardVerified: true }
+        nestedRefs: Object.fromEntries(nestedRefs), nestedEvents, editorEvents, trustedKeyboardVerified: true }
     },
     get failure() { return failure },
     async close() { for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) } },

@@ -72,3 +72,66 @@ test('headless Chromium fills rich and plaintext editors with trusted text while
     assert.equal(await other.locator('body').textContent(), 'Unrelated tab')
   } finally { await browser.close() }
 })
+
+test('a nested iframe editor ref keeps focus, selection, and input within the observed document', {
+  skip: !process.env.HYDRA_TEST_PLAYWRIGHT_MODULE,
+}, async () => {
+  const { chromium } = await import(process.env.HYDRA_TEST_PLAYWRIGHT_MODULE)
+  const browser = await chromium.launch({ headless: true })
+  try {
+    const page = await browser.newPage()
+    const documents = {
+      '/': '<input id="other" value="untouched"><iframe id="outer" src="/outer"></iframe>',
+      '/outer': '<iframe id="inner" src="/inner"></iframe>',
+      '/inner': '<div id="editor" contenteditable aria-label="Message draft"><span>private draft</span></div>'
+        + '<div id="replace" contenteditable aria-label="Replace editor">old</div>'
+        + '<script>window.events=[];document.addEventListener("input",e=>events.push([e.target.id,e.isTrusted,e.target.innerText]));'
+        + 'document.querySelector("#replace").onfocus=e=>e.target.replaceWith(e.target.cloneNode(true));</script>',
+    }
+    const origin = 'http://127.0.0.1:59231'
+    await page.route(origin + '/**', route => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html>' + documents[new URL(route.request().url()).pathname],
+    }))
+    await page.goto(origin, { waitUntil: 'load' })
+    const inner = page.frameLocator('#outer').frameLocator('#inner')
+    const cdp = await page.context().newCDPSession(page)
+    const { frameTree } = await cdp.send('Page.getFrameTree')
+    const { executionContextId: contextId } = await cdp.send('Page.createIsolatedWorld', {
+      frameId: frameTree.frame.id, worldName: 'Hydra Agent',
+    })
+    const find = await readFile(new URL('../src/browser_agent_find.js', import.meta.url), 'utf8')
+    const owner = await readFile(new URL('../src/browser_agent_frame_owner.js', import.meta.url), 'utf8')
+    const run = async command => (await cdp.send('Runtime.evaluate', {
+      expression: `${source}(Object.assign(${JSON.stringify({ document: 1, controlRevision: 0, ...command })}, { find: ${find}, frameOwner: ${owner} }))`,
+      contextId, returnByValue: true,
+    })).result.value
+    const prepare = async (label, onlyFind = false) => {
+      const found = await run({ method: 'find_element', text: label })
+      assert.doesNotMatch(found.message, /private draft/u)
+      const ref = /\[ref=(e\d+i\d+)\]/u.exec(found.message)[1]
+      if (onlyFind) return ref
+      return run({ method: 'input_text', target: ref, text: '<em>new message</em>' })
+    }
+    const text = '<em>new message</em>'
+    assert.equal((await prepare('Message draft')).editableText, text)
+    await page.locator('#other').focus()
+    assert.equal((await run({ method: 'validate_editable' })).success, false)
+    assert.equal((await prepare('Message draft')).editableText, text)
+    await inner.locator('#editor').evaluate(element => element.ownerDocument.getSelection().collapseToStart())
+    assert.match((await run({ method: 'validate_editable' })).message, /selection changed/u)
+    const old = await prepare('Message draft', true)
+    await inner.locator('#editor').evaluate(element => element.replaceWith(element.cloneNode(true)))
+    assert.match((await run({ method: 'input_text', target: old, text })).message, /iframe field changed/u)
+    assert.match((await prepare('Replace editor')).message, /editor changed/i)
+    assert.equal((await prepare('Message draft')).editableText, text)
+    assert.equal((await run({ method: 'validate_editable' })).success, true)
+    await cdp.send('Input.insertText', { text })
+    assert.equal((await run({ method: 'verify_editable' })).success, true)
+    assert.equal(await inner.locator('#editor').innerText(), text)
+    assert.equal(await inner.locator('em').count(), 0)
+    assert.equal(await inner.locator('#replace').innerText(), 'old')
+    assert.equal(await page.locator('#other').inputValue(), 'untouched')
+    assert.deepEqual(await inner.locator('body').evaluate(element => element.ownerDocument.defaultView.events), [['editor', true, text]])
+  } finally { await browser.close() }
+})

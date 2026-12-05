@@ -1,0 +1,39 @@
+# Agent Note: Isolated gesture popups in Windows Browser tabs
+
+Status: implemented
+
+## Problem
+
+An Agent's trusted click or key can request a new website window. Its destination must keep the source's isolated session profile without replacing the assigned tab or selecting over a personal tab. A user taking over that Agent page also needs its popup to retain the isolated profile and manual control.
+
+## Decision
+
+The engine popup route stays denied. A separate handler admits one HTTP(S) main-frame popup during a trusted native input permit. It verifies WebView2's original source frame, captured URL, document, control revision, owning session and original revocable call. Agent destinations require the source's exact approved origin and current site policy. The owning action consumes the request before its native lease finishes.
+
+The child is created blank, hidden, unfocused and unselected in the same session's incognito profile. Authority and source checks precede URL loading. Creation leaves personal selection and the assigned Agent tab unchanged throughout. The action message names the new tab, which requires explicit selection or targeting. Missing popup-specific source evidence keeps the popup denied and preserves the existing click or key action.
+
+A user-initiated popup from a visible taken-over Agent page keeps that isolated profile and starts paused. That explicit user gesture can select its child while the Agent assignment stays on the source. Each taken-over page requires an explicit Return control. Agent operations remain blocked while any owned page is paused. Personal pages retain their [manual popup commands](../architecture/2026-12-05-windows-browser-manual-page-commands.md).
+
+## Alternatives considered
+
+**Reuse the personal popup command.** It creates a normal personal-profile tab. An Agent destination needs its isolated session profile during takeover as well as automation.
+
+**Create a selected child and restore selection.** WebView2 creation pumps callbacks. The creation path must leave selection unchanged throughout Agent popup admission.
+
+**Drain after the native call finishes.** The lease revokes its authority on completion. Admission consumes the queued request while that original call remains valid.
+
+## Consequences
+
+Admission is restricted to the main frame and one queued destination per input action. Cross-origin Agent destinations require the ordinary explicit navigation approval flow. The paused user child adds another page that must be returned explicitly. Unsupported frame attribution leaves the engine popup denied.
+
+## Verification
+
+Exact `52d6ead153` delivered a trusted click and reported `Clicked element`, while its model-visible tab list retained only the assigned source and no child HTTP request occurred. The `red52-3` negative control passed with its expected fixture exit 1. The clean Windows x64 build at `09c68ee` recorded 275 desktop inputs. The same executable with external fixture `0776864` and stock `52d6ead153` CLI passed the actual private-desktop scenario at `green09-4`.
+
+The accepted fixture observed two background Agent popups, one paused user popup, both background tabs rendered unselected, four trusted source inputs and one trusted explicit child click. Incognito cookies remained shared with the source and the personal profile cookie stayed unchanged. All 12 new model-visible results matched their durable log bytes. The helper recorded one actual loopback shell Origin and three JSON preflights without credential headers. Jobs, private desktops and profiles closed without forced termination. Installed executable and CLI hashes remained unchanged. Exact receipts, input digests, failed fixture attempts and the preserved SDK warning 1412 are bound by `D:/HydraWindowsBrowserPopups/core-popup-acceptance.result.json`.
+
+The fixture uses a dedicated navigation-and-observation setup and reads the [rendered tab output](../../../../packages/browser/tool-browser/src/index.ts). Existing page-actions and page-key rosters remain unchanged. Its manual callback receives native CDP input on the unswitched private desktop. Physical Windows input is outside this proof.
+
+## Coverage gaps
+
+The real-app proof covers stable source documents and settled takeover. Queued-callback revocation, explicit cross-origin approval and the packaged approval regression matrix remain outside this accepted scenario.

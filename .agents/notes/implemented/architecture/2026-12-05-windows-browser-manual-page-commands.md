@@ -8,7 +8,7 @@ Wry's new-window callback omits WebView2's native user-gesture flag. Allowing th
 
 ## Decision
 
-The [Windows Browser](../../../../apps/desktop-rust/README.md) marks native new-window events handled and queues only requests with `IsUserInitiated`. The owning window drains its source document's command during the next Browser state request. The source must remain the visible active personal tab. Rust validates the destination through the existing address and site policies and creates an independent tab without an opener. Agent tabs retain unconditional popup denial.
+For personal pages, the [Windows Browser](../../../../apps/desktop-rust/README.md) marks native new-window events handled and queues only requests with `IsUserInitiated`. The owning window drains its source document's command during the next Browser state request. The source must remain the visible active personal tab. Rust validates the destination through the existing address and site policies and creates an independent tab without an opener. Agent pages use the separate [isolated popup handler](../bug-fix/2026-12-05-windows-owned-browser-popups.md).
 
 Link and image commands use the target addresses reported by WebView2. A search command takes selected text from the target frame outside editable fields and encodes it as a Google query. These commands use the same queue and destination policy. WebView2 keeps the clipboard and download commands. The callback reads link, source and selection values only when the native target reports them. Custom menu items stay alive through the selection callback and are replaced on the next request.
 

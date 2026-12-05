@@ -156,7 +156,7 @@ struct Entry {
     failed: bool,
     has_post_data: bool,
     post_data_length: Option<u64>,
-    post_extra_seen: bool,
+    wire_headers_seen: bool,
     body_blocked: bool,
     finished: bool,
     request_headers: Map<String, Value>,
@@ -340,7 +340,7 @@ impl State {
                 has_post_data: value["request"]["hasPostData"] == true
                     || value["request"]["postData"].is_string(),
                 post_data_length: None,
-                post_extra_seen: false,
+                wire_headers_seen: false,
                 body_blocked: redirected || private_headers(&value["request"]["headers"]),
                 finished: false,
                 request_headers: safe_headers(&value["request"]["headers"], false),
@@ -350,8 +350,13 @@ impl State {
             // Early or foreign events have no verified request to receive their metadata.
             let Some(entry) = self.entries.iter_mut().find(|entry| entry.request == request
                 && entry.identity.frame == self.frame && Some(entry.identity.origin.as_str()) == origin) else {return;};
-            entry.body_blocked |= entry.post_extra_seen || private_headers(&value["headers"]);
-            entry.post_extra_seen = true;
+            let invalid_headers = value["headers"].as_object().is_none_or(|headers|
+                headers.is_empty() || headers.values().any(|value| !value.is_string()));
+            let contradictory_method = value["headers"].get(":method")
+                .is_some_and(|method| method.as_str() != Some(entry.method.as_str()));
+            entry.body_blocked |= entry.wire_headers_seen || invalid_headers || contradictory_method
+                || private_headers(&value["headers"]);
+            entry.wire_headers_seen = true;
             entry.post_data_length = if entry.method == "POST" && entry.has_post_data {
                 post_data_length(&value["headers"])
             } else {None};
@@ -403,13 +408,12 @@ impl State {
             .entries
             .iter()
             .find(|entry| entry.index == index && entry.identity == *proof)
-            .filter(|entry| self.active && !entry.failed && !entry.body_blocked)
+            .filter(|entry| self.active && entry.wire_headers_seen && !entry.failed && !entry.body_blocked)
             .ok_or("Network body inspection is unavailable for this private or expired request")?;
         let eligible = match part {
             "request-body" => {
                 entry.method == "POST"
                     && entry.has_post_data
-                    && entry.post_extra_seen
                     && entry.post_data_length.is_some()
                     && text_content_type(&entry.request_headers)
             }
@@ -989,20 +993,49 @@ mod tests {
     }
 
     #[test]
-    fn private_extra_headers_revoke_a_pending_or_completed_body_read() {
-        let (mut state,epoch,proof) = setup();
-        let mut row=request("pending");
-        row["request"]["headers"]=json!({"Content-Type":"text/plain"});
-        send(&mut state,epoch,"Network.requestWillBeSent",&row);
-        send(&mut state,epoch,"Network.responseReceived",&json!({"requestId":"pending","frameId":"top","loaderId":"current",
-            "response":{"url":"https://fixture.test/api?q=fixture-private#private","status":200,"headers":{"Content-Type":"application/json"}}}));
-        send(&mut state,epoch,"Network.loadingFinished",&json!({"requestId":"pending"}));
-        let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
-        let permit=state.consume_body(&proof,"connection",4,7,0,&body_args(&target)).unwrap();
-        send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({"requestId":"pending","headers":{"Cookie":"not-retained"}}));
-        assert!(state.validate_body(&proof,&permit).is_err());
-        assert!(state.complete_body(permit).is_err());
-        assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
+    fn contradictory_wire_headers_revoke_a_pending_or_completed_body_read() {
+        for headers in [json!({"Content-Length":"12"}),json!({"Cookie":"not-retained"}),json!({}),Value::Null] {
+            let (mut state,epoch,proof) = body_setup();
+            let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
+            let permit=state.consume_body(&proof,"connection",4,7,0,&body_args(&target)).unwrap();
+            send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({"requestId":"body","headers":headers}));
+            assert!(state.validate_body(&proof,&permit).is_err());
+            assert!(state.complete_body(permit).is_err());
+            assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
+        }
+    }
+
+    #[test]
+    fn every_body_requires_positive_current_wire_credential_clearance() {
+        for change in ["valid","missing","early","foreign","wrong-origin","private","empty","missing-headers","invalid-value","method"] {
+            let (mut state,epoch,proof)=setup();
+            let mut request=request("cleared");
+            request["request"]["method"]=json!("POST");
+            request["request"]["hasPostData"]=json!(true);
+            request["request"]["headers"]=json!({"Content-Type":"text/plain","Content-Length":"12"});
+            let mut extra=json!({"requestId":"cleared","headers":{"Content-Length":"12"}});
+            if change=="early" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            send(&mut state,epoch,"Network.requestWillBeSent",&request);
+            send(&mut state,epoch,"Network.responseReceived",&json!({"requestId":"cleared","frameId":"top","loaderId":"current",
+                "response":{"url":"https://fixture.test/api?q=fixture-private#private","status":200,"headers":{"Content-Type":"application/json"}}}));
+            send(&mut state,epoch,"Network.loadingFinished",&json!({"requestId":"cleared"}));
+            match change {
+                "foreign"=>extra["requestId"]=json!("other"),
+                "private"=>extra["headers"]["Authorization"]=json!("not-retained"),
+                "empty"=>extra["headers"]=json!({}),
+                "missing-headers"=>{extra.as_object_mut().unwrap().remove("headers");},
+                "invalid-value"=>extra["headers"]["Content-Length"]=json!(12),
+                "method"=>extra["headers"][":method"]=json!("GET"),
+                _=>{}
+            }
+            if !matches!(change,"missing"|"early") {state.event(epoch,"Network.requestWillBeSentExtraInfo",&extra,false,
+                Some(if change=="wrong-origin" {"https://other.test"}else{"https://fixture.test"}));}
+            for part in ["request-body","response-body"] {
+                let approved=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":part}),"a".repeat(32)).is_ok();
+                assert_eq!(approved,change=="valid","{change} {part}");
+            }
+            assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
+        }
     }
 
     #[test]

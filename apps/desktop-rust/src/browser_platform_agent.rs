@@ -394,7 +394,7 @@ pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab:
     check_page()?;
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let owner = window.hwnd().map_err(|error| error.to_string())?.0;
-    let (mode, clip, metrics, data, needs_fresh_viewport) = capture::with_rendering(view, owner, || {
+    let (mode, clip, metrics, data, needs_fresh_viewport) = capture::with_rendering(view, owner, |_| {
         check_page()?;
         let bounds = view.bounds().map_err(|error| error.to_string())?;
         let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;

@@ -151,6 +151,10 @@ export function resizeFixture() {
             response.writeHead(500).end(String(error));
         }
     });
-    return { server, toolResults, get failure() { return failure; }, check() { if (failure)
+    const diagnostic = () => ({
+        phase, baseline, personalBaseline, metrics: Object.fromEntries(metrics), verified, dialogs,
+        toolResults: [...toolResults.values()],
+    });
+    return { server, toolResults, diagnostic, get failure() { return failure; }, check() { if (failure)
             throw failure; assert.equal(finished, true); assert.deepEqual(verified, ['large', 'image', 'click', 'small','alert','dismiss','cancel','takeover', 'paused', 'returned']); assert.deepEqual(Object.fromEntries(turns), { setup: 3, large: 2, image: 2, click: 2, small: 2,alert:2,dismiss:2,cancel:2,paused: 2, returned: 2, reopen: 3 }); assert.equal(clicks.length, 1);assert.deepEqual(dialogs,['opened','resumed','opened','resumed']); return { assignedTab: binding.tabId, personalViewportPreserved: true, takeoverViewportRestored: true,resizeDialogInterruptedConfirmation:interrupted.get('alert'),resizeDialogDismissalRestored:true,resizeDialogTakeoverRestored:true,newControllerViewportRestored: true, trustedScaledImageClick: true }; }, close() { server.closeAllConnections(); return new Promise(resolve => server.close(resolve)); } };
 }

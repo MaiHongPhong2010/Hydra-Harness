@@ -1,6 +1,6 @@
 //! A CSS viewport override belongs to one Agent WebView2 and ends on takeover.
 use super::super::Page;
-use super::{cdp_notify, cdp_with_dialog};
+use super::{capture, cdp_notify, cdp_with_dialog};
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
@@ -74,8 +74,17 @@ fn dimensions(args: &Value) -> Result<(u32, u32), String> {
     Ok((size("width")?, size("height")?))
 }
 
-pub(in crate::browser_platform) fn resize(page: &Page, args: &Value) -> Result<Value, String> {
+pub(in crate::browser_platform) fn resize(
+    page: &Page,
+    window: &tauri::WebviewWindow,
+    args: &Value,
+) -> Result<Value, String> {
     let size = dimensions(args)?;
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0;
+    capture::with_rendering(&page.view, owner, |was_hidden| resize_view(page, size, was_hidden))
+}
+
+fn resize_view(page: &Page, size: (u32, u32), was_hidden: bool) -> Result<Value, String> {
     let browser =
         unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     super::super::inflight::check(&page.signals)?;
@@ -85,6 +94,13 @@ pub(in crate::browser_platform) fn resize(page: &Page, args: &Value) -> Result<V
     let result = (|| {
         let (method, args) = command(Some(size));
         cdp_with_dialog(&browser, method, args, &page.signals)?;
+        if was_hidden && !page.signals.dialog.is_pending() {
+            // Reading layout metrics alone does not deliver the page's resize event.
+            cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
+                "format":"png",
+                "clip":{"x":0,"y":0,"width":1,"height":1,"scale":1},
+            }), &page.signals)?;
+        }
         let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
         if page.signals.dialog.is_pending() {
             return Err("Viewport resize opened a JavaScript dialog. Use browser_handle_dialog before continuing.".into());

@@ -55,6 +55,7 @@ async function main() {
   } catch (error) {
     if (error.stdout) process.stdout.write(error.stdout)
     if (error.stderr) process.stderr.write(error.stderr)
+    console.error(JSON.stringify(fixture.diagnostic()))
     if (fixture.failure) throw fixture.failure
     throw error
   } finally {

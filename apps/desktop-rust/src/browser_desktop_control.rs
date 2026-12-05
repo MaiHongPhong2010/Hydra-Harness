@@ -396,7 +396,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         "browser_screenshot" => agent::screenshot(page, window, target, args)?,
         "resize" => {
             if page.signals.loading.get() { return Err("The page is still loading. Read the page again before resizing.".into()); }
-            agent::viewport::resize(page,args)?
+            agent::viewport::resize(page, window, args)?
         }
         _ => return Err("This operation is unavailable in the desktop Browser".into()),
     };

@@ -107,13 +107,13 @@ impl Drop for HiddenCapture<'_> {
 pub(super) fn with_rendering<T>(
     view: &WebView,
     owner: HWND,
-    capture: impl FnOnce() -> Result<T, String>,
+    render: impl FnOnce(bool) -> Result<T, String>,
 ) -> Result<T, String> {
     let controller = view.controller();
     let mut visible = BOOL::default();
     unsafe { controller.IsVisible(&mut visible) }.map_err(|error| error.to_string())?;
     if visible.as_bool() {
-        return capture();
+        return render(false);
     }
     let child = view.hwnd().0;
     if unsafe { GetParent(child) } != owner {
@@ -175,7 +175,7 @@ pub(super) fn with_rendering<T>(
         return Err("Could not show the Browser capture surface".into());
     }
     unsafe { guard.controller.SetIsVisible(true) }.map_err(|error| error.to_string())?;
-    let result = capture();
+    let result = render(true);
     guard.restore()?;
     result
 }

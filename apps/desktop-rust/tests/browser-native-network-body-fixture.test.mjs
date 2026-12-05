@@ -38,7 +38,7 @@ test('body oracle requires successful and refused text plus exact approval inven
       :phase==='reject'?['Network body read was not approved']:phase==='policy'?['Browser permission changed']:['The approved network request expired']
     assert.equal((await model(phase,0)).status,200)
     for(const [seq,text]of texts.entries())assert.equal((await model(phase,seq+1,text)).status,200)
-    if(phase==='delivery'){await post('/body/release',{});assert.equal((await held).status,200)}
+    if(phase==='delivery'){await post('/body/takeover',{tab:9});await post('/body/release',{});assert.equal((await held).status,200)}
   }
   assert.equal((await post('/body/verified',{tab:9,personal:10})).status,200)
   assert.equal(fixture.check().modelResults,28)
@@ -49,4 +49,21 @@ for(const hidden of ['body-private-personal','body-private-binary','body-private
   assert.equal((await model('setup',0)).status,200)
   assert.equal((await model('setup',1,'Navigated '+hidden)).status,500)
   assert.match(String(fixture.failure),/Refused body reached model/u)
+})
+
+test('body receipt barrier cannot release before the model receives refusal',async t=>{
+  const {base,post,fixture}=await start(t)
+  await post('/body/arm',{})
+  const held=fetch(base+'/body/read-barrier')
+  for(let i=0;i<100;i++){if((await(await post('/body/status',{})).json()).readPending)break;await new Promise(resolve=>setTimeout(resolve,1))}
+  assert.equal((await post('/body/release',{})).status,500)
+  assert.match(String(fixture.failure),/before model-visible refusal/u)
+  fixture.server.closeAllConnections();await held.catch(()=>{})
+})
+
+test('a denied delivery cannot carry a successful body alongside an error',async t=>{
+  const {model,fixture}=await start(t)
+  assert.equal((await model('delivery',0)).status,200)
+  assert.equal((await model('delivery',1,'The source expired\n'+BODY_TEXT)).status,500)
+  assert.match(String(fixture.failure),/Revoked body reached model/u)
 })

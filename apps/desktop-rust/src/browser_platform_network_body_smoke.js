@@ -84,6 +84,9 @@
     await run('delivery', { after: async () => {
       await until('Body final receipt delivery barrier', async () => (await site('status')).readPending)
       await api.request({ kind: 'agentPaused', tab, paused: true })
+      const paused = (await api.request({ kind: 'state' })).tabs.find(item => item.id === tab)
+      if (!paused?.agentPaused) throw new Error('Body delivery takeover was not acknowledged')
+      await site('takeover', { tab })
     } })
     await site('release')
     await api.request({ kind: 'agentPaused', tab, paused: false })

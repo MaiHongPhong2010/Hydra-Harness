@@ -10,7 +10,7 @@ const HIDDEN = ['body-private-personal', 'body-private-binary', 'body-private-ov
 
 export function networkBodyFixture() {
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), approvals = []
-  let binding, failure, verified = false, advance, requests = 0, held, heldTimer, deliveryArmed = false, deliveryWitness = false
+  let binding, failure, verified = false, advance, requests = 0, held, heldTimer, deliveryArmed = false, deliveryWitness = false, deliveryTakeover = false
   const origin = () => 'http://127.0.0.1:' + server.address().port
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const server = createServer(async (request, response) => {
@@ -45,14 +45,15 @@ export function networkBodyFixture() {
       const data = raw ? JSON.parse(raw) : {}
       if (path === '/body/arm') { deliveryArmed=true; json(response,{}); return }
       if (path === '/body/status') { json(response,{readPending:!!held}); return }
-      if (path === '/body/release') { assert.ok(held);clearTimeout(heldTimer);held.writeHead(200).end();held=undefined;deliveryArmed=false;json(response,{});return }
+      if (path === '/body/takeover') { assert.ok(held);assert.equal(data.tab,binding.tab);deliveryTakeover=true;json(response,{});return }
+      if (path === '/body/release') { assert.ok(held);assert.ok(toolResults.get('body-delivery-0')?.isError,'A body receipt must not be released before model-visible refusal');clearTimeout(heldTimer);held.writeHead(200).end();held=undefined;deliveryArmed=false;json(response,{});return }
       if (path === '/body/bind') { assert.equal(binding, undefined); assert.notEqual(data.tab, data.personal); binding = data; json(response, {}); return }
       if (path === '/body/advance') { assert.ok(advance); advance(); advance=undefined; json(response, {}); return }
       if (path === '/body/approval') { assert.equal(data.tab, binding.tab); assert.ok(!approvals.some(a=>a.phase===data.phase)); approvals.push(data); json(response, {}); return }
       if (path === '/body/verified') {
         assert.deepEqual(data,binding); assert.deepEqual([...turns.keys()],BODY_PHASES)
         assert.deepEqual(approvals.map(a=>a.phase), ['response','request','binary','oversize','reject','policy','takeover','delivery','changed'])
-        assert.equal(requests,4); assert.equal(deliveryWitness,true); verified=true; json(response, {}); return
+        assert.equal(requests,4); assert.equal(deliveryWitness,true); assert.equal(deliveryTakeover,true); verified=true; json(response, {}); return
       }
       if (request.method !== 'POST' || !path.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
       const toolTurn = data.tools?.some(tool=>tool.function?.name==='browser_navigate') === true
@@ -70,6 +71,7 @@ export function networkBodyFixture() {
         const text=previous.content; assert.equal(typeof text,'string')
         for(const privateText of HIDDEN) assert.equal(text.includes(privateText),false,'Refused body reached model: '+privateText)
         assert.equal(/bodyPermit|expectedControlRevision|"requestId"/u.test(text),false,'Native approval identity reached model')
+        if(DENIED.has(phase)) { assert.equal(text.includes(BODY_TEXT),false,'Revoked body reached model');assert.equal(text.includes(POST_TEXT),false,'Revoked POST reached model') }
         toolResults.set(previous.tool_call_id,{text,isError:DENIED.has(phase)})
         if(call.name==='browser_snapshot') { const found=/\[(\d+)\]<button[^>]*>\s*Collect bodies/u.exec(text); assert.ok(found,text); indexes.set('button',Number(found[1])); actions[1][1].index=Number(found[1]) }
         else if(call.name==='browser_network_requests') {

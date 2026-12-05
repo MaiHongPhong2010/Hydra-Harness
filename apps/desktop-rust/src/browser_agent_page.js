@@ -270,6 +270,11 @@
     delete globalThis.__hydraBrowserEditable
     const element = target(command)
     if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
+    if (command.frameForm === true && !(element instanceof HTMLTextAreaElement
+      || element instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+      || command.method === 'fill_field' && element instanceof HTMLSelectElement)) {
+      return fail('Iframe forms support text fields, textareas and native dropdowns.')
+    }
     if (command.method === 'fill_field') {
       delete globalThis.__hydraBrowserFill
       if (element instanceof HTMLSelectElement) return selectOption(element, command.text)
@@ -295,7 +300,9 @@
       return { success: true, editableText: command.text }
     }
     const textField = () => usable(element) && (element instanceof HTMLTextAreaElement
-      || element instanceof HTMLInputElement && !['file', 'password', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'hidden'].includes(element.type))
+      || command.frameForm === true && element instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+      || command.frameForm !== true && element instanceof HTMLInputElement
+        && !['file', 'password', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'hidden'].includes(element.type))
     if (!textField()) return fail('Choose a visible text field.')
     element.focus({ preventScroll: true })
     if (!textField()) return fail('The field changed. Observe the page again.')

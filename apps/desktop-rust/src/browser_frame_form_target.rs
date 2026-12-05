@@ -1,0 +1,171 @@
+//! Explicit one-frame form selectors and the document identities retained by one call.
+use serde_json::Value;
+
+pub(crate) struct Plan {
+    pub frame: String,
+    pub fields: Vec<Value>,
+    pub method: &'static str,
+    pub batch: bool,
+}
+
+fn split(value: &str) -> Result<Option<(&str, &str)>, String> {
+    let bytes = value.as_bytes();
+    let mut quote = None;
+    let mut depth = 0usize;
+    let mut comment = false;
+    let mut separator = None;
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        if comment {
+            if byte == b'*' && bytes.get(index + 1) == Some(&b'/') { comment = false; index += 1; }
+        } else if byte == b'\\' { index += 1; }
+        else if let Some(current) = quote { if byte == current { quote = None; } }
+        else if matches!(byte, b'\'' | b'"') { quote = Some(byte); }
+        else if byte == b'/' && bytes.get(index + 1) == Some(&b'*') { comment = true; index += 1; }
+        else if matches!(byte, b'[' | b'(') { depth += 1; }
+        else if matches!(byte, b']' | b')') { depth = depth.saturating_sub(1); }
+        else if depth == 0 && byte == b'>' && bytes.get(index + 1) == Some(&b'>') {
+            if separator.replace(index).is_some() { return Err("Nested iframe form selectors are unavailable".into()); }
+            index += 1;
+        }
+        index += 1;
+    }
+    let Some(index) = separator else { return Ok(None) };
+    let (frame, field) = (value[..index].trim(), value[index + 2..].trim());
+    if frame.is_empty() || field.is_empty() || value.len() > 8192 || quote.is_some() || comment || depth != 0 {
+        return Err("Provide one iframe selector followed by >> and one CSS field selector".into());
+    }
+    if field.strip_prefix('e').is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit() || byte == b'f')) {
+        return Err("Iframe forms require a CSS field selector, not an observed top-document ref".into());
+    }
+    Ok(Some((frame, field)))
+}
+
+pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
+    let batch = method == "fill_fields";
+    let method = match method { "input_text" => "input_text", "fill_field" | "fill_fields" => "fill_field", "select_option" => "select_option", _ => return Ok(None) };
+    let fields = if batch {
+        let Some(fields) = args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len() <= 32) else { return Ok(None) };
+        fields.clone()
+    } else { vec![args.clone()] };
+    let parsed = fields.iter().map(|field| field["target"].as_str().map(split).transpose().map(Option::flatten)).collect::<Result<Vec<_>, _>>()?;
+    if parsed.iter().all(Option::is_none) { return Ok(None); }
+    let frame = parsed.iter().flatten().next().unwrap().0.to_owned();
+    let mut resolved = Vec::new();
+    for (field, target) in fields.iter().zip(parsed) {
+        let Some((owner, target)) = target else { return Err("An iframe form batch requires explicit selectors in one iframe for every field".into()); };
+        if owner != frame || field.get("index").is_some() || field.get("name").is_some() {
+            return Err("An iframe form batch requires CSS targets in one iframe".into());
+        }
+        let mut field = field.clone();
+        field["target"] = Value::String(target.to_owned());
+        resolved.push(field);
+    }
+    Ok(Some(Plan { frame, fields: resolved, method, batch }))
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Frame {
+    pub id: String,
+    pub loader: String,
+    pub url: String,
+    fragment: Option<String>,
+}
+
+impl Frame {
+    pub(crate) fn url_with_fragment(&self) -> String {
+        format!("{}{}", self.url, self.fragment.as_deref().unwrap_or(""))
+    }
+}
+
+pub(crate) fn documents(tree: &Value, child: &str) -> Result<(Frame, Frame), String> {
+    let invalid = || "The iframe document changed. Observe the page again.".to_owned();
+    let frame = |value: &Value| -> Result<Frame, String> {
+        let text = |key: &str| value[key].as_str().filter(|text| !text.is_empty() && text.len() <= 8192).map(str::to_owned).ok_or_else(invalid);
+        Ok(Frame { id: text("id")?, loader: text("loaderId")?, url: text("url")?, fragment: value["urlFragment"].as_str().map(str::to_owned) })
+    };
+    let root = &tree["frameTree"];
+    if root["frame"].get("parentId").is_some() { return Err(invalid()); }
+    let parent = frame(&root["frame"])?;
+    let children = root["childFrames"].as_array().ok_or_else(invalid)?;
+    let matches = children.iter().filter(|entry| entry["frame"]["id"] == child).collect::<Vec<_>>();
+    if matches.len() != 1 || matches[0]["frame"]["parentId"] != parent.id { return Err(invalid()); }
+    Ok((parent, frame(&matches[0]["frame"])?))
+}
+
+pub(crate) struct Pin {
+    pub document: u32,
+    pub control: u32,
+    pub root: Frame,
+    pub child: Frame,
+    pub owner_node: i64,
+}
+
+impl Pin {
+    pub(crate) fn check(&self, document: u32, control: u32, tree: &Value, owner: &Value) -> Result<(), String> {
+        if document != self.document || control != self.control || control == u32::MAX
+            || owner["node"]["backendNodeId"].as_i64() != Some(self.owner_node) || owner["node"]["frameId"] != self.child.id
+            || documents(tree, &self.child.id)? != (self.root.clone(), self.child.clone()) {
+            return Err("The iframe document or control changed. Observe the page again.".into());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn selectors_keep_literal_delimiters_and_refuse_nested_or_mixed_frame_targets() {
+        assert!(split("[title='literal >> value']").unwrap().is_none());
+        assert!(split(r"#literal\>\>name").unwrap().is_none());
+        assert_eq!(split("#widget >> input[data-v='a>>b']").unwrap(), Some(("#widget", "input[data-v='a>>b']")));
+        assert!(split("#widget >> #inner >> input").is_err());
+        assert!(split("#widget >> ").is_err());
+        assert!(split("#widget >> e160").is_err());
+        assert!(split("#widget >> e160f1").is_err());
+        assert_eq!(split("#widget/* >> literal */ >> input" ).unwrap(), Some(("#widget/* >> literal */", "input")));
+        assert!(plan("input_text", &json!({"target":"#text","text":"root"})).unwrap().is_none());
+        assert!(plan("click_element", &json!({"target":"#widget >> button"})).unwrap().is_none());
+        let request = json!({"fields":[{"target":"#widget >> #first","text":"one"},{"target":"#widget >> select","text":"Two"}]});
+        let resolved = plan("fill_fields", &request).unwrap().unwrap();
+        assert_eq!(resolved.fields[0]["target"], "#first");
+        assert_eq!(resolved.frame, "#widget");
+        assert!(resolved.batch);
+        assert_eq!(resolved.method, "fill_field");
+        assert!(plan("fill_fields", &json!({"fields":[{"target":"#widget >> input","text":"one"},{"target":"#main","text":"two"}]})).is_err());
+        for invalid in [json!({"target":"#widget >> input","index":1}),json!({"target":"#widget >> input","name":"Main"})] {
+            assert!(plan("fill_field", &invalid).is_err());
+        }
+    }
+
+    #[test]
+    fn retained_frame_identity_rejects_reload_owner_replacement_and_control_changes() {
+        let tree = json!({"frameTree":{"frame":{"id":"main","loaderId":"root","url":"https://example.com"},"childFrames":[{"frame":{"id":"child","parentId":"main","loaderId":"first","url":"https://example.com/form"}}]}});
+        let (root, child) = documents(&tree, "child").unwrap();
+        let pin = Pin { document: 2, control: 0, root, child, owner_node: 10 };
+        let owner = json!({"node":{"backendNodeId":10,"frameId":"child"}});
+        assert!(pin.check(2, 0, &tree, &owner).is_ok());
+        assert!(pin.check(3, 0, &tree, &owner).is_err());
+        assert!(pin.check(2, 1, &tree, &owner).is_err());
+        assert!(pin.check(2, u32::MAX, &tree, &owner).is_err());
+        let mut replaced = tree.clone(); replaced["frameTree"]["childFrames"][0]["frame"]["loaderId"] = json!("second");
+        assert!(pin.check(2, 0, &replaced, &owner).is_err());
+        assert!(pin.check(2, 0, &tree, &json!({"node":{"backendNodeId":11,"frameId":"child"}})).is_err());
+        assert!(pin.check(2, 0, &tree, &json!({"node":{"backendNodeId":10,"frameId":"other"}})).is_err());
+        for (field, value) in [("id", "replaced"), ("loaderId", "new-loader"), ("url", "https://example.com/new")] {
+            let mut changed = tree.clone(); changed["frameTree"]["frame"][field] = json!(value);
+            assert!(pin.check(2, 0, &changed, &owner).is_err());
+        }
+        let mut opaque = tree.clone(); opaque["frameTree"]["childFrames"][0]["frame"]["loaderId"] = Value::Null;
+        assert!(pin.check(2, 0, &opaque, &owner).is_err());
+        let mut nested = tree.clone(); nested["frameTree"]["childFrames"][0]["frame"]["parentId"] = json!("different-parent");
+        assert!(documents(&nested, "child").is_err());
+        let mut fragment = tree.clone(); fragment["frameTree"]["childFrames"][0]["frame"]["urlFragment"] = json!("#updated");
+        assert!(pin.check(2, 0, &fragment, &owner).is_err());
+        assert_eq!(documents(&fragment, "child").unwrap().1.url_with_fragment(), "https://example.com/form#updated");
+    }
+}

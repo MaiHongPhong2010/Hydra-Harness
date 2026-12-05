@@ -27,6 +27,8 @@ pub(super) mod viewport;
 mod ax;
 #[path = "browser_agent_cdp.rs"]
 pub(super) mod diagnostics;
+#[path = "browser_agent_frame_forms.rs"]
+mod frame_forms;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -167,6 +169,7 @@ pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method:
 }
 
 fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
+    if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan); }
     if method == "fill_fields" {
         let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)
             .ok_or("Provide between 1 and 32 form fields")?;

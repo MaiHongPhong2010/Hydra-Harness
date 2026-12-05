@@ -103,12 +103,26 @@ pub(crate) struct State {
     pub(super) epoch: u64,
     frame: String,
     next: u64,
+    connection: Option<String>,
     enabled: [bool; 2],
     pub(super) failed: bool,
     pub(super) active: bool,
     entries: VecDeque<Entry>,
 }
 impl State {
+    pub(super) fn bind_connection(&mut self, connection: &str) {
+        if self.connection.as_deref() == Some(connection) {
+            return;
+        }
+        if self
+            .connection
+            .as_deref()
+            .is_some_and(|prior| prior != connection)
+        {
+            self.suspend();
+        }
+        self.connection = Some(connection.into());
+    }
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
     }
@@ -511,6 +525,46 @@ mod tests {
                 .unwrap()["success"],
             false
         );
+    }
+    #[test]
+    fn connection_changes_expire_issued_indexes_and_never_revive_them() {
+        let (mut state, epoch, proof) = setup();
+        send(
+            &mut state,
+            epoch,
+            "Network.requestWillBeSent",
+            &request("unqueried"),
+        );
+        state.bind_connection("first");
+        assert!(list(&state, &proof).starts_with("[1]"));
+        state.bind_connection("first");
+        assert!(state.active);
+        assert!(list(&state, &proof).starts_with("[1]"));
+        for (connection, index) in [("replacement", 2), ("first", 3)] {
+            state.bind_connection(connection);
+            assert!(!state.active);
+            send(
+                &mut state,
+                epoch,
+                "Network.requestWillBeSent",
+                &request("before-fence"),
+            );
+            assert!(state.entries.is_empty());
+            state.resume(&proof);
+            assert_eq!(
+                state
+                    .read(&proof, "network_request", &json!({"index":1}))
+                    .unwrap()["success"],
+                false
+            );
+            send(
+                &mut state,
+                epoch,
+                "Network.requestWillBeSent",
+                &request("after-fence"),
+            );
+            assert!(list(&state, &proof).starts_with(&format!("[{index}]")));
+        }
     }
     #[test]
     fn redirect_reuse_navigation_and_takeover_expire_indexes_without_reusing_them() {

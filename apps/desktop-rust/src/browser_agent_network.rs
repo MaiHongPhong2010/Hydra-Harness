@@ -1,4 +1,6 @@
 //! Fixed event subscriptions and revocable reads for sanitized Agent network metadata.
+#[path = "browser_network_read_fixture.rs"]
+mod read_fixture;
 #[path = "browser_network_state.rs"]
 mod state;
 use super::{agent, inflight, Browser, Page, Signals};
@@ -145,6 +147,7 @@ pub(in crate::browser_platform) fn attach(
 pub(in crate::browser_platform) fn read(
     page: &Page,
     browser: &Browser,
+    connection: &str,
     method: &str,
     args: &Value,
 ) -> Result<Value, String> {
@@ -170,6 +173,10 @@ pub(in crate::browser_platform) fn read(
         Ok(())
     };
     check()?;
+    page.signals
+        .network
+        .borrow_mut()
+        .bind_connection(connection);
     page.signals.network.borrow().ready()?;
     let core =
         unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
@@ -183,6 +190,8 @@ pub(in crate::browser_platform) fn read(
     let proof = identity(&tree["frameTree"]["frame"])
         .filter(|proof| proof.origin == current.origin().ascii_serialization())
         .ok_or("Network observation requires the current main document")?;
+    read_fixture::wait(page, browser, &core, &tree)?;
+    check()?;
     if !page.signals.network.borrow().active {
         // Domain acknowledgements fence events queued before manual control ended.
         if call("Network.disable", json!({}))? != json!({})

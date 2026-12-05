@@ -45,10 +45,9 @@
       browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } } })
     const personal = (await api.request({ kind: 'new' })).active
     await api.request({ kind: 'navigate', tab: personal, url: new URL('network/personal', fixture).href })
-    const run = async phase => {
-      await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'NETWORK ' + phase }] })
-      await until('Network ' + phase, () => document.body.innerText.includes('Network ' + phase + ' complete'))
-    }
+    const prompt = phase => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'NETWORK ' + phase }] })
+    const finished = phase => until('Network ' + phase, () => document.body.innerText.includes('Network ' + phase + ' complete'))
+    const run = async phase => { await prompt(phase); await finished(phase) }
     await run('setup')
     const initial = (await api.request({ kind: 'state' })).tabs.find(tab => tab.agent)
     if (!initial) throw new Error('Network Agent tab missing')
@@ -72,6 +71,30 @@
     await run('paused'); await verify('paused')
     await api.request({ kind: 'agentPaused', tab: initial.id, paused: false })
     for (const phase of ['resumed', 'collectreturned', 'listreturned']) { await run(phase); await verify(phase) }
+    if ((await site('status')).lifecycle) {
+      const intervene = async operation => {
+        const phase = 'pending' + operation
+        await site('lifecycle', { action: 'arm', operation })
+        await prompt(phase)
+        await until('Network pending read ' + operation, async () => (await site('status')).readPending)
+        if (document.body.innerText.includes('Network ' + phase + ' complete')) throw new Error('Network read completed before revocation')
+        if (operation === 'takeover') await api.request({ kind: 'agentPaused', tab: initial.id, paused: true })
+        else await site('lifecycle', { action: 'intervene', operation })
+        await finished(phase); await verify(phase)
+        if (operation !== 'takeover') await until('Network native transport revocation ' + operation, async () => {
+          const reports = (await site('status')).transportReports
+          return reports.filter(report => report.kind === 'revoked-read').length === (operation === 'cancel' ? 1 : 2)
+        })
+        await site('lifecycle', { action: 'release', operation })
+        if (operation === 'takeover') await api.request({ kind: 'agentPaused', tab: initial.id, paused: false })
+      }
+      await intervene('cancel')
+      await run('aftercancel'); await verify('aftercancel')
+      await intervene('takeover')
+      for (const phase of ['aftertakeover', 'collectafterhold', 'listafterhold']) { await run(phase); await verify(phase) }
+      await intervene('replace')
+      for (const phase of ['afterreplace', 'collectafterreplace', 'listafterreplace', 'headersafterreplace']) { await run(phase); await verify(phase) }
+    }
     await site('finished', { tabId: initial.id, personal })
     location.replace('/?' + new URLSearchParams({ [marker]: 'ok' }))
   } catch (error) {

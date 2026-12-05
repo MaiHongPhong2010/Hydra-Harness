@@ -395,7 +395,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         }
         "network_requests" | "network_request" => {
             if page.agent_network.is_none() {return Err("Network observation is unavailable in this tab".into());}
-            super::agent_network::read(page,browser,method,args)?
+            super::agent_network::read(page,browser,connection,method,args)?
         }
         "browser_screenshot" => agent::screenshot(page, window, target, args)?,
         "resize" => {

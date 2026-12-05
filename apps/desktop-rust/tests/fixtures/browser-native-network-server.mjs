@@ -3,16 +3,21 @@ import { createServer } from 'node:http'
 
 export const NETWORK_PHASES = ['setup', 'collect', 'list', 'filtered', 'headers', 'request', 'response',
   'bodyrequest', 'bodyresponse', 'navigate', 'stale', 'collectnew', 'listnew', 'paused', 'resumed', 'collectreturned', 'listreturned']
-const COUNTS = Object.fromEntries(NETWORK_PHASES.map(phase => [phase, ['setup', 'navigate'].includes(phase) ? 3
-  : ['collect', 'collectnew', 'collectreturned'].includes(phase) ? 4 : 2]))
+export const NETWORK_LIFECYCLE_PHASES = ['pendingcancel', 'aftercancel', 'pendingtakeover', 'aftertakeover',
+  'collectafterhold', 'listafterhold', 'pendingreplace', 'afterreplace', 'collectafterreplace', 'listafterreplace', 'headersafterreplace']
 const PRIVATE = ['fixture-private-authorization', 'fixture-private-query', 'fixture-private-request-body', 'fixture-private-response-header']
 const FORBIDDEN = [...PRIVATE, 'frame-api', 'foreign-api', 'personal-api', 'set-cookie', 'authorization', 'www-authenticate', 'x-fixture-private']
 
-export function networkFixture() {
+export function networkFixture({ lifecycle = false, transportSecret } = {}) {
+  if (lifecycle) assert.match(transportSecret, /^[a-f0-9]{64}$/u)
+  const phases = [...NETWORK_PHASES, ...lifecycle ? NETWORK_LIFECYCLE_PHASES : []]
+  const counts = Object.fromEntries(phases.map(phase => [phase, ['setup', 'navigate'].includes(phase) ? 3 : phase.startsWith('collect') ? 4 : 2]))
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), verified = []
   const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
   const pageSteps = [], pageInput = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
   let binding, failure, finished = false
+  let barrier, held, holdTimer, transportCommand
+  const interventions = [], transportReports = []
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const address = server => 'http://127.0.0.1:' + server.address().port
   const clean = text => { for (const value of FORBIDDEN) assert.equal(text.toLowerCase().includes(value), false, 'A private or foreign field reached the model: ' + value) }
@@ -31,6 +36,17 @@ export function networkFixture() {
         response.setHeader('access-control-allow-headers', 'content-type')
         response.setHeader('access-control-allow-methods', 'GET, POST')
         response.writeHead(204).end(); return
+      }
+      if (request.method === 'GET' && path === '/network/read-barrier') {
+        assert.equal(lifecycle, true)
+        if (!barrier) { response.writeHead(200).end(); return }
+        assert.equal(held, undefined, 'Only one native Network read may be held')
+        held = response
+        holdTimer = setTimeout(() => {
+          failure ??= new Error('Network read barrier expired before its owned intervention completed')
+          held?.writeHead(504).end(); held = undefined
+        }, 10_000)
+        return
       }
       if (request.method === 'GET' && path === '/network/personal') {
         response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Personal network fixture</title><p>Personal network page</p><script>fetch("/network/personal-api").then(r=>r.text()).then(()=>document.body.dataset.ready="true")</script>')
@@ -70,6 +86,35 @@ export function networkFixture() {
         return
       }
       const data = raw ? JSON.parse(raw) : undefined
+      if (path === '/network/lifecycle') {
+        assert.equal(lifecycle, true)
+        assert.ok(['cancel', 'takeover', 'replace'].includes(data.operation))
+        if (data.action === 'arm') {
+          assert.equal(barrier, undefined); assert.equal(held, undefined)
+          barrier = data.operation
+        } else if (data.action === 'intervene') {
+          assert.equal(data.operation, barrier); assert.ok(held && !held.writableEnded)
+          assert.ok(['cancel', 'replace'].includes(data.operation)); assert.equal(transportCommand, undefined)
+          transportCommand = { operation: data.operation }
+        } else {
+          assert.equal(data.action, 'release'); assert.equal(data.operation, barrier)
+          assert.ok(held && !held.writableEnded, 'The native read must be refused before its callback is released')
+          assert.equal(turns.get('pending' + data.operation), 2, 'The model must receive the refusal while the native callback is held')
+          interventions.push({ operation: barrier, refusedBeforeRelease: true })
+          clearTimeout(holdTimer); held.writeHead(200).end(); held = undefined; barrier = undefined
+        }
+        json(response, {}); return
+      }
+      if (path === '/network/transport') {
+        assert.equal(lifecycle, true); assert.equal(request.headers.authorization, 'Bearer ' + transportSecret)
+        assert.ok(Array.isArray(data.reports) && data.reports.length <= 8)
+        for (const report of data.reports) {
+          assert.ok(['replacement-ready', 'old-connection-closed', 'revoked-read'].includes(report.kind))
+          if (report.kind === 'revoked-read') assert.match(report.error, /Browser action cancelled|The Agent Browser connection has closed/u)
+          transportReports.push(report); assert.ok(transportReports.length <= 8)
+        }
+        json(response, transportCommand ?? {}); transportCommand = undefined; return
+      }
       if (path === '/network/page-input') {
         assert.ok(['', '?document=2'].includes(data.document))
         assert.ok(['pointermove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'DOMContentLoaded', 'load', 'pageshow'].includes(data.event))
@@ -87,7 +132,8 @@ export function networkFixture() {
         assert.ok(pageSteps.length < 64)
         pageSteps.push(data); json(response, {}); return
       }
-      if (path === '/network/status') { json(response, { ...receipts }); return }
+      if (path === '/network/status') { json(response, { ...receipts, lifecycle, barrier,
+        readPending: Boolean(held && !held.writableEnded), transportReports }); return }
       if (path === '/network/bind') {
         assert.equal(binding, undefined)
         assert.ok(Number.isSafeInteger(data.tabId) && Number.isSafeInteger(data.document) && data.tabId !== data.personal)
@@ -95,30 +141,32 @@ export function networkFixture() {
       }
       if (path === '/network/verify') {
         assert.equal(data.tabId, binding.tabId); assert.equal(data.personal, binding.personal)
-        assert.ok(NETWORK_PHASES.includes(data.phase) && data.phase !== 'setup')
-        assert.equal(turns.get(data.phase), COUNTS[data.phase])
-        if (NETWORK_PHASES.indexOf(data.phase) >= NETWORK_PHASES.indexOf('navigate')) assert.notEqual(data.document, binding.document)
+        assert.ok(phases.includes(data.phase) && data.phase !== 'setup')
+        assert.equal(turns.get(data.phase), counts[data.phase])
+        if (phases.indexOf(data.phase) >= phases.indexOf('navigate')) assert.notEqual(data.document, binding.document)
         else assert.equal(data.document, binding.document)
         if (data.phase === 'collectreturned') assert.equal(receipts.main, 3)
         verified.push(data.phase); json(response, {}); return
       }
       if (path === '/network/finished') {
         assert.equal(data.tabId, binding.tabId); assert.equal(data.personal, binding.personal)
-        assert.deepEqual(receipts, { main: 3, frame: 3, foreign: 3, personal: 1 })
-        assert.deepEqual(verified, NETWORK_PHASES.slice(1))
+        assert.deepEqual(receipts, { main: lifecycle ? 5 : 3, frame: lifecycle ? 5 : 3, foreign: lifecycle ? 5 : 3, personal: 1 })
+        assert.deepEqual(verified, phases.slice(1))
         finished = true; json(response, {}); return
       }
       if (request.method !== 'POST' || !path.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
       const toolTurn = data.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
       const goal = data.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content)).findLast(text => /NETWORK [a-z]+/u.test(text))
       const phase = /NETWORK ([a-z]+)/u.exec(goal ?? '')?.[1], seq = turns.get(phase) ?? 0
-      if (toolTurn) assert.ok(NETWORK_PHASES.includes(phase))
+      if (toolTurn) assert.ok(phases.includes(phase))
       const target = { tab_id: binding?.tabId }
       let actions
       if (phase === 'setup' || phase === 'navigate') actions = [['browser_navigate', { url: base + '/network/agent' + (phase === 'navigate' ? '?document=2' : ''), ...target }], ['browser_wait_for', { text: 'Network ready', time: 8, ...target }]]
-      else if (['collect', 'collectnew', 'collectreturned'].includes(phase)) actions = [['browser_snapshot', target], ['browser_click', { index: indexes.get('button'), ...target }], ['browser_wait_for', { text: 'Network settled ' + (phase === 'collectreturned' ? 2 : 1), time: 8, ...target }]]
-      else if (['list', 'listnew', 'listreturned', 'filtered'].includes(phase)) actions = [['browser_network_requests', { static: phase !== 'filtered', ...phase === 'filtered' ? { filter: '/API/i' } : {}, ...target }]]
-      else actions = [['browser_network_request', { index: indexes.get(['stale'].includes(phase) ? 'initial' : ['paused', 'resumed'].includes(phase) ? 'new' : 'initial'),
+      else if (phase?.startsWith('collect')) actions = [['browser_snapshot', target], ['browser_click', { index: indexes.get('button'), ...target }], ['browser_wait_for', { text: 'Network settled ' + (phase === 'collectafterreplace' ? 4 : phase === 'collectafterhold' ? 3 : phase === 'collectreturned' ? 2 : 1), time: 8, ...target }]]
+      else if (phase?.startsWith('list') || phase === 'filtered') actions = [['browser_network_requests', { static: phase !== 'filtered', ...phase === 'filtered' ? { filter: '/API/i' } : {}, ...target }]]
+      else actions = [['browser_network_request', { index: indexes.get(['pendingcancel', 'aftercancel', 'pendingtakeover', 'aftertakeover'].includes(phase) ? 'listreturned'
+        : ['pendingreplace', 'afterreplace'].includes(phase) ? 'listafterhold' : phase === 'headersafterreplace' ? 'listafterreplace'
+          : ['stale'].includes(phase) ? 'initial' : ['paused', 'resumed'].includes(phase) ? 'new' : 'initial'),
         ...phase === 'request' ? { part: 'request-headers' } : phase === 'response' ? { part: 'response-headers' }
           : phase === 'bodyrequest' ? { part: 'request-body' } : phase === 'bodyresponse' ? { part: 'response-body' } : {}, ...target }]]
       if (diagnosticPhases.has(phase)) actions.push(['browser_state', target])
@@ -131,7 +179,7 @@ export function networkFixture() {
         assert.equal(typeof previous.content, 'string')
         const text = previous.content
         clean(text)
-        toolResults.set(previous.tool_call_id, { text, isError: ['bodyrequest', 'bodyresponse', 'paused'].includes(phase) })
+        toolResults.set(previous.tool_call_id, { text, isError: ['bodyrequest', 'bodyresponse', 'paused', 'pendingcancel', 'pendingtakeover', 'pendingreplace'].includes(phase) })
         if (call.name === 'browser_snapshot') {
           const observed = /\[(\d+)\]<button[^>]*>\s*Fetch network fixture/u.exec(text)
           assert.ok(observed, text); indexes.set('button', Number(observed[1]))
@@ -150,14 +198,19 @@ export function networkFixture() {
           const index = Number(observed[1])
           if (phase === 'listnew') assert.ok(index > indexes.get('initial'), 'A new document must not reuse an observed index')
           if (phase === 'listreturned') assert.ok(index > indexes.get('new'), 'Return after takeover must not reuse an observed index')
+          if (phase === 'listafterhold') assert.ok(index > indexes.get('listreturned'), 'A revoked read must not revive the earlier observation')
+          if (phase === 'listafterreplace') assert.ok(index > indexes.get('listafterhold'), 'A new connection must not reuse an issued index')
           indexes.set(phase === 'list' ? 'initial' : phase === 'listnew' ? 'new' : phase, index)
         } else if (['bodyrequest', 'bodyresponse'].includes(phase)) assert.match(text, /Network body inspection is unavailable/u)
+        else if (phase === 'pendingcancel') assert.match(text, /Browser action cancelled/u)
+        else if (phase === 'pendingtakeover') assert.match(text, /The user took over/u)
+        else if (phase === 'pendingreplace') assert.match(text, /The Agent Browser connection has closed/u)
         else if (phase === 'paused') assert.match(text, /The user took over/u)
-        else if (['stale', 'resumed'].includes(phase)) assert.match(text, /Action failed: Request is unavailable or expired/u)
+        else if (['stale', 'resumed', 'aftertakeover', 'afterreplace'].includes(phase)) assert.match(text, /Action failed: Request is unavailable or expired/u)
         else {
           const start = text.indexOf('{'), end = text.lastIndexOf('}')
           const detail = JSON.parse(text.slice(start, end + 1))
-          if (phase === 'headers') {
+          if (['headers', 'aftercancel', 'headersafterreplace'].includes(phase)) {
             assert.equal(detail.method, 'POST'); assert.equal(detail.url, base + '/network/api'); assert.equal(detail.status, 200)
             assert.deepEqual(detail.requestHeaders, { accept: 'application/json', 'content-type': 'text/plain' })
             assert.equal(detail.responseHeaders['content-type'], 'application/json'); assert.equal(detail.responseHeaders['cache-control'], 'no-store')
@@ -185,21 +238,30 @@ export function networkFixture() {
     } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
   })
   return { server, foreign, toolResults, get failure() { return failure },
-    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, pageInput, states: Object.fromEntries(diagnosticStates) } }, check() {
+    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, pageInput, states: Object.fromEntries(diagnosticStates), interventions, transportReports, readPending: Boolean(held) } }, check() {
     if (failure) throw failure
-    assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), COUNTS)
-    assert.equal(issued.size, 25); assert.equal(toolResults.size, issued.size)
+    assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), counts)
+    assert.equal(issued.size, lifecycle ? 40 : 25); assert.equal(toolResults.size, issued.size)
+    if (lifecycle) {
+      assert.deepEqual(interventions, ['cancel', 'takeover', 'replace'].map(operation => ({ operation, refusedBeforeRelease: true })))
+      assert.equal(held, undefined); assert.equal(barrier, undefined)
+      assert.deepEqual(transportReports.map(report => report.kind), ['revoked-read', 'replacement-ready', 'old-connection-closed', 'revoked-read'])
+    }
     for (const { text } of toolResults.values()) clean(text)
     for (const event of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
       const input = pageInput.filter(row => row.event === event)
-      assert.deepEqual(input.map(row => row.document), ['', '?document=2', '?document=2'], 'The native gesture must reach each source document: ' + event)
+      assert.deepEqual(input.map(row => row.document), ['', ...Array(lifecycle ? 4 : 2).fill('?document=2')], 'The native gesture must reach each source document: ' + event)
       assert.ok(input.every(row => row.trusted && row.target === 'fetch' && row.x >= row.rect.x && row.x < row.rect.x + row.rect.width
         && row.y >= row.rect.y && row.y < row.rect.y + row.rect.height), 'Native input must hit the observed button with trusted events')
     }
     return { assignedTab: binding.tabId, mainRequests: receipts.main, childFrameRequests: receipts.frame,
       foreignOriginRequests: receipts.foreign, personalTabRequests: receipts.personal, headersSanitized: true,
-      trustedSourceClicks: 3, requestIndexesExpired: true, bodyPartsRefused: true, modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
+      trustedSourceClicks: lifecycle ? 5 : 3, requestIndexesExpired: true, bodyPartsRefused: true,
+      ...lifecycle ? { pendingCancelRefusedBeforeRelease: true, pendingTakeoverRefusedBeforeRelease: true,
+        pendingDisconnectRefusedBeforeRelease: true, replacementExpiredPriorIndex: true, replacementCaptureRecovered: true } : {},
+      modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
   }, async close() {
+    clearTimeout(holdTimer); held?.destroy(); held = undefined
     for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) }
   } }
 }

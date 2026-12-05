@@ -78,6 +78,8 @@ Windows PNG evidence retains the CSS viewport and the captured region relative t
 
 Windows viewport resizing uses fixed Chromium device metrics in the assigned WebView2 controller rather than native panel bounds. The controller retains the override across page actions and navigation. A failed resize restores its prior dimensions unless takeover or document replacement requires clearing them. Takeover clears the override before acknowledging user control; closing the final owning connection removes its tab and controller. Returning control does not reinstate the override. The first-ready capability guards older native binaries and requires CSS mapping on subsequent screenshots. Focused Host tests and the Chromium fixture cover target isolation, responsive layout, image mapping and natural viewport restoration; paired WebView2 lifecycle acceptance remains required.
 
+The private native resize fixture records website metrics and trusted canvas effects independently of command results. It keeps a personal tab selected, checks the bounded PNG against its model-visible CSS mapping, waits for takeover restoration and rejects an inherited override in a replacement controller. Its protocol tests include a full scripted transcript and invalid receipts. Executing this fixture against the paired native binary remains required before claiming WebView2 acceptance; it neither reads nor moves the system pointer.
+
 ## Related
 
 The native chrome isolation decision remains in [Embedded browser chrome](2026-08-22-embedded-browser-chrome.md). Chromium-compatible SSO navigation remains in [Chromium-compatible embedded browser navigation](../architecture/2026-08-22-unrestricted-embedded-browser-navigation.md).

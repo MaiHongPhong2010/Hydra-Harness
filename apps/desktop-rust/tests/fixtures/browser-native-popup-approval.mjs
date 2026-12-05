@@ -62,6 +62,12 @@ export function popupApproval(WebSocket) {
   }
 }
 
+export function resolvePopupSocket(cli) {
+  const app = createRequire(cli).resolve('@hydraharness/harness-web-app')
+  const connection = createRequire(app).resolve('@hydraharness/harness-client-connection')
+  return createRequire(connection)('ws')
+}
+
 export function observePopupApprovalLog(home, decisions, results) {
   assert.equal(decisions.length, 2)
   assert.equal(decisions[0].sessionId, decisions[1].sessionId)
@@ -126,7 +132,7 @@ async function decide(origin, expected, session, transport, WebSocket) {
   const timer = setTimeout(() => cancellation.abort(new Error('The explicit popup approval did not become ready')), 8000)
   let socket
   try {
-    const Socket = WebSocket ?? createRequire(process.env.HYDRA_TEST_CLI_ENTRY)('ws')
+    const Socket = WebSocket ?? resolvePopupSocket(process.env.HYDRA_TEST_CLI_ENTRY)
     socket = new Socket(origin.replace('http:', 'ws:') + '/api/events.mux', {
       origin, followRedirects: false, handshakeTimeout: 8000, maxPayload: 1_048_576,
     })

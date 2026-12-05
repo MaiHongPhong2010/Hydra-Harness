@@ -169,7 +169,7 @@ jobs:
           node apps/desktop-rust/tests/browser-native-network-smoke.mjs --session-cancel &&
           node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --form-fill &&
           node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --page-actions --page-keys &&
-          node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --page-actions --page-popups &&
+          node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --page-actions --page-popups --popup-policy &&
           node apps/desktop-rust/tests/browser-native-scroll-smoke.mjs &&
           node apps/desktop-rust/tests/browser-native-cdp-smoke.mjs &&
           node apps/desktop-rust/tests/browser-native-agent-download-smoke.mjs --hidden &&

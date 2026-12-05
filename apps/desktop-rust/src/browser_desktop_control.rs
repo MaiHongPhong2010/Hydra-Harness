@@ -282,6 +282,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         return Err("Handle the pending JavaScript dialog before another page action".into());
     }
     let status = match method {
+        "get_history_target" => {
+            let backwards=match args["direction"].as_str() {Some("back")=>true,Some("forward")=>false,_=>return Err("Choose Back or Forward".into())};
+            super::agent_history::target(page,browser,backwards)?
+        }
+        "back" | "forward" => super::agent_history::navigate(page,browser,window,args,method=="back")?,
         "handle_dialog" => super::dialog::handle(page, args)?,
         "get_upload_target" => {
             if !uploads.get() {
@@ -378,7 +383,7 @@ fn personal_selected(tabs: &Tabs) -> bool {
 }
 
 fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
-    Url::parse(address).ok().filter(|url| super::allowed(url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(url))
+    Url::parse(address).ok().filter(|url|browser.destination_allowed(url))
         .ok_or_else(|| "This address cannot be opened in the embedded browser".into())
 }
 

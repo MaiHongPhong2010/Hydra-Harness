@@ -24,6 +24,9 @@ pub(crate) mod control;
 #[path = "browser_platform_agent.rs"]
 mod agent;
 #[cfg(windows)]
+#[path = "browser_agent_history.rs"]
+mod agent_history;
+#[cfg(windows)]
 #[path = "browser_platform_dialog.rs"]
 mod dialog;
 #[cfg(windows)]
@@ -101,6 +104,7 @@ thread_local! {
 pub struct Browser {
     host: Url,
     fixture: Option<Url>,
+    history_fixture: Option<Url>,
     profile: PathBuf,
     #[cfg(windows)]
     http: reqwest::Client,
@@ -141,6 +145,16 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
     } else {
         (None, browser_profile()?)
     };
+    let history_fixture=env::var("HYDRA_DESKTOP_BROWSER_HISTORY_FIXTURE").ok().map(|address| {
+        let url=Url::parse(&address).map_err(|_|io::Error::other("Invalid history fixture origin"))?;
+        if !smoke || env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref()!=Ok("agent-history")
+            || url.scheme()!="http" || url.host_str()!=Some("127.0.0.1") || url.path()!="/"
+            || url.query().is_some() || url.fragment().is_some() || !external_destination_allowed(&url,host)
+            || fixture.as_ref().is_none_or(|fixture|fixture.origin()==url.origin()) {
+            return Err(io::Error::other("History fixture needs its exact separate loopback origin"));
+        }
+        Ok(url)
+    }).transpose()?;
     app.add_capability(
         json!({
             "identifier": "hydra-browser-chrome",
@@ -169,6 +183,7 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
     app.manage(Browser {
         host: host.clone(),
         fixture,
+        history_fixture,
         #[cfg(windows)]
         visits: history::History::new(profile.clone(), host.clone()).with_electron(electron.clone()),
         #[cfg(windows)]
@@ -516,9 +531,14 @@ impl Browser {
 
     fn address(&self, input: &str) -> Result<Url, &'static str> {
         let url = crate::browser_address::parse(input)?;
-        (allowed(&url, &self.host, self.fixture.as_ref()) && self.site_allowed(&url))
+        self.destination_allowed(&url)
             .then_some(url)
             .ok_or("This address cannot be opened in the embedded browser")
+    }
+
+    fn destination_allowed(&self,url:&Url) -> bool {
+        (allowed(url,&self.host,self.fixture.as_ref())
+            || self.history_fixture.as_ref().is_some_and(|fixture|allowed(url,&self.host,Some(fixture)))) && self.site_allowed(url)
     }
 }
 
@@ -554,6 +574,7 @@ impl Tabs {
         let blocked = Rc::clone(&signals);
         let host = browser.host.clone();
         let fixture = browser.fixture.clone();
+        let history_fixture = browser.history_fixture.clone();
         #[cfg(windows)]
         let site_profile = browser.profile.clone();
         let agent = session.is_some();
@@ -585,7 +606,8 @@ impl Tabs {
                 if !sites::allowed(&site_profile, &url).unwrap_or(false) {
                     return false;
                 }
-                let permitted = allowed(&url, &host, fixture.as_ref()) && (!agent || blocked.paused.get()
+                let permitted = (allowed(&url, &host, fixture.as_ref())
+                    || history_fixture.as_ref().is_some_and(|fixture|allowed(&url,&host,Some(fixture)))) && (!agent || blocked.paused.get()
                     || blocked.agent_origin.borrow().as_deref() == Some(url.origin().ascii_serialization().as_str()));
                 #[cfg(windows)]
                 if permitted && agent {

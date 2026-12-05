@@ -256,10 +256,102 @@ describe('BrowserSessionService', () => {
       expect(ctx.browsers.supportedTools?.has('browser_history_search')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_upload_file')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_find')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_back')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_navigate_back')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_forward')).toBe(desktop)
       await fiber.dispose()
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it.each(['back', 'forward'] as const)('approves the resolved Windows %s destination and pins its entry and document', async (method) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('history')
+    const target = { id: 13, currentId: 29, url: 'https://earlier.test/form', sourceUrl: 'https://current.test/receipt' }
+    child.responses.set('get_history_target', { tabId: 4, document: 7, target })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'history-owner')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'ask' })
+      const outcome = await ctx.browsers.perform(owner, { method })
+      expect(approvals).toHaveLength(1)
+      expect(approvals[0]?.reason).toContain('History destination https://earlier.test/form in tab [4]')
+      expect(child.requests).toEqual([
+        { method: 'get_history_target', args: { direction: method } },
+        { method, args: { tabId: 4, expectedDocument: 7, historyTarget: target } },
+        { method: 'get_browser_state', args: { waitForReady: true, tabId: 4 } },
+      ])
+      expect(outcome.action?.success).toBe(true)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('withholds a denied Windows history destination and reports an exhausted history without navigating', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    let allow = false
+    const { ctx, dispose } = await harness({ approval: async () => allow ? 'allowed-once' : 'rejected' })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('history')
+    child.responses.set('get_history_target', { tabId: 4, document: 7, target: { id: 13, currentId: 29, url: 'https://other.test/private', sourceUrl: 'https://current.test' } })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'history-denied')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'ask' })
+      await expect(ctx.browsers.perform(owner, { method: 'back', tabId: 4 })).rejects.toThrow('was not approved')
+      expect(child.seen).toEqual(['get_history_target'])
+      allow = true
+      child.responses.set('get_history_target', { tabId: 4, document: 7, target: null })
+      const outcome = await ctx.browsers.perform(owner, { method: 'forward', tabId: 4 })
+      expect(outcome.action).toEqual({ success: false, message: 'No later page in this view.' })
+      expect(child.seen).not.toContain('forward')
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('requires a fresh destination decision when a logged Windows history call is retried', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('history')
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'history-retry')
+      owner.session.append('turn/start', { turn: 1 })
+      const callId = CallId('history-back-retry')
+      owner.session.append('tool/call', { turn: 1, step: 1, callId, name: 'browser_back', arguments: '{}' })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'ask' })
+      for (const url of ['https://first.test', 'https://second.test']) {
+        child.responses.set('get_history_target', { tabId: 4, document: 7, target: { id: 13, currentId: 29, url, sourceUrl: 'https://source.test' } })
+        await ctx.browsers.perform(owner, { method: 'back' }, { callId })
+      }
+      expect(approvals).toHaveLength(2)
+      expect(approvals[0]?.reason).toContain('https://first.test')
+      expect(approvals[1]?.reason).toContain('https://second.test')
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('rejects malformed Windows history entries before requesting approval or navigation', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approve = vi.fn(async () => 'allowed-once' as const)
+    const { ctx, dispose } = await harness({ approval: approve })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('history')
+    child.responses.set('get_history_target', { tabId: 4, document: 7, target: { id: 1, currentId: 2, url: 'file:///private', sourceUrl: 'https://current.test' } })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      await expect(ctx.browsers.perform(stubAgent(ctx, 'history-invalid'), { method: 'back' })).rejects.toThrow('invalid history entry')
+      expect(approve).not.toHaveBeenCalled()
+      expect(child.seen).toEqual(['get_history_target'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
   })
 
   it.each([{ success: true, tabId: 2 }, { success: false, tabId: 2 }, { success: true, tabId: undefined }])('preserves the action result when its trailing page observation fails %j', async ({ success, tabId }) => {

@@ -287,6 +287,8 @@ fn open_window(
                 include_str!("browser_platform_agent_download_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-ownership" {
                 include_str!("browser_platform_ownership_smoke.js")
+            } else if hidden_browser_fixture && browser_fixture_phase == "agent-history" {
+                include_str!("browser_platform_agent_history_smoke.js")
             } else if hidden_shortcut_fixture {
                 include_str!("browser_platform_shortcut_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },

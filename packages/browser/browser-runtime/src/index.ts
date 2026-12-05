@@ -532,9 +532,11 @@ export class BrowserSessionService extends Service implements BrowserService {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
       }
       const uploads = action.method === 'upload_file' || (action.method === 'drop' && action.filePaths.length > 0)
+      const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
       if (uploads) this.checkPermission('uploads')
       const browsingApproval = this.permissions().browsing === 'ask'
-      if (!uploads && action.method !== 'page_agent_stop') {
+      if (desktopHistory) this.checkPermission('browsing')
+      if (!uploads && !desktopHistory && action.method !== 'page_agent_stop') {
         await this.approveBrowserPermission(owner, 'browsing', action.method,
           'url' in action ? action.url : undefined, execution)
       }
@@ -545,6 +547,42 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       const child = await this.session(owner, execution.signal)
       const { method, ...args } = prepared
+      let historyTabId: number | undefined
+      let unavailableHistory: ActionResult | undefined
+      if (desktopHistory) {
+        const resolved = await child.call('get_history_target', { direction: method, ...args }, execution.signal)
+        if (typeof resolved !== 'object' || resolved === null || Array.isArray(resolved)) {
+          throw new Error('Desktop Browser returned an invalid history target')
+        }
+        const target = resolved as { tabId?: unknown; document?: unknown; target?: unknown }
+        if (!Number.isSafeInteger(target.tabId) || (target.tabId as number) < 1
+          || !Number.isSafeInteger(target.document) || (target.document as number) < 1
+          || 'tabId' in prepared && prepared.tabId !== undefined && target.tabId !== prepared.tabId) {
+          throw new Error('Desktop Browser returned an invalid history target')
+        }
+        historyTabId = target.tabId as number
+        let destination: string | undefined
+        if (target.target !== null) {
+          if (typeof target.target !== 'object' || target.target === undefined || Array.isArray(target.target)) {
+            throw new Error('Desktop Browser returned an invalid history entry')
+          }
+          const entry = target.target as { id?: unknown; currentId?: unknown; url?: unknown; sourceUrl?: unknown }
+          if (!Number.isSafeInteger(entry.id) || !Number.isSafeInteger(entry.currentId)
+            || typeof entry.url !== 'string' || typeof entry.sourceUrl !== 'string'
+            || !URL.canParse(entry.url) || !URL.canParse(entry.sourceUrl)
+            || !['http:', 'https:'].includes(new URL(entry.url).protocol)
+            || !['http:', 'https:'].includes(new URL(entry.sourceUrl).protocol)) {
+            throw new Error('Desktop Browser returned an invalid history entry')
+          }
+          destination = entry.url
+        }
+        await this.approveBrowserPermission(owner, 'browsing', method,
+          destination === undefined ? `No ${method === 'back' ? 'earlier' : 'later'} page in tab [${historyTabId}].`
+            : `History destination ${destination} in tab [${historyTabId}].`, execution, true)
+        this.checkPermission('browsing')
+        Object.assign(args, { tabId: historyTabId, expectedDocument: target.document, historyTarget: target.target })
+        if (target.target === null) unavailableHistory = { success: false, message: `No ${method === 'back' ? 'earlier' : 'later'} page in this view.` }
+      }
       if ((method === 'navigate' || method === 'open_new_tab') && browsingApproval) {
         Object.assign(args, { navigationApproved: true })
       }
@@ -570,7 +608,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       const desktopWait = this.rustDesktop && (prepared.method === 'wait' || prepared.method === 'wait_for')
         ? await waitForDesktopPage(child, prepared, execution.signal, () => this.checkPermission('browsing'))
         : undefined
-      const result = desktopWait?.action ?? (method === 'get_browser_state'
+      const result = unavailableHistory ?? desktopWait?.action ?? (method === 'get_browser_state'
         ? undefined
         : await child.call(method, args, execution.signal) as ActionResult)
       const waitForReady = prepared.method === 'get_browser_state'
@@ -587,7 +625,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = desktopWait?.tabId ?? stateTabId(prepared)
+      const tabId = historyTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
         state = await child.call('get_browser_state', {
@@ -1058,6 +1096,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     action: string,
     context: string | undefined,
     execution: BrowserExecutionContext,
+    freshDecision = false,
   ): Promise<boolean> {
     execution.signal?.throwIfAborted()
     const policy = this.checkPermission(capability)
@@ -1070,7 +1109,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       : undefined
     const call = related?.type === 'tool/call' ? related : undefined
     // The logged invocation, rather than a reusable model id, owns this approval.
-    if (call !== undefined && this.browsingApprovals.get(owner) === call) return true
+    if (!freshDecision && call !== undefined && this.browsingApprovals.get(owner) === call) return true
     const requestedAction = call?.data.name ?? action
     const approval = this.ctx.get('approval')
     if (approval === undefined) {
@@ -1199,6 +1238,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_press', 'browser_press_key', 'browser_hover', 'browser_scroll_horizontally',
   'browser_select_option', 'browser_select_text', 'browser_wait', 'browser_wait_for',
   'browser_handle_dialog', 'browser_find', 'browser_drag', 'browser_console_messages',
+  'browser_back', 'browser_navigate_back', 'browser_forward',
 ])
 
 export default BrowserSessionService

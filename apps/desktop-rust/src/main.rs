@@ -684,6 +684,45 @@ fn run_environment(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(all(feature = "desktop", windows))]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl-browser-ownership")) {
+        let invalid = || io::Error::new(io::ErrorKind::InvalidInput,
+            "expected --smoke-wsl-browser-ownership <distro> --cli-entry <absolute Linux path>");
+        let distro = args.next().ok_or_else(invalid)?;
+        if args.next().as_deref() != Some(std::ffi::OsStr::new("--cli-entry")) {
+            return Err(invalid().into());
+        }
+        let entry = args.next().filter(|_| args.len() == 0).ok_or_else(invalid)?;
+        let cli = cli_entry().canonicalize()?;
+        let fixture = browser_platform::fixture_url()?;
+        browser_platform::fixture_home()?;
+        let (mut host, address, environment, browser, profile) =
+            wsl_host::launch_browser_ownership(&distro, &entry, &fixture)?;
+        let profile_share = environment.home.clone();
+        env::set_var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE", "agent-ownership");
+        let window = open_window(address, Some(WindowSmoke::HiddenBrowser), node_executable(), cli,
+            Some(environment), None, Some(browser));
+        let stopped = host.stop();
+        let removed = profile_share.try_exists().map(|exists| !exists);
+        println!("hydra-wsl-browser-ownership-cleanup: {}", serde_json::json!({
+            "profile": profile, "removed": removed.as_ref().is_ok_and(|removed| *removed),
+        }));
+        let mut failures = Vec::new();
+        if let Err(error) = window { failures.push(error.to_string()); }
+        match stopped {
+            Ok(status) if status.success() => {}
+            Ok(status) => failures.push(format!("Hydra WSL Host stopped with {status}")),
+            Err(error) => failures.push(format!("Hydra WSL Host shutdown failed: {error}")),
+        }
+        match removed {
+            Ok(true) => {}
+            Ok(false) => failures.push("The disposable WSL Browser profile still exists after shutdown".into()),
+            Err(error) => failures.push(format!("Cannot verify disposable WSL Browser profile cleanup: {error}")),
+        }
+        if !failures.is_empty() { return Err(io::Error::other(failures.join("; ")).into()); }
+        println!("hydra desktop rust: WSL hidden WebView2 Browser ownership smoke passed");
+        return Ok(());
+    }
     #[cfg(all(feature = "terminal", windows))]
     if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-terminal-tree")) && args.len() == 0 {
         let node = terminal::windows_smoke::node_executable(node_executable())?;
@@ -749,6 +788,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Run hydra desktop --wsl <distro> to open Desktop with a WSL Host.");
             println!("Run hydra desktop --native to open Desktop in the Windows environment for this launch.");
             println!("Run hydra desktop --smoke-wsl <distro> [--cli-entry <absolute Linux path>] to smoke-test a WSL Host.");
+            println!("Run hydra desktop --smoke-wsl-browser-ownership <distro> --cli-entry <absolute Linux path> with a loopback Browser fixture to verify hidden WSL Browser ownership.");
         }
         println!("Usage: hydra-desktop-rust [--smoke | --smoke-window | --smoke-session-window | --smoke-terminal-window | --smoke-files-window | --smoke-general | --smoke-appearance | --smoke-notifications | --smoke-hotkeys | --smoke-zoom | --smoke-picker | --smoke-browser]");
         #[cfg(all(feature = "terminal", windows))]

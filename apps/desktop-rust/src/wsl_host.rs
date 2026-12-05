@@ -26,6 +26,7 @@ use tokio::io::AsyncReadExt;
 
 const BOOTSTRAP: &str = include_str!("wsl_host_bootstrap.js");
 const SMOKE_BOOTSTRAP: &str = include_str!("wsl_smoke_bootstrap.js");
+const BROWSER_OWNERSHIP_BOOTSTRAP: &str = include_str!("wsl_browser_ownership_bootstrap.js");
 const PREFLIGHT: &str = "console.log(instance);";
 const START: &str = r#"
 command -v node >/dev/null || { echo 'Node is unavailable in this WSL distro' >&2; exit 1; }
@@ -187,6 +188,52 @@ pub fn smoke(distro: &OsStr, entry: Option<&OsStr>) -> Result<(), Box<dyn std::e
     }
     println!("hydra desktop rust: WSL Host served its renderer, registered a shared workspace, exchanged authenticated Browser frames and shut down cleanly");
     Ok(())
+}
+
+/// Launch the real WSL Host and Browser pipe with a disposable ownership fixture profile.
+pub(crate) fn launch_browser_ownership(
+    distro: &OsStr,
+    entry: &OsStr,
+    fixture: &tauri::Url,
+) -> Result<(Host, SocketAddrV4, Environment, browser_pipe::Port, String), Box<dyn std::error::Error>> {
+    let distro = distro_name(distro)?;
+    let entry = smoke_cli_entry(entry)?;
+    browser_ownership_fixture(fixture)?;
+    let executable = wsl_executable()?;
+    let instance = uuid::Uuid::new_v4().simple().to_string();
+    let token = browser_pipe::new_token();
+    let profile = format!("/tmp/hydra-wsl-browser-ownership-{}", uuid::Uuid::new_v4());
+    let mut command = launch_command(&executable, distro, &instance, BROWSER_OWNERSHIP_BOOTSTRAP, Some(entry));
+    command.env_remove("WSLENV");
+    command.args(["--hydra-browser-pipe", &token, &profile, fixture.as_str()]);
+    let (host, address, port) = Host::start_with_browser(command, token)?;
+    let client = client()?;
+    let home = tauri::async_runtime::block_on(async {
+        crate::host::check_instance(&client, address, &instance, Duration::from_secs(15)).await?;
+        check_renderer(&client, &format!("http://{address}")).await?;
+        let details = rpc(&client, &format!("http://{address}"), "host.describe", json!({})).await?;
+        if details["home"].as_str() != Some(profile.as_str()) {
+            return Err(io::Error::other("The Browser ownership Host did not isolate its Linux home").into());
+        }
+        let home = PathBuf::from(wsl_share::windows_path(distro, &profile)?);
+        if !home.is_dir() {
+            return Err(io::Error::other("The disposable WSL Browser profile is unavailable through its share").into());
+        }
+        Ok::<_, Box<dyn std::error::Error>>(home)
+    })?;
+    let environment = Environment {
+        distro: distro.to_owned(), home, executable, process: host.process_handle()?, files_worker: None,
+    };
+    Ok((host, address, environment, port, profile))
+}
+
+fn browser_ownership_fixture(fixture: &tauri::Url) -> io::Result<()> {
+    if fixture.scheme() == "http" && fixture.host_str() == Some("127.0.0.1")
+        && fixture.port().is_some_and(|port| port != 0) && fixture.path() == "/" && fixture.query().is_none()
+        && fixture.fragment().is_none() && fixture.username().is_empty() && fixture.password().is_none() {
+        return Ok(());
+    }
+    Err(io::Error::other("WSL Browser ownership needs an IPv4 loopback fixture root with an explicit port"))
 }
 
 async fn check_browser_pipe(port: &mut browser_pipe::Port, instance: &str) -> io::Result<()> {
@@ -380,6 +427,16 @@ fn distro_name(value: &OsStr) -> io::Result<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_ownership_requires_a_separate_ipv4_loopback_root() {
+        assert!(browser_ownership_fixture(&tauri::Url::parse("http://127.0.0.1:45678/").unwrap()).is_ok());
+        for url in ["https://127.0.0.1:45678/", "http://localhost:45678/", "http://127.0.0.2:45678/",
+            "http://127.0.0.1/", "http://127.0.0.1:0/", "http://127.0.0.1:45678/path",
+            "http://127.0.0.1:45678/?query=1", "http://127.0.0.1:45678/#fragment", "http://user@127.0.0.1:45678/"] {
+            assert!(browser_ownership_fixture(&tauri::Url::parse(url).unwrap()).is_err(), "{url}");
+        }
+    }
 
     #[test]
     fn smoke_accepts_an_absolute_linux_cli_entry_with_spaces_and_unicode() {

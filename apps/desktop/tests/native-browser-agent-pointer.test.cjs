@@ -3,10 +3,30 @@
 const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { Script } = require('node:vm')
-const { agentPointerFixture, validateAgentPointerEvidence } = require('../native-browser-agent-pointer.cjs')
+const { agentPointerFixture, validateAgentPointerEvidence, canonicalPointerAX } = require('../native-browser-agent-pointer.cjs')
 
 test('both authored page scripts parse', () => {
   for (const user of [false, true]) new Script(agentPointerFixture(user).match(/<script>([\s\S]*)<\/script>/u)[1])
+})
+
+test('AX identity mapping preserves content, backend identity, child order and topology', () => {
+  const first = [{ nodeId: 'a', childIds: ['b', 'c'], role: { value: 'RootWebArea' } },
+    { nodeId: 'b', parentId: 'a', backendDOMNodeId: 8, name: { value: 'Agent button' } },
+    { nodeId: 'c', parentId: 'a', backendDOMNodeId: 9, name: { value: 'Agent entry' } }]
+  const renumbered = [{ ...first[0], nodeId: 'x', childIds: ['y', 'z'] },
+    { ...first[1], nodeId: 'y', parentId: 'x' }, { ...first[2], nodeId: 'z', parentId: 'x' }]
+  assert.deepEqual(canonicalPointerAX(first), canonicalPointerAX(renumbered))
+  for (const change of [
+    value => { value[1].name.value = 'Changed' },
+    value => { value[1].backendDOMNodeId = 100 },
+    value => { value[0].childIds.reverse() },
+    value => { value[1].parentId = 'z' },
+  ]) {
+    const changed = structuredClone(renumbered)
+    change(changed)
+    assert.notDeepEqual(canonicalPointerAX(first), canonicalPointerAX(changed))
+  }
+  assert.throws(() => canonicalPointerAX([{ nodeId: 'a', childIds: ['missing'] }]))
 })
 
 function evidence() {

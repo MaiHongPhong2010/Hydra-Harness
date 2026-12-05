@@ -74,7 +74,7 @@ The browser child opens iframe views from accessibility refs issued in the paren
 
 Scoped pointer input hit-tests the observed control in its local renderer and projects the point through iframe owners when it crosses renderer boundaries. The outer hit tests reject controls covered in an ancestor. Ref clicks share button and click-count validation with coordinate input. The worker moves the tab-local pointer, checks the same control again before pressing, and confirms the hit before releasing. Scoped key input verifies focus through the iframe owners and dispatches to the selected DevTools session. Main-document key input checks CEF's focused frame so it cannot start a key press in an unopened iframe.
 
-The [native pointer indicator proposal](2026-12-05-cef-native-pointer-indicator.md) defines visible feedback outside the webpage and its independent native-window acceptance checks.
+The [native pointer indicator decision](../../implemented/architecture/2026-12-05-cef-native-pointer-indicator.md) defines visible feedback outside the webpage and its independent native-window acceptance checks.
 
 A scoped key press with a ref resolves the control in its isolated document and holds that remote object while it checks focus. Rechecking the same object after iframe focus checks prevents a redirected control from receiving the key. Main-document presses without a ref retain the existing focused-frame check.
 

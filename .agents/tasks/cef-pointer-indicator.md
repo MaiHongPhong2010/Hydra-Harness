@@ -1,6 +1,6 @@
 # Task: CEF native agent pointer indicator
 
-Status: in_progress
+Status: completed
 Updated: 2026-12-05
 
 ## Objective
@@ -19,6 +19,12 @@ Product source adds a worker-owned bitmap child and captures accepted main-sessi
 
 Normal Windows x64 sandbox build of source `947bb017db54fe179543fd2117a51d1461f24b31` passes in `D:/hpi-t`, 316.52s, jobs1, offline/locked and existing SDK. `build-result.json` under the proof directory records process15160 and protected hashes unchanged. Candidate runtime `D:/hpi-t/release/build/hydra_cef_worker.exe` retains bootstrap `ccf3aef...` and libcef `41555ff2...`; new DLL is `c9371a31cf9873fa0cce849091f1d5bcc7e2f517b01ff2ba755064609d2f919f`. No installed application or old runtime was modified.
 
+Strict actual CEF acceptance passes at `D:/HydraCEFPointerWindowProof/indicator-3.result.json`, 10.8851s. Four native indicator HWNDs across fourteen stages are scoped to selected/assigned A=1, absent on personal B=2, takeover, navigation and actual tab removal. Native focus/capture/activation state is identical before/after first presentation. DOM and PNG hashes match exactly; canonical full AX hashes match and recorded raw differences are only ephemeral node/child identities. Old refs fail and the next owner recovers. Desktop/Host exit0, no remaining or forcibly cleaned processes, no input-desktop violations, home removed. Earlier failed raw AX baseline receipt is preserved; no product accessibility state was changed to stabilize the assertion.
+
+The unchanged `35a64fa66d` safe Site Permissions/origin fixture passes against the exact `947bb017db` candidate in `site-policy-947.result.json`: write 7.1046s / restore 4.6393s, both exit 0, Host exited, no remaining/forced processes or window violations, home removed. Original full notification/location delivery failure and fresh-package gates remain separate. Extracted preview.9 is unpublished; no publication/default change occurred.
+
+Final focused CJS lint, three Node helper tests and Python AST checks pass. `pnpm run doc-sync` stops before its gates because pnpm attempts automatic installation and refuses to remove the linked dependency directory without a TTY (`ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY`). Shared dependencies are preserved; the complete documentation gate is not certified.
+
 ## Relevant Files
 
 - `packages/experimental/browser-lab/cef-worker/src/browser/pointer.rs`: input acknowledgement and viewing scope.
@@ -30,4 +36,4 @@ Normal Windows x64 sandbox build of source `947bb017db54fe179543fd2117a51d1461f2
 
 ## Next Actions
 
-Coordinate an independent full CEF compile and private acceptance run. Use the real assigned-tab fixture on the rebuilt worker: show A and inspect the native indicator, compare AX/DOM and stable CDP screenshots before/after indicator creation, select B while agent input stays on A and require no indicator, then restore A and require fresh accepted input before redisplay. Check takeover, navigation, close, resize, DPI/zoom, stale callbacks and normal process/EOF cleanup. Verify native hit-testing over the actual Chrome child; keep physical hardware routing separate. Device-metrics emulation and pinch zoom currently hide the indicator rather than use unverified coordinates. Do not infer installed-feature parity from the benign probe or source checks.
+The bounded native-indicator feature and its core 96-DPI private acceptance are complete. Remaining separate gates: physical hardware routing, wider DPI/zoom/resize matrix, annotation image equivalence, actual visible pixel inspection, device-metrics/pinch feedback, performance/BrowserGym and fresh optional-package certification. No further live run, publication or default switch is implied. Root owns any next release checkpoint.

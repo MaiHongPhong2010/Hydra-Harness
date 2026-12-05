@@ -3,6 +3,29 @@
 const assert = require('node:assert/strict')
 const { createHash } = require('node:crypto')
 
+/** Preserve AX content and topology while mapping per-capture AX IDs to their node-order indexes. */
+function canonicalPointerAX(nodes) {
+  const indexes = new Map(nodes.map((node, index) => [node.nodeId, index]))
+  assert.equal(indexes.size, nodes.length, 'The AX snapshot contains duplicate node identities')
+  const index = id => {
+    assert.ok(indexes.has(id), `The AX topology refers to an absent node: ${id}`)
+    return indexes.get(id)
+  }
+  return nodes.map(node => ({ ...node, nodeId: index(node.nodeId),
+    ...node.parentId === undefined ? {} : { parentId: index(node.parentId) },
+    ...node.childIds === undefined ? {} : { childIds: node.childIds.map(index) } }))
+}
+
+function axDifferences(first, second, path = 'nodes', output = []) {
+  if (Object.is(first, second)) return output
+  if (first !== null && second !== null && typeof first === 'object' && typeof second === 'object') {
+    for (const key of new Set([...Object.keys(first), ...Object.keys(second)])) {
+      axDifferences(first[key], second[key], `${path}.${key}`, output)
+    }
+  } else output.push({ path, before: first, after: second })
+  return output
+}
+
 /** Authored loopback pages record native browser events without Windows input or a visual overlay. */
 function agentPointerFixture(user) {
   const page = user ? 'user' : 'agent'
@@ -171,24 +194,32 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
     await inspect('personal-after-input', 'absent')
     await browserPanel('lab-select-tab', { tabId })
     if (inspectPointer) {
-      await inspect('assigned-before-fresh-input', 'absent')
+      const axSamples = []
       const capture = async () => {
         const page = await child.call('lab_observe', { tabId })
         assert.equal(page.tabId, tabId)
         assert.equal(page.activeTabId, tabId)
         const image = await child.call('lab_screenshot', { tabId, document: page.document })
         assert.ok(Array.isArray(page.nodes) && typeof image.data === 'string')
-        return { ax: createHash('sha256').update(JSON.stringify(page.nodes)).digest('hex'),
+        axSamples.push(page.nodes)
+        return { ax: createHash('sha256').update(JSON.stringify(canonicalPointerAX(page.nodes))).digest('hex'),
           screenshot: createHash('sha256').update(image.data, 'base64').digest('hex'),
           dom: createHash('sha256').update(pages.get('agent').dom).digest('hex') }
       }
       const baseline = await capture()
-      assert.deepEqual(await capture(), baseline, 'The authored page was not stable before pointer presentation')
+      const repeated = await capture()
+      const beforeDifferences = axDifferences(axSamples[0], axSamples[1])
+      assert.deepEqual(repeated, baseline, `The authored page was not stable before pointer presentation: ${JSON.stringify(beforeDifferences)}`)
+      await inspect('assigned-before-fresh-input', 'absent')
       assert.equal((await child.call('hover_element', { target: '#agent-pointer' })).success, true)
       await inspect('assigned-visible', 'visible')
+      assert.deepEqual(nativeStages.at(-1).gui, nativeStages.at(-2).gui, 'Native pointer presentation changed native focus or activation')
       const shown = await capture()
-      assert.deepEqual(shown, baseline, 'Native pointer presentation changed page DOM, AX or CDP screenshot bytes')
-      parity = { baseline, shown }
+      const afterDifferences = axDifferences(axSamples[0], axSamples[2])
+      assert.deepEqual(shown, baseline, `Native pointer presentation changed page DOM, AX or CDP screenshot bytes: ${JSON.stringify(afterDifferences)}`)
+      parity = { baseline, repeated, shown, beforeDifferences, afterDifferences,
+        rawAX: axSamples.map(nodes => ({ sha256: createHash('sha256').update(JSON.stringify(nodes)).digest('hex'),
+          identities: nodes.map(({ nodeId, parentId, childIds }) => ({ nodeId, parentId, childIds })) })) }
     }
     const button = await child.call('get_browser_state', { snapshot: { target: '#agent-pointer', depth: 0, boxes: true } })
     const hit = readBox(button.content, 'agent button')
@@ -256,6 +287,10 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
       assert.equal((await successor.call('hover_element', { target: '#agent-pointer' })).success, true)
       await inspect('new-document-visible', 'visible')
       await browserPanel('lab-close-tab', { tabId })
+      await waitFor(async () => {
+        const tabs = await browserPanel('lab-tabs')
+        return tabs.activeTabId === userTabId && tabs.tabs.every(tab => tab.id !== tabId)
+      }, 'The assigned CEF tab did not finish closing')
       await inspect('closed-tab', 'absent')
       evidence.nativeIndicator = { stages: nativeStages, parity }
     }
@@ -267,4 +302,4 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
   }
 }
 
-module.exports = { agentPointerFixture, serveAgentPointer, verifyAgentPointer, validateAgentPointerEvidence }
+module.exports = { agentPointerFixture, serveAgentPointer, verifyAgentPointer, validateAgentPointerEvidence, canonicalPointerAX }

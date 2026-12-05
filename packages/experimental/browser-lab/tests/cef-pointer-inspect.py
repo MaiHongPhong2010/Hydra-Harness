@@ -79,6 +79,11 @@ def inspect(worker, expected_desktop):
     roots = [item for item in windows.values() if item['class'] == 'HydraCefLab']
     if len(roots) != 1:
         raise RuntimeError('The private worker has no unique CEF root')
+    gui = GuiInfo()
+    gui.size = ctypes.sizeof(gui)
+    if not api.GetGUIThreadInfo(roots[0]['thread'], ctypes.byref(gui)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    gui_state = {'active': int(gui.active or 0), 'focused': int(gui.focused or 0), 'capture': int(gui.capture or 0)}
     indicators = [item for item in windows.values() if item['class'] == 'HydraAgentPointer']
     for item in indicators:
         handle, parent = item['handle'], item['parent']
@@ -102,13 +107,9 @@ def inspect(worker, expected_desktop):
         item['realChild'] = int(api.RealChildWindowFromPoint(parent, point) or 0)
         assert target and target != handle and target in windows
         assert windows[target]['pid'] == worker and api.IsChild(parent, target)
-        gui = GuiInfo()
-        gui.size = ctypes.sizeof(gui)
-        if not api.GetGUIThreadInfo(item['thread'], ctypes.byref(gui)):
-            raise ctypes.WinError(ctypes.get_last_error())
-        item['gui'] = {'active': int(gui.active or 0), 'focused': int(gui.focused or 0), 'capture': int(gui.capture or 0)}
+        item['gui'] = gui_state
         assert handle not in item['gui'].values()
-    return {'desktop': current, 'workerPid': worker, 'root': roots[0], 'indicators': indicators}
+    return {'desktop': current, 'workerPid': worker, 'root': roots[0], 'gui': gui_state, 'indicators': indicators}
 
 
 def main():

@@ -438,7 +438,7 @@ export function NativeBrowserSettingsSection({
     {autofill !== undefined && <AutofillManagers {...autofill} unavailable={unavailable} t={t} />}
     {agentControl && cdpDiagnosticsAvailable === true && <Group title={t('browser.developerMode')}>
       <Row title={t('browser.cdpDiagnostics')} description={t('browser.cdpDiagnosticsDescription')} disabled={disabled}>
-        {a11y => <Toggle checked={settings.nativeCdpDiagnostics === true} disabled={disabled} a11y={a11y}
+        {a11y => <Toggle checked={snapshot.value?.nativeCdpDiagnostics === true} disabled={disabled} a11y={a11y}
           onChange={(value) => { void applyChange(() => save('nativeCdpDiagnostics', value)) }} />}
       </Row>
     </Group>}

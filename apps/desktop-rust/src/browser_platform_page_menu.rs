@@ -57,6 +57,12 @@ pub(super) enum Navigation {
     Selection,
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum FixtureMenu {
+    Navigation(Navigation),
+    DeveloperTools,
+}
+
 impl Navigation {
     fn label(self) -> PCWSTR {
         match self {
@@ -239,10 +245,14 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 }
                 let target = args.ContextMenuTarget()?;
                 let browser = owner.state::<Browser>();
-                let fixture = browser.fixture.is_some()
-                    && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref()
-                        == Ok("page-menu");
-                let fixture_action = fixture.then(|| signals.page_menu_fixture.take()).flatten();
+                let phase = std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE");
+                let fixture = browser.fixture.is_some() && phase.as_deref() == Ok("page-menu");
+                let inspector_fixture = browser.fixture.is_some() && phase.as_deref() == Ok("personal-inspector");
+                let fixture_action = (fixture || inspector_fixture).then(|| signals.page_menu_fixture.take()).flatten();
+                if fixture_action == Some(FixtureMenu::DeveloperTools)
+                    && super::shortcut_guard_smoke::inspector_desktop().is_err() {
+                    return Ok(());
+                }
                 if fixture_action.is_some() {
                     args.SetHandled(true)?;
                 }
@@ -264,7 +274,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                     )?;
                     items.InsertValueAtIndex(index, &item)?;
                     index += 1;
-                    if fixture_action == Some(action) {
+                    if fixture_action == Some(FixtureMenu::Navigation(action)) {
                         let mut command = 0;
                         item.CommandId(&mut command)?;
                         args.SetSelectedCommandId(command)?;
@@ -275,11 +285,12 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                     (w!("View page source"), Action::Source),
                     (w!("Developer tools"), Action::DeveloperTools),
                 ] {
-                    let source = matches!(action, Action::Source);
+                    let selected = (matches!(action, Action::Source) && fixture && fixture_action.is_none())
+                        || (matches!(action, Action::DeveloperTools) && fixture_action == Some(FixtureMenu::DeveloperTools));
                     let item = command_item(&environment, label, &signals, document, action)?;
                     items.Count(&mut count)?;
                     items.InsertValueAtIndex(count, &item)?;
-                    if source && fixture && fixture_action.is_none() {
+                    if selected {
                         let mut command = 0;
                         item.CommandId(&mut command)?;
                         args.SetHandled(true)?;
@@ -424,12 +435,17 @@ pub(super) fn fixture(
             .unwrap_or_default());
     }
     if let Some(menu) = menu {
-        let (navigation, y) = match menu {
-            "link" => (Navigation::Link, 25),
-            "image" => (Navigation::Image, 118),
+        let (action, y) = match menu {
+            "link" => (FixtureMenu::Navigation(Navigation::Link), 25),
+            "image" => (FixtureMenu::Navigation(Navigation::Image), 118),
+            "developerTools" if page.agent_session.is_none()
+                && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("personal-inspector") => {
+                super::shortcut_guard_smoke::inspector_desktop()?;
+                (FixtureMenu::DeveloperTools, 25)
+            }
             _ => return Err("Unsupported Browser context menu fixture".into()),
         };
-        page.signals.page_menu_fixture.set(Some(navigation));
+        page.signals.page_menu_fixture.set(Some(action));
         for (kind, buttons) in [("mousePressed", 2), ("mouseReleased", 0)] {
             let handler =
                 CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, _| status));

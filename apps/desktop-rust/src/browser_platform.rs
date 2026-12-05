@@ -299,7 +299,7 @@ impl Bounds {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     #[cfg(windows)]
-    SmokeShortcutGuard { capture: bool },
+    SmokeShortcutGuard { capture: bool, #[serde(default)] inspector: bool },
     #[cfg(windows)]
     Autofill { request: vault::Request },
     #[cfg(windows)]
@@ -437,7 +437,7 @@ struct Signals {
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
     #[cfg(windows)]
-    page_menu_fixture: Cell<Option<page_menu::Navigation>>,
+    page_menu_fixture: Cell<Option<page_menu::FixtureMenu>>,
     #[cfg(windows)]
     source: RefCell<Option<page_menu::Source>>,
     permission_used: Cell<bool>,
@@ -1233,8 +1233,8 @@ pub async fn native_browser(
         return Err("Browser controls are unavailable to this window".into());
     }
     #[cfg(windows)]
-    if let Request::SmokeShortcutGuard { capture } = request {
-        return shortcut_guard_smoke::run(window, capture).await;
+    if let Request::SmokeShortcutGuard { capture, inspector } = request {
+        return shortcut_guard_smoke::run(window, capture, inspector).await;
     }
     #[cfg(windows)]
     if let Request::Autofill { request } = request {

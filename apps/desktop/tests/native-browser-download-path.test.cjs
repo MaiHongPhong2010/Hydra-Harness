@@ -72,3 +72,19 @@ test('does not fall back when the native root lookup fails or returns an invalid
     await assert.rejects(convert(settings, async () => root), /invalid DOS root/u)
   }
 })
+
+test('rejects reserved Win32 device stems without rejecting ordinary lookalikes', async () => {
+  const { convert } = converter()
+  for (const name of ['CONIN$', 'conout$.txt', 'CON .txt', 'CON   .txt', 'COM1 .data',
+    'CONIN$ .txt', 'LPT³ .txt', 'NUL.more.txt']) {
+    let called = false
+    await assert.rejects(convert({ downloadDirectory: volume + 'future\\' + name }, () => { called = true }), /cannot be represented/u)
+    assert.equal(called, false)
+    await assert.rejects(convert({ downloadDirectory: volume + 'future' }, async () => 'C:\\' + name + '\\'), /invalid DOS root/u)
+  }
+  for (const name of ['COM0.txt', 'COM10.txt', 'LPT0', 'LPT10', 'Console.txt', 'CONINx.txt',
+    'CONOUTx', 'CON name.txt', 'COM1x.txt', ' CON.txt', 'CON\u00a0.txt']) {
+    const result = await convert({ downloadDirectory: volume + name }, async () => 'C:\\')
+    assert.equal(result.downloadDirectory, 'C:\\' + name)
+  }
+})

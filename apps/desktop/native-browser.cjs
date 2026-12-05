@@ -111,7 +111,7 @@ function dosSuffix(value) {
   return !/[\0-\x1f<>:"|?*/]/u.test(value) && !value.startsWith('\\')
     && value.split('\\').every((part, index, parts) => (part !== '' || index === parts.length - 1)
       && part !== '.' && part !== '..' && !/[. ]$/u.test(part)
-      && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/iu.test(part))
+      && !/^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9¹²³]|LPT[1-9¹²³])$/iu.test(part.split('.')[0].replace(/ +$/u, '')))
 }
 
 async function cefDownloadSettings(settings, resolveVolumeRoot) {

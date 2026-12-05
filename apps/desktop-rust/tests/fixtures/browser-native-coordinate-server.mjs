@@ -38,6 +38,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           + 'const wire=target=>{target.onpointerdown=e=>{const mode=new XMLHttpRequest();mode.open("GET","/coordinate/input-mode",false);mode.send();const value=JSON.parse(mode.responseText).value;'
           + 'if(value==="replace"){const next=e.currentTarget.cloneNode();wire(next);e.currentTarget.replaceWith(next);void record({event:"replace",trusted:e.isTrusted})}'
           + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}};'
+          + 'target.addEventListener("mousedown",e=>{if(e.button===1)e.preventDefault()});'
           + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
           + 'if(path==="/coordinate/new")document.addEventListener("pointerup",e=>{if(e.target.closest("#canvas"))void record({event:"new-pointer-up",trusted:e.isTrusted})});'
           + '</script>')
@@ -108,6 +109,16 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         assert.ok(Number.isSafeInteger(data.document))
         if (['document', 'takeover', 'paused', 'returned'].includes(data.phase)) assert.notEqual(data.document, binding.document)
         else assert.equal(data.document, binding.document)
+        const expectedCanvas = golden.canvasEvents.find(row => row.phase === data.phase)
+        if (expectedCanvas) {
+          const received = () => receipts.some(row => row.event === 'canvas' && row.phase === expectedCanvas.phase
+            && row.button === expectedCanvas.button && row.detail === expectedCanvas.detail)
+          const deadline = Date.now() + 4000
+          while (!received() && !failure && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 25))
+          }
+          assert.ok(received(), 'No matching trusted canvas event for ' + data.phase)
+        }
         try {
           await onVerify(data.phase)
         } catch (error) {

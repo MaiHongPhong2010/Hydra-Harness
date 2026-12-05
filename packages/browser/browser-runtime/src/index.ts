@@ -635,6 +635,10 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       const uploads = action.method === 'upload_file' || (action.method === 'drop' && action.filePaths.length > 0)
       const nativeDrop = this.rustDesktop && action.method === 'drop'
+      const nativeNetwork = this.rustDesktop && (action.method === 'network_requests' || action.method === 'network_request')
+      if (nativeNetwork && action.method === 'network_request' && (action.part === 'request-body' || action.part === 'response-body')) {
+        throw new BrowserError('Network body inspection is unavailable. Only sanitized request and response headers are supported.', 'BROWSER_POLICY_DENIED')
+      }
       if (nativeDrop) checkNativeDrop(action)
       const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
       if (uploads) this.checkPermission('uploads')
@@ -658,6 +662,9 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       if (this.rustDesktop && prepared.method === 'resize' && child.agentViewportResize !== true) {
         throw new BrowserError('This Browser connection does not support viewport resizing.', 'BROWSER_POLICY_DENIED')
+      }
+      if (nativeNetwork && child.agentNetworkObservation !== true) {
+        throw new BrowserError('This Browser connection does not support network observation.', 'BROWSER_POLICY_DENIED')
       }
       const { method, ...args } = prepared
       let historyTabId: number | undefined
@@ -1458,6 +1465,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_drop',
   'browser_click_at',
   'browser_resize',
+  'browser_network_requests', 'browser_network_request',
 ])
 
 export default BrowserSessionService

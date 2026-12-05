@@ -222,6 +222,20 @@ describe('launchBrowser startup', () => {
     await child.close()
   })
 
+  it.each([
+    [undefined, false], [null, false], [[], false], [{ agentNetworkObservation: false }, false],
+    [{ agentNetworkObservation: 'true' }, false], [{ agentNetworkObservation: true }, true],
+  ])('negotiates network observation from the first ready frame (%j)', async (capabilities, supported) => {
+    const fake = new FakeElectron()
+    const launching = launchBrowser(options(fake))
+    fake.say({ event: 'ready', capabilities })
+    const child = await launching
+    expect(child.agentNetworkObservation).toBe(supported)
+    fake.say({ event: 'ready', capabilities: { agentNetworkObservation: !supported } })
+    expect(child.agentNetworkObservation).toBe(supported)
+    await child.close()
+  })
+
   it('reports a launch failure when the child exits before it is ready', async () => {
     const fake = new FakeElectron()
     const launching = launchBrowser(options(fake))

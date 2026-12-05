@@ -846,7 +846,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   register(defineTool({
     name: 'browser_network_requests',
-    description: 'List retained network requests for this tab with stable request indexes for browser_network_request.',
+    description: ctx.browsers.supportedTools?.has('browser_network_requests') === true
+      ? 'List retained same-origin network metadata for this tab’s current main document. URLs omit credentials, query and fragment. Use the observed index with browser_network_request for sanitized headers.'
+      : 'List retained network requests for this tab with stable request indexes for browser_network_request.',
     parameters: { filename: FILENAME_PARAMETER, filter: { type: 'string', description: 'URL regular expression, optionally /pattern/i.' }, static: { type: 'boolean', description: 'Include successful static resources. Defaults to false.' }, tab_id: TAB_ID_PARAMETER },
     output,
     timeoutMs,
@@ -857,7 +859,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   register(defineTool({
     name: 'browser_network_request',
-    description: 'Read headers or body for a retained network request from browser_network_requests. Bodies may expire from Chromium storage.',
+    description: ctx.browsers.supportedTools?.has('browser_network_request') === true
+      ? 'Read sanitized request or response headers for an observed request in this tab’s current main document. Omission returns metadata and both header sets. Body inspection is unavailable.'
+      : 'Read headers or body for a retained network request from browser_network_requests. Bodies may expire from Chromium storage.',
     parameters: {
       filename: FILENAME_PARAMETER,
       index: { type: 'integer', required: true, description: 'Request index from browser_network_requests.' },

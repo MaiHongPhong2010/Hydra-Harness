@@ -223,6 +223,57 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([undefined, {}, { agentNetworkObservation: false }, { agentNetworkObservation: 'true' }])('withholds native network reads without first-ready support (%j)', async (capabilities) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-network-old', undefined, undefined, true, capabilities)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-network-old')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      expect(ctx.browsers.supportedTools?.has('browser_network_requests')).toBe(true)
+      expect(ctx.browsers.supportedTools?.has('browser_network_request')).toBe(true)
+      await expect(ctx.browsers.perform(owner, { method: 'network_requests', includeStatic: false, tabId: 4 }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED', message: 'This Browser connection does not support network observation.' })
+      expect(child.seen).toEqual([])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('pins native network reads to the requested tab and refuses both body parts before dispatch', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-network', undefined, undefined, true, { agentNetworkObservation: true })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-network')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      await ctx.browsers.perform(owner, { method: 'network_requests', includeStatic: false, filter: '/api/i', tabId: 4 }, { captureState: false })
+      await ctx.browsers.perform(owner, { method: 'network_request', index: 7, part: 'response-headers', tabId: 4 }, { captureState: false })
+      expect(child.requests.slice(0, 4)).toEqual([
+        { method: 'network_requests', args: { includeStatic: false, filter: '/api/i', tabId: 4 } },
+        { method: 'get_browser_state', args: { metadataOnly: true, tabId: 4, waitForReady: false } },
+        { method: 'network_request', args: { index: 7, part: 'response-headers', tabId: 4 } },
+        { method: 'get_browser_state', args: { metadataOnly: true, tabId: 4, waitForReady: false } },
+      ])
+      const before = child.requests.length
+      for (const part of ['request-body', 'response-body'] as const) {
+        await expect(ctx.browsers.perform(owner, { method: 'network_request', index: 7, part, tabId: 4 }))
+          .rejects.toThrow('Network body inspection is unavailable')
+      }
+      expect(child.requests).toHaveLength(before)
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'block', uploads: 'block', downloads: 'block' } })
+      await expect(ctx.browsers.perform(owner, { method: 'network_request', index: 7, tabId: 4 }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(child.requests.filter(request => request.method.startsWith('network_'))).toHaveLength(2)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each([undefined, {}, { agentViewportResize: false }, { agentViewportResize: 'true' }])('refuses native resizing before dispatch on older connections (%j)', async (capabilities) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

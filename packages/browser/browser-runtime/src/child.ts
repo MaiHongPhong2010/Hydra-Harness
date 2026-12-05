@@ -34,6 +34,8 @@ export interface BrowserChild {
   readonly agentCoordinateClicks?: boolean | undefined
   /** First-ready support for owned CSS viewport resizing and capture coordinates. */
   readonly agentViewportResize?: boolean | undefined
+  /** First-ready support for sanitized, document-scoped network metadata and headers. */
+  readonly agentNetworkObservation?: boolean | undefined
   /**
    * Send one request and await its reply.
    * @param method - protocol method the Electron main process understands.
@@ -254,6 +256,7 @@ export async function launchManagedBrowser(
   let agentDrops = false
   let agentCoordinateClicks = false
   let agentViewportResize = false
+  let agentNetworkObservation = false
   const exited = Promise.withResolvers<void>()
   let nextId = 0
   let started = false
@@ -297,6 +300,8 @@ export async function launchManagedBrowser(
           && (capabilities as Record<string, unknown>).agentCoordinateClicks === true
         agentViewportResize = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
           && (capabilities as Record<string, unknown>).agentViewportResize === true
+        agentNetworkObservation = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
+          && (capabilities as Record<string, unknown>).agentNetworkObservation === true
       }
       started = true
       ready.resolve()
@@ -422,6 +427,7 @@ export async function launchManagedBrowser(
     agentDrops,
     agentCoordinateClicks,
     agentViewportResize,
+    agentNetworkObservation,
 
     call: (method, args, signal) => new Promise<unknown>((resolve, reject) => {
       signal?.throwIfAborted()

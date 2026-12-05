@@ -82,7 +82,7 @@ pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value
     cdp_wait(browser, method, args, Some(signals), None)
 }
 
-fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>, max_bytes: Option<usize>) -> Result<Value, String> {
+pub(super) fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>, max_bytes: Option<usize>) -> Result<Value, String> {
     if let Some(signals)=signals { super::inflight::check(signals)?; }
     let dialog=signals.map(|signals|&signals.dialog);
     let opened = || json!({"result":{"value":{"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}}});

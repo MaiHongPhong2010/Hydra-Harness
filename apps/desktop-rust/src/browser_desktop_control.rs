@@ -126,7 +126,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true}}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true,"agentNetworkObservation":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -392,6 +392,10 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             }
             let level = args["level"].as_str().ok_or("Invalid Browser console level")?;
             agent::console_messages(page, level)?
+        }
+        "network_requests" | "network_request" => {
+            if page.agent_network.is_none() {return Err("Network observation is unavailable in this tab".into());}
+            super::agent_network::read(page,browser,method,args)?
         }
         "browser_screenshot" => agent::screenshot(page, window, target, args)?,
         "resize" => {

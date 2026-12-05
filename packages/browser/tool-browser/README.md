@@ -49,6 +49,8 @@ Rendered results expose `Snapshot captured at:` for full observations and `Metad
 
 `browser_snapshot`, console messages, and network list/detail also accept `filename`. A plain basename is saved in an exclusively created directory under `outputDir`; paths, reserved Windows names, and overwrite targets are rejected. The returned absolute path replaces the payload. Files retain the source output before the model's character cap; diagnostic retention still caps it at 64 Ki characters with an explicit notice. Failed diagnostics remain failures and create no file. Temporary artifacts are host-cleanable; copy required evidence into the final deliverable.
 
+On Windows Rust Desktop, Network tools return sanitized same-origin main-document metadata and allowlisted headers. Body selections return an explicit unsupported error. Other providers retain their existing body support. Native request indexes expire on navigation, takeover, redirect replacement or retention eviction. Network reads omit trailing page content and use the same inline and artifact output paths as console diagnostics.
+
 ## Config
 
 | key | default | effect |

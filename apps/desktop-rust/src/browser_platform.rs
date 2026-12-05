@@ -51,6 +51,9 @@ mod annotation;
 #[path = "browser_agent_console.rs"]
 mod agent_console;
 #[cfg(windows)]
+#[path = "browser_agent_network.rs"]
+mod agent_network;
+#[cfg(windows)]
 #[path = "browser_platform_history.rs"]
 mod history;
 #[cfg(windows)]
@@ -419,6 +422,8 @@ struct Signals {
     dialog: dialog::State,
     #[cfg(windows)]
     console: Rc<RefCell<agent_console::State>>,
+    #[cfg(windows)]
+    network: Rc<RefCell<agent_network::State>>,
     title: RefCell<String>,
     favicon: RefCell<Option<String>>,
     favicon_serial: Cell<u32>,
@@ -454,6 +459,7 @@ struct Signals {
 impl Signals {
     fn clear_agent_console(&self) {
         self.console.borrow_mut().clear();
+        self.network.borrow_mut().suspend();
     }
 }
 
@@ -461,6 +467,8 @@ struct Page {
     id: u32,
     #[cfg(windows)]
     agent_console: Option<agent_console::Subscription>,
+    #[cfg(windows)]
+    agent_network: Option<agent_network::Subscription>,
     view: WebView,
     signals: Rc<Signals>,
     agent_session: Option<String>,
@@ -486,6 +494,15 @@ fn attach_agent_console(view: &WebView, signals: &Rc<Signals>) -> Result<agent_c
     let owner = Rc::downgrade(signals);
     agent_console::attach(&browser, signals.console.clone(), frame_id,
         move || owner.upgrade().is_none_or(|signals| signals.paused.get()))
+}
+
+#[cfg(windows)]
+fn attach_agent_network(view: &WebView, signals: &Rc<Signals>) -> Result<agent_network::Subscription, String> {
+    use wry::WebViewExtWindows;
+    let browser = unsafe {view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
+    let frame = agent::cdp(&browser,"Page.getFrameTree",json!({}))?;
+    let frame = frame.pointer("/frameTree/frame/id").and_then(Value::as_str).ok_or("Network observation requires the main frame")?;
+    agent_network::attach(&browser,signals.network.clone(),frame,Rc::downgrade(signals))
 }
 
 fn host_destination(url: &Url, host: &Url) -> bool {
@@ -641,6 +658,8 @@ impl Tabs {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
                     #[cfg(windows)]
+                    loading.network.borrow_mut().clear();
+                    #[cfg(windows)]
                     loading.dialog.cancel();
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
                     loading.permission_used.set(false);
@@ -689,6 +708,13 @@ impl Tabs {
         } else {
             None
         };
+        #[cfg(windows)]
+        let agent_network = if agent {
+            match attach_agent_network(&view,&signals) {
+                Ok(subscription) => Some(subscription),
+                Err(error) => {eprintln!("hydra desktop: could not start Agent network observation ({error})"); None}
+            }
+        } else {None};
         if let Some(url) = url {
             view.load_url(url.as_str())
                 .map_err(|error| error.to_string())?;
@@ -696,6 +722,8 @@ impl Tabs {
         let page = Page { id, view, signals, agent_session: session.map(str::to_owned),
             #[cfg(windows)]
             agent_console,
+            #[cfg(windows)]
+            agent_network,
             _agent_context: agent_context };
         #[cfg(windows)]
         annotation::install_menu(&page, window).map_err(|error| error.to_string())?;

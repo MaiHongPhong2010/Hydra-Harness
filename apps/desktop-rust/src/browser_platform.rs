@@ -79,6 +79,11 @@ mod shortcut;
 mod shortcut_guard_smoke;
 
 #[cfg(windows)]
+pub(crate) fn verify_inspector_fixture_desktop() -> Result<(), String> {
+    shortcut_guard_smoke::inspector_desktop()
+}
+
+#[cfg(windows)]
 #[path = "browser_platform_bookmarks.rs"]
 mod bookmarks;
 #[cfg(windows)]

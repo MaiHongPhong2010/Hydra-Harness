@@ -21,8 +21,12 @@ pub(super) async fn run(window: WebviewWindow, capture: bool, inspector: bool) -
         let result = if inspector { inspect(&owner) } else { check(&owner, capture) };
         let unchanged = foreground == unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() };
         let result = result.and_then(|value| {
-            hidden(&owner)?;
-            if !unchanged { return Err("Foreground window changed during the shortcut guard fixture".into()); }
+            if inspector {
+                inspector_desktop()?;
+            } else {
+                hidden(&owner)?;
+                if !unchanged { return Err("Foreground window changed during the shortcut guard fixture".into()); }
+            }
             Ok(value)
         });
         let _ = send.send(result);
@@ -69,7 +73,6 @@ pub(super) fn inspector_desktop() -> Result<(), String> {
 }
 
 fn inspect(window: &WebviewWindow) -> Result<Value, String> {
-    hidden(window)?;
     inspector_desktop()?;
     let (tab, agent, paused) = with_tabs(window, |tabs, browser| {
         let tab = tabs.active.ok_or("Select the fixture Browser tab")?;

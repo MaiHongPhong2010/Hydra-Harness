@@ -188,7 +188,12 @@ fn open_window(
     #[cfg(any(windows, target_os = "macos"))]
     let hidden_shortcut_fixture = hidden_browser_fixture && browser_fixture_phase == "shortcut-guards";
     #[cfg(any(windows, target_os = "macos"))]
-    let hidden_inspector_fixture = cfg!(windows) && hidden_browser_fixture && browser_fixture_phase == "personal-inspector";
+    let personal_inspector_fixture = cfg!(windows) && matches!(smoke, Some(WindowSmoke::Browser | WindowSmoke::HiddenBrowser))
+        && browser_fixture_phase == "personal-inspector";
+    #[cfg(windows)]
+    if personal_inspector_fixture {
+        browser_platform::verify_inspector_fixture_desktop()?;
+    }
     #[cfg(any(windows, target_os = "macos"))]
     let site_migration_fixture = hidden_browser_fixture && browser_fixture_phase == "site-migration";
     let smoke = if hidden_browser_fixture { Some(WindowSmoke::Browser) } else { smoke };
@@ -309,13 +314,13 @@ fn open_window(
                 include_str!("browser_platform_agent_scroll_smoke.js")
              } else if hidden_browser_fixture && browser_fixture_phase == "agent-cdp" {
                 include_str!("browser_platform_agent_cdp_smoke.js")
-            } else if hidden_inspector_fixture {
+            } else if personal_inspector_fixture {
                 include_str!("browser_platform_inspector_smoke.js")
             } else if hidden_shortcut_fixture {
                 include_str!("browser_platform_shortcut_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
-             serde_json::to_string(&if hidden_inspector_fixture {
+             serde_json::to_string(&if personal_inspector_fixture {
                  let secret = env::var("HYDRA_TEST_BROWSER_INSPECTOR_SECRET")?;
                  if secret.len() != 64 || !secret.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                      return Err("Invalid private Inspector fixture key".into());
@@ -331,7 +336,7 @@ fn open_window(
              else if hidden_drop_fixture { "hidden WebView2 Agent drop approvals passed" }
              else if hidden_download_fixture { "hidden WebView2 Agent download approvals passed" }
              else if hidden_shortcut_fixture { "hidden WebView2 queued Browser shortcut guards passed" }
-             else if hidden_inspector_fixture { "hidden WebView2 personal Browser Developer tools passed" }
+             else if personal_inspector_fixture { "private WebView2 personal Browser Developer tools passed" }
              else if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }
              else { "native Browser pane navigated isolated tabs" }),
         _ => ("", String::new(), ""),
@@ -418,7 +423,7 @@ fn open_window(
                 && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"))?;
             #[cfg(any(windows, target_os = "macos"))]
             if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
-                let browser_fixture = hidden_browser_fixture || (smoke == Some(WindowSmoke::Browser)
+                let browser_fixture = hidden_browser_fixture || personal_inspector_fixture || (smoke == Some(WindowSmoke::Browser)
                     && matches!(env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref(),
                         Ok("annotation" | "quick-annotation" | "downloads" | "data-all" | "page-menu" | "page-controls"
                             | "sites-write" | "sites-read" | "vault-write" | "vault-read" | "permissions"

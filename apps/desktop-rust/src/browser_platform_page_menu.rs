@@ -256,6 +256,9 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 if fixture_action.is_some() {
                     args.SetHandled(true)?;
                 }
+                if fixture_action == Some(FixtureMenu::DeveloperTools) {
+                    eprintln!("hydra desktop: Inspector fixture received the WebView2 page menu");
+                }
                 let mut index = 0;
                 for action in navigation {
                     let value = action.capture(&target)?;
@@ -333,7 +336,12 @@ pub(super) fn drain(
         return Ok(());
     }
     match command.action {
-        Action::DeveloperTools => developer_tools(page)?,
+        Action::DeveloperTools => {
+            developer_tools(page)?;
+            if browser.fixture.is_some() && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("personal-inspector") {
+                eprintln!("hydra desktop: Inspector fixture opened DevTools from the WebView2 menu");
+            }
+        }
         Action::Open(url) => {
             if allowed(&url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(&url)
             {

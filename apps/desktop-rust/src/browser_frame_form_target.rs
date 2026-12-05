@@ -1,6 +1,13 @@
 //! Explicit one-frame form selectors and the document identities retained by one call.
 use serde_json::Value;
 
+pub(crate) const CHANGED: &str = "The iframe document or control changed. Observe the page again.";
+
+pub(crate) fn object_error(original: String, authority: Result<(), String>, frames: Option<bool>, owner: Option<bool>) -> String {
+    if let Err(error) = authority { return error; }
+    if frames == Some(false) || owner == Some(false) { CHANGED.into() } else { original }
+}
+
 pub(crate) struct Plan {
     pub frame: String,
     pub fields: Vec<Value>,
@@ -80,11 +87,7 @@ impl Frame {
 }
 
 pub(crate) fn documents(tree: &Value, child: &str) -> Result<(Frame, Frame), String> {
-    let invalid = || "The iframe document changed. Observe the page again.".to_owned();
-    let frame = |value: &Value| -> Result<Frame, String> {
-        let text = |key: &str| value[key].as_str().filter(|text| !text.is_empty() && text.len() <= 8192).map(str::to_owned).ok_or_else(invalid);
-        Ok(Frame { id: text("id")?, loader: text("loaderId")?, url: text("url")?, fragment: value["urlFragment"].as_str().map(str::to_owned) })
-    };
+    let invalid = || CHANGED.to_owned();
     let root = &tree["frameTree"];
     if root["frame"].get("parentId").is_some() { return Err(invalid()); }
     let parent = frame(&root["frame"])?;
@@ -92,6 +95,14 @@ pub(crate) fn documents(tree: &Value, child: &str) -> Result<(Frame, Frame), Str
     let matches = children.iter().filter(|entry| entry["frame"]["id"] == child).collect::<Vec<_>>();
     if matches.len() != 1 || matches[0]["frame"]["parentId"] != parent.id { return Err(invalid()); }
     Ok((parent, frame(&matches[0]["frame"])?))
+}
+
+fn frame(value: &Value) -> Result<Frame, String> {
+    let text = |key: &str| value[key].as_str().filter(|text| !text.is_empty() && text.len() <= 8192).map(str::to_owned).ok_or_else(|| CHANGED.to_owned());
+    let fragment = match value.get("urlFragment") {
+        None => None, Some(Value::String(value)) => Some(value.clone()), _ => return Err(CHANGED.into()),
+    };
+    Ok(Frame { id: text("id")?, loader: text("loaderId")?, url: text("url")?, fragment })
 }
 
 pub(crate) struct Pin {
@@ -103,11 +114,37 @@ pub(crate) struct Pin {
 }
 
 impl Pin {
+    /// Unknown protocol data cannot prove that an unrelated native failure was a stale target.
+    pub(crate) fn frames_current(&self, tree: &Value) -> Option<bool> {
+        let root = tree.get("frameTree")?;
+        if root["frame"].get("parentId").is_some() { return None; }
+        if frame(&root["frame"]).ok()? != self.root { return Some(false); }
+        let children = match root.get("childFrames") {
+            None => return Some(false), Some(Value::Array(children)) => children, _ => return None,
+        };
+        let mut found = None;
+        for entry in children {
+            let value = entry.get("frame")?;
+            let child = frame(value).ok()?;
+            let parent = value["parentId"].as_str()?;
+            if child.id != self.child.id { continue; }
+            if found.is_some() { return None; }
+            found = Some(parent == self.root.id && child == self.child);
+        }
+        Some(found.unwrap_or(false))
+    }
+
+    pub(crate) fn check_frames(&self, document: u32, control: u32, tree: &Value) -> Result<(), String> {
+        if document != self.document || control != self.control || control == u32::MAX || self.frames_current(tree) != Some(true) {
+            return Err(CHANGED.into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn check(&self, document: u32, control: u32, tree: &Value, owner: &Value) -> Result<(), String> {
-        if document != self.document || control != self.control || control == u32::MAX
-            || owner["node"]["backendNodeId"].as_i64() != Some(self.owner_node) || owner["node"]["frameId"] != self.child.id
-            || documents(tree, &self.child.id)? != (self.root.clone(), self.child.clone()) {
-            return Err("The iframe document or control changed. Observe the page again.".into());
+        self.check_frames(document, control, tree)?;
+        if owner["node"]["backendNodeId"].as_i64() != Some(self.owner_node) || owner["node"]["frameId"] != self.child.id {
+            return Err(CHANGED.into());
         }
         Ok(())
     }
@@ -167,5 +204,30 @@ mod tests {
         let mut fragment = tree.clone(); fragment["frameTree"]["childFrames"][0]["frame"]["urlFragment"] = json!("#updated");
         assert!(pin.check(2, 0, &fragment, &owner).is_err());
         assert_eq!(documents(&fragment, "child").unwrap().1.url_with_fragment(), "https://example.com/form#updated");
+    }
+
+    #[test]
+    fn native_errors_require_positive_invalidation_proof_and_never_hide_revoked_authority() {
+        let tree = json!({"frameTree":{"frame":{"id":"main","loaderId":"root","url":"https://example.com"},"childFrames":[{"frame":{"id":"child","parentId":"main","loaderId":"first","url":"https://example.com/form"}}]}});
+        let (root, child) = documents(&tree, "child").unwrap();
+        let pin = Pin { document: 2, control: 0, root, child, owner_node: 10 };
+        assert_eq!(pin.frames_current(&tree), Some(true));
+        let mut removed = tree.clone(); removed["frameTree"].as_object_mut().unwrap().remove("childFrames");
+        assert_eq!(pin.frames_current(&removed), Some(false));
+        let mut reload = tree.clone(); reload["frameTree"]["childFrames"][0]["frame"]["loaderId"] = json!("second");
+        assert_eq!(pin.frames_current(&reload), Some(false));
+        let mut invalid = tree.clone(); invalid["frameTree"]["childFrames"] = json!(false);
+        assert_eq!(pin.frames_current(&invalid), None);
+        assert_eq!(pin.frames_current(&json!({})), None);
+        let mut malformed_child = tree.clone(); malformed_child["frameTree"]["childFrames"] = json!([{"frame":{"id":"unrelated"}}]);
+        assert_eq!(pin.frames_current(&malformed_child), None);
+        let error = "The parameter is incorrect. (0x80070057)";
+        assert_eq!(object_error(error.into(), Ok(()), pin.frames_current(&tree), Some(true)), error);
+        assert_eq!(object_error(error.into(), Ok(()), pin.frames_current(&invalid), None), error);
+        assert_eq!(object_error(error.into(), Ok(()), Some(true), None), error);
+        assert_eq!(object_error(error.into(), Ok(()), pin.frames_current(&removed), None), CHANGED);
+        assert_eq!(object_error(error.into(), Ok(()), Some(true), Some(false)), CHANGED);
+        assert_eq!(object_error(error.into(), Err("The user took over this Browser".into()), Some(false), Some(false)), "The user took over this Browser");
+        assert_eq!(object_error(error.into(), Err("Browsing permission was revoked".into()), Some(false), Some(false)), "Browsing permission was revoked");
     }
 }

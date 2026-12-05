@@ -26,6 +26,6 @@
     if (!['http:', 'https:'].includes(root.protocol) || !['http:', 'https:'].includes(url.protocol)
       || root.username || root.password || url.username || url.password || root.origin !== url.origin
       || (expectedUrl !== undefined && url.href !== expectedUrl)) return null
-    return resolving ? { owner, child, root: child.documentElement } : true
+    return resolving ? { owner, child, root: child.documentElement, url: url.href } : true
   } catch { return null }
 })

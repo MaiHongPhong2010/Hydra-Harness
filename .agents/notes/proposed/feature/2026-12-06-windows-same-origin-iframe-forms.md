@@ -14,6 +14,8 @@ One native call retains its existing session/tab authority, main document and co
 
 Every iframe batch names the same owner explicitly and resolves each next field after the previous field completes. Partial completion retains the existing count and warning. Text and select controls preserve the existing value setter and DOM input/change semantics, including untrusted event status. This slice introduces no keyboard, pointer or editable-region handoff in a frame.
 
+Validation reads the frame tree and retained root-world owner before describing native node handles. WebView2 can reject a destroyed iframe handle while that root world is still available. An object-operation error receives the public observe-again message only when a fresh frame or owner read positively proves invalidation. Missing or malformed readback data preserves the original native error. Session, control and permission revocation takes precedence before and after readback.
+
 The [top-document form decision](../../implemented/bug-fix/2026-12-05-windows-browser-form-fill.md) remains authoritative for field semantics, partial results and trusted checked-state/editor actions. The [Rust Desktop decision](../../implemented/architecture/2026-11-29-rust-desktop-shell-preview.md) retains tab ownership and observation scope. Both remain active; this proposal extends neither trusted input nor child-frame observations.
 
 ## Alternatives considered

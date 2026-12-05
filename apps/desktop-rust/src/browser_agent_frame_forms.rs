@@ -7,8 +7,7 @@ use wry::WebViewExtWindows;
 #[path = "browser_frame_form_target.rs"]
 mod target;
 pub(super) use target::plan;
-
-const CHANGED: &str = "The iframe document or control changed. Observe the page again.";
+use target::CHANGED;
 const OWNER: &str = include_str!("browser_agent_frame_owner.js");
 const OBJECT_GROUP: &str = "Hydra Agent iframe form";
 
@@ -61,13 +60,34 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
     }))?;
     let scope = resolved.pointer("/result/objectId").and_then(Value::as_str)
         .ok_or("Choose one visible, loaded same-origin HTTP(S) iframe")?.to_owned();
-    let resolved_owner = read("Runtime.callFunctionOn", json!({
+    let owner_arguments = || json!({
+        "objectId":scope,"returnByValue":true,
+        "functionDeclaration":format!("function (selector) {{ return {}.call(this, selector, this.url) }}", OWNER),
+        "arguments":[{"value":plan.frame}],
+    });
+    let owner_state = |value: &Value| match value.pointer("/result/value") {
+        Some(Value::Bool(true)) => Some(true), Some(Value::Null | Value::Bool(false)) => Some(false), _ => None,
+    };
+    // Destroyed iframe handles can fail while the retained root world still proves their invalidation.
+    let object_read = |method: &str, args: Value, pin: Option<&target::Pin>| {
+        let result = read(method, args);
+        let Err(error) = result else { return result };
+        check()?;
+        let tree = read("Page.getFrameTree", json!({})).ok();
+        check()?;
+        let frames = pin.and_then(|pin| tree.as_ref().and_then(|tree| pin.frames_current(tree)));
+        let owner = if frames == Some(false) { None } else {
+            read("Runtime.callFunctionOn", owner_arguments()).ok().as_ref().and_then(owner_state)
+        };
+        Err(target::object_error(error, check(), frames, owner))
+    };
+    let resolved_owner = object_read("Runtime.callFunctionOn", json!({
         "objectId":scope,"functionDeclaration":"function () { return this.owner }","returnByValue":false,
-    }))?;
+    }), None)?;
     let object = resolved_owner.pointer("/result/objectId").and_then(Value::as_str)
         .filter(|_| resolved_owner.pointer("/result/subtype").and_then(Value::as_str) == Some("node"))
         .ok_or(CHANGED)?.to_owned();
-    let description = read("DOM.describeNode", json!({"objectId":object,"depth":0}))?;
+    let description = object_read("DOM.describeNode", json!({"objectId":object,"depth":0}), None)?;
     let child_id = description.pointer("/node/frameId").and_then(Value::as_str).ok_or(CHANGED)?;
     let owner_node = description.pointer("/node/backendNodeId").and_then(Value::as_i64).filter(|id| *id > 0).ok_or(CHANGED)?;
     let tree = read("Page.getFrameTree", json!({}))?;
@@ -83,25 +103,23 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
     let pin = target::Pin { document, control, root, child, owner_node };
     let validate = || -> Result<(), String> {
         check()?;
-        let description = read("DOM.describeNode", json!({"objectId":object,"depth":0}))?;
         let tree = read("Page.getFrameTree", json!({}))?;
+        pin.check_frames(page.signals.document.get(), page.signals.control_revision.get(), &tree)?;
+        let valid = object_read("Runtime.callFunctionOn", owner_arguments(), Some(&pin))?;
+        if owner_state(&valid) != Some(true) { return Err(CHANGED.into()); }
+        let description = object_read("DOM.describeNode", json!({"objectId":object,"depth":0}), Some(&pin))?;
         pin.check(page.signals.document.get(), page.signals.control_revision.get(), &tree, &description)?;
-        let valid = read("Runtime.callFunctionOn", json!({
-            "objectId":scope,"functionDeclaration":OWNER,"returnByValue":true,
-            "arguments":[{"value":plan.frame},{"value":pin.child.url_with_fragment()}],
-        }))?;
-        if valid.pointer("/result/value") != Some(&json!(true)) { return Err(CHANGED.into()); }
         check()
     };
     validate()?;
-    let world = read("Page.createIsolatedWorld", json!({"frameId":pin.child.id,"worldName":"Hydra Agent"}))?;
+    let world = object_read("Page.createIsolatedWorld", json!({"frameId":pin.child.id,"worldName":"Hydra Agent"}), Some(&pin))?;
     let context = world["executionContextId"].as_i64().filter(|id| *id > 0).ok_or(CHANGED)?;
     validate()?;
     // Retain a callable in this world; later writes never retarget a reused numeric context ID.
-    let action = read("Runtime.evaluate", json!({
+    let action = object_read("Runtime.evaluate", json!({
         "contextId":context,"returnByValue":false,"objectGroup":OBJECT_GROUP,
         "expression":format!("{}({}, {})", include_str!("browser_agent_frame_action.js"), include_str!("browser_agent_page.js"), json!(pin.child.url_with_fragment())),
-    }))?;
+    }), Some(&pin))?;
     let action = action.pointer("/result/objectId").and_then(Value::as_str)
         .filter(|_| action.pointer("/result/type").and_then(Value::as_str) == Some("function"))
         .ok_or(CHANGED)?.to_owned();
@@ -114,11 +132,11 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
             command.insert("method".into(), json!(plan.method));
             command.insert("document".into(), json!(document));
             command.insert("frameForm".into(), json!(true));
-            let result = read("Runtime.callFunctionOn", json!({
+            let result = object_read("Runtime.callFunctionOn", json!({
                 "objectId":action,"returnByValue":true,
                 "functionDeclaration":"function (command) { return this(command) }",
                 "arguments":[{"value":Value::Object(command)}],
-            }))?;
+            }), Some(&pin))?;
             validate()?;
             let result = result.pointer("/result/value").cloned().ok_or(CHANGED)?;
             if result.get("editableText").is_some() || result.get("fillChecked").is_some() { return Err("This iframe control is unavailable for structured form input".into()); }

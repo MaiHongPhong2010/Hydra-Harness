@@ -23,7 +23,9 @@ Isolated `D:/hif-form`, branch `feat/windows-same-origin-frame-forms`, base `52d
 
 ## Current State
 
-Bounded native Cargo check passed with MSVC14.44 x64 and shared target `D:/hydra-link-target`, explicitly coordinated with the owning thread. Diagnostics are outside the repository at `D:/HydraWindowsIframeForms/native-check.log`. The candidate remains unvalidated in a real WebView2 session.
+The 201a candidate built successfully and ran two owned hidden WebView2 fixtures. Runtime2 preserved 13 exact provider text/call identities against durable results and actual page states through the first root invalidation. Replacing the iframe owner then exposed E_INVALIDARG instead of the public refresh message. A scoped source correction checks frame and root-owner identity before native node handles and normalizes an operation failure only after positive invalidation readback. Its exact rebuild and full native acceptance remain pending. The original 201a native and both runtime receipts remain unchanged outside this checkout.
+
+The external replay fixture also mislabeled structured `Action failed` values as thrown tool errors. Those two actual durable flags are false; the provider sends no isError bit. Provider messages and durable flag expectations are tracked separately in the follow-up fixture. No shared Host change is required.
 
 ## Relevant Files
 
@@ -42,8 +44,9 @@ Bounded native Cargo check passed with MSVC14.44 x64 and shared target `D:/hydra
 - `cargo check --locked --release --manifest-path apps/desktop-rust/Cargo.toml --features desktop --bin hydra-desktop-rust --jobs 1`: passed with MSVC14.44 x64, 45.78 seconds.
 - `verify-agent-note-format`, `verify-md-wrap`, `verify-doc-budgets`: passed.
 - `verify-md-links`: 1,289 files passed.
+- Scoped invalidation readback tests: 3 passed, including unrelated/unknown native failure preservation and revoked authority precedence. Existing DOM/action tests remain 13 passed.
 - Full `pnpm run doc-sync` and `pnpm run lint` stopped before their scripts because pnpm attempted to revalidate the linked dependency tree and refused a modules purge without TTY. No dependency reinstall or hook bypass was performed. The direct owner checks above are the available documentation evidence; full gates remain pending in a standalone release checkout.
 
 ## Next Actions
 
-Commit the isolated candidate, prepare an exact native artifact and hidden fixture, then coordinate real hidden WebView2 and assembled transcript validation. Prove page-side input/change values separately from trusted input, preserve user focus/personal selection, and reject foreign/opaque/replaced/reloaded frames and takeover/return. Real native acceptance is pending; no release or installed-app claim is justified yet.
+Commit and rebuild the readback correction in a separate candidate directory. Preserve the 201a source/artifacts and raw runtime2 failure. Finalize the portable external fixture with exact provider replay, explicit durable flags and strict stale refusal; coordinate another real hidden run before integration with the accepted popup source. No installed-app, release or complete iframe parity claim is justified yet.

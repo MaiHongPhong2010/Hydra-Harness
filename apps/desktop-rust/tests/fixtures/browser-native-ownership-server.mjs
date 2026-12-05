@@ -103,7 +103,9 @@ export function ownershipFixture() {
       const typed = value => ['browser_type', { target: '#value', text: role + ' ' + value, ...(tab_id === undefined ? {} : { tab_id }) }]
       const clicked = target => ['browser_click', { target, ...(tab_id === undefined ? {} : { tab_id }) }]
       const actions = phase === 'setup' ? [
-        ['browser_navigate', { url: base + '/ownership/' + own }], typed('setup'), clicked('#apply'),
+        ['browser_navigate', { url: base + '/ownership/' + own }],
+        ['browser_wait_for', { text: 'Hold native click', time: 8 }],
+        typed('setup'), clicked('#apply'),
       ] : phase === 'pending' ? [typed('pending'), clicked('#hold'), typed('forbidden')]
         : phase === 'paused' ? [typed('forbidden')]
         : [typed(phase), clicked('#apply')]
@@ -114,6 +116,9 @@ export function ownershipFixture() {
           assert.match(result, /The user took over this Browser/u)
         } else if (phase === 'pending' && seq === 2) {
           assert.match(result, /cancel|took over|revoked|stopped|aborted/iu)
+        } else if (phase === 'setup' && seq === 1) {
+          assert.match(result, /Navigated/u)
+          assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
         } else {
           assert.match(result, new RegExp('/ownership/' + own, 'u'))
           assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
@@ -148,7 +153,7 @@ export function ownershipFixture() {
       assert.ok(verified, 'The native shell must confirm both source tabs after returning control: '
         + JSON.stringify({ turns: Object.fromEntries(turns), registered: Boolean(bindings), acknowledged, receipts }))
       assert.deepEqual(Object.fromEntries(turns), {
-        'ALPHA setup': 4, 'BETA setup': 4, 'ALPHA background': 3, 'BETA background': 3,
+        'ALPHA setup': 5, 'BETA setup': 5, 'ALPHA background': 3, 'BETA background': 3,
         'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,
       })
       const applied = receipts.filter(row => row.event === 'apply').map(row => [row.path, row.value])

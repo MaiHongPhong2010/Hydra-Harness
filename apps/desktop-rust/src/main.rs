@@ -384,7 +384,7 @@ fn open_window(
             }
             #[cfg(windows)]
             if let Some(port) = browser_port {
-                browser_platform::control::install(app.handle(), port);
+                browser_platform::control::install(app.handle(), port)?;
             }
             terminal_ipc::open_window(app, "main")?;
             let popup_app = app.handle().clone();
@@ -628,6 +628,8 @@ fn open_window(
     let code = app.run_return(|_app, _event| {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if matches!(_event, tauri::RunEvent::Exit) {
+            #[cfg(windows)]
+            browser_platform::control::shutdown();
             #[cfg(any(windows, target_os = "macos"))]
             browser_platform::close_all();
             notifications::close_all(_app);

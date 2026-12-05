@@ -7,6 +7,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
 #[path = "browser_connection_cleanup.rs"]
 mod cleanup;
+#[path = "browser_action_dispatch.rs"]
+mod dispatch;
 
 #[derive(Clone)]
 struct Connection {
@@ -21,18 +23,30 @@ thread_local! {
     static CONNECTIONS: RefCell<HashMap<String, Connection>> = RefCell::default();
 }
 
-pub(crate) fn install(app: &AppHandle, port: Port) {
+pub(crate) fn install(app: &AppHandle, port: Port) -> std::io::Result<()> {
+    dispatch::initialize(app)?;
     let Port { mut incoming, replies } = port;
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(frame) = incoming.recv().await {
             let owner = app.clone();
             let replies = replies.clone();
-            if app.run_on_main_thread(move || receive(&owner, &replies, frame)).is_err() {
+            if app.run_on_main_thread(move || {
+                let on_failure = owner.clone();
+                if let Err(error) = dispatch::post(move || receive(&owner, &replies, frame)) {
+                    eprintln!("hydra desktop: could not schedule Browser work: {error}");
+                    on_failure.exit(1);
+                }
+            }).is_err() {
                 break;
             }
         }
     });
+    Ok(())
+}
+
+pub(crate) fn shutdown() {
+    dispatch::close();
 }
 
 fn send(replies: &Replies, id: &str, line: Value) {

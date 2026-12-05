@@ -13,7 +13,8 @@ async function start(t) {
   const post = (path, value) => fetch(base + path, { method: 'POST', body: JSON.stringify(value) })
   const model = async (role, phase, result) => {
     const response = await post('/chat/completions', {
-      model: 'loopback', tools: ['browser_navigate', 'browser_type', 'browser_click'].map(name => ({ function: { name } })),
+      model: 'loopback', tools: ['browser_navigate', 'browser_wait_for', 'browser_type', 'browser_click']
+        .map(name => ({ function: { name } })),
       messages: [{ role: 'user', content: 'OWNERSHIP ' + role + ' ' + phase },
         ...(result === undefined ? [] : [{ role: 'tool', content: result }])],
     })
@@ -26,7 +27,7 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   const { fixture, base, post, model } = await start(t)
   const task = async (role, phase) => {
     let result
-    const count = phase === 'setup' ? 3 : phase === 'paused' ? 1 : 2
+    const count = phase === 'setup' ? 4 : phase === 'paused' ? 1 : 2
     for (let step = 0; step <= count; step++) {
       const reply = await model(role, phase, result)
       assert.equal(reply.status, 200, reply.text)
@@ -37,7 +38,8 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
         assert.ok(action)
         if (phase !== 'setup') assert.equal(JSON.parse(action.arguments).tab_id, role === 'ALPHA' ? 41 : 73)
       }
-      result = phase === 'paused' ? 'The user took over this Browser'
+      result = phase === 'setup' && step === 0 ? 'Navigated about:blank'
+        : phase === 'paused' ? 'The user took over this Browser'
         : '/ownership/' + role.toLowerCase() + ' (Page content unchanged since the previous browser result.)'
     }
   }

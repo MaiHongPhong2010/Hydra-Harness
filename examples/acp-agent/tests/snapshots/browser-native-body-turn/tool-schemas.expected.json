@@ -325,7 +325,7 @@
     },
     {
       "name": "browser_find",
-      "description": "Search visible text in the selected tab's top document. Returns up to 20 snippets with refs. Pass a ref unchanged as target. Search again after the page changes.",
+      "description": "Search visible text in the assigned tab, including supported same-origin iframes. Returns up to 20 snippets. Pass observed refs unchanged as target. Search again after the page changes.",
       "parameters": {
         "type": "object",
         "properties": {

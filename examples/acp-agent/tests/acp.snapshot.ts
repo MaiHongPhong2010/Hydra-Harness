@@ -76,6 +76,7 @@ const WEB_CONFIG = fileURLToPath(new URL('../web.cordis.yml', import.meta.url))
 const BROWSER_SELECTIVE_CONFIG = fileURLToPath(new URL('../browser-selective.cordis.snapshot.yml', import.meta.url))
 const BROWSER_CONFIG = fileURLToPath(new URL('../browser.cordis.yml', import.meta.url))
 const BROWSER_NATIVE_BODY_CONFIG = fileURLToPath(new URL('../browser-native-body.cordis.snapshot.yml', import.meta.url))
+const BROWSER_NATIVE_FRAME_FIND_CONFIG = fileURLToPath(new URL('../browser-native-frame-find.cordis.snapshot.yml', import.meta.url))
 const PAGE_MEMORY_CONFIG = fileURLToPath(new URL('../page-memory.cordis.yml', import.meta.url))
 const FS_SEARCH_CONFIG = fileURLToPath(new URL('./fs-search.cordis.yml', import.meta.url))
 const PARTIAL_LANDLOCK_CONFIG = fileURLToPath(new URL('../partial-landlock.cordis.yml', import.meta.url))
@@ -389,6 +390,14 @@ const SCENARIOS: Scenario[] = [
     recorded: false,
     headerClass: 'browser',
     configPath: BROWSER_SELECTIVE_CONFIG,
+  },
+  {
+    name: 'browser-native-frame-find-turn',
+    hasModelTurn: true,
+    recorded: false,
+    headerClass: 'browser-native-body',
+    configPath: BROWSER_NATIVE_FRAME_FIND_CONFIG,
+    env: { HYDRA_RUST_DESKTOP_HOST: '1', HYDRA_DESKTOP_BROWSER_BRIDGE: 'stdio' },
   },
   // The page-memory scenario keeps the real Browser service, model-facing
   // tools, live selector verification, and durable store. Its child and model

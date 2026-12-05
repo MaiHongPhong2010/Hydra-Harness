@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict'
+import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { test } from 'node:test'
-import { JSDOM } from 'jsdom'
+import { JSDOM, requestInterceptor } from 'jsdom'
 
 const source = await readFile(new URL('../src/browser_agent_find.js', import.meta.url), 'utf8')
-const page = await readFile(new URL('../src/browser_agent_page.js', import.meta.url), 'utf8')
+const pageSource = await readFile(new URL('../src/browser_agent_page.js', import.meta.url), 'utf8')
+const owner = await readFile(new URL('../src/browser_agent_frame_owner.js', import.meta.url), 'utf8')
 
 function fixture(html, document = 1) {
   const dom = new JSDOM(html, { url: 'https://example.test/first', runScripts: 'outside-only' })
@@ -13,7 +16,7 @@ function fixture(html, document = 1) {
   window.document.elementFromPoint = () => window.document.querySelector('button')
   window.HTMLElement.prototype.scrollIntoView = () => {}
   const find = window.eval(source)
-  const perform = window.eval(page)
+  const perform = window.eval(pageSource)
   return { dom, window, run: command => perform({ document, ...command, find }) }
 }
 const ref = result => /\[ref=(e\d+f\d+)\]/u.exec(result.message)?.[1]
@@ -119,4 +122,138 @@ test('large nodes report a partial search and snippet output remains bounded', (
     assert.match(found.message, /20 matching nodes/u)
     assert.ok(found.message.length < 6000)
   } finally { dom.window.close() }
+})
+
+async function frameFixture() {
+  const pages = requestInterceptor(request => {
+      const { pathname } = new URL(request.url)
+      const content = {
+        '/form': '<h2>Order details</h2><label>Email order<input id="email" value="child-secret">'
+          + '<span style="display:none">Order label secret</span></label>'
+          + '<label>Order note<textarea>child-note-secret</textarea></label>'
+          + '<label>Delivery order<select><option>Pickup</option><option>Parcel</option></select></label>'
+          + '<input type="password" aria-label="Order password" value="child-password-secret">'
+          + '<iframe src="/nested"></iframe>',
+        '/second': '<input aria-label="Second order">',
+      }[pathname] ?? `<input aria-label="Order ${pathname.slice(1)} marker">`
+      return new Response(content, { headers: { 'content-type': 'text/html' } })
+  })
+  const dom = new JSDOM('<input aria-label="Email order" value="main"><iframe id="form" src="/form"></iframe>'
+    + '<iframe id="second" src="/second"></iframe><iframe src="https://other.test/foreign"></iframe>'
+    + '<iframe hidden src="/hidden"></iframe><iframe sandbox src="/sandbox"></iframe>', {
+    url: 'https://example.test/start', runScripts: 'outside-only', resources: { interceptors: [pages] },
+  })
+  const { window } = dom
+  await new Promise(resolve => window.addEventListener('load', resolve, { once: true }))
+  const nodes = [...window.document.querySelectorAll('iframe')]
+  for (const view of [window, ...nodes.map(frame => frame.contentWindow)]) {
+    view.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 100, height: 30 })
+  }
+  const find = window.eval(source)
+  const frameOwner = window.eval(owner)
+  const perform = window.eval(pageSource)
+  return {
+    dom, window, form: nodes[0].contentDocument, second: nodes[1].contentDocument,
+    run: command => perform({ document: 1, controlRevision: 3, ...command, find, frameOwner }),
+  }
+}
+
+const scopedRef = (found, label) => found.message.split('\n')
+  .find(line => line.startsWith('[ref=') && line.includes('(iframe)') && line.includes(label))
+  ?.match(/^\[ref=(e\d+i\d+)\]/u)?.[1]
+
+test('find shows accessible direct iframe text and gives safe controls scoped refs with no form values', async () => {
+  const { dom, window, form, run } = await frameFixture()
+  try {
+    const found = run({ method: 'find_element', text: 'order' })
+    assert.match(found.message, /<h2> \(iframe\) Order details/u)
+    for (const marker of ['foreign', 'hidden', 'sandbox', 'nested', 'secret', 'Order password', 'Pickup']) {
+      assert.ok(!found.message.includes(marker), marker)
+    }
+    const email = scopedRef(found, 'Email order')
+    const select = scopedRef(found, 'Delivery order')
+    assert.ok(email && select)
+    assert.match(run({ method: 'click_element', target: email }).message, /Iframe find refs support/u)
+    const events = []
+    form.querySelector('#email').addEventListener('input', event => events.push(event.target.value))
+    assert.equal(run({ method: 'input_text', target: email, text: 'frame data' }).success, true)
+    assert.equal(window.document.querySelector('input').value, 'main')
+    assert.deepEqual(events, ['frame data'])
+    assert.equal(run({ method: 'select_option', target: select, text: 'Parcel' }).success, true)
+    assert.equal(form.querySelector('select').value, 'Parcel')
+  } finally { dom.window.close() }
+})
+
+test('iframe refs reject stale fields, changed control revisions, and focus mutations before writing', async () => {
+  const { dom, form, second, run } = await frameFixture()
+  try {
+    const find = () => run({ method: 'find_element', query: 'order' })
+    const type = (target, extra) => run({ method: 'input_text', target, text: 'replacement text', ...extra })
+    const found = find()
+    const email = scopedRef(found, 'Email order')
+    const other = scopedRef(found, 'Second order')
+    assert.ok(email && other)
+    assert.equal(type(email, { controlRevision: 4 }).success, false)
+    const old = form.querySelector('#email')
+    const replacement = old.cloneNode(true)
+    old.replaceWith(replacement)
+    assert.equal(type(email).success, false)
+    assert.equal(replacement.value, 'child-secret')
+    assert.equal(type(other).success, true)
+    assert.equal(second.querySelector('input').value, 'replacement text')
+    const next = scopedRef(find(), 'Email order')
+    replacement.addEventListener('focus', () => replacement.setAttribute('aria-label', 'Changed field'), { once: true })
+    assert.equal(type(next).success, false)
+    assert.equal(type(next).success, false, 'Reading pending mutations cannot make a stale ref valid again')
+    assert.equal(replacement.value, 'child-secret')
+    const fresh = scopedRef(run({ method: 'find_element', text: 'Changed field' }), 'Changed field')
+    assert.equal(type(fresh).success, true)
+    assert.equal(replacement.value, 'replacement text')
+  } finally { dom.window.close() }
+})
+
+test('Chromium resolves a scoped ref from its isolated world and rejects it after same-document iframe navigation', {
+  skip: !process.env.HYDRA_TEST_PLAYWRIGHT_MODULE,
+}, async t => {
+  const { chromium } = await import(process.env.HYDRA_TEST_PLAYWRIGHT_MODULE)
+  const browser = await chromium.launch({ headless: true })
+  const server = createServer((request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
+    response.end(request.url === '/' ? '<input aria-label="Request" value="main"><iframe src="/frame"></iframe>'
+      : '<input aria-label="Request" value="child">')
+  })
+  t.after(async () => {
+    await browser.close()
+    server.closeAllConnections()
+    if (server.listening) await new Promise(resolve => server.close(resolve))
+  })
+  const page = await browser.newPage()
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  await page.goto('http://127.0.0.1:' + server.address().port)
+  const cdp = await page.context().newCDPSession(page)
+  const { frameTree } = await cdp.send('Page.getFrameTree')
+  const { executionContextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id, worldName: 'Hydra Agent' })
+  const run = async args => {
+    const expression = `${pageSource}(Object.assign(${JSON.stringify({ document: 1, controlRevision: 4, ...args })}, {
+      find: ${source}, frameOwner: ${owner}
+    }))`
+    const result = await cdp.send('Runtime.evaluate', { expression, contextId: executionContextId, returnByValue: true })
+    assert.equal(result.exceptionDetails, undefined)
+    return result.result.value
+  }
+  const found = await run({ method: 'find_element', text: 'Request' })
+  assert.equal(found.message, 'Document and same-origin iframes 1: 2 matching nodes.\n'
+    + '[ref=e1f1]<input> Request\n[ref=e1i2]<input> (iframe) Request\n'
+    + 'Use observed refs as targets. Find again after the page changes.'
+    + ' Use iframe refs for type, select-option or form fill. Other iframe matches are read-only.')
+  const target = scopedRef(found, 'Request')
+  const child = page.frameLocator('iframe').locator('input')
+  await child.evaluate(() => history.pushState({}, '', '#other'))
+  assert.equal((await run({ method: 'input_text', target, text: 'stale' })).success, false)
+  assert.equal(await child.inputValue(), 'child')
+  const fresh = scopedRef(await run({ method: 'find_element', text: 'Request' }), 'Request')
+  assert.equal((await run({ method: 'input_text', target: fresh, text: 'fresh' })).success, true)
+  assert.equal(await child.inputValue(), 'fresh')
+  assert.equal(await page.locator('input').inputValue(), 'main')
 })

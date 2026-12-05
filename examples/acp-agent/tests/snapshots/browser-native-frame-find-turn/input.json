@@ -1,0 +1,14 @@
+{
+  "steps": [
+    {
+      "op": "initialize"
+    },
+    {
+      "op": "newSession"
+    },
+    {
+      "op": "prompt",
+      "text": "Find the Requester field in the iframe, enter Ada using its observed ref, verify the expired ref is refused after the form changes, and reply DONE."
+    }
+  ]
+}

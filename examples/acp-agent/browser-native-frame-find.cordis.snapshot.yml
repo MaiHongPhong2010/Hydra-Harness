@@ -1,0 +1,36 @@
+# ACP owns the result projection. The managed Desktop transport supplies deterministic native observations.
+- id: base
+  name: '@hydraharness/cordis-plugin-include'
+  config:
+    path: ./cordis.yml
+    patches:
+      - id: llm-deepseek
+        name: '@hydraharness/harness-llm-deepseek'
+        disabled: true
+      - id: approval
+        name: '@hydraharness/harness-user-approval'
+        config:
+          policy: ask
+      - insert:
+          - id: browser-electron
+            name: '@hydraharness/harness-browser-electron'
+            config:
+              show: false
+              browserPermissions:
+                browsing: allow
+                downloads: allow
+                uploads: allow
+              electronPath: /snapshot/electron
+          - id: browser-native-frame-find-snapshot-backend
+            name: './browser-native-frame-find-snapshot-backend.mjs'
+          - id: tool-browser
+            name: '@hydraharness/harness-tool-browser'
+          - id: llm-replay
+            name: '@hydraharness/harness-llm-replay'
+            config:
+              providers:
+                - id: deepseek-official
+                  name: DeepSeek
+                  models:
+                    - id: deepseek-v4-flash
+                    - id: deepseek-v4-pro

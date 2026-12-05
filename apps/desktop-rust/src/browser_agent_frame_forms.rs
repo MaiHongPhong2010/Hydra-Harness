@@ -8,7 +8,7 @@ use wry::WebViewExtWindows;
 mod target;
 pub(super) use target::plan;
 use target::CHANGED;
-const OWNER: &str = include_str!("browser_agent_frame_owner.js");
+pub(super) const OWNER: &str = include_str!("browser_agent_frame_owner.js");
 const OBJECT_GROUP: &str = "Hydra Agent iframe form";
 
 struct Objects<'a> {

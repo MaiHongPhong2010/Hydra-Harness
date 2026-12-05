@@ -1,7 +1,7 @@
 (function (selector, expectedUrl) {
   const resolving = expectedUrl === undefined
   const retained = this
-  let owner = resolving ? null : retained?.owner
+  let owner = resolving ? selector : retained?.owner
   if (typeof selector === 'string') {
     let matches
     try { matches = document.querySelectorAll(selector) } catch { return null }
@@ -12,7 +12,7 @@
   for (let node = owner; node; node = node.parentElement) {
     const style = getComputedStyle(node)
     if (node.hidden || node.inert || node.getAttribute('aria-hidden') === 'true'
-      || style.display === 'none' || style.visibility !== 'visible') return null
+      || style.display === 'none' || style.visibility !== 'visible' || style.opacity === '0') return null
   }
   const rect = owner.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0

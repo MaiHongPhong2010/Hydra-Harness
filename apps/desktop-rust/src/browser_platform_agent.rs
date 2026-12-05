@@ -189,6 +189,7 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
     if method == "drag_element" { return drag::perform(page, args); }
     let view = &page.view;
     let document = page.signals.document.get();
+    let control_revision = page.signals.control_revision.get();
     let snapshot_url = if method == "snapshot" { Some(view.url().map_err(|error| error.to_string())?) } else { None };
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     if page.signals.paused.get() {
@@ -238,15 +239,18 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
     let mut command = args.as_object().cloned().unwrap_or_default();
     command.insert("method".into(), json!(method));
     command.insert("document".into(), json!(document));
+    command.insert("controlRevision".into(), json!(control_revision));
     if method == "snapshot" { command.insert("structuredSnapshot".into(), json!(true)); }
-    let expression = format!("{}(Object.assign({}, {{feedback: {}, find: {}}}))", include_str!("browser_agent_page.js"),
-        Value::Object(command), include_str!("browser_agent_feedback.js"), include_str!("browser_agent_find.js"));
+    let frame_owner = if page.signals.loading.get() { "undefined" } else { frame_forms::OWNER };
+    let expression = format!("{}(Object.assign({}, {{feedback: {}, find: {}, frameOwner: {frame_owner}}}))",
+        include_str!("browser_agent_page.js"), Value::Object(command), include_str!("browser_agent_feedback.js"),
+        include_str!("browser_agent_find.js"));
     let mut evaluation = json!({
         "expression": expression, "contextId": context, "returnByValue": true
     });
     if method == "find_element" { evaluation["timeout"] = json!(1000); }
     let result = cdp_with_dialog(&browser, "Runtime.evaluate", evaluation, &page.signals)?;
-    if page.signals.document.get() != document {
+    if page.signals.document.get() != document || page.signals.control_revision.get() != control_revision {
         return Err("Browser document changed; observe the page again".into());
     }
     let mut value = result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".to_string())?;

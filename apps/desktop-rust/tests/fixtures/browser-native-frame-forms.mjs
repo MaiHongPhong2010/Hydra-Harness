@@ -53,12 +53,14 @@ export function frameFormsFixture() {
   const modelEvidence = []
   const phaseEvidence = []
   const interruptedEvidence = []
+  const observed = new Map()
   let failure
   let finished = false
   let binding
   let foreignOrigin
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
-  const child = (base, generation) => '<!doctype html><title>Child form</title><input id="text" value="initial">'
+  const child = (base, generation) => '<!doctype html><title>Child form</title>'
+    + '<input id="text" value="initial" aria-label="Agent frame marker ' + generation + '">'
     + '<textarea id="notes"></textarea><select id="choice"><option>First</option><option>Second</option></select>'
     + '<input id="check" type="checkbox"><div id="editor" contenteditable="true">draft</div><script>'
     + 'const generation=' + JSON.stringify(generation) + ',base=' + JSON.stringify(base) + ';let sequence=0;'
@@ -88,7 +90,7 @@ export function frameFormsFixture() {
       if (request.method === 'GET' && url.pathname === '/frames/top') {
         assert.ok(foreignOrigin)
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
-          '<!doctype html><title>Agent fixture</title><input id="text" value="root"><output id="status">Frame loading</output>'
+          '<!doctype html><title>Agent fixture</title><input id="text" value="root" aria-label="Agent frame marker main"><output id="status">Frame loading</output>'
           + '<iframe id="form" src="/frames/child?generation=initial" style="width:650px;height:180px"></iframe>'
           + '<iframe id="foreign" src="' + foreignOrigin + '/frames/child?generation=foreign" style="width:200px;height:60px"></iframe>'
           + '<iframe id="opaque" sandbox="allow-scripts" src="/frames/child?generation=opaque" style="width:200px;height:60px"></iframe><script>'
@@ -151,19 +153,23 @@ export function frameFormsFixture() {
       const fill = (fields, expect, error) => action('browser_fill_form', { fields }, expect, error)
       const field = (target, text) => ({ target, text })
       const wait = text => action('browser_wait_for', { text, time: 5 })
+      const find = generation => ({ ...action('browser_find', { text: 'Agent frame marker' }, /Document and same-origin iframes/u), generation })
+      const useRef = (use, text, expect) => ({ ...type('', text, expect), use })
       const denied = /Action failed|Choose one visible|same-origin|same HTTP\(S\) origin|Iframe forms|iframe form batch/u
       const changed = interruptedFieldError
       const interrupted = (value, notes) => ({ ...fill([field('#form >> #text', value), field('#form >> #notes', 'must-never')], changed, true), trigger: value, notes })
       const plans = {
         setup: [action('browser_navigate', { url: base + '/frames/top' }), wait('Frame initial ready')],
-        fallback: [type('#form >> #text', 'direct')],
+        fallback: [find('initial'), useRef('initial', 'found-initial'), type('#form >> #text', 'direct')],
         scoped: [fill([field('#form >> #text', 'batch'), field('#form >> #notes', 'notes'), field('#form >> #choice', 'Second')]), action('browser_select_option', { target: '#form >> #choice', text: 'First' })],
         focused: [type('#form >> #check', 'true', denied, false), type('#form >> #editor', 'must-never', denied, false), fill([field('#form >> #text', 'must-never'), field('#text', 'must-never')], denied, true)],
         edges: [type('#foreign >> #text', 'must-never', denied, true), type('#opaque >> #text', 'must-never', denied, true)],
         page: [interrupted('replace-root', 'notes'), type('#form >> #text', 'fresh-root')],
         'page-edge': [interrupted('replace-owner', ''), wait('Frame replacement ready'), type('#form >> #text', 'fresh-owner')],
         rtl: [interrupted('navigate-child', ''), wait('Frame navigated ready'), type('#form >> #text', 'fresh-loader')],
-        stale: [type('#form >> e160', 'must-never', /CSS field selector/u, true), type('#form >> iframe >> #text', 'must-never', /Nested iframe/u, true), fill([field('#form >> #text', 'final'), field('#form >> #missing', 'must-never')], /confirming 1 of 2 fields/u, false)],
+        stale: [useRef('initial', 'must-never', /iframe field changed/i), find('navigated'), useRef('navigated', 'found-navigated'),
+          type('#form >> e160', 'must-never', /CSS field selector/u, true), type('#form >> iframe >> #text', 'must-never', /Nested iframe/u, true),
+          fill([field('#form >> #text', 'final'), field('#form >> #missing', 'must-never')], /confirming 1 of 2 fields/u, false)],
         paused: [type('#form >> #text', 'must-never', /took over/u, true)],
       }
       const seq = turns.get(phase) ?? 0
@@ -181,6 +187,14 @@ export function frameFormsFixture() {
         results.set(result.tool_call_id, entry)
         modelEvidence.push({ phase, seq, callId: result.tool_call_id, providerMessage: provider, expected: String(previous.expect), expectedDurableFlag: previous.durableError })
         assert.match(result.content, previous.expect)
+        if (previous.generation) {
+          const refs = Array.from(result.content.matchAll(/^\[ref=(e\d+i\d+)\]<input> \(iframe\) Agent frame marker (\w+)$/gmu))
+          assert.equal(refs.length, 1)
+          assert.equal(refs[0][2], previous.generation)
+          assert.match(result.content, /^\[ref=e\d+f\d+\]<input> Agent frame marker main$/mu)
+          assert.doesNotMatch(result.content, /Agent frame marker (foreign|opaque)/u)
+          observed.set(previous.generation, refs[0][1])
+        }
         if (previous.trigger) {
           const since = Date.now()
           let state
@@ -195,6 +209,10 @@ export function frameFormsFixture() {
       }
       const next = toolTurn ? plan[seq] : undefined
       if (next) assert.ok(data.tools.some(tool => tool.function?.name === next.tool), next.tool)
+      if (next?.use) {
+        assert.ok(observed.has(next.use), 'Fixture may only act on a ref returned to the model')
+        next.args.target = observed.get(next.use)
+      }
       if (toolTurn) turns.set(phase, seq + 1)
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({ id: 'frame-forms-fixture', model: data.model, object: 'chat.completion.chunk', created: 0, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
@@ -217,7 +235,7 @@ export function frameFormsFixture() {
       if (failure) throw failure
       assert.equal(finished, true)
       assert.deepEqual(verified, ['setup', 'fallback', 'scoped', 'focused', 'edges', 'page', 'page-edge', 'rtl', 'stale', 'paused'])
-      for (const value of ['direct', 'batch', 'notes', 'Second', 'First', 'fresh-root', 'fresh-owner', 'fresh-loader', 'final']) {
+      for (const value of ['found-initial', 'found-navigated', 'direct', 'batch', 'notes', 'Second', 'First', 'fresh-root', 'fresh-owner', 'fresh-loader', 'final']) {
         assert.deepEqual(events.filter(event => event.value === value).sort((a, b) => a.sequence - b.sequence).map(event => event.name), ['input', 'change'], value)
       }
       for (const value of ['replace-root', 'replace-owner', 'navigate-child']) {
@@ -225,12 +243,15 @@ export function frameFormsFixture() {
         assert.equal(names[0], 'input', value + ' must actually trigger the invalidation')
         assert.ok(names.length === 1 || names.length === 2 && names[1] === 'change')
       }
-      assert.ok(events.length >= 21 && events.length <= 24, 'Unexpected child event beyond the three interrupted fields')
-      assert.equal(results.size, 22, 'Missing durable tool-result candidates')
-      assert.equal(providerResults.size, 22, 'Missing raw provider messages')
+      assert.ok(events.length >= 25 && events.length <= 28, 'Unexpected child event beyond the three interrupted fields')
+      assert.equal(results.size, 27, 'Missing durable tool-result candidates')
+      assert.equal(providerResults.size, 27, 'Missing raw provider messages')
+      assert.equal(observed.size, 2)
+      assert.notEqual(observed.get('initial'), observed.get('navigated'))
       assert.equal(interruptedEvidence.length, 3)
       return { assignedTab: binding, phases: verified, childDomEvents: events.length, events, toolResults: results.size,
-        interruptedEvidence, inheritedHiddenOrchestrator: 'browser_platform_agent_scroll_smoke.js', trustedKeyboardVerified: false }
+        interruptedEvidence, iframeFindRefs: Object.fromEntries(observed), inheritedHiddenOrchestrator: 'browser_platform_agent_scroll_smoke.js',
+        trustedKeyboardVerified: false }
     },
     get failure() { return failure },
     async close() { for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) } },

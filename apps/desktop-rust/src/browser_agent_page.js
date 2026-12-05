@@ -17,8 +17,18 @@
   const fail = message => ({ success: false, message })
   const ok = message => ({ success: true, message })
   if (command.method === 'find_element') return command.find(command)
+  let frameField
+  if (typeof command.target === 'string' && /^e\d+i\d+$/.test(command.target)) {
+    if (!['input_text', 'fill_field', 'select_option'].includes(command.method)
+      || command.index !== undefined || command.name !== undefined) {
+      return fail('Iframe find refs support type, select-option and form fill.')
+    }
+    frameField = command.find?.({ ...command, method: 'resolve_frame_find' })
+    if (!frameField) return fail('The iframe field changed. Find it again before acting.')
+    command.frameForm = true
+  }
   const feedback = (kind, element, point) => {
-    if (typeof command.feedback !== 'function') return
+    if (frameField || typeof command.feedback !== 'function') return
     const rect = element?.getBoundingClientRect()
     const x = point?.[0] ?? (rect ? (Math.max(0, rect.left) + Math.min(innerWidth, rect.right)) / 2 : undefined)
     const y = point?.[1] ?? (rect ? (Math.max(0, rect.top) + Math.min(innerHeight, rect.bottom)) / 2 : undefined)
@@ -34,6 +44,7 @@
     return { content, text: command.structuredSnapshot ? '' : (document.body?.innerText || '').slice(0, 5000), capturedAt: new Date().toISOString() }
   }
   const target = args => {
+    if (frameField) return frameField.element
     if (Number.isSafeInteger(args.index)) return observed(args.index)
     if (typeof args.target === 'string') {
       if (/^e\d+f\d+$/.test(args.target)) return command.find({ method: 'resolve_find', document: command.document, target: args.target })
@@ -91,19 +102,22 @@
     return { success: true, x, y }
   }
   const selectOption = (element, text) => {
-    if (!usable(element) || !(element instanceof HTMLSelectElement) || typeof text !== 'string') return fail('Choose a visible dropdown.')
+    const realm = element?.ownerDocument.defaultView ?? window
+    if (!usable(element) || !(element instanceof realm.HTMLSelectElement) || typeof text !== 'string') return fail('Choose a visible dropdown.')
     const options = Array.from(element.options).filter(option => option.label.trim() === text
       && !option.disabled && !option.parentElement?.disabled)
     if (options.length !== 1) return fail('Choose one enabled option by its unique visible label.')
     element.focus({ preventScroll: true })
+    if (frameField && !frameField.current(true)) return fail('The iframe field changed. Find it again before acting.')
     if (!usable(element) || !options[0].isConnected || !element.contains(options[0])
       || options[0].label.trim() !== text || options[0].disabled || options[0].parentElement?.disabled) {
       return fail('The dropdown changed. Observe the page again.')
     }
     for (const option of element.options) option.selected = option === options[0]
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-    element.dispatchEvent(new Event('change', { bubbles: true }))
-    if (!usable(element) || !options[0].isConnected || !options[0].selected) return fail('The field changed before its selection was confirmed. Observe the page again.')
+    element.dispatchEvent(new realm.Event('input', { bubbles: true }))
+    element.dispatchEvent(new realm.Event('change', { bubbles: true }))
+    if (frameField && !frameField.current(false)
+      || !usable(element) || !options[0].isConnected || !options[0].selected) return fail('The field changed before its selection was confirmed. Observe the page again.')
     feedback('select', element)
     return ok('Selected option')
   }
@@ -270,14 +284,16 @@
     delete globalThis.__hydraBrowserEditable
     const element = target(command)
     if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
-    if (command.frameForm === true && !(element instanceof HTMLTextAreaElement
-      || element instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
-      || command.method === 'fill_field' && element instanceof HTMLSelectElement)) {
+    const realm = element.ownerDocument.defaultView
+    const textInput = element instanceof realm.HTMLInputElement
+    if (command.frameForm === true && !(element instanceof realm.HTMLTextAreaElement
+      || textInput && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+      || command.method === 'fill_field' && element instanceof realm.HTMLSelectElement)) {
       return fail('Iframe forms support text fields, textareas and native dropdowns.')
     }
     if (command.method === 'fill_field') {
       delete globalThis.__hydraBrowserFill
-      if (element instanceof HTMLSelectElement) return selectOption(element, command.text)
+      if (element instanceof realm.HTMLSelectElement) return selectOption(element, command.text)
       if (element instanceof HTMLInputElement && ['checkbox', 'radio'].includes(element.type)) {
         if (!['true', 'false'].includes(command.text)) return fail('Checkbox and radio values must be true or false.')
         const checked = command.text === 'true'
@@ -299,18 +315,20 @@
       globalThis.__hydraBrowserEditable = { element, document: command.document, text: command.text }
       return { success: true, editableText: command.text }
     }
-    const textField = () => usable(element) && (element instanceof HTMLTextAreaElement
-      || command.frameForm === true && element instanceof HTMLInputElement && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
-      || command.frameForm !== true && element instanceof HTMLInputElement
+    const textField = () => usable(element) && (element instanceof realm.HTMLTextAreaElement
+      || command.frameForm === true && textInput && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
+      || command.frameForm !== true && textInput
         && !['file', 'password', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'hidden'].includes(element.type))
     if (!textField()) return fail('Choose a visible text field.')
     element.focus({ preventScroll: true })
+    if (frameField && !frameField.current(true)) return fail('The iframe field changed. Find it again before acting.')
     if (!textField()) return fail('The field changed. Observe the page again.')
-    const prototype = element instanceof HTMLInputElement ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype
+    const prototype = textInput ? realm.HTMLInputElement.prototype : realm.HTMLTextAreaElement.prototype
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, command.text)
-    element.dispatchEvent(new Event('input', { bubbles: true }))
-    element.dispatchEvent(new Event('change', { bubbles: true }))
-    if (!textField() || element.value !== command.text) return fail('The field changed before its value was confirmed. Observe the page again.')
+    element.dispatchEvent(new realm.Event('input', { bubbles: true }))
+    element.dispatchEvent(new realm.Event('change', { bubbles: true }))
+    if (frameField && !frameField.current(false)
+      || !textField() || element.value !== command.text) return fail('The field changed before its value was confirmed. Observe the page again.')
     feedback('type', element)
     return ok('Entered text')
   }

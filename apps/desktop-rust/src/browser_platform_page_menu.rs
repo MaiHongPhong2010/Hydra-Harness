@@ -38,6 +38,16 @@ enum Action {
     Open(Url),
     Print,
     Source,
+    DeveloperTools,
+}
+
+pub(super) fn developer_tools(page: &Page) -> Result<(), String> {
+    // Stable WebView2 has no close API to revoke an Inspector before returning Agent control.
+    if !super::shortcut::Action::DeveloperTools.allowed(true, page.agent_session.is_none()) {
+        return Err("Developer tools are available only in personal Browser tabs".into());
+    }
+    unsafe { page.view.controller().CoreWebView2().and_then(|core| core.OpenDevToolsWindow()) }
+        .map_err(|error| error.to_string())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -263,6 +273,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 for (label, action) in [
                     (w!("Print…"), Action::Print),
                     (w!("View page source"), Action::Source),
+                    (w!("Developer tools"), Action::DeveloperTools),
                 ] {
                     let source = matches!(action, Action::Source);
                     let item = command_item(&environment, label, &signals, document, action)?;
@@ -311,6 +322,7 @@ pub(super) fn drain(
         return Ok(());
     }
     match command.action {
+        Action::DeveloperTools => developer_tools(page)?,
         Action::Open(url) => {
             if allowed(&url, &browser.host, browser.fixture.as_ref()) && browser.site_allowed(&url)
             {

@@ -7,6 +7,7 @@ pub(crate) enum Action {
     Cycle { backwards: bool },
     Bookmark,
     Find,
+    DeveloperTools,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -19,6 +20,9 @@ pub(crate) fn action(
     alt: bool,
     meta: bool,
 ) -> Option<Action> {
+    if key == 0x7b && !control && !shift && !alt && !meta {
+        return Some(Action::DeveloperTools);
+    }
     if !control || alt || meta {
         return None;
     }
@@ -37,6 +41,10 @@ pub(crate) fn action(
 }
 
 impl Action {
+    pub(crate) fn allowed(self, manual: bool, personal: bool) -> bool {
+        manual && (self != Self::DeveloperTools || personal)
+    }
+
     pub(crate) fn repeatable(self) -> bool {
         matches!(self, Self::ZoomIn | Self::ZoomOut | Self::ZoomReset)
     }
@@ -101,6 +109,25 @@ mod tests {
             assert_eq!(action(key, true, true, false, false), None);
         }
         assert_eq!(action(0x41, true, false, false, false), None);
+    }
+
+    #[test]
+    fn bare_f12_opens_personal_developer_tools_without_repeating() {
+        assert_eq!(action(0x7b, false, false, false, false), Some(Action::DeveloperTools));
+        assert!(!Action::DeveloperTools.repeatable());
+        for modifiers in [(true, false, false, false), (false, true, false, false),
+            (false, false, true, false), (false, false, false, true)] {
+            assert_eq!(action(0x7b, modifiers.0, modifiers.1, modifiers.2, modifiers.3), None);
+        }
+    }
+
+    #[test]
+    fn developer_tools_reject_both_live_and_taken_over_agent_tabs() {
+        assert!(Action::DeveloperTools.allowed(true, true));
+        assert!(!Action::DeveloperTools.allowed(false, false));
+        assert!(!Action::DeveloperTools.allowed(true, false));
+        assert!(!Action::DeveloperTools.allowed(false, true));
+        assert!(Action::Close.allowed(true, false));
     }
     #[test]
     fn queued_keys_expire_after_document_tab_session_visibility_or_control_changes() {

@@ -1394,7 +1394,9 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
         let active = tabs.active.ok_or("The Browser shortcut tab has closed")?;
         let page = &tabs.pages[tabs.index(active)?];
         let current = shortcut::Target {tab:active,document:page.signals.document.get(),session:tabs.session.clone()};
-        if !target.current(&current, tabs.bounds.rect(window).map_err(|error| error.to_string())?.is_some(), tabs.require_manual(active).is_ok()) {
+        let manual = tabs.require_manual(active).is_ok();
+        if !target.current(&current, tabs.bounds.rect(window).map_err(|error| error.to_string())?.is_some(), manual)
+            || !action.allowed(manual, page.agent_session.is_none()) {
             return Err("The Browser shortcut tab, document or conversation changed".into());
         }
         let request = match action {
@@ -1409,6 +1411,10 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
                 let saved=browser.bookmarks.list().map_err(|error|error.to_string())?.as_array()
                     .is_some_and(|entries|entries.iter().any(|entry|entry["url"]==url));
                 Some(Request::SetBookmark {tab:active,url,saved:!saved})
+            }
+            Action::DeveloperTools => {
+                page_menu::developer_tools(page)?;
+                None
             }
             Action::Address | Action::Find => {
                 let event=if action==Action::Address {"hydra:focus-browser-address"} else {"hydra:find-page"};

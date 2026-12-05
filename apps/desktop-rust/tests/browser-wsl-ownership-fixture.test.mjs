@@ -1,0 +1,50 @@
+// Local sidecar protocol checks; these do not launch WSL, a Host, or WebView2.
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
+import { once } from 'node:events'
+import { createInterface } from 'node:readline'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+async function start(t) {
+  const nonce = randomBytes(32).toString('hex')
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/browser-wsl-ownership-server.mjs', import.meta.url)), nonce],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const output = []
+  let errors = ''
+  child.stderr.setEncoding('utf8').on('data', text => { errors += text })
+  const input = createInterface({ input: child.stdout })
+  const ready = new Promise((resolve, reject) => {
+    input.on('line', line => { const value = JSON.parse(line); output.push(value); if (value.event === 'fixture-ready') resolve(value) })
+    child.once('error', reject)
+  })
+  const exited = once(child, 'close')
+  t.after(async () => { child.stdin.end(); if (child.exitCode === null) child.kill(); await exited; input.close() })
+  const value = await Promise.race([ready, exited.then(() => { throw new Error(errors || 'Sidecar exited before readiness') })])
+  return { child, value, nonce, output, exited }
+}
+
+test('sidecar proves its exact nonce and IPv4 listener, and stops on stdin EOF', async t => {
+  const { child, value, nonce, output, exited } = await start(t)
+  assert.equal(value.nonce, nonce)
+  assert.equal(value.bind, '127.0.0.1')
+  assert.equal(value.platform, process.platform)
+  const response = await fetch(value.health)
+  assert.deepEqual(await response.json(), { nonce, fixture: value.fixture, platform: process.platform, bind: '127.0.0.1' })
+  assert.equal((await fetch(value.health + '-wrong')).status, 404)
+  assert.deepEqual(await (await fetch(value.fixture + '/ownership/hold-state')).json(), { pending: false })
+  child.stdin.end()
+  assert.deepEqual(await exited, [0, null])
+  assert.ok(output.some(item => item.event === 'fixture-stopped' && item.verified === false))
+  await assert.rejects(fetch(value.health, { signal: AbortSignal.timeout(1000) }))
+})
+
+test('sidecar withholds verified evidence when the Browser never completed its receipts', async t => {
+  const { child, output, exited } = await start(t)
+  child.stdin.write(JSON.stringify({ command: 'verify' }) + '\n')
+  assert.deepEqual(await exited, [1, null])
+  assert.ok(output.some(item => item.event === 'fixture-error'))
+  assert.ok(output.every(item => item.event !== 'fixture-verified'))
+  assert.ok(output.some(item => item.event === 'fixture-stopped' && item.verified === false))
+})

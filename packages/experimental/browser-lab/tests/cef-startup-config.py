@@ -1,0 +1,83 @@
+"""Execute the worker's actual startup callback against a std-only command recorder, without CEF."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('--output', type=Path, required=True)
+args = parser.parse_args()
+args.output.mkdir(parents=True, exist_ok=True)
+source = Path(__file__).parent.parent / 'cef-worker/src/browser.rs'
+text = source.read_text(encoding='utf-8')
+start = text.index('{', text.index('fn on_before_command_line_processing(')) + 1
+end = text.index('\n        }\n    }\n}', start)
+body = text[start:end]
+switch = '            command_line.append_switch(Some(&CefString::from("disable-default-apps")));\n'
+assert body.count(switch) == 1
+harness = r'''
+use std::path::PathBuf;
+struct CefString(String);
+impl From<&str> for CefString { fn from(value: &str) -> Self { Self(value.into()) } }
+impl CefString { fn to_string(&self) -> String { self.0.clone() } }
+#[derive(Default, Debug, PartialEq)]
+struct CommandLine { switches: Vec<String>, values: Vec<(String, String)> }
+impl CommandLine {
+    fn append_switch(&mut self, value: Option<&CefString>) { self.switches.push(value.unwrap().to_string()); }
+    fn append_switch_with_value(&mut self, key: Option<&CefString>, value: Option<&CefString>) {
+        self.values.push((key.unwrap().to_string(), value.unwrap().to_string()));
+    }
+}
+mod profile_data {
+    pub fn extension_directory() -> Option<std::path::PathBuf> {
+        std::env::var_os("HYDRA_CEF_STARTUP_TEST_HELPER").map(std::path::PathBuf::from)
+    }
+}
+fn configure(process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) { $BODY$ }
+fn main() {
+    let mut expected = CommandLine::default();
+    expected.switches.push("disable-default-apps".into());
+    if std::env::var("HYDRA_CEF_LAB_TEST_MEDIA_DEVICES").as_deref() == Ok("1") {
+        expected.switches.push("use-fake-device-for-media-stream".into());
+    }
+    if let Some(helper) = std::env::var_os("HYDRA_CEF_STARTUP_TEST_HELPER") {
+        expected.values.push(("load-extension".into(), PathBuf::from(helper).to_string_lossy().into_owned()));
+    }
+    let mut main_process = CommandLine::default();
+    configure(None, Some(&mut main_process));
+    assert_eq!(main_process, expected);
+    let mut empty_type = CommandLine::default();
+    configure(Some(&CefString::from("")), Some(&mut empty_type));
+    assert_eq!(empty_type, expected);
+    let mut renderer = CommandLine::default();
+    configure(Some(&CefString::from("renderer")), Some(&mut renderer));
+    assert_eq!(renderer, CommandLine::default());
+    configure(None, None);
+}
+'''
+flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+records = []
+for variant, callback in (('candidate', body), ('removed-switch-negative-control', body.replace(switch, ''))):
+    rust = args.output / (variant + '.rs')
+    executable = args.output / (variant + ('.exe' if os.name == 'nt' else ''))
+    rust.write_text(harness.replace('$BODY$', callback), encoding='utf-8')
+    build = subprocess.run(['rustc', '--edition', '2024', str(rust), '-o', str(executable)],
+                           capture_output=True, text=True, creationflags=flags)
+    (args.output / (variant + '.build.log')).write_text(build.stdout + build.stderr, encoding='utf-8')
+    assert build.returncode == 0, build.stderr
+    for fixture in ('plain', 'owned-helper-and-fake-media'):
+        environment = dict(os.environ)
+        for key in ('HYDRA_CEF_LAB_TEST_MEDIA_DEVICES', 'HYDRA_CEF_STARTUP_TEST_HELPER'):
+            environment.pop(key, None)
+        if fixture != 'plain':
+            environment.update(HYDRA_CEF_LAB_TEST_MEDIA_DEVICES='1', HYDRA_CEF_STARTUP_TEST_HELPER='D:/owned Hydra helper')
+        run = subprocess.run([str(executable)], env=environment, capture_output=True, text=True, creationflags=flags)
+        (args.output / (variant + '.' + fixture + '.log')).write_text(run.stdout + run.stderr, encoding='utf-8')
+        assert (run.returncode == 0) == (variant == 'candidate'), (variant, fixture, run.stderr)
+        records.append({'variant': variant, 'fixture': fixture, 'exitCode': run.returncode})
+result = {'status': 'passed', 'scope': 'Exact Rust callback configuration only; no CEF/Cargo/desktop or mandatory-policy runtime proof.',
+          'source': str(source), 'callbackSha256': hashlib.sha256(body.encode()).hexdigest(), 'cases': records}
+(args.output / 'result.json').write_text(json.dumps(result, indent=2) + '\n', encoding='utf-8')
+print(json.dumps(result, indent=2))

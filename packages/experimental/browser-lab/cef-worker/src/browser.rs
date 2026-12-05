@@ -162,6 +162,7 @@ wrap_app! {
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> { Some(Startup::new()) }
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let Some(command_line) = command_line.filter(|_| process_type.is_none_or(|process| process.to_string().is_empty())) else { return; };
+            command_line.append_switch(Some(&CefString::from("disable-default-apps")));
             if std::env::var("HYDRA_CEF_LAB_TEST_MEDIA_DEVICES").is_ok_and(|value| value == "1") {
                 command_line.append_switch(Some(&CefString::from("use-fake-device-for-media-stream")));
             }

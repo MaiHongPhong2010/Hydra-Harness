@@ -163,6 +163,28 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
     if page.signals.dialog.is_pending() { return Ok(value); }
+    if value["editableText"].is_string() {
+        let result = input::with_focus_emulation(page, &browser, || {
+            let validate = |method| cdp_with_dialog(&browser, "Runtime.evaluate", json!({
+                "contextId":context,"returnByValue":true,
+                "expression":format!("{}({})",include_str!("browser_agent_page.js"),json!({"method":method,"document":document})),
+            }), &page.signals).and_then(|result| result.pointer("/result/value").cloned().ok_or_else(|| "The editor could not be confirmed".into()));
+            let ready = validate("validate_editable")?;
+            if ready["success"] != true || page.signals.dialog.is_pending() { return Ok(ready); }
+            cdp_with_dialog(&browser, "Input.insertText", json!({"text":value["editableText"]}), &page.signals)?;
+            if page.signals.dialog.is_pending() {
+                return Ok(json!({"success":false,"message":"The editor opened a JavaScript dialog. Handle it before continuing."}));
+            }
+            validate("verify_editable")
+        });
+        let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", json!({
+            "contextId":context,"expression":"delete globalThis.__hydraBrowserEditable",
+        }));
+        if result.as_ref().is_ok_and(|result| result["success"] == true) && page.signals.document.get() == document && !page.signals.paused.get() {
+            show_feedback(&browser, &page.signals, context, json!({"kind":"type"}));
+        }
+        return result;
+    }
     let checked_fill=value["fillChecked"].is_boolean();
     if method == "click_element" || checked_fill {
         let result=(|| {

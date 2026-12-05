@@ -27,7 +27,7 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   const { fixture, base, post, model } = await start(t)
   const task = async (role, phase) => {
     let result
-    const count = phase === 'opened' ? 8 : phase === 'setup' || phase === 'following' ? 4
+    const count = phase === 'opened' ? 9 : phase === 'setup' || phase === 'following' ? 4
       : phase === 'selected' ? 6 : phase === 'paused' ? 1 : phase === 'background' && role === 'ALPHA' ? 3 : 2
     for (let step = 0; step <= count; step++) {
       const reply = await model(role, phase, result)
@@ -66,6 +66,9 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   await receipt('BETA', 'background')
   await task('ALPHA', 'opened')
   await receipt('ALPHA', 'opened', 'alpha-extra')
+  assert.equal((await post('/ownership/receipt', {
+    path: '/ownership/alpha-extra', event: 'editor', value: 'ALPHA rich draft', trusted: true,
+  })).status, 200)
   for (const event of ['hover', 'key', 'drag']) {
     assert.equal((await post('/ownership/receipt', { path: '/ownership/alpha-extra', event, value: 'ALPHA opened', trusted: true })).status, 200)
   }

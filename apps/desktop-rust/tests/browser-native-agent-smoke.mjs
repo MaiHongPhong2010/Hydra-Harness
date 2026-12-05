@@ -30,7 +30,7 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length + (formFill ? 1 : 0)
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : 0)
 const calls = []
 const pageReceipts = new Set()
 let failure
@@ -56,7 +56,10 @@ const server = createServer(async (request, response) => {
         + '<input id="check" aria-label="Agree" type="checkbox"><input id="radio" aria-label="Plan" type="radio">'
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
         + '<input id="replace-first" aria-label="First"><input id="second" aria-label="Second">'
-        + '<input id="focus-replace" aria-label="Focus"><input id="disabled-check" type="checkbox" disabled></form>'
+        + '<div id="editor" contenteditable="true" aria-label="Message">Old rich draft</div>'
+        + '<div id="plain" contenteditable="plaintext-only" aria-label="Plain">Old plain draft</div>'
+        + '<div id="focus-replace" contenteditable="true" tabindex="0" aria-label="Focus">Old focus draft</div>'
+        + '<input id="disabled-check" type="checkbox" disabled></form>'
         + '<output id="resolved">Replacement pending</output><output id="focus-result">Focus pending</output>'
         : pageActions ? '<form id="form"><input id="value" aria-label="Value"></form>'
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
@@ -76,9 +79,10 @@ const server = createServer(async (request, response) => {
           + 'document.getElementById("value").oninput=e=>record("value:"+e.target.value);'
           + 'for(const id of ["check","radio"])document.getElementById(id).onchange=e=>record(id+":"+e.target.checked+":"+e.isTrusted);'
           + 'document.getElementById("choice").onchange=e=>record("choice:"+e.target.value);'
+          + 'for(const id of ["editor","plain"])document.getElementById(id).oninput=e=>record(id+":"+e.target.innerText+":"+e.isTrusted);'
           + 'document.getElementById("replace-first").oninput=()=>{const old=document.getElementById("second"),next=old.cloneNode();next.value="";old.replaceWith(next);record("replaced")};'
           + 'document.addEventListener("input",e=>{if(e.target.id==="second"){document.getElementById("resolved").textContent="Resolved "+e.target.value;record("second:"+e.target.value)}});'
-          + 'document.getElementById("focus-replace").onfocus=e=>{const next=e.target.cloneNode();next.value="";e.target.replaceWith(next);document.getElementById("focus-result").textContent="Focus replaced";record("focus-replaced")};' : '')
+          + 'document.getElementById("focus-replace").onfocus=e=>{const next=e.target.cloneNode();next.textContent="Replacement";e.target.replaceWith(next);document.getElementById("focus-result").textContent="Focus replaced";record("focus-replaced")};' : '')
         + (dialogs ? 'const r=document.getElementById("result");'
           + 'document.getElementById("confirm").onclick=()=>r.textContent=confirm("Send fixture?")?"Confirm accepted":"Confirm dismissed";'
           + 'document.getElementById("prompt").onclick=()=>r.textContent="Prompt "+prompt("Fixture name?");'
@@ -118,6 +122,7 @@ const server = createServer(async (request, response) => {
       ['browser_fill_form', { fields: [
         { target: '#value', text: pageText }, { target: '#check', text: 'true' },
         { target: '#radio', text: 'true' }, { target: '#choice', text: 'Second' },
+        { target: '#editor', text: 'Rich <b>literal</b>' }, { target: '#plain', text: 'Plain text' },
       ] }],
       ['browser_fill_form', { fields: [{ target: '#check', text: 'false' }, { target: '#radio', text: 'false' }] }],
       ['browser_fill', { fields: [{ target: '#replace-first', text: 'trigger' }, { index: formIndex, text: 'wrong' }] }],
@@ -125,6 +130,7 @@ const server = createServer(async (request, response) => {
       ['browser_fill_form', { fields: [{ target: '#focus-replace', text: 'wrong' }] }],
       ['browser_fill_form', { fields: [{ target: '#disabled-check', text: 'true' }] }],
       ['browser_wait_for', { text: 'Resolved beta', time: 2 }],
+      ['browser_type', { target: '#editor', text: 'Typed editor text' }],
     ] : pageActions ? [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -173,13 +179,14 @@ const server = createServer(async (request, response) => {
           assert.ok(observed, text)
           formIndex = Number(observed[1])
         }
-        if (seq === 3) assert.match(text, /Filled 4 browser fields/)
+        if (seq === 3) assert.match(text, /Filled 6 browser fields/)
         if (seq === 4) assert.match(text, /confirming 1 of 2 fields[\s\S]*Select another radio option/)
         if (seq === 5) assert.match(text, /Action failed:[\s\S]*confirming 1 of 2 fields[\s\S]*Choose a visible form field/)
         if (seq === 6) assert.match(text, /Filled 1 browser fields/)
-        if (seq === 7) assert.match(text, /confirming 0 of 1 fields[\s\S]*field changed/)
+        if (seq === 7) assert.match(text, /confirming 0 of 1 fields[\s\S]*editor changed/)
         if (seq === 8) assert.match(text, /confirming 0 of 1 fields[\s\S]*visible form field/)
         if (seq === 9) assert.match(text, /Wait completed/)
+        if (seq === 10) assert.match(text, /Entered text/)
       }
       if (!pageActions && !dialogs && !formFill && (seq === 2 || seq === 3)) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
       if (!pageActions && !dialogs && !formFill && seq === 5) assert.match(JSON.stringify(result), /Browser screenshot .*Mode: viewport/s)
@@ -314,7 +321,7 @@ try {
   }
   if (failure !== undefined) throw failure
   const pageCalls = dialogs ? ['browser_navigate','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click'] : formFill
-    ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for'] : pageActions
+    ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for', 'browser_type'] : pageActions
     ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_wait_for']
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
@@ -329,6 +336,7 @@ try {
     assert.deepEqual([...pageReceipts].sort(), [
       'value:' + pageText, 'check:true:true', 'radio:true:true', 'choice:Second', 'check:false:true',
       'replaced', 'second:beta', 'focus-replaced',
+      'editor:Rich <b>literal</b>:true', 'plain:Plain text:true', 'editor:Typed editor text:true',
     ].sort())
   }
   if (screenshotActions.length > 0) {

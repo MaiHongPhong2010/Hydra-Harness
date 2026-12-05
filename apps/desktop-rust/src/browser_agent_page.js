@@ -9,7 +9,7 @@
     || element.placeholder || element.innerText || element.title || '').trim().replace(/\s+/g, ' ').slice(0, 160)
   const fileInput = element => element instanceof HTMLInputElement && element.type === 'file'
   const elements = () => Array.from(document.querySelectorAll(
-    'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[contenteditable=true],[draggable=true]'
+    'a[href],button,input:not([type=hidden]),textarea,select,[role=button],[contenteditable=true],[contenteditable=""],[contenteditable=plaintext-only],[draggable=true]'
   )).filter(element => visible(element) || fileInput(element)).slice(0, maxElements)
   const stateKey = '__hydraBrowserElements'
   const indexBase = command.document * maxElements
@@ -50,6 +50,34 @@
   }
   const usable = element => element?.isConnected && visible(element)
     && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true'
+  const editable = element => usable(element) && element instanceof HTMLElement && element.isContentEditable
+    && !(element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement)
+    && element.getAttribute('aria-readonly') !== 'true'
+  if (command.method === 'validate_editable' || command.method === 'verify_editable') {
+    const pending = globalThis.__hydraBrowserEditable
+    if (command.method === 'verify_editable') delete globalThis.__hydraBrowserEditable
+    if (!pending || pending.document !== command.document || !editable(pending.element)
+      || document.activeElement !== pending.element) return fail('The editor changed. Observe the page again.')
+    if (command.method === 'verify_editable') {
+      const text = pending.text.replace(/\r\n/g, '\n')
+      let actual = pending.element.innerText.replace(/\r\n/g, '\n')
+      const last = pending.element.lastElementChild
+      // Chromium retains an extra blank block so the caret can occupy the final empty line.
+      if (text.endsWith('\n') && actual === text + '\n' && last?.localName === 'div'
+        && last.childNodes.length === 1 && last.firstChild.localName === 'br') actual = actual.slice(0, -1)
+      return actual === text
+        ? ok('Entered text') : fail('The editor did not retain the requested text. Observe the page again.')
+    }
+    const selection = window.getSelection()
+    const range = document.createRange()
+    range.selectNodeContents(pending.element)
+    if (!selection || selection.rangeCount !== 1
+      || selection.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, range) !== 0
+      || selection.getRangeAt(0).compareBoundaryPoints(Range.END_TO_END, range) !== 0) {
+      return fail('The editor selection changed. Observe the page again.')
+    }
+    return ok('Editor ready')
+  }
   const clickPoint = element => {
     if (!usable(element)) return fail('Observe the page again and select a visible element.')
     element.scrollIntoView({ block: 'center', inline: 'nearest' })
@@ -149,6 +177,7 @@
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
   }
   if (command.method === 'input_text' || command.method === 'fill_field') {
+    delete globalThis.__hydraBrowserEditable
     const element = target(command)
     if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
     if (command.method === 'fill_field') {
@@ -165,6 +194,15 @@
         globalThis.__hydraBrowserClick = { element, document: command.document, x: point.x, y: point.y }
         return { ...point, fillChecked: checked }
       }
+    }
+    if (editable(element)) {
+      element.focus({ preventScroll: true })
+      if (!editable(element) || document.activeElement !== element) return fail('The editor changed. Observe the page again.')
+      const selection = window.getSelection()
+      if (!selection) return fail('The editor selection is unavailable.')
+      selection.selectAllChildren(element)
+      globalThis.__hydraBrowserEditable = { element, document: command.document, text: command.text }
+      return { success: true, editableText: command.text }
     }
     const textField = () => usable(element) && (element instanceof HTMLTextAreaElement
       || element instanceof HTMLInputElement && !['file', 'password', 'checkbox', 'radio', 'button', 'submit', 'reset', 'image', 'range', 'color', 'hidden'].includes(element.type))

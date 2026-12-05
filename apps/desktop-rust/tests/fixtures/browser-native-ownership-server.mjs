@@ -28,10 +28,13 @@ export function ownershipFixture() {
           + '<input id="value" aria-label="Ownership value"><button id="apply">Apply</button>'
           + '<button id="hold">Hold native click</button><output id="result">Pending</output>'
           + '<p><button id="hover">Hover receipt</button><button id="drag-start">Drag start</button>'
-          + '<button id="drag-end" style="margin-left:100px">Drag end</button></p><script>'
+          + '<button id="drag-end" style="margin-left:100px">Drag end</button></p>'
+          + '<div id="editor" contenteditable="true" aria-label="Editable draft">old draft</div><script>'
           + 'const value=document.getElementById("value"),result=document.getElementById("result");'
-          + 'const record=(event,trusted)=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:value.value,trusted})});'
+          + 'const record=(event,trusted,text=value.value)=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:text,trusted})});'
           + 'value.oninput=()=>void record("input");'
+          + 'const editor=document.getElementById("editor");'
+          + 'editor.oninput=event=>void record("editor",event.isTrusted,editor.textContent);'
           + 'value.onkeydown=event=>{if(event.key==="Enter")void record("key",event.isTrusted)};'
           + 'document.getElementById("hover").onpointerover=event=>void record("hover",event.isTrusted);'
           + 'let dragging=false;document.getElementById("drag-start").onpointerdown=event=>{dragging=event.isTrusted};'
@@ -151,6 +154,7 @@ export function ownershipFixture() {
           ['browser_open_tab', { url: base + '/ownership/alpha-extra' }],
           ['browser_wait_for', { text: 'Hold native click', time: 8 }],
           ['browser_snapshot', {}],
+          ['browser_type', { target: '#editor', text: 'ALPHA rich draft' }],
           ['browser_hover', { target: '#hover' }], unpinnedType('opened'),
           ['browser_press', { key: 'Enter' }], ['browser_drag', dragIndexes], unpinnedClick,
         ] : phase === 'spare' ? [
@@ -214,9 +218,11 @@ export function ownershipFixture() {
         + JSON.stringify({ turns: Object.fromEntries(turns), registered: Boolean(bindings), acknowledged, receipts }))
       assert.deepEqual(Object.fromEntries(turns), {
         'ALPHA setup': 5, 'BETA setup': 5, 'ALPHA background': 4, 'BETA background': 3,
-        'ALPHA opened': 9, 'ALPHA spare': 3, 'ALPHA selected': 7, 'ALPHA following': 5,
+        'ALPHA opened': 10, 'ALPHA spare': 3, 'ALPHA selected': 7, 'ALPHA following': 5,
         'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,
       })
+      assert.ok(receipts.some(row => row.path === '/ownership/alpha-extra' && row.event === 'editor'
+        && row.value === 'ALPHA rich draft' && row.trusted), 'The background editor must receive trusted text input')
       const extras = receipts.filter(row => row.path === '/ownership/alpha-extra' && ['hover','key','drag'].includes(row.event))
       assert.deepEqual([...new Set(extras.filter(row => row.trusted).map(row => row.event))].sort(), ['drag','hover','key'])
       const applied = receipts.filter(row => row.event === 'apply').map(row => [row.path, row.value])

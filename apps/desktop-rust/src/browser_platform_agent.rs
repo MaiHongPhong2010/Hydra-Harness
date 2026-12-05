@@ -147,13 +147,32 @@ pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value,
     page.signals.console.borrow().read(level)
 }
 
-pub(super) fn perform(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
+pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
+    if !matches!(method,"click_element"|"click_at"|"fill_fields"|"fill_field") {
+        return perform_in_document(page,method,args,fixture);
+    }
+    let browser = unsafe {page.view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
+    let owner = window.hwnd().map_err(|error|error.to_string())?.0;
+    input::with_focus_emulation(page,&browser,||capture::with_rendering(&page.view,owner,|hidden| {
+        if hidden {
+            let (_,context) = main_frame_world(&browser,&page.signals)?;
+            if !input::animation_frame(page,&browser,context)? {
+                return Err("The hidden Browser page could not render a frame. Observe the page again.".into());
+            }
+            if page.signals.dialog.is_pending() {return Err("Handle the pending JavaScript dialog before another page action".into());}
+        }
+        super::inflight::check(&page.signals)?;
+        perform_in_document(page,method,args,fixture)
+    }))
+}
+
+fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
     if method == "fill_fields" {
         let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)
             .ok_or("Provide between 1 and 32 form fields")?;
         let total=fields.len();
         for (completed,field) in fields.iter().enumerate() {
-            let result=perform(page,"fill_field",field,None)
+            let result=perform_in_document(page,"fill_field",field,None)
                 .map_err(|error|format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. {error}"))?;
             if page.signals.dialog.is_pending() {
                 return Ok(json!({"success":false,"message":format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. Handle the JavaScript dialog before continuing. Use browser_handle_dialog.")}));

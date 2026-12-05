@@ -190,9 +190,15 @@ export function networkFixture() {
     assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), COUNTS)
     assert.equal(issued.size, 25); assert.equal(toolResults.size, issued.size)
     for (const { text } of toolResults.values()) clean(text)
+    for (const event of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      const input = pageInput.filter(row => row.event === event)
+      assert.deepEqual(input.map(row => row.document), ['', '?document=2', '?document=2'], 'The native gesture must reach each source document: ' + event)
+      assert.ok(input.every(row => row.trusted && row.target === 'fetch' && row.x >= row.rect.x && row.x < row.rect.x + row.rect.width
+        && row.y >= row.rect.y && row.y < row.rect.y + row.rect.height), 'Native input must hit the observed button with trusted events')
+    }
     return { assignedTab: binding.tabId, mainRequests: receipts.main, childFrameRequests: receipts.frame,
       foreignOriginRequests: receipts.foreign, personalTabRequests: receipts.personal, headersSanitized: true,
-      requestIndexesExpired: true, bodyPartsRefused: true, modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
+      trustedSourceClicks: 3, requestIndexesExpired: true, bodyPartsRefused: true, modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
   }, async close() {
     for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) }
   } }

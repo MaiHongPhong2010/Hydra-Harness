@@ -107,22 +107,7 @@ pub(in crate::browser_platform) fn handle_dialog(
 
 fn wait_for_frame(page: &Page, browser: &ICoreWebView2, context: i64) -> Result<(), String> {
     // The frame runs after page resize handlers, without a capture changing device metrics.
-    let paint = cdp_with_dialog(browser, "Runtime.evaluate", json!({
-        "contextId": context,
-        "awaitPromise": true,
-        "returnByValue": true,
-        "expression": r#"new Promise(resolve => {
-            const frame = requestAnimationFrame(() => {
-                clearTimeout(deadline);
-                resolve(true);
-            });
-            const deadline = setTimeout(() => {
-                cancelAnimationFrame(frame);
-                resolve(false);
-            }, 2000);
-        })"#,
-    }), &page.signals)?;
-    if !page.signals.dialog.is_pending() && paint.pointer("/result/value") != Some(&Value::Bool(true)) {
+    if !super::input::animation_frame(page,browser,context)? {
         return Err("The resized Browser viewport could not render a frame".into());
     }
     Ok(())

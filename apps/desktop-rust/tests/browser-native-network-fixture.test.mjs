@@ -22,7 +22,11 @@ async function start(t) {
     for (const [seq, text] of [[0, undefined], [1, 'Navigated'], [2, 'Wait completed']]) assert.equal((await model('setup', seq, text)).status, 200)
     assert.equal((await post('/network/bind', { tabId: 9, personal: 10, document: 7 })).status, 200)
   }
-  const observe = async () => {
+  const observe = async (phase, trusted = true) => {
+    for (const event of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
+      assert.equal((await post('/network/page-input', { document: phase === 'collect' ? '' : '?document=2', event,
+        target: 'fetch', trusted, x: 50, y: 50, focus: true, visibility: 'visible', ready: 'complete', rect: { x: 0, y: 0, width: 100, height: 100 } })).status, 200)
+    }
     assert.equal((await fetch(base + '/network/api?private=fixture-private-query', { method: 'POST',
       headers: { Authorization: 'fixture-private-authorization', 'X-Fixture-Private': 'fixture-private-authorization' }, body: 'fixture-private-request-body' })).status, 200)
     assert.equal((await fetch(base + '/network/frame-api')).status, 200)
@@ -40,13 +44,13 @@ test('network fixture pages and shell script parse without opening a browser', a
   new vm.Script(await readFile(new URL('../src/browser_platform_network_smoke.js', import.meta.url), 'utf8'))
 })
 
-test('a complete protocol replay binds safe metadata, observations, refusals and all model results', async t => {
+for (const trusted of [true, false]) test('a complete protocol replay requires trusted input: ' + trusted, async t => {
   const { fixture, base, post, model, setup, observe } = await start(t)
   await setup()
   await fetch(base + '/network/personal-api')
   for (const phase of NETWORK_PHASES.slice(1)) {
     let texts
-    if (phase.startsWith('collect')) { await observe(); texts = ['[4]<button> Fetch network fixture', 'Clicked element', 'Wait completed'] }
+    if (phase.startsWith('collect')) { await observe(phase, trusted); texts = ['[4]<button> Fetch network fixture', 'Clicked element', 'Wait completed'] }
     else if (phase === 'navigate') texts = ['Navigated', 'Wait completed']
     else if (['list', 'filtered', 'listnew', 'listreturned'].includes(phase)) texts = ['[' + (phase === 'listnew' ? 43 : phase === 'listreturned' ? 44 : 42) + '] POST ' + base + '/network/api 200']
     else if (phase === 'headers') texts = [JSON.stringify({ index: 42, method: 'POST', url: base + '/network/api', status: 200,
@@ -62,6 +66,7 @@ test('a complete protocol replay binds safe metadata, observations, refusals and
       document: NETWORK_PHASES.indexOf(phase) >= NETWORK_PHASES.indexOf('navigate') ? 8 : 7 })).status, 200)
   }
   assert.equal((await post('/network/finished', { tabId: 9, personal: 10 })).status, 200)
+  if (!trusted) { assert.throws(() => fixture.check(), /trusted events/u); return }
   const proof = fixture.check()
   assert.equal(proof.modelRequests, 42); assert.equal(proof.mainRequests, 3)
   assert.equal(proof.childFrameRequests, 3); assert.equal(proof.foreignOriginRequests, 3)

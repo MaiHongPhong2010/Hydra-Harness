@@ -23,6 +23,23 @@ pub(super) fn with_focus_emulation<T>(
     result.and_then(|value| cleanup.map(|()| value))
 }
 
+pub(super) fn animation_frame(page: &super::super::Page, browser: &ICoreWebView2, context: i64) -> Result<bool,String> {
+    let paint = super::cdp_with_dialog(browser, "Runtime.evaluate", json!({
+        "contextId":context,"awaitPromise":true,"returnByValue":true,
+        "expression":r#"new Promise(resolve => {
+            const frame = requestAnimationFrame(() => {
+                clearTimeout(deadline);
+                resolve(true);
+            });
+            const deadline = setTimeout(() => {
+                cancelAnimationFrame(frame);
+                resolve(false);
+            }, 2000);
+        })"#,
+    }), &page.signals)?;
+    Ok(page.signals.dialog.is_pending() || paint.pointer("/result/value") == Some(&Value::Bool(true)))
+}
+
 fn key_event(value: &str) -> Result<Value, String> {
     let mut parts = value.split('+').collect::<Vec<_>>();
     let key = parts

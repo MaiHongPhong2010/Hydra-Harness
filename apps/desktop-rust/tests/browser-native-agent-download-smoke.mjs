@@ -41,6 +41,8 @@ const runs = new Map()
 const observedResults = new Map()
 const denied = 'BROWSER_POLICY_DENIED: Download was not approved. No file was published.'
 const cancelled = 'Download was cancelled before publication. No file was published.'
+const consoleMarker = 'HYDRA_CANCELLED_ATTACHMENT_CONSOLE_MARKER'
+const consoleChecks = 4
 
 function observationChecks(run, origin) {
   const tab = { tab_id: run.tabId }
@@ -50,14 +52,17 @@ function observationChecks(run, origin) {
   switch (run.scenario.name) {
     case 'deny':
       return [
+        { tool: 'browser_console_messages', args: { ...tab, level: 'error' }, notice: denied, url, console: 'present', context: 'after refused attachment' },
         { tool: 'browser_state', args: tab, notice: denied, url },
         { tool: 'browser_wait', args: { ...tab, seconds: 1 }, notice: denied, url, view: 'Snapshot revision:' },
         { tool: 'browser_find', args: { ...tab, text: 'Public synthetic Agent download fixture.' }, notice: denied, url, view: 'Metadata captured at:' },
         { tool: 'browser_open_tab', args: { url: other }, url: other, newTab: true },
         { tool: 'browser_state', args: tab, notice: denied, url, view: '(background)' },
+        { tool: 'browser_console_messages', args: { tab_id: run.otherTab, level: 'error' }, url: other, console: 'absent', context: 'another tab' },
         { tool: 'browser_state', args: { tab_id: run.otherTab }, url: other },
         { tool: 'browser_close_tab', args: { tab_id: run.otherTab }, notice: denied, url },
         { tool: 'browser_navigate', args: { ...tab, url: replaced }, url: replaced },
+        { tool: 'browser_console_messages', args: { ...tab, level: 'error' }, url: replaced, console: 'absent', context: 'after real navigation' },
       ]
     case 'block':
       return [
@@ -79,13 +84,20 @@ function observationChecks(run, origin) {
 function assertObservation(run, result, check) {
   const text = result?.content
   assert.equal(typeof text, 'string')
-  const label = run.scenario.name + ' ' + check.tool
+  const label = run.scenario.name + ' ' + check.tool + (check.context ? ' ' + check.context : '')
   const outcomes = text.split('\n').filter(line => line === denied || line === cancelled)
   assert.deepEqual(outcomes, check.notice ? [check.notice] : [], label + ' returned a wrong download outcome')
   for (const privateValue of [directory, 'agent-report.txt', '/agent-download-file', sentinel.toString().trim()]) {
     assert.ok(!text.includes(privateValue), label + ' disclosed download details')
   }
   assert.doesNotMatch(text, /^Action failed:|^Page readiness timed out;/m, label)
+  if (check.console) {
+    const metadata = text.indexOf('\nTab [')
+    assert.notEqual(metadata, -1, label + ' omitted console metadata')
+    assert.equal(text.slice(0, metadata), check.console === 'present' ? '[error] ' + consoleMarker : 'No retained console messages.', label)
+    assert.doesNotMatch(text, /Snapshot captured at:|Snapshot tab:|Interactive elements/u, label + ' read a page snapshot instead of console evidence')
+    assert.ok(text.includes('\nMetadata captured at: '), label + ' omitted capture time')
+  }
   if (check.view) assert.ok(text.includes(check.view), label + ' returned a wrong view')
   if (check.tool === 'browser_close') {
     assert.equal(text, 'Browser closed.')
@@ -154,7 +166,10 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'OPTIONS') { response.writeHead(204).end(); return }
     if (request.method === 'GET' && url.pathname === '/agent-download-page') {
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(html)
+      const marker = url.searchParams.get('case') === 'deny'
+        ? '<button id="emit-console-marker">Emit console marker</button><script>document.getElementById("emit-console-marker").onclick=event=>{if(!event.isTrusted)throw Error("Untrusted marker input");console.error(' + JSON.stringify(consoleMarker) + ')}</script>'
+        : ''
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(Buffer.concat([html, Buffer.from(marker)]))
       return
     }
     if (request.method === 'GET' && url.pathname === '/personal') {
@@ -190,7 +205,7 @@ const server = createServer(async (request, response) => {
           assert.ok(!current || current.completed)
           const scenario = scenarios.find(item => item.name === body.name)
           assert.ok(scenario)
-          current = { scenario, step: 0, calls: [], release: Promise.withResolvers(), done: Promise.withResolvers() }
+          current = { scenario, step: 0, baseActions: scenario.name === 'deny' ? 5 : 3, calls: [], release: Promise.withResolvers(), done: Promise.withResolvers() }
           runs.set(body.name, current)
           break
         }
@@ -205,10 +220,10 @@ const server = createServer(async (request, response) => {
           break
         case '/fixture/complete': {
           assert.ok(run)
-          for (let attempt = 0; attempt < 160 && (run.step < 4 || !run.requested || staged()
+          for (let attempt = 0; attempt < 160 && (run.step < run.baseActions + 1 || !run.requested || staged()
             || (run.scenario.cancelled && !run.modelClosed)); attempt++) await delay(50)
           assert.equal(run.requested, true)
-          assert.equal(run.step, 4)
+          assert.equal(run.step, run.baseActions + 1)
           assert.equal(staged(), false)
           if (run.scenario.cancelled) {
             assert.equal(run.cancelReady, true)
@@ -254,12 +269,20 @@ const server = createServer(async (request, response) => {
       const actions = [
         ['browser_open_tab', { url: origin + '/agent-download-page?case=' + run.scenario.name }],
         ['browser_snapshot', {}],
+        ...run.scenario.name === 'deny' ? [
+          ['browser_click', { target: '#emit-console-marker', tab_id: run.tabId }],
+          ['browser_console_messages', { tab_id: run.tabId, level: 'error' }, {
+            tool: 'browser_console_messages', args: { tab_id: run.tabId, level: 'error' }, console: 'present',
+            url: origin + '/agent-download-page?case=deny', context: 'before attachment',
+          }],
+        ] : [],
         ['browser_click', { target: '#download' }],
       ]
+      assert.equal(actions.length, run.baseActions)
       const checks = observationChecks(run, origin)
-      assert.ok(step <= 3 + checks.length, 'Unexpected model request after the fixture turn')
+      assert.ok(step <= actions.length + checks.length, 'Unexpected model request after the fixture turn')
       if (step > 0) assert.doesNotMatch(run.lastTool, /embedded browser exited|failed to start|operation is unavailable/i)
-      if (step === 3) {
+      if (step === actions.length) {
         run.modelHeld = true
         response.once('close', () => {
           run.modelClosed = true
@@ -268,7 +291,7 @@ const server = createServer(async (request, response) => {
         await run.done.promise
         if (response.destroyed) return
       }
-      run.observation = step >= 3 ? checks[step - 3] : undefined
+      run.observation = step >= actions.length ? checks[step - actions.length] : actions[step]?.[2]
       run.observationId = run.observation ? 'download-' + run.scenario.name + '-' + run.step : undefined
       action = run.observation ? [run.observation.tool, run.observation.args] : actions[step]
       if (action) {
@@ -321,8 +344,8 @@ try {
   if (failure) throw failure
   assert.match(stdout, hidden ? /^hydra desktop rust: hidden WebView2 Agent download approvals passed$/m : /native Browser pane navigated isolated tabs/)
   assert.equal(verified, true)
-  assert.equal([...runs.values()].reduce((total, run) => total + run.calls.length, 0), scenarios.length * 3 + 14)
-  assert.equal(observedResults.size, 14)
+  assert.equal([...runs.values()].reduce((total, run) => total + run.calls.length, 0), scenarios.length * 3 + 14 + consoleChecks + 1)
+  assert.equal(observedResults.size, 14 + consoleChecks)
   for (const { event } of sessionEvents()) {
     if (event.type !== 'tool/result') continue
     const { source, content } = event.data.message
@@ -337,6 +360,7 @@ try {
   assert.equal(observedResults.size, 0, 'Model-visible outcomes are missing from the durable session log')
   console.log('Windows Agent downloads passed ' + scenarios.length + ' approval, tab, publication and revocation cases.')
   console.log('Windows Agent download evidence passed full, diff and metadata output, tab, document and connection isolation, and session replay.')
+  console.log('Windows cancelled attachment console passed baseline, retained marker and exact denial evidence, navigation reset and cross-tab isolation.')
 } catch (error) {
   console.error('Agent download fixture diagnostics: ' + JSON.stringify(diagnostics()))
   try { console.error('Agent download cancellation log: ' + JSON.stringify(cancellationLog())) }

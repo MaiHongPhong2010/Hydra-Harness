@@ -177,12 +177,17 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
     let tab = page.id;
     let owner = owner.clone();
     let signals = page.signals.clone();
+    let agent = page.agent_session.is_some();
     unsafe {
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
             &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else {
                     return Ok(());
                 };
+                if super::inflight::blocks_native_menu(&signals, agent) {
+                    args.SetHandled(true)?;
+                    return Ok(());
+                }
                 let current = with_tabs(&owner, |tabs, _| {
                     if tabs.active != Some(tab)
                         || tabs

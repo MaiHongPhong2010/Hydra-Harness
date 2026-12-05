@@ -41,6 +41,32 @@ mod tests {
     use std::{cell::RefCell, rc::Rc};
 
     #[test]
+    fn native_menu_guard_preserves_personal_and_taken_over_pages() {
+        let signals = signals();
+        assert!(!inflight::blocks_native_menu(&signals, false));
+        assert!(inflight::blocks_native_menu(&signals, true));
+        signals.paused.set(true);
+        assert!(!inflight::blocks_native_menu(&signals, false));
+        assert!(!inflight::blocks_native_menu(&signals, true));
+    }
+
+    #[test]
+    fn takeover_keeps_late_agent_context_menu_callbacks_blocked_until_the_call_finishes() {
+        let lease = inflight::WindowLease::new("native-menu-takeover").unwrap();
+        let signals = signals();
+        inflight::bind("native-menu-takeover", "chat", "pipe", 1, 7, signals.clone()).unwrap();
+        assert!(inflight::blocks_native_menu(&signals, true));
+        assert!(!inflight::blocks_native_menu(&signals, false));
+        inflight::intercept_ui("native-menu-takeover", &Request::AgentPaused { tab: 7, paused: true });
+        assert!(signals.paused.get());
+        assert!(inflight::check(&signals).is_err());
+        assert!(inflight::blocks_native_menu(&signals, true));
+        assert!(!inflight::blocks_native_menu(&signals, false));
+        drop(lease);
+        assert!(!inflight::blocks_native_menu(&signals, true));
+    }
+
+    #[test]
     fn old_disconnect_during_another_call_preserves_replacement_session_state() {
         let lease = inflight::WindowLease::new("shared-owner").unwrap();
         let signals = signals();

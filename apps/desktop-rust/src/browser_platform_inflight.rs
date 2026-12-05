@@ -112,6 +112,11 @@ pub(super) fn check(signals: &Signals) -> Result<(), String> {
     guard(signals)?.check()
 }
 
+// Revoked calls can still deliver native callbacks before their registry entry finishes.
+pub(super) fn blocks_native_menu(signals: &Signals, agent: bool) -> bool {
+    agent && (!signals.paused.get() || current(signals).is_some())
+}
+
 pub(super) fn check_window(window: &str) -> Result<(), String> {
     let target = RUNNING.with_borrow(|running| {
         running

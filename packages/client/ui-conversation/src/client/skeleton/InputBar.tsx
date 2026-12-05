@@ -107,12 +107,9 @@ export function InputBar({
     () => input === undefined || draftImages === undefined ? [] : draftImages(input.imageIds),
     [draftImages, input?.imageIds],
   )
-  const browserAnnotations = useMemo(
-    () => input === undefined || draftBrowserAnnotations === undefined || input.browserAnnotationIds === undefined
-      ? []
-      : draftBrowserAnnotations(input.browserAnnotationIds),
-    [draftBrowserAnnotations, input?.browserAnnotationIds],
-  )
+  const browserAnnotations = input?.browserAnnotationIds === undefined || draftBrowserAnnotations === undefined
+    ? []
+    : draftBrowserAnnotations(input.browserAnnotationIds)
   const browserAnnotationCount = input?.browserAnnotationIds?.length ?? browserAnnotations.length
   const empty = draft.trim() === '' && attachments.length === 0 && browserAnnotationCount === 0
   // Transient error banner (machine notices, image-intake rejections, and

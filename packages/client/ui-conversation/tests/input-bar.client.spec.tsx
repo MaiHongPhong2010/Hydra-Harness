@@ -239,6 +239,22 @@ function attachmentOwner(slotCalls: readonly { key: string; owner: unknown }[]):
   throw new Error('attachment slot was not rendered')
 }
 
+it('refreshes the browser annotation comment when its attachment stays in the draft', () => {
+  const { props, shell, slotCalls, view } = bench()
+  const id = 'browser-draft' as DraftAttachmentId
+  const file = new File(['Selected text'], 'browser-annotation.html.txt')
+  view.rerender(<InputBar {...props}
+    draftBrowserAnnotations={ids => ids.map(id => ({
+      kind: 'browser-annotation', id, file, comment: shell.snapshot.browserAnnotationComments?.[id] ?? '',
+    }))}
+    updateBrowserAnnotationComment={shell.actions.updateBrowserAnnotationComment}
+  />)
+  act(() => { shell.addBrowserAnnotations([id]) })
+  expect(attachmentOwner(slotCalls).browserAnnotations?.[0]?.comment).toBe('')
+  act(() => { attachmentOwner(slotCalls).onUpdateBrowserAnnotationComment?.(id, 'Check the form heading') })
+  expect(attachmentOwner(slotCalls).browserAnnotations?.[0]?.comment).toBe('Check the form heading')
+})
+
 describe('image draft rail', () => {
   it('collects clipboard files while preserving text from a mixed paste', () => {
     const addImages = vi.fn(() => null)

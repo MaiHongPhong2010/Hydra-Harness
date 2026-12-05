@@ -76,3 +76,25 @@ test('Popup fixture CORS binds one loopback shell origin and fixed JSON prefligh
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fixture.close()
   }
 })
+
+test('Popup policy accepts a compact completed wait only for the exact foreign tab', async () => {
+  const fixture = popupFixture({ policy: true })
+  await fixture.start()
+  try {
+    fixture.observe(0, tabs([root]))
+    const destination = fixture.foreignBase() + 'popup-explicit'
+    const row = `[5] (active) Explicit foreign page — ${destination} (complete)`
+    fixture.observe(15, { content: `[4] Agent fixture — http://127.0.0.1:5000/agent (complete)\n${row}` })
+    const compact = `Wait completed\n\nOpen tabs:\n- ${row}\nSnapshot tab: [5]\n(Compact snapshot after the action.)`
+    fixture.observe(16, { content: compact })
+    for (const changed of [compact.replace('Wait completed', 'Action failed'), compact.replaceAll('[5]', '[6]'),
+      compact.replace(destination, fixture.foreignBase() + 'wrong-page'), compact.replace('(complete)', '(loading)')]) {
+      assert.throws(() => fixture.observe(16, { content: changed }))
+    }
+    await fetch(fixture.foreignBase() + 'popup-foreign')
+    assert.equal(fixture.diagnostics().foreignRequests, 1)
+    assert.deepEqual(fixture.diagnostics().foreignObservedRequests, [
+      { method: 'GET', path: '/popup-foreign', explicitApprovalAccepted: false },
+    ])
+  } finally { await fixture.close() }
+})

@@ -23,15 +23,25 @@ export function popupFixture({ policy = false } = {}) {
   const visits = [], childInputs = [], sourceInputs = [], rendered = new Set()
   let foreignRequests = 0
   const approvals = policy ? popupApproval() : undefined
-  const explicitVisits = []
+  const explicitVisits = [], foreignObservedRequests = []
   let foreignFailure, explicitChild
   const foreign = createServer(async (request, response) => {
     try {
+      assert.ok(foreignObservedRequests.length < 32)
+      const observed = { method: request.method, path: request.url,
+        explicitApprovalAccepted: false }
+      foreignObservedRequests.push(observed)
       if (policy && request.url === '/popup-explicit') {
-        await approvals.authorizedRequest()
+        const authorization = await approvals.authorizedRequest()
+        assert.equal(request.method, 'GET')
+        assert.equal(authorization.url, 'http://127.0.0.1:' + foreign.address().port + request.url)
+        Object.assign(observed, { explicitApprovalAccepted: true, approvalId: authorization.approvalId,
+          callId: authorization.callId, url: authorization.url })
         assert.equal(request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('popup-scope=')), 'popup-scope=agent')
         explicitVisits.push(request.url)
-        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Explicit foreign page</title><p>Explicit foreign page ready</p>')
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Explicit foreign page</title>'
+          + '<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20width=%221%22%20height=%221%22/%3E">'
+          + '<p>Explicit foreign page ready</p>')
       } else { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') }
     } catch (error) { foreignFailure = error; response.writeHead(500).end('Foreign popup fixture rejected its request') }
   })
@@ -214,7 +224,11 @@ export function popupFixture({ policy = false } = {}) {
         assert.ok(child.url === 'about:blank' || child.url === this.foreignBase() + 'popup-explicit')
         explicitChild = child.id
       }
-      if (policy && step === 16) assert.match(result.content, /Explicit foreign page ready/u)
+      if (policy && step === 16) {
+        assert.match(result.content, /^Wait completed\n/u)
+        assert.ok(result.content.includes(`- [${explicitChild}] (active) Explicit foreign page — ${this.foreignBase()}popup-explicit (complete)\n`))
+        assert.ok(result.content.includes(`\nSnapshot tab: [${explicitChild}]\n`))
+      }
       if (policy && step === 19) assert.deepEqual(parsePopupTabs(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
     },
     verify() {
@@ -234,16 +248,18 @@ export function popupFixture({ policy = false } = {}) {
         assert.deepEqual(explicitVisits, ['/popup-explicit'])
         assert.deepEqual(approvals.decisions.map(value => value.outcome), ['rejected', 'allowed-once'])
         assert.notEqual(approvals.decisions[0].approvalId, approvals.decisions[1].approvalId)
+        assert.deepEqual(foreignObservedRequests, [{ method: 'GET', path: '/popup-explicit', explicitApprovalAccepted: true,
+          approvalId: approvals.decisions[1].approvalId, callId: approvals.decisions[1].callId, url: approvals.decisions[1].url }])
       }
       return { agentBackgroundPopups: 2, manualPausedPopups: 1, explicitChildInputs: 1,
         sourceAssignmentPreserved: true, personalSelectionPreserved: true, isolatedProfilePreserved: true,
         personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size,
         trustedSourceInputs: sourceInputs.length, fixtureShellOrigin: cors.shellOrigin, observedShellCorsRequests: cors.requests,
         ...(policy ? { explicitCrossOriginRequests: explicitVisits.length, explicitNavigationApprovals: approvals.decisions,
-          explicitRejectKeptSource: true, explicitApprovedProfilePreserved: true, sourceAssignmentRestored: true } : {}) }
+          explicitRejectKeptSource: true, explicitApprovedProfilePreserved: true, sourceAssignmentRestored: true, foreignObservedRequests } : {}) }
     },
     diagnostics() { return { source, clickMessage: clickMessage?.split('\n')[0], lastTabs,
-      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, explicitVisits, approvals: approvals?.decisions,
+      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, foreignObservedRequests, explicitVisits, approvals: approvals?.decisions,
       approvalTransport: approvals?.diagnostics(), selected, cors } },
   }
 }

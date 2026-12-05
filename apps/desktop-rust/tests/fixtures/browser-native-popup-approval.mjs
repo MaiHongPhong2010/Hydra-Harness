@@ -48,7 +48,7 @@ export function popupApproval(WebSocket) {
       assert.ok(dispatch?.send && dispatch.answerStarted)
       assert.equal(dispatch.requestClaimed, undefined)
       dispatch.requestClaimed = true
-      await dispatch.decision
+      return await dispatch.decision
     },
     diagnostics() { return { pending: pending && { callId: pending.callId, outcome: pending.outcome,
       held: Boolean(pending.send), answerStarted: Boolean(pending.answerStarted) }, failure, transport } },

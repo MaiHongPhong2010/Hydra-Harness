@@ -20,11 +20,7 @@ pub(super) fn perform(page: &super::super::Page, browser: &ICoreWebView2, contex
         guard.check()
     };
     let mut pressed = false;
-    let initialize_input = !page.presented.get();
     let result = (|| {
-        if initialize_input {
-            super::cdp_with_dialog(browser, "Emulation.setFocusEmulationEnabled", json!({"enabled":true}), &page.signals)?;
-        }
         check()?;
         super::cdp_with_dialog(browser,"Input.dispatchMouseEvent",json!({"type":"mouseMoved","x":point["x"],"y":point["y"]}),&page.signals)?;
         if page.signals.dialog.is_pending() { return Ok(json!({"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."})); }
@@ -43,11 +39,6 @@ pub(super) fn perform(page: &super::super::Page, browser: &ICoreWebView2, contex
             json!({"type":"mouseReleased","x":-1,"y":-1,"button":"left","buttons":0,"clickCount":1}));
         if let Err(error) = cleanup {
             eprintln!("hydra desktop: Browser pointer cleanup could not queue: {error}");
-        }
-    }
-    if initialize_input {
-        if let Err(error) = queue_input_cleanup(browser, &page.signals, "Emulation.setFocusEmulationEnabled", json!({"enabled":false})) {
-            eprintln!("hydra desktop: Browser input emulation cleanup could not queue: {error}");
         }
     }
     let _ = queue_input_cleanup(browser, &page.signals, "Runtime.evaluate", json!({

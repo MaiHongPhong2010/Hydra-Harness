@@ -13,7 +13,7 @@ async function start(t) {
   const post = (path, value) => fetch(base + path, { method: 'POST', body: JSON.stringify(value) })
   const model = async (role, phase, result) => {
     const response = await post('/chat/completions', {
-      model: 'loopback', tools: ['browser_navigate', 'browser_wait_for', 'browser_type', 'browser_click', 'browser_open_tab', 'browser_switch_tab', 'browser_close_tab']
+      model: 'loopback', tools: ['browser_navigate', 'browser_wait_for', 'browser_type', 'browser_click', 'browser_open_tab', 'browser_switch_tab', 'browser_close_tab', 'browser_snapshot', 'browser_hover', 'browser_press', 'browser_drag']
         .map(name => ({ function: { name } })),
       messages: [{ role: 'user', content: 'OWNERSHIP ' + role + ' ' + phase },
         ...(result === undefined ? [] : [{ role: 'tool', content: result }])],
@@ -27,7 +27,7 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   const { fixture, base, post, model } = await start(t)
   const task = async (role, phase) => {
     let result
-    const count = phase === 'setup' || phase === 'opened' || phase === 'following' ? 4
+    const count = phase === 'opened' ? 8 : phase === 'setup' || phase === 'following' ? 4
       : phase === 'selected' ? 6 : phase === 'paused' ? 1 : phase === 'background' && role === 'ALPHA' ? 3 : 2
     for (let step = 0; step <= count; step++) {
       const reply = await model(role, phase, result)
@@ -40,12 +40,14 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
         const args = JSON.parse(action.arguments)
         if (action.name === 'browser_switch_tab') assert.equal(args.tab_id, phase === 'selected' ? 42 : 41)
         else if (action.name === 'browser_close_tab') assert.equal(args.tab_id, phase === 'selected' ? 43 : 42)
+        else if (action.name === 'browser_drag') assert.deepEqual(args, { start_index: 187, end_index: 188 })
         else if (['opened', 'spare', 'selected', 'following'].includes(phase)) assert.equal(args.tab_id, undefined)
         else if (phase !== 'setup') assert.equal(args.tab_id, role === 'ALPHA' ? 41 : 73)
       }
       const source = ['opened', 'selected'].includes(phase) ? 'alpha-extra' : phase === 'spare' ? 'alpha-spare' : role.toLowerCase()
       result = ['setup', 'opened', 'spare'].includes(phase) && step === 0 ? 'Navigated or Opened a tab about:blank'
         : phase === 'paused' ? 'The user took over this Browser'
+        : phase === 'opened' && action?.name === 'browser_snapshot' ? '/ownership/alpha-extra\n[187]<button> Drag start\n[188]<button> Drag end'
         : '/ownership/' + source + ' (Page content unchanged since the previous browser result.)'
     }
   }
@@ -64,6 +66,9 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   await receipt('BETA', 'background')
   await task('ALPHA', 'opened')
   await receipt('ALPHA', 'opened', 'alpha-extra')
+  for (const event of ['hover', 'key', 'drag']) {
+    assert.equal((await post('/ownership/receipt', { path: '/ownership/alpha-extra', event, value: 'ALPHA opened', trusted: true })).status, 200)
+  }
   assert.equal((await post('/ownership/register-tabs', { alphaExtra: 42 })).status, 200)
   await task('ALPHA', 'spare')
   assert.equal((await post('/ownership/register-tabs', { alphaSpare: 43 })).status, 200)

@@ -6,6 +6,7 @@ export function ownershipFixture() {
   const turns = new Map()
   const receipts = []
   const agentTabs = {}
+  let dragIndexes
   let bindings
   let verified = false
   let foregroundVerified = false
@@ -25,10 +26,16 @@ export function ownershipFixture() {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
           '<!doctype html><title>' + path.slice(11) + ' ownership fixture</title>'
           + '<input id="value" aria-label="Ownership value"><button id="apply">Apply</button>'
-          + '<button id="hold">Hold native click</button><output id="result">Pending</output><script>'
+          + '<button id="hold">Hold native click</button><output id="result">Pending</output>'
+          + '<p><button id="hover">Hover receipt</button><button id="drag-start">Drag start</button>'
+          + '<button id="drag-end" style="margin-left:100px">Drag end</button></p><script>'
           + 'const value=document.getElementById("value"),result=document.getElementById("result");'
           + 'const record=(event,trusted)=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:value.value,trusted})});'
           + 'value.oninput=()=>void record("input");'
+          + 'value.onkeydown=event=>{if(event.key==="Enter")void record("key",event.isTrusted)};'
+          + 'document.getElementById("hover").onpointerover=event=>void record("hover",event.isTrusted);'
+          + 'let dragging=false;document.getElementById("drag-start").onpointerdown=event=>{dragging=event.isTrusted};'
+          + 'document.getElementById("drag-end").onpointerup=event=>{if(dragging)void record("drag",event.isTrusted)};'
           + 'document.getElementById("apply").onclick=event=>{result.textContent=value.value;void record("apply",event.isTrusted)};'
           // The server receipt establishes that Chromium is executing the assigned document's click handler.
           + 'document.getElementById("hold").onclick=()=>{const x=new XMLHttpRequest();x.open("GET","/ownership/hold/alpha?source="+encodeURIComponent(location.pathname),false);x.send();result.textContent="Released"};'
@@ -127,6 +134,13 @@ export function ownershipFixture() {
       const clicked = target => ['browser_click', { target, ...(tab_id === undefined ? {} : { tab_id }) }]
       const unpinnedType = value => ['browser_type', { target: '#value', text: 'ALPHA ' + value }]
       const unpinnedClick = ['browser_click', { target: '#apply' }]
+      if (toolTurn && phase === 'opened' && seq === 3) {
+        const output = data.messages.findLast(message => message.role === 'tool').content
+        const start = /\[(\d+)\]<button> Drag start/u.exec(output)
+        const end = /\[(\d+)\]<button> Drag end/u.exec(output)
+        assert.ok(start && end, output)
+        dragIndexes = { start_index: Number(start[1]), end_index: Number(end[1]) }
+      }
       const actions = phase === 'setup' ? [
         ['browser_navigate', { url: base + '/ownership/' + own }],
         ['browser_wait_for', { text: 'Hold native click', time: 8 }],
@@ -135,7 +149,10 @@ export function ownershipFixture() {
         : phase === 'paused' ? [typed('forbidden')]
         : phase === 'opened' ? [
           ['browser_open_tab', { url: base + '/ownership/alpha-extra' }],
-          ['browser_wait_for', { text: 'Hold native click', time: 8 }], unpinnedType('opened'), unpinnedClick,
+          ['browser_wait_for', { text: 'Hold native click', time: 8 }],
+          ['browser_snapshot', {}],
+          ['browser_hover', { target: '#hover' }], unpinnedType('opened'),
+          ['browser_press', { key: 'Enter' }], ['browser_drag', dragIndexes], unpinnedClick,
         ] : phase === 'spare' ? [
           ['browser_open_tab', { url: base + '/ownership/alpha-spare' }],
           ['browser_wait_for', { text: 'Hold native click', time: 8 }],
@@ -197,9 +214,11 @@ export function ownershipFixture() {
         + JSON.stringify({ turns: Object.fromEntries(turns), registered: Boolean(bindings), acknowledged, receipts }))
       assert.deepEqual(Object.fromEntries(turns), {
         'ALPHA setup': 5, 'BETA setup': 5, 'ALPHA background': 4, 'BETA background': 3,
-        'ALPHA opened': 5, 'ALPHA spare': 3, 'ALPHA selected': 7, 'ALPHA following': 5,
+        'ALPHA opened': 9, 'ALPHA spare': 3, 'ALPHA selected': 7, 'ALPHA following': 5,
         'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,
       })
+      const extras = receipts.filter(row => row.path === '/ownership/alpha-extra' && ['hover','key','drag'].includes(row.event))
+      assert.deepEqual([...new Set(extras.filter(row => row.trusted).map(row => row.event))].sort(), ['drag','hover','key'])
       const applied = receipts.filter(row => row.event === 'apply').map(row => [row.path, row.value])
       assert.deepEqual(applied.sort(), [
         ['/ownership/alpha', 'ALPHA setup'], ['/ownership/beta', 'BETA setup'],

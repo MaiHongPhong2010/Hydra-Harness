@@ -2,6 +2,23 @@
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
+pub(super) fn with_focus_emulation<T>(
+    page: &super::super::Page,
+    browser: &ICoreWebView2,
+    action: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    if page.presented.get() {
+        return action();
+    }
+    let result = super::cdp_with_dialog(browser, "Emulation.setFocusEmulationEnabled", json!({"enabled": true}), &page.signals)
+        .and_then(|_| action());
+    let cleanup = super::queue_input_cleanup(browser, &page.signals, "Emulation.setFocusEmulationEnabled", json!({"enabled": false}));
+    if let Err(error) = &cleanup {
+        eprintln!("hydra desktop: Browser input emulation cleanup could not queue: {error}");
+    }
+    result.and_then(|value| cleanup.map(|()| value))
+}
+
 fn key_event(value: &str) -> Result<Value, String> {
     let mut parts = value.split('+').collect::<Vec<_>>();
     let key = parts

@@ -66,7 +66,7 @@ The Windows hidden ownership fixture passed with the production Windows Host pip
 
 The Windows ownership fixture opens additional Agent tabs behind a selected personal tab, switches the logical target, closes another Agent tab, and submits unpinned input to distinguish the retained target from the oldest surviving tab. Source-page receipts verify each effect. A user-selected Agent surface then follows a switch back to the original document. The fixture verifies the first reveal, native inventory notifications and the other conversation's unchanged personal selection before its existing pending-takeover scenario. Focused pure tests cover the selection policy and close behavior; real WebView2 acceptance requires the matching native executable.
 
-WebView2 can acknowledge a mouse dispatch before a tab has displayed its first surface without delivering a page event. A click on a tab that has never been displayed enables Chromium focus emulation for the owning Agent call. The dialog-aware input cleanup restores normal focus behavior when the call finishes or loses authority. The fixture requires trusted page receipts for clicks on the background tab.
+A WebView2 tab can acknowledge native input before its first visible surface while delaying or dropping the page event. Trusted click, hover, key and drag sequences share Chromium focus emulation for tabs that have never been displayed. Button and drag cleanup runs before focus emulation is cleared. The existing dialog-aware queue restores normal focus behavior after loss of authority or an interrupted call. The fixture requires trusted page receipts for each type of input on the background tab.
 
 ## Related
 

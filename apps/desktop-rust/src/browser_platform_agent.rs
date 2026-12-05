@@ -137,7 +137,7 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     }
     page.signals.feedback_context.set(Some(context));
     if method == "press" {
-        let value = input::press(&browser, args, &page.signals)?;
+        let value = input::with_focus_emulation(page, &browser, || input::press(&browser, args, &page.signals))?;
         if page.signals.document.get() == document && !page.signals.paused.get() {
             show_feedback(&browser, &page.signals, context, json!({"kind":"key"}));
         }
@@ -166,7 +166,11 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     let checked_fill=value["fillChecked"].is_boolean();
     if method == "click_element" || checked_fill {
         let result=(|| {
-            let result=click::perform(page,&browser,context,value.clone())?;
+            let result = if value["success"] == true {
+                input::with_focus_emulation(page, &browser, || click::perform(page, &browser, context, value.clone()))?
+            } else {
+                value.clone()
+            };
             if checked_fill && result["success"]==true && !page.signals.dialog.is_pending() {
                 let verified=cdp_with_dialog(&browser,"Runtime.evaluate",json!({"contextId":context,"returnByValue":true,
                     "expression":format!("{}({})",include_str!("browser_agent_page.js"),json!({"method":"verify_fill","document":document}))}),&page.signals)?;
@@ -211,7 +215,8 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         return Ok(value);
     }
     if method == "hover_element" {
-        let result = input::hover(&browser, value.clone(), &page.signals)?;
+        if value["success"] != true { return Ok(value); }
+        let result = input::with_focus_emulation(page, &browser, || input::hover(&browser, value.clone(), &page.signals))?;
         if result["success"] == true && page.signals.document.get() == document && !page.signals.paused.get() {
             show_feedback(&browser, &page.signals, context, json!({"kind":"hover","x":value["x"],"y":value["y"]}));
         }

@@ -66,7 +66,7 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
     let result = (|| {
         let points = evaluate(&browser, &page.signals, context, json!({"phase":"prepare","document":document,
             "startIndex":args["startIndex"],"endIndex":args["endIndex"]}))?;
-        gesture(&points, &data, |method, args| {
+        super::input::with_focus_emulation(page, &browser, || gesture(&points, &data, |method, args| {
             check()?;
             cdp_with_dialog(&browser, method, args, &page.signals)?;
             check()
@@ -74,7 +74,7 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
             check()?;
             evaluate(&browser, &page.signals, context, json!({"phase":if starting {"start"} else {"validate"},"document":document}))?;
             check()
-        })
+        }))
     })();
     let removed = unsafe { receiver.remove_DevToolsProtocolEventReceived(token) }.map_err(|error| error.to_string());
     let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", evaluation(context, json!({"phase":"clear"})));

@@ -87,7 +87,7 @@ The Windows [hidden ownership smoke](tests/browser-native-ownership-smoke.mjs) u
 
 On Windows, Agent tab selection is independent of the selected personal tab once the conversation owns an Agent tab. Agent open and switch operations update the target for subsequent unpinned actions while keeping that personal tab visible. The first Agent tab is revealed, and a user-selected Agent surface follows Agent target changes. Closing another Agent tab preserves a valid logical selection. The ownership smoke exercises these transitions with separate page receipts, verifies renderer tab notifications, and checks that the other conversation's personal selection remains intact.
 
-An Agent tab opened in the background supports trusted page clicks before the user selects it. The hidden Windows ownership smoke verifies those clicks in the page and checks the user-selected tab throughout.
+An Agent tab opened in the background supports trusted clicks, hover, keystrokes and in-page drags before the user selects it. The hidden Windows ownership smoke verifies each event in the page and checks the user-selected tab throughout.
 
 Windows state reads add bounded, read-only Chromium accessibility context beside the existing numeric DOM controls. They omit the body-text dump, hidden and ignored nodes, child frames and AX values. Truncated or unavailable context is labeled. AX text has no action refs; use an observed DOM index or Find result. The [AX projection](src/browser_agent_ax.rs) has pure Rust checks for roles, states, data filtering and output limits, while the [DOM regression](tests/browser-agent-ax.test.mjs) preserves indexed actions without reading body text.
 

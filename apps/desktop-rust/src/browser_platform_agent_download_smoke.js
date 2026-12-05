@@ -118,7 +118,9 @@
         await api.request({ kind: 'agentPaused', tab: agent.id, paused: false })
       }
       await settings({ controlEnabled: true })
-      await api.request({ kind: 'close', tab: agent.id })
+      if ((await state()).tabs.some(page => page.id === agent.id)) {
+        await api.request({ kind: 'close', tab: agent.id })
+      }
     }
     await command('verify', {})
     finish('ok')

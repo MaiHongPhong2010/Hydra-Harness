@@ -38,15 +38,83 @@ const scenarios = [
   { name: 'cancel-transfer', policy: 'allow', success: false, slow: true, cancelled: true },
 ]
 const runs = new Map()
+const observedResults = new Map()
+const denied = 'BROWSER_POLICY_DENIED: Download was not approved. No file was published.'
+const cancelled = 'Download was cancelled before publication. No file was published.'
+
+function observationChecks(run, origin) {
+  const tab = { tab_id: run.tabId }
+  const url = origin + '/agent-download-page?case=' + run.scenario.name
+  const other = origin + '/personal?observation=other-tab'
+  const replaced = origin + '/personal?observation=replaced-document'
+  switch (run.scenario.name) {
+    case 'deny':
+      return [
+        { tool: 'browser_state', args: tab, notice: denied, url },
+        { tool: 'browser_wait', args: { ...tab, seconds: 1 }, notice: denied, url, view: 'Snapshot revision:' },
+        { tool: 'browser_find', args: { ...tab, text: 'Public synthetic Agent download fixture.' }, notice: denied, url, view: 'Metadata captured at:' },
+        { tool: 'browser_open_tab', args: { url: other }, url: other, newTab: true },
+        { tool: 'browser_state', args: tab, notice: denied, url, view: '(background)' },
+        { tool: 'browser_state', args: { tab_id: run.otherTab }, url: other },
+        { tool: 'browser_close_tab', args: { tab_id: run.otherTab }, notice: denied, url },
+        { tool: 'browser_navigate', args: { ...tab, url: replaced }, url: replaced },
+      ]
+    case 'block':
+      return [
+        { tool: 'browser_wait_for', args: { ...tab, text: denied, time: 6 }, notice: denied, url, view: 'Wait completed' },
+        { tool: 'browser_close', args: {} },
+        { tool: 'browser_open_tab', args: { url }, url, newTab: true },
+        { tool: 'browser_state', args: { tab_id: run.otherTab }, url },
+        { tool: 'browser_close', args: {} },
+      ]
+    case 'block-transfer':
+      return [
+        { tool: 'browser_wait_for', args: { ...tab, text: cancelled, time: 6 }, notice: cancelled, url, view: 'Wait completed' },
+      ]
+    default:
+      return []
+  }
+}
+
+function assertObservation(run, result, check) {
+  const text = result?.content
+  assert.equal(typeof text, 'string')
+  const label = run.scenario.name + ' ' + check.tool
+  const outcomes = text.split('\n').filter(line => line === denied || line === cancelled)
+  assert.deepEqual(outcomes, check.notice ? [check.notice] : [], label + ' returned a wrong download outcome')
+  for (const privateValue of [directory, 'agent-report.txt', '/agent-download-file', sentinel.toString().trim()]) {
+    assert.ok(!text.includes(privateValue), label + ' disclosed download details')
+  }
+  assert.doesNotMatch(text, /^Action failed:|^Page readiness timed out;/m, label)
+  if (check.view) assert.ok(text.includes(check.view), label + ' returned a wrong view')
+  if (check.tool === 'browser_close') {
+    assert.equal(text, 'Browser closed.')
+  } else {
+    if (check.url) assert.ok(text.includes(check.url), label + ' returned a wrong document URL')
+    const tab = /^(?:Snapshot tab: |Tab )\[(\d+)\]/m.exec(text)
+    assert.ok(tab, label + ' omitted its snapshot tab')
+    const tabId = Number(tab[1])
+    if (check.newTab) {
+      assert.notEqual(tabId, run.tabId, label + ' reused the original tab')
+      run.otherTab = tabId
+    }
+    if (check.tool === 'browser_close_tab') {
+      assert.equal(tabId, run.tabId, label + ' did not return to the original tab')
+    } else if (check.args.tab_id !== undefined) {
+      assert.equal(tabId, check.args.tab_id, label + ' read a wrong tab')
+    }
+  }
+  assert.equal(result.tool_call_id, run.observationId)
+  observedResults.set(result.tool_call_id, text)
+}
 let current
 let failure
 let verified = false
 const diagnostics = () => current ? ({ scenario: current.scenario.name, step: current.step, requested: current.requested === true,
   modelHeld: current.modelHeld === true, modelClosed: current.modelClosed === true, closedBeforeComplete: current.closedBeforeComplete === true,
   cancelReady: current.cancelReady === true, calls: current.calls, lastTool: current.lastTool }) : { scenario: null }
-const cancellationLog = () => {
+function* sessionEvents() {
   const root = join(home, 'sessions')
-  const events = []
   for (const file of readdirSync(root, { recursive: true })) {
     if (!/\.jsonl(?:\.zstd)?$/u.test(file)) continue
     const bytes = readFileSync(join(root, file))
@@ -54,14 +122,17 @@ const cancellationLog = () => {
     for (const line of text.split('\n')) {
       if (!line.trim()) continue
       const event = JSON.parse(line)
-      if (['turn/start', 'turn/end', 'approval/asked', 'approval/decided'].includes(event.type)) {
-        events.push({ file, type: event.type, seq: event.seq, time: event.time,
-          data: event.type === 'approval/asked' ? { id: event.data.id, toolName: event.data.toolName } : event.data })
-      }
+      yield { file, event }
     }
   }
-  return events
 }
+
+const cancellationLog = () => [...sessionEvents()].flatMap(({ file, event }) =>
+  ['turn/start', 'turn/end', 'approval/asked', 'approval/decided'].includes(event.type)
+    ? [{ file, type: event.type, seq: event.seq, time: event.time,
+        data: event.type === 'approval/asked' ? { id: event.data.id, toolName: event.data.toolName } : event.data }]
+    : [])
+
 const staged = () => readdirSync(directory).some(name => {
   if (!name.endsWith('.part')) return false
   try { return statSync(join(directory, name)).size > 0 } catch (error) {
@@ -171,18 +242,24 @@ const server = createServer(async (request, response) => {
     const run = current
     if (toolTurn) {
       assert.ok(run)
-      run.lastTool = JSON.stringify(body.messages.findLast(message => message.role === 'tool') ?? null).slice(0, 6000)
+      const result = body.messages.findLast(message => message.role === 'tool')
+      run.lastTool = JSON.stringify(result ?? null).slice(0, 6000)
       const step = run.step++
+      if (step === 1) {
+        const tab = /^Snapshot tab: \[(\d+)\]/m.exec(result?.content ?? '')
+        assert.ok(tab, 'Opening the agent page must identify its tab')
+        run.tabId = Number(tab[1])
+      }
+      if (run.observation) assertObservation(run, result, run.observation)
       const actions = [
         ['browser_open_tab', { url: origin + '/agent-download-page?case=' + run.scenario.name }],
         ['browser_snapshot', {}],
         ['browser_click', { target: '#download' }],
       ]
-      action = actions[step]
-      assert.ok(step <= 3, 'Unexpected model request after the fixture turn')
-      if (step > 0) assert.doesNotMatch(JSON.stringify(body.messages.findLast(message => message.role === 'tool')), /embedded browser exited|failed to start|operation is unavailable/i)
-      if (action) { assert.ok(body.tools.some(tool => tool.function?.name === action[0])); run.calls.push(action[0]) }
-      else {
+      const checks = observationChecks(run, origin)
+      assert.ok(step <= 3 + checks.length, 'Unexpected model request after the fixture turn')
+      if (step > 0) assert.doesNotMatch(run.lastTool, /embedded browser exited|failed to start|operation is unavailable/i)
+      if (step === 3) {
         run.modelHeld = true
         response.once('close', () => {
           run.modelClosed = true
@@ -190,6 +267,13 @@ const server = createServer(async (request, response) => {
         })
         await run.done.promise
         if (response.destroyed) return
+      }
+      run.observation = step >= 3 ? checks[step - 3] : undefined
+      run.observationId = run.observation ? 'download-' + run.scenario.name + '-' + run.step : undefined
+      action = run.observation ? [run.observation.tool, run.observation.args] : actions[step]
+      if (action) {
+        assert.ok(body.tools.some(tool => tool.function?.name === action[0]), 'Missing fixture tool ' + action[0])
+        run.calls.push(action[0])
       }
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -237,8 +321,22 @@ try {
   if (failure) throw failure
   assert.match(stdout, hidden ? /^hydra desktop rust: hidden WebView2 Agent download approvals passed$/m : /native Browser pane navigated isolated tabs/)
   assert.equal(verified, true)
-  assert.equal([...runs.values()].reduce((total, run) => total + run.calls.length, 0), scenarios.length * 3)
+  assert.equal([...runs.values()].reduce((total, run) => total + run.calls.length, 0), scenarios.length * 3 + 14)
+  assert.equal(observedResults.size, 14)
+  for (const { event } of sessionEvents()) {
+    if (event.type !== 'tool/result') continue
+    const { source, content } = event.data.message
+    const callId = source.callId
+    if (!observedResults.has(callId)) continue
+    assert.deepEqual(content, [{
+      type: 'tool-result', toolCallId: callId, isError: false,
+      content: [{ type: 'text', text: observedResults.get(callId) }],
+    }], 'Logged tool evidence differs from model input')
+    observedResults.delete(callId)
+  }
+  assert.equal(observedResults.size, 0, 'Model-visible outcomes are missing from the durable session log')
   console.log('Windows Agent downloads passed ' + scenarios.length + ' approval, tab, publication and revocation cases.')
+  console.log('Windows Agent download evidence passed full, diff and metadata output, tab, document and connection isolation, and session replay.')
 } catch (error) {
   console.error('Agent download fixture diagnostics: ' + JSON.stringify(diagnostics()))
   try { console.error('Agent download cancellation log: ' + JSON.stringify(cancellationLog())) }

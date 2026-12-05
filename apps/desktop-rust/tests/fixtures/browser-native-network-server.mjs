@@ -11,6 +11,7 @@ const FORBIDDEN = [...PRIVATE, 'frame-api', 'foreign-api', 'personal-api', 'set-
 export function networkFixture() {
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), verified = []
   const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
+  const pageSteps = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
   let binding, failure, finished = false
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const address = server => 'http://127.0.0.1:' + server.address().port
@@ -38,10 +39,10 @@ export function networkFixture() {
       if (request.method === 'GET' && path === '/network/agent') {
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
           '<!doctype html><title>Agent network fixture</title><h1>Network ready</h1><button id="fetch">Fetch network fixture</button><output id="state">Waiting for fetch</output><iframe title="Network child frame"></iframe><script>'
-          + 'let run=0;document.getElementById("fetch").onclick=async()=>{const n=++run,frame=document.querySelector("iframe");document.getElementById("state").textContent="Network fetching";'
-          + 'const child=new Promise(resolve=>{const receive=e=>{if(e.source===frame.contentWindow&&e.origin===location.origin&&e.data?.networkFixtureFrame===n){removeEventListener("message",receive);resolve()}};addEventListener("message",receive)});'
-          + 'frame.src="/network/frame?run="+n;await Promise.all([child,fetch("/network/api?private=' + PRIVATE[1] + '",{method:"POST",headers:{Accept:"application/json","Content-Type":"text/plain",Authorization:"' + PRIVATE[0] + '","X-Fixture-Private":"' + PRIVATE[0] + '"},body:"' + PRIVATE[2] + '"}).then(r=>r.text()),'
-          + 'fetch(' + JSON.stringify(address(foreign) + '/network/foreign-api') + ').then(r=>r.text())]);document.getElementById("state").textContent="Network settled "+n};</script>')
+          + 'let run=0;document.getElementById("fetch").onclick=async()=>{const n=++run,frame=document.querySelector("iframe");const mark=step=>void fetch("/network/page-step",{method:"POST",body:JSON.stringify({document:location.search,run:n,step})});mark("start");document.getElementById("state").textContent="Network fetching";'
+          + 'const child=new Promise(resolve=>{const receive=e=>{if(e.source===frame.contentWindow&&e.origin===location.origin&&e.data?.networkFixtureFrame===n){removeEventListener("message",receive);mark("frame");resolve()}};addEventListener("message",receive)});'
+          + 'frame.src="/network/frame?run="+n;try{await Promise.all([child,fetch("/network/api?private=' + PRIVATE[1] + '",{method:"POST",headers:{Accept:"application/json","Content-Type":"text/plain",Authorization:"' + PRIVATE[0] + '","X-Fixture-Private":"' + PRIVATE[0] + '"},body:"' + PRIVATE[2] + '"}).then(r=>r.text()).then(()=>mark("main")),'
+          + 'fetch(' + JSON.stringify(address(foreign) + '/network/foreign-api') + ').then(r=>r.text()).then(()=>mark("foreign"))]);mark("done");document.getElementById("state").textContent="Network settled "+n}catch{mark("error");document.getElementById("state").textContent="Network fixture request failed"}};</script>')
         return
       }
       if (request.method === 'GET' && path === '/network/frame') {
@@ -66,6 +67,12 @@ export function networkFixture() {
         return
       }
       const data = raw ? JSON.parse(raw) : undefined
+      if (path === '/network/page-step') {
+        assert.ok(['', '?document=2'].includes(data.document) && Number.isSafeInteger(data.run) && data.run > 0)
+        assert.ok(['start', 'main', 'foreign', 'frame', 'done', 'error'].includes(data.step))
+        assert.ok(pageSteps.length < 64)
+        pageSteps.push(data); json(response, {}); return
+      }
       if (path === '/network/status') { json(response, { ...receipts }); return }
       if (path === '/network/bind') {
         assert.equal(binding, undefined)
@@ -100,6 +107,7 @@ export function networkFixture() {
       else actions = [['browser_network_request', { index: indexes.get(['stale'].includes(phase) ? 'initial' : ['paused', 'resumed'].includes(phase) ? 'new' : 'initial'),
         ...phase === 'request' ? { part: 'request-headers' } : phase === 'response' ? { part: 'response-headers' }
           : phase === 'bodyrequest' ? { part: 'request-body' } : phase === 'bodyresponse' ? { part: 'response-body' } : {}, ...target }]]
+      if (diagnosticPhases.has(phase)) actions.push(['browser_state', target])
       if (toolTurn && seq > 0) {
         const previous = data.messages.findLast(message => message.role === 'tool')
         const call = issued.get(previous?.tool_call_id)
@@ -115,7 +123,12 @@ export function networkFixture() {
           assert.ok(observed, text); indexes.set('button', Number(observed[1]))
           actions[1][1].index = indexes.get('button')
         } else if (call.name === 'browser_navigate') assert.match(text, /Navigated/u)
-        else if (call.name === 'browser_wait_for') assert.match(text, /Wait completed/u)
+        else if (call.name === 'browser_wait_for') {
+          if (!/Wait completed/u.test(text)) {
+            failure ??= new Error('Network ' + phase + ' wait failed: ' + text.slice(0, 512))
+            diagnosticPhases.add(phase); actions.push(['browser_state', target])
+          }
+        } else if (call.name === 'browser_state') diagnosticStates.set(phase, text.slice(0, 16_000))
         else if (call.name === 'browser_click') assert.match(text, /Clicked element/u)
         else if (call.name === 'browser_network_requests') {
           const observed = /\[(\d+)\] POST http:\/\/127\.0\.0\.1:\d+\/network\/api 200/u.exec(text)
@@ -153,11 +166,12 @@ export function networkFixture() {
         issued.set(id, { name: action[0], phase })
         send({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
         send({}, 'tool_calls')
-      } else { send({ role: 'assistant', content: toolTurn ? 'Network ' + phase + ' complete' : 'Network fixture' }, null); send({}, 'stop') }
+      } else { send({ role: 'assistant', content: toolTurn ? diagnosticPhases.has(phase) ? 'Network diagnostic collected.' : 'Network ' + phase + ' complete' : 'Network fixture' }, null); send({}, 'stop') }
       response.end('data: [DONE]\n\n')
     } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
   })
-  return { server, foreign, toolResults, get failure() { return failure }, check() {
+  return { server, foreign, toolResults, get failure() { return failure },
+    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, states: Object.fromEntries(diagnosticStates) } }, check() {
     if (failure) throw failure
     assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), COUNTS)
     assert.equal(issued.size, 25); assert.equal(toolResults.size, issued.size)

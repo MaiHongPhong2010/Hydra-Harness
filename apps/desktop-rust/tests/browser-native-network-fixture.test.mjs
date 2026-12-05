@@ -13,7 +13,7 @@ async function start(t) {
   const base = 'http://127.0.0.1:' + fixture.server.address().port
   const foreign = 'http://127.0.0.1:' + fixture.foreign.address().port
   const post = (path, value) => fetch(base + path, { method: 'POST', body: JSON.stringify(value) })
-  const tools = ['browser_navigate', 'browser_wait_for', 'browser_snapshot', 'browser_click', 'browser_network_requests', 'browser_network_request'].map(name => ({ function: { name } }))
+  const tools = ['browser_navigate', 'browser_wait_for', 'browser_snapshot', 'browser_state', 'browser_click', 'browser_network_requests', 'browser_network_request'].map(name => ({ function: { name } }))
   const model = (phase, seq, text) => post('/v1/chat/completions', { model: 'fixture', tools, messages: [
     { role: 'user', content: 'NETWORK ' + phase },
     ...text === undefined ? [] : [{ role: 'tool', tool_call_id: 'network-' + phase + '-' + (seq - 1), content: text }],
@@ -85,4 +85,20 @@ test('body refusal cannot be replaced by a successful payload and navigation mus
   assert.equal((await model('bodyresponse', 1, '{"public":true}')).status, 500)
   assert.equal((await post('/network/verify', { phase: 'navigate', tabId: 9, personal: 10, document: 7 })).status, 500)
   assert.throws(() => fixture.check())
+})
+
+test('failed page readiness collects one owned snapshot and retains its primary failure', async t => {
+  const { fixture, model, setup } = await start(t)
+  await setup()
+  await model('collect', 0)
+  await model('collect', 1, '[4]<button> Fetch network fixture')
+  await model('collect', 2, 'Clicked element')
+  const diagnostic = await model('collect', 3, 'Action failed: Timed out waiting for the page condition.')
+  assert.equal(diagnostic.status, 200)
+  assert.match(await diagnostic.text(), /browser_state/u)
+  const final = await model('collect', 4, 'Fresh owned document: Network fetching')
+  assert.equal(final.status, 200)
+  assert.doesNotMatch(await final.text(), /Network collect complete/u)
+  assert.equal(fixture.diagnostic().states.collect, 'Fresh owned document: Network fetching')
+  assert.throws(() => fixture.check(), /Network collect wait failed/u)
 })

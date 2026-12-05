@@ -17,6 +17,9 @@ use wry::{
     WebViewBuilder,
 };
 
+#[path = "browser_fixture_scope.rs"]
+mod fixture_scope;
+
 #[cfg(windows)]
 #[path = "browser_desktop_control.rs"]
 pub(crate) mod control;
@@ -158,7 +161,9 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
     };
     let history_fixture=env::var("HYDRA_DESKTOP_BROWSER_HISTORY_FIXTURE").ok().map(|address| {
         let url=Url::parse(&address).map_err(|_|io::Error::other("Invalid history fixture origin"))?;
-        if !smoke || env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref()!=Ok("agent-history")
+        if !fixture_scope::secondary_origin(smoke,
+            &env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default(),
+            env::var("HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE").as_deref()==Ok("1"))
             || url.scheme()!="http" || url.host_str()!=Some("127.0.0.1") || url.path()!="/"
             || url.query().is_some() || url.fragment().is_some() || !external_destination_allowed(&url,host)
             || fixture.as_ref().is_none_or(|fixture|fixture.origin()==url.origin()) {

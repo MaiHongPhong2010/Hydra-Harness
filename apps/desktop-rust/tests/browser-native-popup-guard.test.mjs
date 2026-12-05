@@ -52,3 +52,15 @@ test('Native input scopes and consumption retain document, authority and takeove
   assert.doesNotMatch(popup, /inflight::defer\(/u)
   assert.ok(popup.indexOf('guard.check()?;', popup.indexOf('page.view.set_bounds(')) < popup.indexOf('page.view.load_url('))
 })
+
+test('The second popup fixture origin retains canonical loopback and Host checks', async () => {
+  const platform = await read('browser_platform.rs')
+  const scope = platform.slice(platform.indexOf('let history_fixture='), platform.indexOf('app.add_capability('))
+  assert.match(scope, /fixture_scope::secondary_origin\(smoke,/u)
+  assert.match(scope, /HYDRA_DESKTOP_BROWSER_COOKIE_PHASE/u)
+  assert.match(scope, /HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE/u)
+  assert.match(scope, /url\.scheme\(\)!="http" \|\| url\.host_str\(\)!=Some\("127\.0\.0\.1"\) \|\| url\.path\(\)!="\/"/u)
+  assert.match(scope, /url\.query\(\)\.is_some\(\) \|\| url\.fragment\(\)\.is_some\(\)/u)
+  assert.match(scope, /!external_destination_allowed\(&url,host\)/u)
+  assert.match(scope, /fixture\.origin\(\)==url\.origin\(\)/u)
+})

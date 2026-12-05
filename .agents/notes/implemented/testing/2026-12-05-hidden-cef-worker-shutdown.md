@@ -20,6 +20,8 @@ The Desktop policy fixture uses the installed Desktop and CLI with a Host that i
 
 This assembled fixture mediates refused location and granted notification decisions through the actual Host. It checks live page state and the serialized permission file, confirms a second origin does not inherit those decisions on the same assigned tab, and rejects a late grant after takeover. A second Desktop launch on the same disposable home and loopback origin verifies restored decisions. Granted location is queried without acquisition, and the authored page prevents notification construction.
 
+The assigned-tab input fixture reuses the same private Desktop launcher and the existing `agent-pointer` smoke. Its loopback pages report native pointer and keyboard events independently from controller success responses. Selected user tab B must remain free of input while the controller operates assigned tab A. A pending conditional wait, a revoked client and an old observed index distinguish cancellation, authority revocation and observation invalidation; a fresh controller must recover on the same page. This fixture uses neither global Windows input nor an injected cursor overlay. Its lightweight receipt checks reject wrong-tab events, synthetic pointer events and missing recovery, but live runtime acceptance requires an actual Desktop receipt.
+
 ## Alternatives considered
 
 **Infer completion from the marker.** The marker precedes CEF shutdown and cannot establish process exit or pipe closure.

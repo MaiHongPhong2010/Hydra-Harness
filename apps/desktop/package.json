@@ -23,6 +23,7 @@
     "native-profile-import.cjs",
     "native-browser-worker.cjs",
     "native-browser-smoke.cjs",
+    "native-browser-agent-pointer.cjs",
     "native-browser-site-permission-policy.cjs",
     "native-environment.cjs",
     "bin/hydra-desktop.exe",

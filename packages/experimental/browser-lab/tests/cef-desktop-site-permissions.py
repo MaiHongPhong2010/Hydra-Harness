@@ -116,13 +116,14 @@ if child.returncode: raise RuntimeError(child.stderr)
             process.release()
 
 
-def phase(windows, command, environment, home, restore):
+def phase(windows, command, environment, home, restore, scenario='site-permissions'):
     job = Job()
     process = None
     stop = threading.Event()
     stdout, stderr, violations, private_windows = [], [], [], {}
     foreground = windows.foreground()
-    report = {'phase': 'restore' if restore else 'write', 'initialForeground': foreground}
+    report = {'phase': ('restore' if restore else 'write') if scenario == 'site-permissions' else 'agent-pointer',
+              'initialForeground': foreground}
 
     def read(stream, lines):
         while line := stream.readline(8 * 1024 * 1024 + 1):
@@ -208,18 +209,28 @@ def phase(windows, command, environment, home, restore):
         report.setdefault('error', 'Desktop did not pass and close all owned processes normally')
     else:
         summary = report['summary']
-        policy = summary.get('browser', {}).get('sitePermissionPolicy', {})
-        if summary.get('ok') is not True or summary.get('hostExited') is not True or policy.get('phase') != report['phase']:
-            report['error'] = 'Desktop did not return the expected Site Permissions policy evidence'
-        if not restore and not all(policy.get(key) is True for key in ('takeoverCancelled', 'lateGrantIgnored', 'sameTab')):
-            report['error'] = 'Desktop did not verify same-tab takeover and stale replies'
+        if summary.get('ok') is not True or summary.get('hostExited') is not True:
+            report['error'] = 'Desktop did not return normal Host shutdown evidence'
+        if scenario == 'site-permissions':
+            policy = summary.get('browser', {}).get('sitePermissionPolicy', {})
+            if policy.get('phase') != report['phase']:
+                report['error'] = 'Desktop did not return the expected Site Permissions policy evidence'
+            if not restore and not all(policy.get(key) is True for key in ('takeoverCancelled', 'lateGrantIgnored', 'sameTab')):
+                report['error'] = 'Desktop did not verify same-tab takeover and stale replies'
+        else:
+            pointer = summary.get('browser', {}).get('agentPointer', {})
+            if (not isinstance(pointer, dict) or not pointer.get('revoked') or not pointer.get('inventories')
+                    or pointer.get('assignedTabId') == pointer.get('userTabId')
+                    or pointer.get('pages', {}).get('user', {}).get('events') != []):
+                report['error'] = 'Desktop did not return assigned-tab input and revocation evidence'
         if report['cleanupTerminatedPids']:
             report['error'] = 'Owned processes required forced cleanup'
     return report
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(scenario='site-permissions'):
+    parser = argparse.ArgumentParser(description=__doc__ if scenario == 'site-permissions' else
+                                     'Run assigned-tab input and takeover acceptance on a private Windows desktop.')
     for name in ('desktop', 'entry', 'host', 'node', 'worker', 'temporary-root'):
         parser.add_argument('--' + name, type=Path, required=True)
     parser.add_argument('--probe-only', action='store_true')
@@ -245,8 +256,11 @@ def main():
                            and not any(word in key.upper() for word in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD'))}
             environment.update(HYDRA_HOME=str(home), HYDRA_AGENTS_HOME=str(home / 'agents'),
                                HYDRA_DESKTOP_CEF_LAB_WORKER=str(args.worker),
-                               HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY='1', HYDRA_CEF_LAB_SMOKE_POLICY_PORT=str(port),
                                TEMP=str(args.temporary_root), TMP=str(args.temporary_root))
+            if scenario == 'site-permissions':
+                environment.update(HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY='1', HYDRA_CEF_LAB_SMOKE_POLICY_PORT=str(port))
+            else:
+                environment['HYDRA_CEF_LAB_SMOKE_AGENT_POINTER'] = '1'
             command = [str(args.desktop), '--node', str(args.node), '--entry', str(args.entry), '--host', str(args.host), '--smoke-browser']
             report['command'] = command
             report['artifacts'] = {}
@@ -258,16 +272,17 @@ def main():
             for path in args.host.parent.glob('*.cjs'):
                 with path.open('rb') as stream:
                     report['hostFiles'][path.name] = hashlib.file_digest(stream, 'sha256').hexdigest()
-            for restore in (False, True):
+            for restore in ((False, True) if scenario == 'site-permissions' else (False,)):
                 environment['HYDRA_CEF_LAB_SMOKE_POLICY_RESTORE'] = '1' if restore else '0'
-                result = phase(windows, command, environment, home, restore)
+                result = phase(windows, command, environment, home, restore, scenario)
                 report['phases'].append(result)
                 if result.get('error'):
                     raise RuntimeError(result['error'])
-            write, restored = [result['summary']['browser']['sitePermissionPolicy'] for result in report['phases']]
-            if write['origin'] != restored['origin'] or write['persisted'] != restored['persisted']:
-                raise RuntimeError('Desktop did not restore the same origin and persisted rule')
-            report['profile'] = json.loads((home / 'desktop-cef-lab/native/cef-hydra-profile.json').read_text())
+            if scenario == 'site-permissions':
+                write, restored = [result['summary']['browser']['sitePermissionPolicy'] for result in report['phases']]
+                if write['origin'] != restored['origin'] or write['persisted'] != restored['persisted']:
+                    raise RuntimeError('Desktop did not restore the same origin and persisted rule')
+                report['profile'] = json.loads((home / 'desktop-cef-lab/native/cef-hydra-profile.json').read_text())
             report['status'] = 'passed'
     except Exception as error:
         report['error'] = str(error)

@@ -10,6 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { promisify } = require('node:util')
 const assert = require('node:assert/strict')
 const { sitePermissionPolicyFixture, verifySitePermissionPolicy } = require('./native-browser-site-permission-policy.cjs')
+const { serveAgentPointer, verifyAgentPointer } = require('./native-browser-agent-pointer.cjs')
 
 const uploadFilename = 'upload-fixture.txt'
 const uploadContents = 'HYDRA_CEF_APPROVED_UPLOAD_FIXTURE\n'
@@ -2082,6 +2083,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   let shortcutAssets = 0
   const external = []
   const received = []
+  const agentPointerPages = new Map()
   const pickerResults = new Map()
   const osDropResults = new Map()
   const frameReceipts = new Map()
@@ -2229,22 +2231,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         return
       }
       if (agentPointer) {
-        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-          .end(request.url === '/user-tab' ? `<!doctype html><title>User tab</title><p>User tab</p>
-            <script>
-              for (const type of ['pointerdown', 'click', 'auxclick', 'contextmenu']) {
-                document.addEventListener(type, event => {
-                  if (event.isTrusted) document.title = 'Unexpected input on user tab';
-                });
-              }
-            </script>` : `<!doctype html>
-            <title>Agent pointer fixture</title>
-            <button id="agent-pointer"
-              onpointermove="if (event.isTrusted) document.querySelector('#hover').textContent = 'Trusted hover'"
-              onclick="if (event.isTrusted) document.querySelector('#click').textContent = 'Trusted click'"
-              oncontextmenu="if (event.isTrusted) document.querySelector('#right').textContent = 'Trusted right click'">Agent button</button>
-            <output id="hover"></output><output id="click"></output><output id="right"></output>
-            <p id="agent-drag" style="width:max-content;font:18px/28px Consolas,monospace">ALPHA BETA GAMMA</p>`)
+        await serveAgentPointer(request, response, agentPointerPages)
         return
       }
       if (contextMenu) {
@@ -2915,44 +2902,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       }
     }
     if (agentPointer) {
-      const tabId = (await browserPanel('lab-tabs')).activeTabId
-      assert.ok(Number.isSafeInteger(tabId))
-      const child = await launch()
-      try {
-        assert.equal(await child.call('lab_claim_tab', { tabId }), tabId)
-        await browserPanel('lab-new-tab')
-        const userUrl = new URL('/user-tab', url).href
-        const { tabId: userTab } = await browserPanel('open-url', { url: userUrl })
-        assert.notEqual(userTab, tabId)
-        await waitFor(async () => {
-          const { tabs } = await browserPanel('lab-tabs')
-          return tabs.some(tab => tab.id === userTab && tab.url === userUrl && tab.title === 'User tab' && !tab.loading)
-        }, 'The visible user tab did not finish loading')
-        assert.equal((await child.call('hover_element', { target: '#agent-pointer' })).success, true)
-        assert.equal((await child.call('click_element', { target: '#agent-pointer' })).success, true)
-        const line = await child.call('get_browser_state', { snapshot: { target: '#agent-drag', depth: 0, boxes: true } })
-        const { x, y, width, height } = readBox(line.content, 'agent selection')
-        const selection = await child.call('select_text', { startX: x + 1, startY: y + height / 2,
-          endX: x + width - 1, endY: y + height / 2 })
-        assert.equal(selection.selectedText, 'ALPHA BETA GAMMA')
-        const background = await readUntil(child, state =>
-          state.content?.includes('Trusted hover') && state.content.includes('Trusted click'), 4_000)
-        assert.match(background.content, /Trusted hover/u)
-        assert.match(background.content, /Trusted click/u)
-        assert.equal(background.activeTabId, userTab)
-        const visible = await browserPanel('lab-tabs')
-        assert.equal(visible.activeTabId, userTab)
-        assert.equal(visible.tabs.find(tab => tab.id === userTab)?.title, 'User tab')
-        await browserPanel('lab-select-tab', { tabId })
-        const button = await child.call('get_browser_state', { snapshot: { target: '#agent-pointer', depth: 0, boxes: true } })
-        const hit = readBox(button.content, 'agent button')
-        assert.equal((await child.call('click_at', { x: hit.x + hit.width / 2, y: hit.y + hit.height / 2, button: 'right' })).success, true)
-        assert.match((await readUntil(child, state => state.content?.includes('Trusted right click'), 4_000)).content, /Trusted right click/u)
-        await browserPanel('lab-select-tab', { tabId: userTab })
-        return { agentPointer: true, backgroundAgentTab: tabId }
-      } finally {
-        await child.close()
-      }
+      return verifyAgentPointer({ launch, browserPanel, url, pages: agentPointerPages, waitFor, readBox })
     }
     if (documentTools) {
       if (shutdownWithPagePrint && menu === 'Request page print') {

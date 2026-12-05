@@ -26,3 +26,15 @@ python packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py -
 The temporary root must already exist. Add `--probe-only` to verify the suspended process launch, owned Job Object and benign Python-to-Node child desktop inheritance before running Desktop. The full fixture uses a disposable Hydra home and an unswitched private Windows desktop. It mediates approvals on one assigned tab, checks exact-origin isolation, reads the Host's persisted permission file, exercises takeover and stale replies, and starts Desktop again to verify restoration. Each phase requires normal Host exit and an empty Job before cleanup. The JSON receipt identifies the binaries, Host scripts, private windows and process cleanup.
 
 Granted location is queried without acquiring a position. Location requests are refused and the page blocks notification construction. The fixture sends no global input and does not certify physical keyboard routing, delivered locations or Windows toast presentation.
+
+## Verify assigned CEF tab input on a private desktop
+
+Use the same executable variables, prerequisites, disposable temporary root and `--probe-only` option. The Host must include the `agent-pointer` smoke driver and its `native-browser-agent-pointer.cjs` helper. An older installation requires an identified test Host overlay; keep its CLI dependencies and production Browser bridge unchanged.
+
+```powershell
+python packages/experimental/browser-lab/tests/cef-desktop-agent-input.py --desktop $desktopExe --entry $cliEntry --host $hostScript --node $nodeExe --worker $workerExe --temporary-root D:/hcf9tmp
+```
+
+The fixture pins agent tab A, selects user tab B, and sends hover, click, text insertion, Backspace and text selection through the real scoped browser controller. Owned loopback pages publish bounded native-event receipts. The selected tab must receive no input. A visible assigned-tab right-click exercises context-menu suppression. Takeover must cancel an outstanding conditional wait and revoke the old client. A fresh client must reject the old observed index before editing the same page with a fresh target. The receipt contains tab inventories, page events, selection text and actual rejection messages, plus the shared launcher's process, HWND, EOF and cleanup evidence.
+
+This fixture sends no Windows input or clipboard operations. It does not certify physical hardware input, user-desktop foreground behavior, the browser subagent model loop or a visible virtual-cursor indicator. Syntax and receipt-validation checks alone do not certify its live Desktop scenario.

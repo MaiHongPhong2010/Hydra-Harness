@@ -8,6 +8,7 @@ const phases = ['setup', 'visual', 'left', 'double', 'triple', 'middle', 'right'
 export function coordinateFixture({ onVerify = async () => {} } = {}) {
   const turns = new Map()
   const receipts = []
+  const newDocumentInput = []
   const verified = []
   const toolResults = new Map()
   let binding
@@ -40,7 +41,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}};'
           + 'target.addEventListener("mousedown",e=>{if(e.button===1)e.preventDefault()});'
           + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
-          + 'if(path==="/coordinate/new")document.addEventListener("pointerup",e=>{if(e.target.closest("#canvas"))void record({event:"new-pointer-up",trusted:e.isTrusted})});'
+          + 'if(path==="/coordinate/new")for(const kind of ["pointerdown","mousedown","pointerup","mouseup","click"])document.addEventListener(kind,e=>{if(e.target.closest("#canvas"))void record({event:"new-input",kind,button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});'
           + '</script>')
         return
       }
@@ -91,8 +92,9 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       if (url.pathname === '/coordinate/receipt') {
         assert.ok(['/coordinate/agent', '/coordinate/new'].includes(data.path))
         assert.equal(data.trusted, true)
-        if (data.event === 'new-pointer-up') {
+        if (data.event === 'new-input' || data.event === 'new-pointer-up') {
           assert.notEqual(phase, 'document', 'Input from the previous document reached the replacement')
+          newDocumentInput.push({ ...data, phase })
           json(response, {})
           return
         }
@@ -117,7 +119,9 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           while (!received() && !failure && Date.now() < deadline) {
             await new Promise(resolve => setTimeout(resolve, 25))
           }
-          assert.ok(received(), 'No matching trusted canvas event for ' + data.phase)
+          assert.ok(received(), 'No matching trusted canvas event for ' + data.phase
+            + '. Canvas receipts: ' + JSON.stringify(receipts.filter(row => row.phase === data.phase))
+            + '. New document input: ' + JSON.stringify(newDocumentInput.filter(row => row.phase === data.phase)))
         }
         try {
           await onVerify(data.phase)

@@ -18,6 +18,9 @@ use windows::{
 };
 use wry::WebViewExtWindows;
 
+#[path = "browser_annotation_ask_fixture.rs"]
+pub(super) mod ask_fixture;
+
 #[derive(Clone, Copy)]
 pub(super) enum ScreenshotPolicy {
     Include,

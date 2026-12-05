@@ -149,6 +149,7 @@ try {
   await once(server, 'listening')
   const isolated = process.argv.includes('--permissions-only') ? 'permissions'
     : process.argv.includes('--annotation-only') ? 'annotation'
+    : process.argv.includes('--annotation-ask-only') ? 'annotation-ask'
     : process.argv.includes('--page-controls-only') ? 'page-controls'
     : process.argv.includes('--quick-annotation-only') ? 'quick-annotation'
       : process.argv.includes('--data-only') ? 'data'
@@ -161,7 +162,7 @@ try {
   const hidden = process.argv.includes('--hidden')
   if (hidden) {
     assert.equal(process.platform, 'win32')
-    assert.equal(isolated, 'page-controls', 'Use --hidden with --page-controls-only')
+    assert.ok(['page-controls', 'annotation-ask'].includes(isolated), 'Use --hidden with --page-controls-only or --annotation-ask-only')
   }
   const cwd = fileURLToPath(new URL('../../..', import.meta.url))
   const cli = resolve(process.env.HYDRA_TEST_CLI_ENTRY ?? join(cwd, 'apps/cli/lib/bin.js'))
@@ -191,8 +192,10 @@ try {
     )
     process.stdout.write(stdout)
     process.stderr.write(stderr)
-    assert.match(stdout, hidden ? /^hydra desktop rust: hidden WebView2 Browser page controls passed$/m
-      : /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+    assert.match(stdout, phase === 'annotation-ask'
+      ? /^hydra desktop rust: hidden WebView2 annotation Ask injected decisions passed$/m
+      : hidden ? /^hydra desktop rust: hidden WebView2 Browser page controls passed$/m
+        : /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
     if (phase === 'vault-write') {
       const bytes = readFileSync(join(profile, 'browser-fixture', 'autofill-vault.dpapi'))
       for (const value of ['Synthetic-vault-password-731', 'fixture-edited', 'fixture@example.invalid', 'Synthetic contact']) {
@@ -213,6 +216,7 @@ try {
   if (isolated !== 'autofill') assert.deepEqual(visited, expected)
   if (isolated === 'page-menu') assert.equal(unsolicitedRequests, 0, 'An unsolicited popup reached the fixture server')
 } catch (error) {
+  if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
   throw error
 } finally {

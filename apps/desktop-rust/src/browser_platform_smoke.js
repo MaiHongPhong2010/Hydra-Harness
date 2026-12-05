@@ -740,6 +740,79 @@
       finish('ok')
       return
     }
+    if (cookiePhase === 'annotation-ask') {
+      await api.bindSession(owner.searchParams.get('session'))
+      await enter(first + '?private=fixture#fragment')
+      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
+      const invoke = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
+      const ask = async action => invoke({ kind: 'smokeAnnotationAsk', tab: (await snapshot()).active, action })
+      const start = async (quick = false) => {
+        await until('finished annotation Ask page', async () => {
+          const state = await snapshot()
+          return state.tabs.some(tab => tab.id === state.active && !tab.loading)
+        })
+        return (await ask({ operation: 'start', quick })).ticket
+      }
+      const poll = (ticket, decision, invalid = null) => ask({ operation: 'poll', ticket, decision, invalid })
+      const complete = (ticket, decision, invalid) => until('injected Ask ' + decision, async () => {
+        const reply = await poll(ticket, decision, invalid)
+        if (reply.decisionSource !== 'injected') throw new Error('Ask decision source was not reported')
+        return reply.result.pending ? undefined : reply
+      })
+      const gesture = region => invoke({ kind: 'smokeAnnotationGesture', region })
+      const verify = (reply, screenshot, prompted = true, kind = 'browser-element') => {
+        const annotation = reply.result.annotation
+        if (reply.prompted !== prompted || !annotation || annotation.kind !== kind || annotation.url !== first
+          || annotation.sessionId !== owner.searchParams.get('session')) {
+          throw new Error('Ask prompt or annotation ownership does not match')
+        }
+        if (screenshot) {
+          const bytes = atob(annotation.screenshot?.data ?? '')
+          const view = new DataView(Uint8Array.from(bytes, char => char.charCodeAt(0)).buffer)
+          if (annotation.screenshot?.mediaType !== 'image/png' || bytes.slice(1, 4) !== 'PNG'
+            || view.getUint32(16) < 1 || view.getUint32(20) < 1) throw new Error('Ask accepted without PNG evidence')
+        } else if (annotation.screenshot !== undefined) throw new Error('Ask denial retained PNG evidence')
+      }
+      await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'never' } })
+      try { await start(); throw new Error('Ask fixture ignored the saved screenshot preference') }
+      catch (error) { if (!String(error).includes('saved Ask screenshot preference')) throw error }
+      await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'ask' } })
+      for (const decision of ['yes', 'no', 'cancel']) {
+        const ticket = await start()
+        const waiting = await poll(ticket, decision)
+        if (waiting.prompted || waiting.result.pending !== true) throw new Error('Ask prompted before a selection')
+        await gesture(decision !== 'yes')
+        verify(await complete(ticket, decision), decision === 'yes', true, decision === 'yes' ? 'browser-element' : 'browser-region')
+        const consumed = await poll(ticket, decision)
+        if (consumed.prompted || consumed.result.annotation) throw new Error('Ask selection was delivered twice')
+      }
+      for (const invalid of ['viewport', 'rectangle']) {
+        const ticket = await start()
+        await gesture(false)
+        verify(await complete(ticket, 'yes', invalid), false, false)
+      }
+      for (const decision of ['yes', 'no', 'cancel']) {
+        verify(await complete(await start(true), decision), decision === 'yes')
+      }
+      const cancelled = await start()
+      await invoke({ kind: 'cancelAnnotation', ticket: cancelled })
+      const afterCancel = await poll(cancelled, 'yes')
+      if (afterCancel.prompted || afterCancel.result.annotation) throw new Error('Cancelled picker prompted')
+      const documentTicket = await start()
+      await gesture(false)
+      await enter(second)
+      await active(second, 'Hydra fixture second')
+      const afterDocument = await poll(documentTicket, 'yes')
+      if (afterDocument.prompted || afterDocument.result.annotation) throw new Error('Old document prompted')
+      const sessionTicket = await start()
+      await gesture(false)
+      await api.bindSession(await createSession())
+      const afterSession = await poll(sessionTicket, 'yes')
+      if (afterSession.prompted || afterSession.result.annotation) throw new Error('Old conversation prompted')
+      await api.bindSession(owner.searchParams.get('session'))
+      finish('ok', 'Annotation Ask: injected Yes/No/Cancel, PNG evidence, invalid selection and ownership')
+      return
+    }
     if (cookiePhase === 'quick-annotation') {
       await api.bindSession(owner.searchParams.get('session'))
       const selected = []

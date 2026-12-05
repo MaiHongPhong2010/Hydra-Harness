@@ -353,6 +353,8 @@ pub enum Request {
     #[cfg(windows)]
     SmokeAnnotationGesture { region: bool },
     #[cfg(windows)]
+    SmokeAnnotationAsk { tab: u32, action: annotation::ask_fixture::Action },
+    #[cfg(windows)]
     Visits,
     #[cfg(windows)]
     OpenVisit { id: String },
@@ -1102,6 +1104,11 @@ impl Tabs {
                 return Ok(Value::Null);
             }
             #[cfg(windows)]
+            Request::SmokeAnnotationAsk { tab, action } => {
+                let fixture = browser.fixture.as_ref().ok_or("The annotation Ask fixture is unavailable")?;
+                return annotation::ask_fixture::run(self, window, fixture, tab, action, policy).map_err(Into::into);
+            }
+            #[cfg(windows)]
             Request::SmokeAnnotationGesture { region } => {
                 self.cancel_stale_annotation();
                 let pending = self.annotation.as_ref().ok_or("Start the fixture annotation first")?;
@@ -1235,7 +1242,8 @@ pub async fn native_browser(
         }
     }
     #[cfg(windows)]
-    let policy = if matches!(&request, Request::BeginAnnotation { .. } | Request::QuickAnnotation { .. }) {
+    let policy = if matches!(&request, Request::BeginAnnotation { .. } | Request::QuickAnnotation { .. }
+        | Request::SmokeAnnotationAsk { action: annotation::ask_fixture::Action::Start { .. }, .. }) {
         Some(annotation::ScreenshotPolicy::load(&browser.host).await?)
     } else {
         None

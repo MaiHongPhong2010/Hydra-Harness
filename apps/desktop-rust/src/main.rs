@@ -174,8 +174,11 @@ fn open_window(
     };
     let hidden_browser_fixture = smoke == Some(WindowSmoke::HiddenBrowser);
     #[cfg(any(windows, target_os = "macos"))]
-    let site_migration_fixture = hidden_browser_fixture
-        && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("site-migration");
+    let browser_fixture_phase = env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default();
+    #[cfg(any(windows, target_os = "macos"))]
+    let hidden_page_controls_fixture = hidden_browser_fixture && browser_fixture_phase == "page-controls";
+    #[cfg(any(windows, target_os = "macos"))]
+    let site_migration_fixture = hidden_browser_fixture && browser_fixture_phase == "site-migration";
     let smoke = if hidden_browser_fixture { Some(WindowSmoke::Browser) } else { smoke };
     let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
         || matches!(smoke, Some(WindowSmoke::Files | WindowSmoke::General | WindowSmoke::Appearance | WindowSmoke::Notifications
@@ -278,17 +281,16 @@ fn open_window(
         (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
              if site_migration_fixture {
                 include_str!("browser_platform_site_migration_smoke.js")
-             } else if !hidden_browser_fixture
-                 && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-downloads") {
+             } else if !hidden_browser_fixture && browser_fixture_phase == "agent-downloads" {
                 include_str!("browser_platform_agent_download_smoke.js")
-            } else if hidden_browser_fixture
-                && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-ownership") {
+            } else if hidden_browser_fixture && browser_fixture_phase == "agent-ownership" {
                 include_str!("browser_platform_ownership_smoke.js")
             } else { include_str!("browser_platform_smoke.js") },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
-             serde_json::to_string(&if hidden_browser_fixture { "agent".to_owned() }
-                 else { env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default() })?,
+             serde_json::to_string(if hidden_browser_fixture && !hidden_page_controls_fixture { "agent" }
+                 else { browser_fixture_phase.as_str() })?,
          ), if site_migration_fixture { "hidden WebView2 Site settings migration passed" }
+             else if hidden_page_controls_fixture { "hidden WebView2 Browser page controls passed" }
              else if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }
              else { "native Browser pane navigated isolated tabs" }),
         _ => ("", String::new(), ""),

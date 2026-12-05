@@ -402,9 +402,14 @@
       await api.request({ kind: 'setMuted', tab: source, muted: true })
       if (!(await row(source)).muted) throw new Error('Native tab mute did not acknowledge')
       await click('New browser tab')
+      const other = await until('new active Browser tab', async () => {
+        const state = await snapshot()
+        return state.active !== source && state.tabs.some(tab => tab.id === state.active && !tab.url)
+          && address()?.value === '' && state.active
+      })
       await enter(second)
       await active(second, 'Hydra fixture second')
-      const other = (await snapshot()).active
+      if ((await snapshot()).active !== other) throw new Error('Navigation changed the selected Browser tab')
       await api.request({ kind: 'setMuted', tab: other, muted: false })
       await api.request({ kind: 'pageZoom', tab: other, action: 'reset' })
       if (!(await row(source)).muted || (await row(source)).zoomPercent !== 110 || (await row(other)).muted) {

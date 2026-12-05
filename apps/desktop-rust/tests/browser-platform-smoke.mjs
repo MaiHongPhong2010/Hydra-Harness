@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, readdirSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
@@ -34,7 +34,7 @@ const server = createServer((req, res) => {
     return
   }
   if (url.pathname === '/page-icon.png') {
-    res.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQ0AAAAASUVORK5CYII=', 'base64'))
+    res.writeHead(200, { 'Content-Type': 'image/png' }).end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGUlEQVR4nGNQqTj2nxLMMGrAqAGjBgwXAwDk7WEfq/piswAAAABJRU5ErkJggg==', 'base64'))
     return
   }
   if (url.pathname === '/file') {
@@ -158,6 +158,13 @@ try {
           : process.argv.includes('--downloads-only') ? 'downloads'
             : process.argv.includes('--page-menu-only') ? 'page-menu'
             : process.argv.includes('--bookmarks-only') ? 'bookmarks' : undefined
+  const hidden = process.argv.includes('--hidden')
+  if (hidden) {
+    assert.equal(process.platform, 'win32')
+    assert.equal(isolated, 'page-controls', 'Use --hidden with --page-controls-only')
+  }
+  const cwd = fileURLToPath(new URL('../../..', import.meta.url))
+  const cli = resolve(process.env.HYDRA_TEST_CLI_ENTRY ?? join(cwd, 'apps/cli/lib/bin.js'))
   const phases = isolated === 'sites' ? ['sites-write', 'sites-read']
     : isolated === 'autofill' ? ['vault-write', 'vault-read']
       : isolated === 'bookmarks' ? ['bookmarks-write', 'bookmarks-read', 'bookmarks-removed'] : isolated ? [isolated]
@@ -165,11 +172,13 @@ try {
   for (const phase of phases) {
     if (phase === 'data' || phase === 'data-all') cachedResource = 0
     const { stdout, stderr } = await promisify(execFile)(
-      process.execPath, ['apps/cli/lib/bin.js', 'desktop', '--smoke-browser'], {
-        cwd: fileURLToPath(new URL('../../..', import.meta.url)),
+      process.execPath, [cli, 'desktop', hidden ? '--smoke-browser-hidden' : '--smoke-browser'], {
+        cwd,
+        windowsHide: hidden,
         env: {
           ...process.env,
           HYDRA_HOME: profile,
+          ...(hidden ? { HYDRA_AGENTS_HOME: join(profile, '.agents'), TEMP: profile, TMP: profile, TMPDIR: profile } : {}),
           HYDRA_TELEMETRY_DISABLED: '1',
           HYDRA_DESKTOP_BROWSER_FIXTURE: `http://127.0.0.1:${server.address().port}/`,
           HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: phase,
@@ -182,7 +191,8 @@ try {
     )
     process.stdout.write(stdout)
     process.stderr.write(stderr)
-    assert.match(stdout, /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
+    assert.match(stdout, hidden ? /^hydra desktop rust: hidden WebView2 Browser page controls passed$/m
+      : /^hydra desktop rust: native Browser pane navigated isolated tabs$/m)
     if (phase === 'vault-write') {
       const bytes = readFileSync(join(profile, 'browser-fixture', 'autofill-vault.dpapi'))
       for (const value of ['Synthetic-vault-password-731', 'fixture-edited', 'fixture@example.invalid', 'Synthetic contact']) {

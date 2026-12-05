@@ -14,7 +14,7 @@ use windows_sys::Win32::{
     UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, IsWindowVisible, MoveWindow,
         PostMessageW, RegisterClassW, SW_HIDE, SW_SHOWNA, ShowWindow, WM_CLOSE, WM_SIZE, WNDCLASSW, WS_CHILD,
-        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_OVERLAPPEDWINDOW,
+        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_NOACTIVATE, WS_OVERLAPPEDWINDOW,
     },
 };
 
@@ -30,6 +30,7 @@ mod document_tools;
 mod download;
 mod favicon;
 mod file_picker;
+mod focus;
 mod form;
 mod frame;
 mod gesture;
@@ -206,6 +207,7 @@ wrap_client! {
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(autofill::Handler::new()) }
         fn find_handler(&self) -> Option<FindHandler> { Some(page_controls::FindHandlerImpl::new()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(page_controls::Keys::new()) }
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(focus::Handler::new()) }
     }
 }
 
@@ -902,6 +904,8 @@ fn new_tab(select: bool) -> Result<i32, String> {
     let surface = tab_surface(parent)?;
     let info = WindowInfo {
         runtime_style: RuntimeStyle::ALLOY,
+        // CEF suppresses initial widget activation, then restores mouse activation.
+        ex_style: WS_EX_NOACTIVATE,
         ..Default::default()
     }
     .set_as_child(

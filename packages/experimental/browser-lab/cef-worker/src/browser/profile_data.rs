@@ -8,7 +8,7 @@ use std::{
 };
 use windows_sys::Win32::{
     Foundation::HWND,
-    UI::WindowsAndMessaging::{DestroyWindow, PostMessageW, WM_CLOSE},
+    UI::WindowsAndMessaging::{DestroyWindow, PostMessageW, WM_CLOSE, WS_EX_NOACTIVATE},
 };
 
 const PAGE: &str = "chrome-extension://jmmiifbbegbchccifeaplfkemfphbhhe/clear.html";
@@ -80,6 +80,7 @@ pub(super) fn start(scope: &str, done: Reply) {
     };
     let info = WindowInfo {
         runtime_style: RuntimeStyle::ALLOY,
+        ex_style: WS_EX_NOACTIVATE,
         ..Default::default()
     }
     .set_as_child(
@@ -211,6 +212,7 @@ wrap_client! {
     impl Client {
         fn load_handler(&self) -> Option<LoadHandler> { Some(DataLoads::new()) }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(DataLife::new()) }
+        fn focus_handler(&self) -> Option<FocusHandler> { Some(super::focus::Handler::new()) }
     }
 }
 

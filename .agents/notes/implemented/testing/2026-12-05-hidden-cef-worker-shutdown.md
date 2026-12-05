@@ -8,7 +8,7 @@ Desktop shutdown reports a CEF marker before `cef::shutdown` runs. A failure aft
 
 ## Decision
 
-The lab has a direct Windows worker fixture with an unpresented parent window on a private Windows desktop and disposable profiles. The user's desktop is never switched. It tests idle closure, cancellation of a pending location prompt, and closure while that prompt remains pending. The prompt is never granted. The fixture checks its owning HWND, samples visible worker windows and foreground ownership, and records marker arrival, OS exit, pipe EOF and profile removal independently.
+The lab has a direct Windows worker fixture with an unpresented parent window on a private Windows desktop and disposable profiles. The user's desktop is never switched. It tests idle closure, creation of another tab and a private cache-clearing browser, cancellation of a pending location prompt, and closure while that prompt remains pending. The prompt is never granted. The fixture checks its owning HWND, samples visible worker windows and foreground ownership, and records marker arrival, OS exit, pipe EOF and profile removal independently. A benign observer on the same private desktop queries the worker's native active and focused HWNDs at startup, after browser creation and during the pending prompt. Both must remain null. Windows refuses that query from another desktop.
 
 The existing [disposable profile paths](../bug-fix/2026-12-05-cef-disposable-profile-paths.md) decision continues to govern short Windows fixture paths. Each test records the selected executable and adjacent DLL hashes so a rebuilt diagnostic worker is distinguishable from an extracted release.
 
@@ -18,7 +18,7 @@ The existing [disposable profile paths](../bug-fix/2026-12-05-cef-disposable-pro
 
 **Use the Desktop Site Permissions smoke alone.** Its permission, presentation and Host lifecycle cover additional behavior. The direct fixture isolates worker closure while that full acceptance run remains independently necessary.
 
-**Run an unpresented worker on the user's desktop.** A continuously sampled probe observed the worker's hidden `HydraCefLab` HWND gaining foreground ownership during startup. A private desktop contains that activation while the product's foreground behavior remains a separate acceptance requirement.
+**Run an unpresented worker on the user's desktop.** A continuously sampled probe observed the worker's hidden `HydraCefLab` HWND gaining foreground ownership during startup. A private desktop contains that activation and checks the [native focus policy](../bug-fix/2026-12-05-cef-native-focus-ownership.md), while foreground behavior on the user's desktop remains a separate acceptance requirement.
 
 ## Consequences
 

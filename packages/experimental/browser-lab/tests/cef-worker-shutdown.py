@@ -213,6 +213,43 @@ print(name.value)
         child.release()
 
 
+def native_focus(windows, thread_id, temporary_root):
+    """Query focus from the private desktop; Windows denies cross-desktop GetGUIThreadInfo."""
+    source = '''import ctypes, ctypes.wintypes as w, json, sys, time
+class GUI(ctypes.Structure):
+    _fields_ = [("size", w.DWORD), ("flags", w.DWORD), ("active", w.HWND), ("focus", w.HWND),
+                ("capture", w.HWND), ("menu", w.HWND), ("move", w.HWND), ("caret", w.HWND), ("rect", w.RECT)]
+api = ctypes.WinDLL("user32", use_last_error=True)
+api.GetGUIThreadInfo.argtypes = [w.DWORD, ctypes.POINTER(GUI)]
+samples = []
+for _ in range(10):
+    gui = GUI()
+    gui.size = ctypes.sizeof(gui)
+    if not api.GetGUIThreadInfo(int(sys.argv[1]), ctypes.byref(gui)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    samples.append({"active": int(gui.active or 0), "focus": int(gui.focus or 0)})
+    time.sleep(0.02)
+print(json.dumps(samples))
+'''
+    child = PrivateProcess([sys.executable, "-I", "-c", source, str(thread_id)], temporary_root,
+                           {"SystemRoot": os.environ["SystemRoot"]}, windows.desktop_name)
+    try:
+        child.stdin.close()
+        code = child.wait(timeout=5)
+        output = child.stdout.read(4096)
+        if code != 0:
+            raise RuntimeError("Private desktop focus query failed: " + child.stderr.read(4096))
+        return json.loads(output)
+    finally:
+        if child.poll() is None:
+            child.kill()
+            child.wait(timeout=5)
+        child.stdin.close()
+        child.stdout.close()
+        child.stderr.close()
+        child.release()
+
+
 class Fixture(BaseHTTPRequestHandler):
     def do_GET(self):
         self.server.receipts.append(self.path)
@@ -358,7 +395,17 @@ def exercise(executable, temporary_root, origin, mode, windows):
         if not windows.api.GetClassNameW(handle, class_name, len(class_name)):
             raise ctypes.WinError(ctypes.get_last_error())
         report["rootClass"] = class_name.value
-        if mode != "idle":
+        thread_id = windows.api.GetWindowThreadProcessId(handle, None)
+        report["nativeFocus"] = {"startup": native_focus(windows, thread_id, temporary_root)}
+        if mode == "profile-data":
+            for command_id, method, args in ((1, "lab_new_tab", {}),
+                                             (2, "clear_browser_data", {"scope": "cache"})):
+                worker.send({"type": "command", "id": command_id, "method": method, "args": args})
+                reply = worker.receive(lambda frame: frame.get("type") == "reply" and frame.get("id") == command_id)
+                if reply.get("error") is not None:
+                    raise RuntimeError(f"Hidden browser creation failed: {reply}")
+                report["nativeFocus"][method] = native_focus(windows, thread_id, temporary_root)
+        elif mode != "idle":
             worker.send({"type": "command", "id": 1, "method": "configure_browser",
                          "args": {"navigationPolicy": "allow", "cefAgentSettings": True}})
             reply = worker.receive(lambda frame: frame.get("type") == "reply" and frame.get("id") == 1)
@@ -371,6 +418,7 @@ def exercise(executable, temporary_root, origin, mode, windows):
             if prompt["request"] != {"kind": "geolocation", "origin": origin, "scope": "site"}:
                 raise RuntimeError(f"CEF requested an unexpected permission: {prompt}")
             report["pendingLocationPermission"] = True
+            report["nativeFocus"]["permission"] = native_focus(windows, thread_id, temporary_root)
             if mode == "cancel-pending":
                 worker.send({"type": "cancel", "id": 3})
                 cancelled = worker.receive(lambda frame: frame.get("type") == "agent"
@@ -416,6 +464,9 @@ def exercise(executable, temporary_root, origin, mode, windows):
             report["profileRemoved"] = not profile.exists()
     if report["exitCode"] != 0 or report["windowViolations"]:
         raise RuntimeError(f"Hidden CEF shutdown failed: {report}")
+    if any(sample["active"] or sample["focus"]
+           for samples in report["nativeFocus"].values() for sample in samples):
+        raise RuntimeError(f"Unpresented CEF worker acquired native focus: {report}")
     if not any(event["frame"].get("type") == "cef-shutdown" for event in report["frames"]):
         raise RuntimeError("CEF exited without the shutdown marker")
     return report
@@ -445,7 +496,7 @@ def main():
             verify_desktop(windows, temporary_root)
             origin = f"http://127.0.0.1:{server.server_port}"
             runs = [exercise(executable, temporary_root, origin, mode, windows)
-                    for mode in ("idle", "cancel-pending", "shutdown-pending")]
+                    for mode in ("idle", "profile-data", "cancel-pending", "shutdown-pending")]
             if "/unexpected-grant" in server.receipts:
                 raise RuntimeError("The fixture granted location access")
         finally:

@@ -10,7 +10,7 @@ To pack a preview, build the Desktop executable and the lab plugin, use the rele
 
 ## Verify worker shutdown without Desktop
 
-Use Python 3.11 or newer on Windows x64 with an extracted or built sandboxed CEF worker and a short existing temporary directory. The fixture verifies private-desktop assignment with a benign child before starting the unpresented worker there. The user's desktop is never switched. It checks the hidden worker root and absence of worker foreground activation, and closes an idle tab, a cancelled location prompt, and a pending location prompt. It grants no location permission. Its JSON output includes artifact hashes, protocol frames, process exit, pipe EOF, profile cleanup and unrelated foreground changes.
+Use Python 3.11 or newer on Windows x64 with an extracted or built sandboxed CEF worker and a short existing temporary directory. The fixture verifies private-desktop assignment with a benign child before starting the unpresented worker there. The user's desktop is never switched. It checks the hidden root, absence of worker foreground activation, and native focus at startup, after opening another tab, after clearing the disposable profile's cache, and during a pending prompt. It closes an idle tab, a private profile-data browser, a cancelled location prompt, and a pending prompt, without granting location access. Its JSON output includes artifact hashes, protocol frames, native focus samples, process exit, pipe EOF, profile cleanup and unrelated foreground changes.
 
 ```powershell
 python packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker .hydra-build/cef-lab/debug/build/hydra_cef_worker.exe --temporary-root D:/hcf9tmp
@@ -41,6 +41,8 @@ With a chat open, choose **Annotate** from the toolbar or page context menu, the
 Use **Find in page** or Ctrl+F to search the selected website, including its rendered frames. Enter and Shift+Enter move between matches, and Escape clears the search. The zoom percentage opens the website's zoom controls. Ctrl+plus, Ctrl+minus, and Ctrl+0 also change website zoom. Zoom is unavailable on a host while the agent is using another tab on that host. Set `HYDRA_CEF_LAB_SMOKE_PAGE_CONTROLS=1` and run the Windows Browser smoke with `--smoke-browser --smoke-browser-keyboard` to test these controls.
 
 While the website has keyboard focus, F5 and Ctrl+R reload the user tab. Shift+F5 and Ctrl+Shift+R reload it and bypass the HTTP cache. Ctrl+L selects the current address. If the agent owns the visible tab, submitting an address opens it in a new user tab. Set `HYDRA_CEF_LAB_SMOKE_PAGE_SHORTCUTS=1` to test these keys with the Windows Browser keyboard smoke.
+
+Loading a page does not request native keyboard focus. Native focus requests are accepted only for the displayed user-controlled tab. Hidden, background, agent-owned and private profile-data browsers cannot acquire native focus through CEF's focus callback.
 
 Use the star or Ctrl+D to save or remove the HTTP(S) address in the tab under your control. **Bookmarks** shows the saved pages and their remove buttons. Opening a saved page uses the Browser panel's user navigation route and creates a new user tab when the selected tab belongs to the agent. Browser access rules still apply to requests from the agent. Set `HYDRA_CEF_LAB_SMOKE_BOOKMARKS=1` and run the Windows Browser smoke with `--smoke-browser --smoke-browser-keyboard` to test these controls.
 

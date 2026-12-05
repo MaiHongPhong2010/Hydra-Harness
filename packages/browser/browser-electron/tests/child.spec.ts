@@ -180,6 +180,20 @@ describe('launchBrowser startup', () => {
     expect(fake.killed).toBe(true)
   })
 
+  it.each([
+    [undefined, false], [null, false], [[], false], [{ agentDrops: false }, false],
+    [{ agentDrops: 'true' }, false], [{ agentDrops: true }, true],
+  ])('negotiates native drop support from the first ready frame (%j)', async (capabilities, supported) => {
+    const fake = new FakeElectron()
+    const launching = launchBrowser(options(fake))
+    fake.say({ event: 'ready', capabilities })
+    const child = await launching
+    expect(child.agentDrops).toBe(supported)
+    fake.say({ event: 'ready', capabilities: { agentDrops: !supported } })
+    expect(child.agentDrops).toBe(supported)
+    await child.close()
+  })
+
   it('reports a launch failure when the child exits before it is ready', async () => {
     const fake = new FakeElectron()
     const launching = launchBrowser(options(fake))

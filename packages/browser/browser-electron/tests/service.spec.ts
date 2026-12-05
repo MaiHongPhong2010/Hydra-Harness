@@ -130,6 +130,7 @@ class ScriptedChild extends EventEmitter implements BrowserChildProcess {
     beforeReply: (method: string, args: Record<string, unknown>) => Promise<void> = () => Promise.resolve(),
     readonly screenshotResult: unknown = screenshot(label),
     ready = true,
+    capabilities?: unknown,
   ) {
     super()
     createInterface({ input: this.stdin }).on('line', (line: string) => {
@@ -180,7 +181,7 @@ class ScriptedChild extends EventEmitter implements BrowserChildProcess {
       })
     })
     this.stdin.on('finish', () => this.emit('exit'))
-    if (ready) queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready' })}\n`))
+    if (ready) queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready', capabilities })}\n`))
   }
 
   kill(): void {
@@ -222,6 +223,111 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each(['files', 'text', 'mixed'] as const)('pins native %s drops to the approved node and exact target', async (kind) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-drop', undefined, undefined, true, { agentDrops: true })
+    const target = { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-drop.test', node: 501 }
+    child.responses.set('get_drop_target', target)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'ask', uploads: 'ask', downloads: 'block' } })
+      const owner = stubAgent(ctx, 'native-drop')
+      owner.session.append('turn/start', { turn: 1 })
+      const filePaths = kind === 'text' ? [] : [UPLOAD_FIXTURE]
+      const data: Record<string, string> = kind === 'files' ? {} : { 'text/plain': 'Approved text' }
+      await ctx.browsers.perform(owner, { method: 'drop', index: 3, filePaths, data })
+      expect(child.requests.slice(0, 3)).toEqual([
+        { method: 'get_drop_target', args: { index: 3, hasFiles: kind !== 'text' } },
+        { method: 'get_drop_target', args: { index: 3, hasFiles: kind !== 'text', tabId: 4 } },
+        { method: 'drop', args: { index: 3, filePaths: filePaths.map(path => realpathSync(path)), data, tabId: 4,
+          expectedOrigin: target.origin, expectedDocument: 7, expectedControlRevision: 0, expectedNode: 501 } },
+      ])
+      expect(child.requests[3]).toEqual({ method: 'get_browser_state', args: { tabId: 4, waitForReady: false } })
+      expect(approvals).toHaveLength(1)
+      expect(approvals[0]?.toolName).toBe('browser_drop')
+      expect(approvals[0]?.reason).toContain(`Browser permissions: ${kind === 'text' ? 'browsing' : 'uploads'}.`)
+      if (kind !== 'text') expect(approvals[0]?.reason).toContain(realpathSync(UPLOAD_FIXTURE))
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each([undefined, {}, { agentDrops: false }, { agentDrops: 'true' }])('withholds native drops without negotiated support (%j)', async (capabilities) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-drop-unsupported', undefined, undefined, true, capabilities)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-drop-unsupported')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'drop', index: 3, filePaths: [UPLOAD_FIXTURE], data: {} }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED', message: 'This Browser connection does not support file or text drops.' })
+      expect(approvals).toHaveLength(0)
+      expect(child.seen).toEqual([])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['node', 'document', 'controlRevision', 'origin', 'tabId'] as const)('rejects a native drop whose %s changes during approval', async (field) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const target = { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-drop.test', node: 501 }
+    const child = new ScriptedChild('native-drop-changed', undefined, undefined, true, { agentDrops: true })
+    child.responses.set('get_drop_target', target)
+    const { ctx, dispose } = await harness({ approval: async () => {
+      child.responses.set('get_drop_target', { ...target, [field]: field === 'origin' ? 'https://changed.test' : target[field] + 1 })
+      return 'allowed-once'
+    } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-drop-changed')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'drop', tabId: 4, index: 3, filePaths: [UPLOAD_FIXTURE], data: {} }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(child.seen).toEqual(['get_drop_target', 'get_drop_target'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each([0, -1, 0.5, 0x8000_0000, undefined])('rejects an invalid native drop node before approval (%j)', async (node) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-drop-node', undefined, undefined, true, { agentDrops: true })
+    child.responses.set('get_drop_target', { tabId: 4, document: 7, controlRevision: 0, origin: 'https://native-drop.test', node })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-drop-node')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'drop', tabId: 4, index: 3, filePaths: [UPLOAD_FIXTURE], data: {} }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(approvals).toHaveLength(0)
+      expect(child.seen).toEqual(['get_drop_target'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  const invalidDropPayloads: { name: string; filePaths: string[]; data: Record<string, string> }[] = [
+    { name: 'file count', filePaths: Array.from({ length: 33 }, () => UPLOAD_FIXTURE), data: {} },
+    { name: 'MIME type', filePaths: [], data: { 'text/html': '<b>unsupported</b>' } },
+    { name: 'UTF-8 size', filePaths: [], data: { 'text/plain': '🙂'.repeat(16_385) } },
+  ]
+  it.each(invalidDropPayloads)('rejects unsupported native drop payloads before launch ($name)', async ({ filePaths, data }) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, spawned, dispose } = await harness()
+    try {
+      await expect(ctx.browsers.perform(stubAgent(ctx, 'native-drop-bounds'), { method: 'drop', index: 3, filePaths, data }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      expect(spawned).toHaveLength(0)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it('pins approved native metrics to the exact tab and document', async () => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
@@ -505,6 +611,7 @@ describe('BrowserSessionService', () => {
       const fiber = await ctx.plugin(BrowserRuntime, { show: false })
       expect(ctx.browsers.supportedTools?.has('browser_history_search')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_upload_file')).toBe(desktop)
+      expect(ctx.browsers.supportedTools?.has('browser_drop')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_find')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_back')).toBe(desktop)
       expect(ctx.browsers.supportedTools?.has('browser_navigate_back')).toBe(desktop)

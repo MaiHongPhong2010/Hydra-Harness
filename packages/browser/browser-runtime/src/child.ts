@@ -28,6 +28,8 @@ export interface BrowserChildProcess {
 
 /** A live embedded browser. */
 export interface BrowserChild {
+  /** Native support negotiated once on this connection's ready frame. Absence means unsupported. */
+  readonly agentDrops?: boolean | undefined
   /**
    * Send one request and await its reply.
    * @param method - protocol method the Electron main process understands.
@@ -112,6 +114,7 @@ interface Reply {
   error?: string
   tabId?: number
   request?: unknown
+  capabilities?: unknown
 }
 
 interface PendingCall {
@@ -244,6 +247,7 @@ export async function launchManagedBrowser(
   const pending = new Map<number, PendingCall>()
   const permissions = new Map<number, AbortController>()
   const ready = Promise.withResolvers<void>()
+  let agentDrops = false
   const exited = Promise.withResolvers<void>()
   let nextId = 0
   let started = false
@@ -279,6 +283,11 @@ export async function launchManagedBrowser(
       return
     }
     if (reply.event === 'ready') {
+      if (!started) {
+        const capabilities = reply.capabilities
+        agentDrops = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
+          && (capabilities as Record<string, unknown>).agentDrops === true
+      }
       started = true
       ready.resolve()
       return
@@ -400,6 +409,7 @@ export async function launchManagedBrowser(
 
   return {
     closed: exited.promise,
+    agentDrops,
 
     call: (method, args, signal) => new Promise<unknown>((resolve, reject) => {
       signal?.throwIfAborted()

@@ -358,6 +358,26 @@ function nativeDocumentTarget(value: unknown, tabId: number | undefined, unavail
   return target as unknown as NativeDocumentTarget
 }
 
+interface NativeDropTarget extends NativeDocumentTarget { node: number }
+
+function nativeDropTarget(value: unknown, tabId: number | undefined): NativeDropTarget {
+  const unavailable = 'browser drop target is unavailable'
+  const target = nativeDocumentTarget(value, tabId, unavailable) as NativeDropTarget
+  if (Object.keys(target).length !== 5 || target.controlRevision === 0xffff_ffff
+    || !Number.isSafeInteger(target.node) || target.node < 1 || target.node > 0x7fff_ffff) {
+    throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
+  }
+  return target
+}
+
+function checkNativeDrop(action: Extract<BrowserAction, { method: 'drop' }>): void {
+  if (!Number.isSafeInteger(action.index) || action.index < 0 || action.filePaths.length > 32
+    || Object.entries(action.data).some(([mime, value]) => mime !== 'text/plain' || Buffer.byteLength(value, 'utf8') > 65_536)
+    || action.filePaths.length === 0 && Object.keys(action.data).length === 0) {
+    throw new BrowserError('Native Browser drops accept up to 32 files and text/plain data up to 65536 UTF-8 bytes.', 'BROWSER_POLICY_DENIED')
+  }
+}
+
 function nativeCdpEventPage(value: unknown, document: number, afterSequence: number, limit: number): BrowserCdpEventPage {
   const page = boundedCdpEventPage(value)
   if (Object.keys(page).length !== 2 || page.events.length > Math.min(2, limit)) {
@@ -598,11 +618,13 @@ export class BrowserSessionService extends Service implements BrowserService {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
       }
       const uploads = action.method === 'upload_file' || (action.method === 'drop' && action.filePaths.length > 0)
+      const nativeDrop = this.rustDesktop && action.method === 'drop'
+      if (nativeDrop) checkNativeDrop(action)
       const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
       if (uploads) this.checkPermission('uploads')
       const browsingApproval = this.permissions().browsing === 'ask'
-      if (desktopHistory) this.checkPermission('browsing')
-      if (!uploads && !desktopHistory && action.method !== 'page_agent_stop') {
+      if (desktopHistory || nativeDrop && !uploads) this.checkPermission('browsing')
+      if (!uploads && !desktopHistory && !nativeDrop && action.method !== 'page_agent_stop') {
         await this.approveBrowserPermission(owner, 'browsing', action.method,
           'url' in action ? action.url : undefined, execution)
       }
@@ -612,8 +634,12 @@ export class BrowserSessionService extends Service implements BrowserService {
         throw new Error('experimental browser JavaScript is disabled by the host')
       }
       const child = await this.session(owner, execution.signal)
+      if (nativeDrop && child.agentDrops !== true) {
+        throw new BrowserError('This Browser connection does not support file or text drops.', 'BROWSER_POLICY_DENIED')
+      }
       const { method, ...args } = prepared
       let historyTabId: number | undefined
+      let dropTabId: number | undefined
       let unavailableHistory: ActionResult | undefined
       if (desktopHistory) {
         const resolved = await child.call('get_history_target', { direction: method, ...args }, execution.signal)
@@ -652,7 +678,29 @@ export class BrowserSessionService extends Service implements BrowserService {
       if ((method === 'navigate' || method === 'open_new_tab') && browsingApproval) {
         Object.assign(args, { navigationApproved: true })
       }
-      if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
+      if (nativeDrop && prepared.method === 'drop') {
+        const request = { index: prepared.index, hasFiles: uploads, ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId } }
+        const target = nativeDropTarget(await child.call('get_drop_target', request, execution.signal), prepared.tabId)
+        if (uploads) {
+          for (const filePath of prepared.filePaths) {
+            await this.approveBrowserPermission(owner, 'uploads', 'browser_drop',
+              `Upload ${filePath} to ${target.origin} in tab [${target.tabId}] through drop target [${prepared.index}].`, execution)
+          }
+        } else {
+          await this.approveBrowserPermission(owner, 'browsing', 'browser_drop',
+            `Drop text in ${target.origin} in tab [${target.tabId}] through target [${prepared.index}].`, execution)
+        }
+        execution.signal?.throwIfAborted()
+        this.checkPermission(uploads ? 'uploads' : 'browsing')
+        const current = nativeDropTarget(await child.call('get_drop_target', { ...request, tabId: target.tabId }, execution.signal), target.tabId)
+        if (current.origin !== target.origin || current.document !== target.document || current.controlRevision !== target.controlRevision
+          || current.node !== target.node) {
+          throw new BrowserError('The Browser drop target changed. Observe the page and request approval again.', 'BROWSER_POLICY_DENIED')
+        }
+        Object.assign(args, { tabId: target.tabId, expectedOrigin: target.origin, expectedDocument: target.document,
+          expectedControlRevision: target.controlRevision, expectedNode: target.node })
+        dropTabId = target.tabId
+      } else if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
         const nativeUpload = this.rustDesktop && prepared.method === 'upload_file'
         const resolved = await child.call('get_upload_target', {
           ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId },
@@ -699,7 +747,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = historyTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
+      const tabId = historyTabId ?? dropTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
         state = await child.call('get_browser_state', {
@@ -1381,6 +1429,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_handle_dialog', 'browser_find', 'browser_drag', 'browser_console_messages',
   'browser_back', 'browser_navigate_back', 'browser_forward',
   'browser_cdp_command', 'browser_cdp_read_events',
+  'browser_drop',
 ])
 
 export default BrowserSessionService

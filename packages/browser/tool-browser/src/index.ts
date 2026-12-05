@@ -754,7 +754,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   register(defineTool({
     name: 'browser_drop',
-    description: 'Drop local files or MIME-typed text onto an observed accessibility ref. Local files follow Browser Uploads permissions.',
+    description: ctx.browsers.supportedTools?.has('browser_drop') === true
+      ? 'Drop up to 32 local files and text/plain data up to 65536 UTF-8 bytes onto an observed accessibility ref. Local files follow Browser Uploads permissions.'
+      : 'Drop local files or MIME-typed text onto an observed accessibility ref. Local files follow Browser Uploads permissions.',
     parameters: {
       index: { type: 'integer', required: true, description: 'Destination ref from the latest snapshot.' },
       paths: { type: 'array', items: { type: 'string' }, description: 'Absolute paths of readable local files.' },

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import test from 'node:test'
-import { observePopupApprovalLog, popupApproval } from './fixtures/browser-native-popup-approval.mjs'
+import { observePopupApprovalLog, popupApproval, popupSessionActivity } from './fixtures/browser-native-popup-approval.mjs'
 
 const require = createRequire(import.meta.url)
 // The source-only runner reuses the installed test toolchain's WebSocket dependency.
@@ -144,11 +144,13 @@ test('Popup approval replay requires both exact decisions and results in one dur
     { type: 'approval/asked', seq: index * 3, data: { id: decision.approvalId, toolName: 'browser_open_tab',
       callId: decision.callId, reason: 'Browser permissions: browsing. Action: browser_open_tab. ' + decision.url } },
     { type: 'approval/decided', seq: index * 3 + 1, data: { id: decision.approvalId, outcome: decision.outcome } },
-    { type: 'tool/result', seq: index * 3 + 2, data: { message: { source: { callId: decision.callId } } } },
+    { type: 'tool/result', seq: index * 3 + 2, data: { message: { source: { callId: decision.callId },
+      content: [{ type: 'tool-result', isError: decision.outcome === 'rejected', content: [{ type: 'text', text: 'Synthetic fixture result' }] }] } } },
   ])
   const write = value => writeFileSync(join(sessions, 'owned.jsonl'), value.map(event => JSON.stringify(event)).join('\n') + '\n')
   try {
     write(events)
+    assert.equal(popupSessionActivity(directory).filter(event => event.type === 'approval/asked').length, 2)
     assert.deepEqual(observePopupApprovalLog(directory, decisions, results), {
       explicitApprovalPairsReplayed: 2, approvalAndToolResultsSameSessionLog: true,
     })

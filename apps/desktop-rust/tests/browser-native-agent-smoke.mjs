@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { observeDropSession as observeSessionResults } from './browser-native-drop-smoke.mjs'
 import { keyActions, keyControls, keyScript, verifyKeyReceipts } from './fixtures/browser-native-keys.mjs'
 import { popupFixture } from './fixtures/browser-native-popups.mjs'
-import { observePopupApprovalLog } from './fixtures/browser-native-popup-approval.mjs'
+import { observePopupApprovalLog, popupSessionActivity } from './fixtures/browser-native-popup-approval.mjs'
 
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
@@ -451,6 +451,10 @@ try {
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {
   primaryFailure = failure ?? error
+  if (popups) {
+    try { process.stderr.write(JSON.stringify({ event: 'native-popup-session-failure', calls, activity: popupSessionActivity(home) }) + '\n') }
+    catch (readError) { process.stderr.write('Popup failure log could not be read: ' + String(readError) + '\n') }
+  }
   if (popups && failure === undefined) process.stderr.write(JSON.stringify({ event: 'native-popup-fixture-failure', ...popups.diagnostics() }) + '\n')
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)

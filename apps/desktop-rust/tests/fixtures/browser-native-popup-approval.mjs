@@ -1,6 +1,6 @@
 // Resolve only the exact explicit-navigation approval while the smoke helper waits.
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { zstdDecompressSync } from 'node:zlib'
@@ -88,6 +88,31 @@ export function observePopupApprovalLog(home, decisions, results) {
   }
   assert.equal(matched.length, 1)
   return { explicitApprovalPairsReplayed: 2, approvalAndToolResultsSameSessionLog: true }
+}
+
+export function popupSessionActivity(home) {
+  const directory = join(home, 'sessions')
+  if (!existsSync(directory)) return []
+  const activity = []
+  for (const file of readdirSync(directory, { recursive: true })) {
+    if (!/\.jsonl(?:\.zstd)?$/u.test(file)) continue
+    const bytes = readFileSync(join(directory, file))
+    const text = (file.endsWith('.zstd') ? zstdDecompressSync(bytes) : bytes).toString('utf8')
+    for (const line of text.split('\n').filter(Boolean)) {
+      const event = JSON.parse(line)
+      let data
+      if (event.type === 'approval/asked' || event.type === 'approval/decided') data = event.data
+      else if (event.type === 'tool/call') data = { callId: event.data.callId, name: event.data.name }
+      else if (event.type === 'tool/result') {
+        const message = event.data.message
+        const result = message.content.find(block => block.type === 'tool-result')
+        data = { callId: message.source.callId, isError: result?.isError,
+          text: result?.content.filter(block => block.type === 'text').map(block => block.text).join('\n').slice(0, 512) }
+      } else if (event.type === 'turn/end') data = { turn: event.data.turn, status: event.data.status, aborted: event.data.aborted }
+      if (data) activity.push({ file, type: event.type, seq: event.seq, data })
+    }
+  }
+  return activity.slice(-128)
 }
 
 async function decide(origin, expected, session, transport, WebSocket) {

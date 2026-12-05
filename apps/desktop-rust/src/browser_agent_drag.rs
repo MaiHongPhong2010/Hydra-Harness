@@ -4,7 +4,7 @@ use super::super::{Page, Signals, inflight};
 use serde_json::{json, Value};
 use std::{cell::RefCell, rc::Rc};
 use webview2_com::{DevToolsProtocolEventReceivedEventHandler, Microsoft::Web::WebView2::Win32::ICoreWebView2, take_pwstr};
-use windows::core::{HSTRING, PWSTR};
+use windows::core::{BOOL, HSTRING, PWSTR};
 use wry::WebViewExtWindows;
 
 fn evaluation(context: i64, command: Value) -> Value {
@@ -66,15 +66,20 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
     let result = (|| {
         let points = evaluate(&browser, &page.signals, context, json!({"phase":"prepare","document":document,
             "startIndex":args["startIndex"],"endIndex":args["endIndex"]}))?;
-        super::input::with_focus_emulation(page, &browser, || gesture(&points, &data, |method, args| {
+        super::input::with_focus_emulation(page, &browser, || {
+            let mut visible = BOOL::default();
+            unsafe { page.view.controller().IsVisible(&mut visible) }.map_err(|error| error.to_string())?;
             check()?;
-            cdp_with_dialog(&browser, method, args, &page.signals)?;
-            check()
-        }, |method, args| queue_input_cleanup(&browser, &page.signals, method, args), |starting| {
-            check()?;
-            evaluate(&browser, &page.signals, context, json!({"phase":if starting {"start"} else {"validate"},"document":document}))?;
-            check()
-        }))
+            gesture(&points, &data, visible.as_bool(), |method, args| {
+                check()?;
+                cdp_with_dialog(&browser, method, args, &page.signals)?;
+                check()
+            }, |method, args| queue_input_cleanup(&browser, &page.signals, method, args), |starting| {
+                check()?;
+                evaluate(&browser, &page.signals, context, json!({"phase":if starting {"start"} else {"validate"},"document":document}))?;
+                check()
+            })
+        })
     })();
     let removed = unsafe { receiver.remove_DevToolsProtocolEventReceived(token) }.map_err(|error| error.to_string());
     let _ = queue_input_cleanup(&browser, &page.signals, "Runtime.evaluate", evaluation(context, json!({"phase":"clear"})));
@@ -84,7 +89,7 @@ pub(super) fn perform(page: &Page, args: &Value) -> Result<Value, String> {
     Ok(json!({"success":true,"message":"Dragged element"}))
 }
 
-fn gesture(points: &Value, data: &Rc<RefCell<Option<Result<Value, String>>>>,
+fn gesture(points: &Value, data: &Rc<RefCell<Option<Result<Value, String>>>>, visible: bool,
     mut send: impl FnMut(&str, Value) -> Result<(), String>,
     mut cleanup: impl FnMut(&'static str, Value) -> Result<(), String>,
     mut validate: impl FnMut(bool) -> Result<(), String>) -> Result<(), String> {
@@ -100,9 +105,10 @@ fn gesture(points: &Value, data: &Rc<RefCell<Option<Result<Value, String>>>>,
         validate(true)?;
         pressed = true;
         send("Input.dispatchMouseEvent", json!({"type":"mousePressed","x":sx,"y":sy,"button":"left","buttons":1,"clickCount":1}))?;
-        for step in 1..=12 {
+        let steps: u32 = if visible { 12 } else { 4 };
+        for step in 1..=steps {
             validate(false)?;
-            let t = f64::from(step) / 12.0;
+            let t = f64::from(step) / f64::from(steps);
             position = (sx+(ex-sx)*t,sy+(ey-sy)*t);
             send("Input.dispatchMouseEvent", json!({"type":"mouseMoved","x":position.0,"y":position.1,"button":"left","buttons":1}))?;
             if data.borrow().is_some() { break; }
@@ -147,13 +153,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hidden_gesture_uses_four_directional_moves_and_releases_at_the_endpoint() {
+        for (visible, steps) in [(true, 12), (false, 4)] {
+            let points = json!({"start":{"x":10,"y":20},"end":{"x":100,"y":200}});
+            let data = Rc::new(RefCell::new(None));
+            let calls = RefCell::new(Vec::new());
+            let mut checks = Vec::new();
+            let record = |method: &str, args| { calls.borrow_mut().push((method.to_string(),args)); Ok(()) };
+            gesture(&points, &data, visible, record, record, |starting| { checks.push(starting); Ok(()) }).unwrap();
+            assert_eq!(checks, [vec![true, true], vec![false; steps + 1]].concat());
+            let calls = calls.into_inner();
+            let moves = calls.iter().filter(|(_,args)| args["type"] == "mouseMoved").map(|(_,args)| args).collect::<Vec<_>>();
+            assert_eq!(moves.len(), steps + 1);
+            assert_eq!((moves[0]["x"].as_f64(),moves[0]["y"].as_f64()), (Some(10.),Some(20.)));
+            assert_eq!((moves.last().unwrap()["x"].as_f64(),moves.last().unwrap()["y"].as_f64()), (Some(100.),Some(200.)));
+            assert!(moves[1..].iter().all(|args| args["buttons"] == 1));
+            let release = calls.iter().find(|(_,args)| args["type"] == "mouseReleased").unwrap();
+            assert_eq!(release.1, json!({"type":"mouseReleased","x":100.0,"y":200.0,"button":"left","buttons":0,"clickCount":1}));
+            assert_eq!(calls.last().unwrap().1["enabled"], false);
+        }
+    }
+
+    #[test]
     fn cancellation_releases_button_and_disables_drag_interception() {
         let points = json!({"start":{"x":10,"y":20},"end":{"x":100,"y":200}});
         let data = Rc::new(RefCell::new(None));
         let calls = RefCell::new(Vec::new());
         let mut checks = 0;
         let record = |method: &str, args| { calls.borrow_mut().push((method.to_string(),args)); Ok(()) };
-        let result = gesture(&points, &data, record, record, |_| {
+        let result = gesture(&points, &data, false, record, record, |_| {
             checks += 1;
             if checks == 4 { Err("takeover".into()) } else { Ok(()) }
         });
@@ -170,7 +198,7 @@ mod tests {
         let data = Rc::new(RefCell::new(Some(Ok(json!({"files":["synthetic.txt"]})))));
         let calls = RefCell::new(Vec::new());
         let record = |method: &str, args| { calls.borrow_mut().push((method.to_string(),args)); Ok(()) };
-        let result = gesture(&points, &data, record, record, |_| Ok(()));
+        let result = gesture(&points, &data, true, record, record, |_| Ok(()));
         assert!(result.unwrap_err().contains("File dragging is unavailable"));
         let calls = calls.into_inner();
         assert!(!calls.iter().any(|(method,_)|method=="Input.dispatchDragEvent"));

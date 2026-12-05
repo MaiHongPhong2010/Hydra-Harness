@@ -502,8 +502,16 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   return <div className={css.nativeBrowser} ref={pane}
     data-native-browser-shortcuts={active && api.keyboardShortcuts ? true : undefined}
     onKeyDownCapture={(event) => {
-      if (!active || !api.keyboardShortcuts || !event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
+      if (!active || !api.keyboardShortcuts || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
       const key = event.key.toLowerCase()
+      const reload = !event.shiftKey && (event.ctrlKey ? key === 'r' : key === 'f5')
+      if (reload) {
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat && tab?.url && manualPage) void act({ kind: 'reload', tab: tab.id })
+        return
+      }
+      if (!event.ctrlKey) return
       const numberedTab = /^[1-9]$/u.test(key)
       if (key !== 'tab' && (event.shiftKey || (!numberedTab && !['t', 'w', 'l', 'd'].includes(key)))) return
       event.preventDefault()

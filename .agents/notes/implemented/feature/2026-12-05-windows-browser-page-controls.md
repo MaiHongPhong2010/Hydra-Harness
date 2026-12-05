@@ -16,6 +16,8 @@ The shared Browser pane marks its active Windows controls and handles their tab 
 
 Windows Ctrl+T delivers the new tab snapshot with its address focus request. Controls that create a tab use the command's acknowledged snapshot. The renderer focuses the address after committing that tab as active. A window-local revision prevents an earlier poll or action reply from restoring the old tab. An address submission carries the displayed tab ID, and native execution requires that ID to remain active.
 
+Windows leaves the Reload menu shortcut with WebView2 so the focused Browser controls can consume Ctrl+R and F5 before the shell reloads. Both keys use the existing tab reload command, which checks manual control and the destination. Focus in the website or elsewhere in the shell uses the focused WebView2 controller's default reload behavior.
+
 Find generations discard completion from earlier queries or documents. Website favicons use the WebView2 PNG renderer and a 64 KiB bound. The shell receives a data URL, never an external favicon URL. Document and favicon generations reject late image callbacks.
 
 ## Alternatives considered

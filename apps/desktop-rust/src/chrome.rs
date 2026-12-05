@@ -31,9 +31,10 @@ pub fn menu<M: Manager<Wry>>(app: &M) -> tauri::Result<Menu<Wry>> {
     let fullscreen = MenuItemBuilder::with_id("toggle-fullscreen", "Toggle Full Screen")
         .accelerator("F11")
         .build(app)?;
-    let reload = MenuItemBuilder::with_id("reload", "Reload")
-        .accelerator("CmdOrCtrl+R")
-        .build(app)?;
+    let reload = MenuItemBuilder::with_id("reload", if cfg!(windows) { "Reload\tCtrl+R" } else { "Reload" });
+    #[cfg(not(windows))]
+    let reload = reload.accelerator("CmdOrCtrl+R");
+    let reload = reload.build(app)?;
     let (zoom_in_text, zoom_out_text, reset_text) = if cfg!(windows) {
         ("Zoom In\tCtrl+=", "Zoom Out\tCtrl+-", "Actual Size\tCtrl+0")
     } else {

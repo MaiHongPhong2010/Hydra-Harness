@@ -59,13 +59,28 @@ impl Level {
     }
 }
 
+#[derive(Clone)]
 struct Context {
     id: i64,
     unique: String,
 }
+#[derive(Clone)]
 struct Entry {
     level: Level,
     text: String,
+}
+
+struct Checkpoint {
+    document: u32,
+    revision: u32,
+    origin: String,
+    frame: String,
+    loader: String,
+    context: Context,
+    entries: VecDeque<Entry>,
+    bytes: usize,
+    truncated: bool,
+    after: f64,
 }
 
 /// One controller's retained evidence. Clear on both control transitions; reset before navigation starts.
@@ -83,11 +98,13 @@ pub(crate) struct State {
     epoch: u64,
     pending: usize,
     failure: Option<String>,
+    checkpoint: Option<Checkpoint>,
 }
 
 impl State {
     /// Remove retained messages and reject delayed messages emitted before this call; keep context authority.
     pub(crate) fn clear(&mut self) {
+        self.checkpoint = None;
         self.empty();
         self.after = now();
     }
@@ -97,6 +114,44 @@ impl State {
         self.clear();
         self.retire();
         self.awaiting_frame = true;
+    }
+
+    /// Retain bounded evidence for a provisional navigation that may leave the document intact.
+    pub(crate) fn navigation(&mut self, document: u32, revision: u32, origin: Option<&str>) {
+        let checkpoint = origin.and_then(|origin| {
+            self.checkpoint.take().filter(|saved| saved.document == document
+                && saved.revision == revision && saved.origin == origin).or_else(|| {
+                if self.awaiting_frame || self.pending != 0 || self.failure.is_some() { return None; }
+                Some(Checkpoint {
+                    document, revision, origin: origin.into(),
+                    frame: self.frame.clone()?, loader: self.loader.clone()?, context: self.context.clone()?,
+                    entries: self.entries.clone(), bytes: self.bytes, truncated: self.truncated, after: self.after,
+                })
+            })
+        });
+        self.reset();
+        self.checkpoint = checkpoint;
+    }
+
+    pub(crate) fn needs_recovery(&self) -> bool {
+        self.awaiting_frame && self.pending == 0 && self.failure.is_none() && self.checkpoint.is_some()
+    }
+
+    /// Consume one checkpoint after an authoritative current-frame read under the live action guard.
+    pub(crate) fn recover(&mut self, document: u32, revision: u32, proof: Option<(&str, &str, &str)>) {
+        let Some(saved) = self.checkpoint.take() else { return };
+        if !self.awaiting_frame || self.pending != 0 || self.failure.is_some()
+            || saved.document != document || saved.revision != revision
+            || proof != Some((saved.frame.as_str(), saved.loader.as_str(), saved.origin.as_str())) {
+            return;
+        }
+        self.retired.retain(|unique| *unique != saved.context.unique);
+        self.context = Some(saved.context);
+        self.entries = saved.entries;
+        self.bytes = saved.bytes;
+        self.truncated = saved.truncated;
+        self.after = saved.after;
+        self.awaiting_frame = false;
     }
 
     /// Return bounded ActionResult text at the requested minimum severity. Initialization errors remain explicit.
@@ -182,6 +237,7 @@ impl State {
                 if frame.get("parentId").is_some() {
                     return;
                 }
+                self.checkpoint = None;
                 let Some(id) = frame["id"].as_str().filter(|id| valid_id(id)) else {
                     return;
                 };
@@ -209,11 +265,16 @@ impl State {
                     return;
                 }
                 let Some(id) = context["id"].as_i64().filter(|id| *id > 0) else {
+                    self.checkpoint = None;
                     return;
                 };
                 let Some(unique) = context["uniqueId"].as_str().filter(|id| valid_id(id)) else {
+                    self.checkpoint = None;
                     return;
                 };
+                if self.checkpoint.as_ref().is_some_and(|saved| saved.context.id != id || saved.context.unique != unique) {
+                    self.checkpoint = None;
+                }
                 if self.retired.iter().any(|old| old == unique) {
                     return;
                 }
@@ -232,12 +293,17 @@ impl State {
                 });
             }
             "Runtime.executionContextsCleared" => {
+                self.checkpoint = None;
                 self.empty();
                 self.retire();
             }
             "Runtime.executionContextDestroyed" => {
                 let id = value["executionContextId"].as_i64();
                 let unique = value["executionContextUniqueId"].as_str();
+                if id.is_none() || self.checkpoint.as_ref().is_some_and(|saved| Some(saved.context.id) == id
+                    && unique.is_none_or(|unique| unique == saved.context.unique)) {
+                    self.checkpoint = None;
+                }
                 if self.context.as_ref().is_some_and(|current| {
                     Some(current.id) == id && unique.is_none_or(|unique| unique == current.unique)
                 }) {
@@ -548,6 +614,93 @@ mod tests {
             .as_str()
             .unwrap()
             .into()
+    }
+    fn navigable() -> State {
+        let mut state = state();
+        event(&mut state, "Page.frameNavigated", json!({"frame":{"id":"top","loaderId":"loader"}}));
+        log(&mut state, 1, "info", "before attachment");
+        state
+    }
+    #[test]
+    fn cancelled_navigation_recovers_prior_logs_only_after_exact_current_document_proof() {
+        let mut state = navigable();
+        state.navigation(7, 3, Some("https://site.test"));
+        state.navigation(7, 3, Some("https://site.test"));
+        assert!(state.needs_recovery());
+        assert!(state.read("info").is_err());
+        context(&mut state, 1, "first", "top", true);
+        state.recover(7, 3, Some(("top", "loader", "https://site.test")));
+        assert_eq!(text(&state, "info"), "[info] before attachment");
+        log(&mut state, 1, "info", "after attachment");
+        assert!(text(&state, "info").contains("after attachment"));
+        assert!(!state.needs_recovery());
+    }
+    #[test]
+    fn recovery_consumes_stale_and_unknown_proofs_without_restoring_prior_logs() {
+        for (document, revision, proof) in [
+            (8, 3, Some(("top", "loader", "https://site.test"))),
+            (7, 4, Some(("top", "loader", "https://site.test"))),
+            (7, 3, Some(("other", "loader", "https://site.test"))),
+            (7, 3, Some(("top", "next", "https://site.test"))),
+            (7, 3, Some(("top", "loader", "https://other.test"))),
+            (7, 3, None),
+        ] {
+            let mut state = navigable();
+            state.navigation(7, 3, Some("https://site.test"));
+            state.recover(document, revision, proof);
+            assert!(state.checkpoint.is_none());
+            assert!(state.entries.is_empty());
+            assert!(state.read("info").is_err());
+        }
+        let mut state = navigable();
+        state.navigation(7, 3, None);
+        assert!(!state.needs_recovery());
+    }
+    #[test]
+    fn committed_navigation_discards_the_checkpoint_and_retains_early_new_document_logs() {
+        let mut state = navigable();
+        state.navigation(7, 3, Some("https://site.test"));
+        context(&mut state, 2, "next", "top", true);
+        log(&mut state, 2, "info", "early new document");
+        event(&mut state, "Page.frameNavigated", json!({"frame":{"id":"top","loaderId":"next-loader"}}));
+        state.recover(7, 3, Some(("top", "loader", "https://site.test")));
+        assert_eq!(text(&state, "info"), "[info] early new document");
+        log(&mut state, 1, "error", "late old document");
+        assert!(!text(&state, "info").contains("late old"));
+    }
+    #[test]
+    fn context_destruction_commit_and_unknown_main_frame_prevent_recovery() {
+        for (name, payload) in [
+            ("Runtime.executionContextDestroyed", json!({"executionContextId":1,"executionContextUniqueId":"first"})),
+            ("Runtime.executionContextDestroyed", json!({})),
+            ("Runtime.executionContextCreated", json!({"context":{"auxData":{"isDefault":true,"frameId":"top"}}})),
+            ("Runtime.executionContextsCleared", json!({})),
+            ("Page.frameNavigated", json!({"frame":{"id":"top","loaderId":"next-loader"}})),
+            ("Page.frameNavigated", json!({"frame":{"id":"top"}})),
+        ] {
+            let mut state = navigable();
+            state.navigation(7, 3, Some("https://site.test"));
+            event(&mut state, name, payload);
+            state.recover(7, 3, Some(("top", "loader", "https://site.test")));
+            assert!(state.checkpoint.is_none());
+            assert!(state.entries.is_empty());
+        }
+    }
+    #[test]
+    fn takeover_clear_and_subscription_restart_discard_saved_console_evidence() {
+        for operation in ["clear", "paused", "restart"] {
+            let mut state = navigable();
+            state.navigation(7, 3, Some("https://site.test"));
+            match operation {
+                "clear" => state.clear(),
+                "paused" => state.event(state.epoch, "Runtime.consoleAPICalled", &json!({}), true),
+                _ => { state.begin("top").unwrap(); }
+            }
+            state.recover(7, 3, Some(("top", "loader", "https://site.test")));
+            assert!(state.checkpoint.is_none());
+            assert!(state.entries.is_empty());
+            assert!(state.context.is_none());
+        }
     }
     #[test]
     fn keeps_only_the_default_top_document_and_requested_severity_or_higher() {

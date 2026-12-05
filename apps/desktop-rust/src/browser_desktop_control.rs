@@ -383,7 +383,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                 return Err("Console diagnostics are unavailable in this tab".into());
             }
             let level = args["level"].as_str().ok_or("Invalid Browser console level")?;
-            page.signals.console.borrow().read(level)?
+            agent::console_messages(page, level)?
         }
         "browser_screenshot" => agent::screenshot(page, target, args)?,
         _ => return Err("This operation is unavailable in the desktop Browser".into()),

@@ -98,6 +98,32 @@ fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<
     serde_json::from_str(&result).map_err(|error| error.to_string())
 }
 
+/// Reconcile a provisional navigation against its live controller before restoring bounded evidence.
+pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value, String> {
+    if page.signals.console.borrow().needs_recovery() {
+        let result = (|| {
+            let browser = unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
+            let tree = cdp_with_dialog(&browser, "Page.getFrameTree", json!({}), &page.signals)?;
+            super::inflight::check(&page.signals)?;
+            let frame = tree.pointer("/frameTree/frame").filter(|frame| frame.get("parentId").is_none());
+            let identity = frame.and_then(|frame| Some((frame["id"].as_str()?, frame["loaderId"].as_str()?,
+                super::Url::parse(frame["url"].as_str()?).ok()?)));
+            let current = super::Url::parse(&page.view.url().map_err(|error| error.to_string())?)
+                .map_err(|error| error.to_string())?;
+            let origin = current.origin().ascii_serialization();
+            let proof = identity.as_ref().filter(|(_, _, url)| url.origin().ascii_serialization() == origin)
+                .map(|(id, loader, _)| (*id, *loader, origin.as_str()));
+            page.signals.console.borrow_mut().recover(page.signals.document.get(), page.signals.control_revision.get(), proof);
+            Ok::<_, String>(())
+        })();
+        if let Err(error) = result {
+            page.signals.console.borrow_mut().recover(page.signals.document.get(), page.signals.control_revision.get(), None);
+            return Err(error);
+        }
+    }
+    page.signals.console.borrow().read(level)
+}
+
 pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<Value, String> {
     if method == "fill_fields" {
         let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)

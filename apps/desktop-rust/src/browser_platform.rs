@@ -615,7 +615,8 @@ impl Tabs {
                     || blocked.agent_origin.borrow().as_deref() == Some(url.origin().ascii_serialization().as_str()));
                 #[cfg(windows)]
                 if permitted && agent {
-                    blocked.console.borrow_mut().reset();
+                    blocked.console.borrow_mut().navigation(blocked.document.get(), blocked.control_revision.get(),
+                        blocked.agent_origin.borrow().as_deref());
                 }
                 permitted
             })

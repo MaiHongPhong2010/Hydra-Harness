@@ -36,6 +36,13 @@ function openWorkspacePath(path, reveal) {
 }
 
 async function main() {
+  const labExecutable = process.env.HYDRA_DESKTOP_CEF_LAB_WORKER
+  if (labExecutable !== undefined && (process.platform !== 'win32' || process.arch !== 'x64' || !isAbsolute(labExecutable))) {
+    throw new Error('The CEF Browser lab requires an absolute Windows x64 worker path')
+  }
+  const scopeSource = process.env.HYDRA_DESKTOP_CEF_LAB_WSL_SCOPE
+  if (scopeSource !== undefined && labExecutable === undefined) throw new Error('The WSL scope requires a CEF lab worker')
+  const cefLabWslScope = scopeSource === undefined ? undefined : JSON.parse(scopeSource)
   const requireHost = createRequire(entry)
   const { desktopNativeRequest, desktopNativeRevealDownload, desktopNativeAutofillCrypt, desktopNativeConfirmAutofill, desktopNativeConfirmAnnotation, desktopPort } =
     await import(pathToFileURL(requireHost.resolve('@hydraharness/harness-native-command/desktop-bridge')).href)
@@ -47,11 +54,7 @@ async function main() {
     on: transport.on,
     postMessage(message) { if (!parentGone) transport.postMessage(message) },
   }
-  const environment = await createNativeEnvironment(message => port.postMessage(message))
-  const labExecutable = process.env.HYDRA_DESKTOP_CEF_LAB_WORKER
-  if (labExecutable !== undefined && (process.platform !== 'win32' || process.arch !== 'x64' || !isAbsolute(labExecutable))) {
-    throw new Error('The CEF Browser lab requires an absolute Windows x64 worker path')
-  }
+  const environment = await createNativeEnvironment(message => port.postMessage(message), { cefLabWslScope })
   const native = environment.selection.value === 'native'
   const nativeLabPatch = labExecutable === undefined ? undefined : process.env.HYDRA_DESKTOP_CEF_LAB_PATCH
   const labPatch = native ? nativeLabPatch : labExecutable === undefined ? undefined : process.env.HYDRA_DESKTOP_CEF_LAB_WSL_PATCH

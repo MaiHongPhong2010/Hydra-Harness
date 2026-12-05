@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { EventEmitter, once } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { runInNewContext } from 'node:vm'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 interface Selection { value: string; home?: string }
@@ -25,6 +26,7 @@ const { createEnvironmentLauncher, launchWslHost } = createRequire(import.meta.u
       patch?: string
       browserBackend?: 'cef' | 'electron'
       browserLab?: { rows: unknown[]; source: string }
+      cefLabWslScope?: object
     }) => EventEmitter
 }
 const roots: string[] = []
@@ -43,6 +45,101 @@ async function bench() {
 }
 
 describe('Desktop environment launcher', () => {
+  const scope = { distro: 'Ubuntu', home: "/tmp/CEF thử 'quoted';literal/identity", tmpdir: '/tmp/CEF thử/tmp' }
+
+  it('uses one explicit Linux environment for the CEF probe, Host and path translation', async () => {
+    const b = await bench()
+    const run = vi.fn(async (_command: string, args: string[]) => args.includes('wslpath') ? 'C:\\work\n'
+      : `HYDRA_PREFLIGHT:${JSON.stringify({ nodeVersion: '24.0.0', bridgeVersion: 1, node: '/usr/bin/node',
+        entry: '/tmp/consumer/bin.js', home: `${scope.home}/.hydra/desktop-host` })}\n`)
+    await writeFile(b.options.storePath, JSON.stringify({ clean: true, active: { value: 'native' },
+      requested: { value: 'wsl:Ubuntu', node: '/usr/bin/node', entry: '/tmp/consumer/bin.js', home: '/tmp/host' } }))
+    const launcher = createEnvironmentLauncher({ ...b.options, run, cefLabWslScope: scope })
+    expect((await launcher.initialize()).home).toBe(`${scope.home}/.hydra/desktop-host`)
+    expect(await launcher.nativePath('/mnt/c/work')).toBe('C:\\work')
+    expect(await launcher.hostPath('C:\\work')).toBe('C:\\work')
+    const prefix = ['--distribution', 'Ubuntu', '--exec', '/usr/bin/env', `HOME=${scope.home}`, `TMPDIR=${scope.tmpdir}`]
+    for (const [command, args] of run.mock.calls) {
+      expect(command).toBe('wsl.exe')
+      expect(args.slice(0, prefix.length)).toEqual(prefix)
+    }
+    expect(run.mock.calls[0]?.[1].slice(prefix.length, prefix.length + 2)).toEqual(['sh', '-c'])
+    const child = Object.assign(new EventEmitter(), { stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough() })
+    const spawn = vi.fn((_command: string, _args: readonly string[], _options: object) => child)
+    launchWslHost({ distro: 'Ubuntu', node: '/usr/bin/node', entry: '/tmp/consumer/bin.js', home: '/tmp/host' }, spawn, vi.fn(),
+      { browserBackend: 'cef', cefLabWslScope: scope })
+    expect(spawn.mock.calls[0]?.[1].slice(0, prefix.length + 2)).toEqual([...prefix, '/usr/bin/node', '--expose-internals'])
+    expect(spawn.mock.calls[0]?.[2]).toEqual({ windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    child.stdout.end()
+    child.stdin.end()
+  })
+
+  it.each([null, [], {}, { ...scope, PATH: '/unexpected' }, { ...scope, distro: 'Ubuntu\nother' },
+    { ...scope, home: '/' }, { ...scope, home: 'relative' }, { ...scope, home: '/tmp/../personal' },
+    { ...scope, tmpdir: '/tmp/x\0other' }, { ...scope, tmpdir: '/tmp/line\nother' }, { ...scope, tmpdir: 1 }])(
+    'rejects an invalid CEF Linux scope before any command: %j', async (cefLabWslScope) => {
+      const b = await bench()
+      expect(() => createEnvironmentLauncher({ ...b.options, cefLabWslScope })).toThrow('CEF lab WSL')
+      expect(b.run).not.toHaveBeenCalled()
+    },
+  )
+
+  it('refuses cross-distro and Electron launches before spawning', async () => {
+    const b = await bench()
+    const launcher = createEnvironmentLauncher({ ...b.options, cefLabWslScope: scope })
+    await launcher.initialize()
+    await expect(launcher.select('wsl:Other')).rejects.toThrow('another distro')
+    expect(b.run).not.toHaveBeenCalled()
+    const spawn = vi.fn()
+    expect(() => launchWslHost({ distro: 'Other' }, spawn, vi.fn(), { browserBackend: 'cef', cefLabWslScope: scope })).toThrow('another distro')
+    expect(() => launchWslHost({ distro: 'Ubuntu' }, spawn, vi.fn(), { cefLabWslScope: scope })).toThrow('CEF lab backend')
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('threads the configured scope through native environment initialization and Host startup', async () => {
+    const adapter = { initialize: vi.fn(async () => ({ value: 'wsl:Ubuntu', distro: 'Ubuntu', home: '/tmp/host' })) }
+    const create = vi.fn(() => adapter)
+    const child = Object.assign(new EventEmitter(), { stderr: new PassThrough(), postMessage: vi.fn() })
+    child.postMessage.mockImplementation(() => { queueMicrotask(() => child.emit('close', 0)) })
+    const launch = vi.fn((_selection: object, _spawn: unknown, _log: unknown, _options: object) => child)
+    const local = createRequire(import.meta.url)
+    const exported: { exports: { createNativeEnvironment?: (post: () => void, options: object) => Promise<{
+      startRemote(options: object): void
+      shutdown(clean: boolean): Promise<void>
+    }> } } = { exports: {} }
+    runInNewContext(await readFile(new URL('../native-environment.cjs', import.meta.url), 'utf8'), {
+      module: exported, Promise, process: { env: { HYDRA_HOME: '/fixture' }, stdout: { write: vi.fn() }, stderr: new PassThrough() },
+      require: (name: string) => name === './environment-launcher.cjs'
+        ? { createEnvironmentLauncher: create, launchWslHost: launch } : local(name),
+    })
+    const environment = await exported.exports.createNativeEnvironment!(vi.fn(), { cefLabWslScope: scope })
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ cefLabWslScope: scope }))
+    environment.startRemote({ browserBackend: 'cef' })
+    expect(launch.mock.calls[0]?.[3]).toEqual(expect.objectContaining({ cefLabWslScope: scope, browserBackend: 'cef' }))
+    await environment.shutdown(false)
+    child.stderr.end()
+  })
+
+  it.each([
+    { worker: undefined, scope: '{}', message: 'The WSL scope requires a CEF lab worker' },
+    { worker: 'relative-worker.exe', scope: '{}', message: 'absolute Windows x64 worker path' },
+  ])('refuses lab scope misconfiguration before loading a Host: $message', async ({ worker, scope, message }) => {
+    const local = createRequire(import.meta.url)
+    const imports = vi.fn(() => { throw new Error('The Host must not be loaded') })
+    const stopped = Promise.withResolvers<number>()
+    const errors: string[] = []
+    runInNewContext(await readFile(new URL('../native-host.cjs', import.meta.url), 'utf8'), {
+      require: (name: string) => name === 'node:module' ? { createRequire: imports }
+        : name.startsWith('.') ? {} : local(name),
+      process: { argv: ['node', 'native-host.cjs', '/fixture/bin.js'], platform: 'win32', arch: 'x64',
+        env: { HYDRA_DESKTOP_CEF_LAB_WORKER: worker, HYDRA_DESKTOP_CEF_LAB_WSL_SCOPE: scope },
+        stderr: { write: (line: string) => errors.push(line) }, exit: stopped.resolve },
+    })
+    expect(await stopped.promise).toBe(1)
+    expect(errors.join('')).toContain(message)
+    expect(imports).not.toHaveBeenCalled()
+  })
+
   it('checks runtimes and applies a pending choice only following clean shutdown', async () => {
     const b = await bench()
     expect(await b.launcher.initialize()).toEqual({ value: 'native' })
@@ -80,6 +177,7 @@ describe('Desktop environment launcher', () => {
     child.stdout.write(`HYDRA_DESKTOP_BRIDGE:${JSON.stringify({ token: launch.token, message: { type: 'ready' } })}\n`)
     expect(message).toHaveBeenCalledExactlyOnceWith({ type: 'ready' })
     expect(log).toHaveBeenCalledExactlyOnceWith('Host ready')
+    expect(spawn.mock.calls[0]?.[1].slice(0, 6)).toEqual(['--distribution', 'Ubuntu', '--exec', '/usr/bin/node', '--expose-internals', '-e'])
     expect(spawn.mock.calls[0]?.[2]).toMatchObject({ windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
     child.stdout.end()
     child.stdin.end()

@@ -79,8 +79,30 @@ function bootstrapWslHost() {
 
 const bootstrapCode = `(${bootstrapWslHost.toString()})()`
 
-/** Stores the Desktop environment selection and resolves its Host and filesystem paths. */
-function createEnvironmentLauncher({ storePath, platform = process.platform, run = runCommand }) {
+function resolveCefLabWslScope(value) {
+  if (value === undefined) return undefined
+  if (value === null || typeof value !== 'object' || Array.isArray(value)
+    || Object.keys(value).sort().join(',') !== 'distro,home,tmpdir'
+    || typeof value.distro !== 'string' || !/^[^\0\r\n\\/:]{1,128}$/u.test(value.distro)) {
+    throw new Error('The CEF lab WSL scope requires distro, home and tmpdir')
+  }
+  for (const field of ['home', 'tmpdir']) {
+    const path = value[field]
+    if (typeof path !== 'string' || !path.startsWith('/') || path === '/' || /[\0\r\n]/u.test(path)
+      || posix.normalize(path) !== path) throw new Error(`The CEF lab WSL ${field} requires a normalized absolute Linux path`)
+  }
+  return { distro: value.distro, home: value.home, tmpdir: value.tmpdir }
+}
+
+function wslArguments(distro, args, scope) {
+  if (scope !== undefined && scope.distro !== distro) throw new Error('The CEF lab WSL scope belongs to another distro')
+  const prefix = scope === undefined ? [] : ['/usr/bin/env', `HOME=${scope.home}`, `TMPDIR=${scope.tmpdir}`]
+  return ['--distribution', distro, '--exec', ...prefix, ...args]
+}
+
+/** Stores the environment selection; an optional CEF lab scope applies to every Linux command in its named distro. */
+function createEnvironmentLauncher({ storePath, platform = process.platform, run = runCommand, cefLabWslScope }) {
+  const scope = resolveCefLabWslScope(cefLabWslScope)
   let record = { active: native(), requested: native(), clean: true }
   let active = native()
   let catalog = []
@@ -117,7 +139,7 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
   async function probe(distro) {
     if (!/^[^\0\r\n\\/:]{1,128}$/u.test(distro)) throw new Error('Invalid WSL distro')
-    const output = await run('wsl.exe', ['--distribution', distro, '--exec', 'sh', '-c', `export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; node -e ${quote(probeCode)} "$(command -v hydra)"`])
+    const output = await run('wsl.exe', wslArguments(distro, ['sh', '-c', `export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; node -e ${quote(probeCode)} "$(command -v hydra)"`], scope))
     const line = output.split(/\r?\n/u).find(value => value.startsWith('HYDRA_PREFLIGHT:'))
     if (line === undefined) throw new Error('This distro needs Node and a Hydra artifact with Desktop bridge version 1')
     const details = JSON.parse(line.slice('HYDRA_PREFLIGHT:'.length))
@@ -155,7 +177,7 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
     async nativePath(path) {
       if (active.value === 'native') return path
       if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || posix.normalize(path) !== path) throw new Error('Invalid Linux filesystem path')
-      return (await run('wsl.exe', ['--distribution', active.distro, '--exec', 'wslpath', '-a', '-w', path])).replace(/\r?\n$/u, '')
+      return (await run('wsl.exe', wslArguments(active.distro, ['wslpath', '-a', '-w', path], scope))).replace(/\r?\n$/u, '')
     },
     async hostPath(path) {
       if (active.value === 'native') return path
@@ -163,15 +185,17 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
         const prefix = `\\\\${server}\\${active.distro}\\`
         if (path.toLowerCase().startsWith(prefix.toLowerCase())) return '/' + path.slice(prefix.length).replace(/\\/gu, '/')
       }
-      return (await run('wsl.exe', ['--distribution', active.distro, '--exec', 'wslpath', '-a', '-u', path])).trim()
+      return (await run('wsl.exe', wslArguments(active.distro, ['wslpath', '-a', '-u', path], scope))).trim()
     },
   }
 }
 
-/** Exposes authenticated messages from the owned WSL Host's stdio pipes. */
-function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron', browserLab } = {}) {
+/** Exposes authenticated Host pipe messages; a CEF lab scope must match its distro and is refused for other backends. */
+function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron', browserLab, cefLabWslScope } = {}) {
+  const scope = resolveCefLabWslScope(cefLabWslScope)
+  if (scope !== undefined && browserBackend !== 'cef') throw new Error('The WSL scope requires the CEF lab backend')
   const token = randomBytes(32).toString('hex')
-  const child = spawn('wsl.exe', ['--distribution', selection.distro, '--exec', selection.node, '--expose-internals', '-e', bootstrapCode], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn('wsl.exe', wslArguments(selection.distro, [selection.node, '--expose-internals', '-e', bootstrapCode], scope), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const messages = new EventEmitter()
   const lines = createInterface({ input: child.stdout })
   lines.on('line', line => {

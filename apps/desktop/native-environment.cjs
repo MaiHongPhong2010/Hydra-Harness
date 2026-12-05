@@ -8,11 +8,11 @@ const { createEnvironmentLauncher, launchWslHost } = require('./environment-laun
 
 const pathFields = new Set(['path', 'filePath', 'directory', 'userDataDir', 'downloadDirectory', 'cwd', 'root', 'parentPath', 'oldPath', 'newPath', 'destinationDirectory'])
 
-/** Owns the selected environment and translates only file paths on its process bridge. */
-async function createNativeEnvironment(post) {
+/** Owns the environment and translates only file paths; an optional CEF Linux scope reaches probe and Host startup. */
+async function createNativeEnvironment(post, { cefLabWslScope } = {}) {
   const home = process.env.HYDRA_HOME || join(homedir(), '.hydra')
   const desktopProfile = join(home, 'desktop-electron')
-  const adapter = createEnvironmentLauncher({ storePath: join(desktopProfile, 'environment.json') })
+  const adapter = createEnvironmentLauncher({ storePath: join(desktopProfile, 'environment.json'), cefLabWslScope })
   const selection = await adapter.initialize()
   const browserProfile = selection.value === 'native' ? desktopProfile : join(desktopProfile, 'environments', encodeURIComponent(selection.value))
   const labBrowserProfile = join(home, 'desktop-cef-lab', encodeURIComponent(selection.value))
@@ -52,7 +52,7 @@ async function createNativeEnvironment(post) {
 
   function startRemote({ patch, browserBackend, labHome, browserLab }) {
     const runtime = browserBackend === 'cef' ? { ...selection, home: labHome ?? `${selection.home}-cef-lab` } : selection
-    remote = launchWslHost(runtime, spawn, line => process.stdout.write(`${line}\n`), { patch, browserBackend, browserLab })
+    remote = launchWslHost(runtime, spawn, line => process.stdout.write(`${line}\n`), { patch, browserBackend, browserLab, cefLabWslScope })
     remote.stderr.pipe(process.stderr, { end: false })
     const closed = Promise.withResolvers()
     remote.once('error', error => process.stderr.write(`desktop WSL Host: ${error.message}\n`))

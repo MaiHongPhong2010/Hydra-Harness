@@ -136,7 +136,10 @@
     await api.request({ kind: 'select', tab: alpha.id })
     await run('prompt', 'pending')
     await until('native page click pending', async () => (await site('ownership/hold-state')).pending)
+    const pendingObservation = state()
+    await Promise.resolve()
     await api.request({ kind: 'agentPaused', tab: alpha.id, paused: true })
+    await pendingObservation
     if (!ownTab(await state(), 'ALPHA').agentPaused) throw new Error('Takeover was not acknowledged')
     await site('ownership/takeover-ack', { tab: alpha.id })
     // The other native HWND must still accept its own Host task before ALPHA's page is released.

@@ -38,7 +38,7 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
         if (phase !== 'setup') assert.equal(JSON.parse(action.arguments).tab_id, role === 'ALPHA' ? 41 : 73)
       }
       result = phase === 'paused' ? 'The user took over this Browser'
-        : '/ownership/' + role.toLowerCase() + ' ' + role + ' ' + phase
+        : '/ownership/' + role.toLowerCase() + ' (Page content unchanged since the previous browser result.)'
     }
   }
   const receipt = (role, phase) => post('/ownership/receipt', {

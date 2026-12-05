@@ -2,6 +2,8 @@
   let pending = Promise.resolve()
   const invoke = value => window.__TAURI_INTERNALS__.invoke('native_browser', { request: value })
   const request = value => {
+    // Rust must revoke the Agent before a pending observation can return.
+    if (value.kind === 'agentPaused' && value.paused === true) return invoke(value)
     const next = pending.then(() => invoke(value))
     pending = next.then(() => undefined, () => undefined)
     return next

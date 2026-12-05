@@ -36,6 +36,7 @@ try {
 } catch (error) {
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
+  try { fixture.check() } catch (fixtureError) { console.error(fixtureError) }
   throw error
 } finally {
   await fixture.close()

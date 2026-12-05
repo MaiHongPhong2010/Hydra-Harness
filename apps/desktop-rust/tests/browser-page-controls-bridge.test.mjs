@@ -32,3 +32,29 @@ for (const enabled of [undefined, false, true]) {
     assert.equal(window.hydraBrowser.keyboardShortcuts, enabled === true ? true : undefined)
   })
 }
+
+test('takeover reaches Rust while a Browser state read is waiting for the same tab', async () => {
+  const calls = []
+  const state = { kind: 'state' }
+  const takeover = { kind: 'agentPaused', tab: 7, paused: true }
+  const returnControl = { kind: 'agentPaused', tab: 7, paused: false }
+  let finishRead
+  const read = new Promise(resolve => { finishRead = resolve })
+  const window = { __TAURI_INTERNALS__: { invoke: async (_command, { request }) => {
+    calls.push(request)
+    if (request === state) return read
+  } } }
+  runInNewContext(source, { window, browserManagement: false, browserSession: true })
+  const observing = window.hydraBrowser.request(state)
+  await Promise.resolve()
+  const takingControl = window.hydraBrowser.request(takeover)
+  const returningControl = window.hydraBrowser.request(returnControl)
+  try {
+    await new Promise(resolve => setImmediate(resolve))
+    assert.deepEqual([...calls], [state, takeover])
+  } finally {
+    finishRead()
+    await Promise.all([observing, takingControl, returningControl])
+  }
+  assert.deepEqual(calls, [state, takeover, returnControl])
+})

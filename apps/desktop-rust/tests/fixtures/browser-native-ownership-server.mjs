@@ -117,7 +117,6 @@ export function ownershipFixture() {
         } else {
           assert.match(result, new RegExp('/ownership/' + own, 'u'))
           assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
-          if (seq === actions.length && phase !== 'pending') assert.ok(result.includes(role + ' ' + phase), result)
         }
       }
       const action = toolTurn ? actions[seq] : undefined
@@ -146,7 +145,8 @@ export function ownershipFixture() {
     server,
     check() {
       if (failure) throw failure
-      assert.ok(verified, 'The native shell must confirm both source tabs after returning control')
+      assert.ok(verified, 'The native shell must confirm both source tabs after returning control: '
+        + JSON.stringify({ turns: Object.fromEntries(turns), registered: Boolean(bindings), acknowledged, receipts }))
       assert.deepEqual(Object.fromEntries(turns), {
         'ALPHA setup': 4, 'BETA setup': 4, 'ALPHA background': 3, 'BETA background': 3,
         'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,

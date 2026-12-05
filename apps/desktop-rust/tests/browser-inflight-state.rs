@@ -17,6 +17,12 @@ struct Signals {
     paused: Cell<bool>,
     document: Cell<u32>,
     dialog: Dialog,
+    console_clears: Cell<usize>,
+}
+impl Signals {
+    fn clear_agent_console(&self) {
+        self.console_clears.set(self.console_clears.get() + 1);
+    }
 }
 enum Request {
     AgentPaused { tab: u32, paused: bool },
@@ -136,6 +142,7 @@ mod tests {
             },
         );
         assert!(signals.paused.get());
+        assert_eq!(signals.console_clears.get(), 1);
         assert!(error.borrow().as_ref().unwrap().contains("took over"));
         assert!(guard.check().is_err());
         assert_eq!(signals.dialog.cancellations.get(), 1);
@@ -150,6 +157,7 @@ mod tests {
         );
         assert!(signals.dialog.pending.get());
         assert_eq!(signals.dialog.cancellations.get(), 1);
+        assert_eq!(signals.console_clears.get(), 1);
         let restored = Rc::new(Cell::new(false));
         let snapshot = restored.clone();
         let acknowledged = Rc::new(Cell::new(false));

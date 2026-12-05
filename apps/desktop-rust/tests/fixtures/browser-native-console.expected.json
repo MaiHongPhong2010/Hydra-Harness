@@ -1,0 +1,93 @@
+[
+  {
+    "key": "alpha-empty",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "error",
+    "message": "No retained console messages."
+  },
+  {
+    "key": "alpha-debug",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "debug",
+    "message": "[debug] HYDRA_CONSOLE_ALPHA_DEBUG\n[info] HYDRA_CONSOLE_ALPHA_INFO\n[info] HYDRA_CONSOLE_ALPHA_LOG\n[warning] HYDRA_CONSOLE_ALPHA_WARNING\n[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "alpha-info",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "info",
+    "message": "[info] HYDRA_CONSOLE_ALPHA_INFO\n[info] HYDRA_CONSOLE_ALPHA_LOG\n[warning] HYDRA_CONSOLE_ALPHA_WARNING\n[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "alpha-warning",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "warning",
+    "message": "[warning] HYDRA_CONSOLE_ALPHA_WARNING\n[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "alpha-error",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "error",
+    "message": "[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "beta-error",
+    "tab": "beta",
+    "label": "beta",
+    "level": "error",
+    "message": "[error] HYDRA_CONSOLE_BETA_ERROR"
+  },
+  {
+    "key": "alpha-background",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "debug",
+    "message": "[debug] HYDRA_CONSOLE_ALPHA_DEBUG\n[info] HYDRA_CONSOLE_ALPHA_INFO\n[info] HYDRA_CONSOLE_ALPHA_LOG\n[warning] HYDRA_CONSOLE_ALPHA_WARNING\n[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "alpha-resumed-empty",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "debug",
+    "message": "No retained console messages."
+  },
+  {
+    "key": "alpha-before-navigation",
+    "tab": "alpha",
+    "label": "alpha",
+    "level": "error",
+    "message": "[error] HYDRA_CONSOLE_ALPHA_ERROR"
+  },
+  {
+    "key": "alpha-new-empty",
+    "tab": "alpha",
+    "label": "alpha-new",
+    "level": "debug",
+    "message": "No retained console messages."
+  },
+  {
+    "key": "beta-preserved",
+    "tab": "beta",
+    "label": "beta",
+    "level": "error",
+    "message": "[error] HYDRA_CONSOLE_BETA_ERROR"
+  },
+  {
+    "key": "alpha-new-debug",
+    "tab": "alpha",
+    "label": "alpha-new",
+    "level": "debug",
+    "message": "[debug] HYDRA_CONSOLE_ALPHA_NEW_DEBUG\n[info] HYDRA_CONSOLE_ALPHA_NEW_INFO\n[info] HYDRA_CONSOLE_ALPHA_NEW_LOG\n[warning] HYDRA_CONSOLE_ALPHA_NEW_WARNING\n[error] HYDRA_CONSOLE_ALPHA_NEW_ERROR"
+  },
+  {
+    "key": "alpha-new-error",
+    "tab": "alpha",
+    "label": "alpha-new",
+    "level": "error",
+    "message": "[error] HYDRA_CONSOLE_ALPHA_NEW_ERROR"
+  }
+]

@@ -297,16 +297,25 @@
       await until('Agent tab inside Hydra', async () => {
         return (await snapshot()).tabs.some(tab => tab.agent && tab.title === 'Agent fixture')
       })
-      const button = await until('Take over', () => [...document.querySelectorAll('button')]
-        .find(button => button.textContent.trim() === 'Take over'))
-      button.click()
-      await until('Agent tab paused', async () => (await snapshot()).tabs.some(tab => tab.agent && tab.agentPaused))
+      const takeover = await until('Take over on the rendered Agent tab', async () => {
+        const state = await snapshot()
+        const index = state.tabs.findIndex(tab => tab.id === state.active && tab.agent)
+        const rendered = [...document.querySelectorAll('[aria-label="Browser tabs"] button[aria-pressed]')]
+        if (index < 0 || rendered.length !== state.tabs.length
+          || rendered[index]?.getAttribute('aria-pressed') !== 'true') return false
+        const button = [...document.querySelectorAll('button')].find(button => button.textContent.trim() === 'Take over')
+        return button && { button, tabId: state.tabs[index].id }
+      })
+      takeover.button.click()
+      await until('Selected Agent tab paused', async () => (await snapshot()).tabs
+        .some(tab => tab.id === takeover.tabId && tab.agentPaused))
       await prompt('Test the Browser while I have control.')
       await completed('Hydra agent paused')
       const returned = await until('Return control', () => [...document.querySelectorAll('button')]
         .find(button => button.textContent.trim() === 'Return control'))
       returned.click()
-      await until('Agent tab returned', async () => (await snapshot()).tabs.some(tab => tab.agent && !tab.agentPaused))
+      await until('Selected Agent tab returned', async () => (await snapshot()).tabs
+        .some(tab => tab.id === takeover.tabId && !tab.agentPaused))
       await prompt('Test the Browser after I return control.')
       await completed('Hydra agent resumed')
       if ((await api.history.list()).some(row => row.title === 'Agent fixture')) {

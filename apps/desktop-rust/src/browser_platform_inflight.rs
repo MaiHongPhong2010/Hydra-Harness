@@ -139,6 +139,7 @@ fn revoke(authority: Rc<Authority>, active: Rc<Active>, reason: Revoked) {
     authority.revoke(reason);
     if reason == Revoked::Takeover {
         if !active.signals.paused.replace(true) {
+            active.signals.clear_agent_console();
             active.signals.dialog.cancel();
         }
     } else if !active.signals.paused.get() {

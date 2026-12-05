@@ -656,6 +656,9 @@ export class BrowserSessionService extends Service implements BrowserService {
       if (this.rustDesktop && prepared.method === 'click_at' && child.agentCoordinateClicks !== true) {
         throw new BrowserError('This Browser connection does not support coordinate clicks.', 'BROWSER_POLICY_DENIED')
       }
+      if (this.rustDesktop && prepared.method === 'resize' && child.agentViewportResize !== true) {
+        throw new BrowserError('This Browser connection does not support viewport resizing.', 'BROWSER_POLICY_DENIED')
+      }
       const { method, ...args } = prepared
       let historyTabId: number | undefined
       let dropTabId: number | undefined
@@ -860,7 +863,11 @@ export class BrowserSessionService extends Service implements BrowserService {
       await this.approveBrowserPermission(owner, 'browsing', 'browser_screenshot', undefined, actualExecution)
       const child = await this.session(owner, actualExecution.signal)
       this.checkPermission('browsing')
-      return browserScreenshotOf(await child.call('browser_screenshot', { ...options }, actualExecution.signal))
+      const screenshot = browserScreenshotOf(await child.call('browser_screenshot', { ...options }, actualExecution.signal))
+      if (this.rustDesktop && child.agentViewportResize === true && screenshot.coordinates === undefined) {
+        throw new Error('embedded browser omitted screenshot CSS coordinates')
+      }
+      return screenshot
     })
   }
 
@@ -1450,6 +1457,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_cdp_command', 'browser_cdp_read_events',
   'browser_drop',
   'browser_click_at',
+  'browser_resize',
 ])
 
 export default BrowserSessionService

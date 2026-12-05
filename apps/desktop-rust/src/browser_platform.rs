@@ -429,6 +429,8 @@ struct Signals {
     paused: Cell<bool>,
     #[cfg(windows)]
     control_revision: Cell<u32>,
+    #[cfg(windows)]
+    viewport_override: Cell<Option<(u32,u32)>>,
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
@@ -1054,6 +1056,7 @@ impl Tabs {
                 }
                 page.signals.clear_agent_console();
                 dialog::user_control(page, paused);
+                if paused { agent::viewport::clear(page)?; }
                 if paused { agent::clear_feedback(page); }
             }
             #[cfg(windows)]

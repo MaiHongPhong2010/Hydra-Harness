@@ -208,6 +208,20 @@ describe('launchBrowser startup', () => {
     await child.close()
   })
 
+  it.each([
+    [undefined, false], [null, false], [[], false], [{ agentViewportResize: false }, false],
+    [{ agentViewportResize: 'true' }, false], [{ agentViewportResize: true }, true],
+  ])('negotiates viewport resizing from the first ready frame (%j)', async (capabilities, supported) => {
+    const fake = new FakeElectron()
+    const launching = launchBrowser(options(fake))
+    fake.say({ event: 'ready', capabilities })
+    const child = await launching
+    expect(child.agentViewportResize).toBe(supported)
+    fake.say({ event: 'ready', capabilities: { agentViewportResize: !supported } })
+    expect(child.agentViewportResize).toBe(supported)
+    await child.close()
+  })
+
   it('reports a launch failure when the child exits before it is ready', async () => {
     const fake = new FakeElectron()
     const launching = launchBrowser(options(fake))

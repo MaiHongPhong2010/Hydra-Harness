@@ -223,6 +223,52 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([undefined, {}, { agentViewportResize: false }, { agentViewportResize: 'true' }])('refuses native resizing before dispatch on older connections (%j)', async (capabilities) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-resize-old', undefined, undefined, true, capabilities)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-resize-old')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      expect(ctx.browsers.supportedTools?.has('browser_resize')).toBe(true)
+      await expect(ctx.browsers.perform(owner, { method: 'resize', width: 1600, height: 900, tabId: 4 }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED', message: 'This Browser connection does not support viewport resizing.' })
+      expect(child.seen).toEqual([])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('resizes only the requested native tab and requires valid CSS screenshot coordinates', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-resize', undefined, undefined, true, { agentViewportResize: true })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-resize')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      await ctx.browsers.perform(owner, { method: 'resize', width: 1600, height: 900, tabId: 4 })
+      expect(child.requests.slice(0, 2)).toEqual([
+        { method: 'resize', args: { width: 1600, height: 900, tabId: 4 } },
+        { method: 'get_browser_state', args: { tabId: 4, waitForReady: false } },
+      ])
+      await expect(ctx.browsers.takeScreenshot(owner)).rejects.toThrow('omitted screenshot CSS coordinates')
+      for (const coordinates of [null, {}, { viewport: [], region: {} },
+        { viewport: { width: 1600, height: 900 }, region: { x: 0, y: 0, width: -1, height: 900 } }]) {
+        child.responses.set('browser_screenshot', { ...screenshot('native-resize'), coordinates })
+        await expect(ctx.browsers.takeScreenshot(owner)).rejects.toThrow('invalid screenshot CSS coordinates')
+      }
+      const coordinates = { viewport: { width: 1600, height: 900 }, region: { x: 0, y: 0, width: 1600, height: 900 } }
+      child.responses.set('browser_screenshot', { ...screenshot('native-resize'), coordinates })
+      expect((await ctx.browsers.takeScreenshot(owner)).coordinates).toEqual(coordinates)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each([undefined, {}, { agentCoordinateClicks: false }, { agentCoordinateClicks: 'true' }])('withholds native coordinate dispatch without negotiated support (%j)', async (capabilities) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

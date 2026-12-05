@@ -126,7 +126,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true}}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -394,6 +394,10 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             agent::console_messages(page, level)?
         }
         "browser_screenshot" => agent::screenshot(page, window, target, args)?,
+        "resize" => {
+            if page.signals.loading.get() { return Err("The page is still loading. Read the page again before resizing.".into()); }
+            agent::viewport::resize(page,args)?
+        }
         _ => return Err("This operation is unavailable in the desktop Browser".into()),
     };
     Ok(status)

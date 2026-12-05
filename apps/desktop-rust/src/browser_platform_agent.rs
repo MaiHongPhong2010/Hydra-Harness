@@ -21,6 +21,8 @@ mod click;
 mod coordinates;
 #[path = "browser_agent_capture.rs"]
 mod capture;
+#[path = "browser_agent_viewport.rs"]
+pub(super) mod viewport;
 #[path = "browser_agent_ax.rs"]
 mod ax;
 #[path = "browser_agent_cdp.rs"]

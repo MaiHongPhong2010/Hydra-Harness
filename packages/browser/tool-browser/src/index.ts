@@ -59,7 +59,7 @@ export interface Config {
   timeoutMs?: number
   /** Register elevated CDP tools when the browser service grants access. */
   enableCdpTools?: boolean
-  /** Auto-approve only browser CDP requests in this scoped plugin composition. */
+  /** Auto-approve raw browser CDP requests in this scoped plugin composition. */
   autoApproveCdp?: boolean
 }
 

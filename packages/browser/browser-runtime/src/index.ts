@@ -490,8 +490,9 @@ export class BrowserSessionService extends Service implements BrowserService {
     /* v8 ignore stop */
     installSettingsSection(ctx, BROWSER_SETTINGS_NAMESPACE, BrowserSettingsSchema, settingsEntry, {
       validate: (value) => {
-        if ((value.fullCdpAccess || value.nativeCdpDiagnostics) && !this.settings.allowFullCdpAccess) {
-          throw new Error('browser-electron: organization policy disables full CDP access')
+        if (!this.settings.allowFullCdpAccess) {
+          if (value.nativeCdpDiagnostics) throw new Error('browser-electron: organization policy disables native CDP diagnostics')
+          if (value.fullCdpAccess) throw new Error('browser-electron: organization policy disables full CDP access')
         }
       },
       setSource: (source) => {
@@ -959,7 +960,8 @@ export class BrowserSessionService extends Service implements BrowserService {
       throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
     }
     if (!(diagnostics ? this.cdpDiagnosticsEnabled : this.fullCdpAccess)) {
-      throw new BrowserError('full browser CDP access is disabled by settings or organization policy', 'BROWSER_POLICY_DENIED')
+      const capability = diagnostics ? 'native CDP diagnostics' : 'full browser CDP access'
+      throw new BrowserError(`${capability} ${diagnostics ? 'are' : 'is'} disabled by settings or organization policy`, 'BROWSER_POLICY_DENIED')
     }
     if (diagnostics && authorization !== undefined && authorization !== this.nativeCdpAuthorization) {
       throw new BrowserError('native Browser CDP permission changed; request approval again', 'BROWSER_POLICY_DENIED')

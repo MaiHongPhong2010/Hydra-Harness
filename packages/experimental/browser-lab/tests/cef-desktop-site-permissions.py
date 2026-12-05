@@ -223,6 +223,17 @@ def phase(windows, command, environment, home, restore, scenario='site-permissio
                     or pointer.get('assignedTabId') == pointer.get('userTabId')
                     or pointer.get('pages', {}).get('user', {}).get('events') != []):
                 report['error'] = 'Desktop did not return assigned-tab input and revocation evidence'
+            if scenario == 'pointer-indicator' and not pointer.get('nativeIndicator', {}).get('parity'):
+                report['error'] = 'Desktop did not return real native indicator and page evidence'
+            if scenario == 'pointer-indicator':
+                native = pointer.get('nativeIndicator', {})
+                stages = native.get('stages', [])
+                expected = ['personal-before-input', 'personal-after-input', 'assigned-before-fresh-input',
+                            'assigned-visible', 'personal-after-visible-pointer', 'taken-over',
+                            'restored-before-fresh-input', 'recovered-visible', 'visible-taken-over',
+                            'new-owner-before-input', 'new-owner-visible', 'navigated', 'new-document-visible', 'closed-tab']
+                if [stage.get('stage') for stage in stages] != expected:
+                    report['error'] = 'Desktop omitted a required native pointer ownership stage'
         if report['cleanupTerminatedPids']:
             report['error'] = 'Owned processes required forced cleanup'
     return report
@@ -261,6 +272,10 @@ def main(scenario='site-permissions'):
                 environment.update(HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY='1', HYDRA_CEF_LAB_SMOKE_POLICY_PORT=str(port))
             else:
                 environment['HYDRA_CEF_LAB_SMOKE_AGENT_INPUT'] = '1'
+            if scenario == 'pointer-indicator':
+                environment.update(HYDRA_CEF_LAB_SMOKE_POINTER_INSPECTOR=str(Path(__file__).with_name('cef-pointer-inspect.py')),
+                                   HYDRA_CEF_LAB_SMOKE_POINTER_PYTHON=sys.executable,
+                                   HYDRA_CEF_LAB_SMOKE_PRIVATE_DESKTOP=windows.desktop_name)
             command = [str(args.desktop), '--node', str(args.node), '--entry', str(args.entry), '--host', str(args.host), '--smoke-browser']
             report['command'] = command
             report['artifacts'] = {}

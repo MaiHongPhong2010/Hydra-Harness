@@ -2903,7 +2903,14 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       }
     }
     if (agentPointer) {
-      return verifyAgentPointer({ launch, browserPanel, url, pages: agentPointerPages, gate: agentPointerGate, waitFor, readBox })
+      const inspector = process.env.HYDRA_CEF_LAB_SMOKE_POINTER_INSPECTOR
+      const inspectPointer = inspector === undefined ? undefined : async expected => {
+        const result = await runFile(process.env.HYDRA_CEF_LAB_SMOKE_POINTER_PYTHON, ['-I', '-B', inspector,
+          '--worker', String(workerPid()), '--desktop', process.env.HYDRA_CEF_LAB_SMOKE_PRIVATE_DESKTOP,
+          '--expect', expected], { timeout: 7_000, windowsHide: true })
+        return JSON.parse(result.stdout)
+      }
+      return verifyAgentPointer({ launch, browserPanel, url, pages: agentPointerPages, gate: agentPointerGate, waitFor, readBox, inspectPointer })
     }
     if (documentTools) {
       if (shutdownWithPagePrint && menu === 'Request page print') {

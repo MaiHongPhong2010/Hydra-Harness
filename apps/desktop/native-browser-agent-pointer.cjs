@@ -1,11 +1,13 @@
 'use strict'
 
 const assert = require('node:assert/strict')
+const { createHash } = require('node:crypto')
 
 /** Authored loopback pages record native browser events without Windows input or a visual overlay. */
 function agentPointerFixture(user) {
   const page = user ? 'user' : 'agent'
   return `<!doctype html><title>${user ? 'User tab' : 'Agent pointer fixture'}</title>
+    <style>body{background:white;color:black}button,button:hover,button:focus{background:#ddd;color:#111;border:1px solid #555;border-radius:0;box-shadow:none;outline:none}input{caret-color:transparent}</style>
     <button id="agent-pointer">Agent button</button>
     <input id="agent-entry" aria-label="Agent entry">
     <p id="agent-drag" style="width:max-content;font:18px/28px Consolas,monospace">ALPHA BETA GAMMA</p>
@@ -15,7 +17,8 @@ function agentPointerFixture(user) {
       let sequence=0, overflow=false, armed=false, lastReceiptError='', inflightResult='';
       const publish=()=>fetch('/agent-input-receipt', {method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({page:${JSON.stringify(page)},sequence:++sequence,overflow,events,
-          lateArmed:armed,lateMarker:document.getElementById('late-result').textContent,lastReceiptError,inflightResult})})
+          lateArmed:armed,lateMarker:document.getElementById('late-result').textContent,lastReceiptError,inflightResult,
+          dom:document.documentElement.outerHTML})})
         .then(response=>response.json()).then(reply=>{
           if(armed && reply.release) document.getElementById('late-result').textContent='Late condition fulfilled';
         },error=>{lastReceiptError=error.name;});
@@ -124,12 +127,17 @@ function validateAgentPointerEvidence(evidence) {
 }
 
 /** Exercises the real assigned-tab input route, revocation and a fresh controller on the same page. */
-async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, waitFor, readBox }) {
+async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, waitFor, readBox, inspectPointer }) {
   const tabId = (await browserPanel('lab-tabs')).activeTabId
   assert.ok(Number.isSafeInteger(tabId))
   const child = await launch()
   let successor
   const inventories = []
+  const nativeStages = []
+  let parity
+  const inspect = async (stage, expected) => {
+    if (inspectPointer) nativeStages.push({ stage, tabs: await browserPanel('lab-tabs'), ...await inspectPointer(expected) })
+  }
   try {
     assert.equal(await child.call('lab_claim_tab', { tabId }), tabId)
     await browserPanel('lab-new-tab')
@@ -149,6 +157,7 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
       inventories.push(entry)
     }
     await inventory(child, 'assigned')
+    await inspect('personal-before-input', 'absent')
     assert.equal((await child.call('hover_element', { target: '#agent-pointer' })).success, true)
     assert.equal((await child.call('click_element', { target: '#agent-pointer' })).success, true)
     assert.equal((await child.call('fill_fields', { fields: [{ target: '#agent-entry', text: 'abc' }] })).success, true)
@@ -159,11 +168,33 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
       endX: x + width - 1, endY: y + height / 2 })
     assert.equal(selection.selectedText, 'ALPHA BETA GAMMA')
     await inventory(child, 'background-input')
+    await inspect('personal-after-input', 'absent')
     await browserPanel('lab-select-tab', { tabId })
+    if (inspectPointer) {
+      await inspect('assigned-before-fresh-input', 'absent')
+      const capture = async () => {
+        const page = await child.call('lab_observe', { tabId })
+        assert.equal(page.tabId, tabId)
+        assert.equal(page.activeTabId, tabId)
+        const image = await child.call('lab_screenshot', { tabId, document: page.document })
+        assert.ok(Array.isArray(page.nodes) && typeof image.data === 'string')
+        return { ax: createHash('sha256').update(JSON.stringify(page.nodes)).digest('hex'),
+          screenshot: createHash('sha256').update(image.data, 'base64').digest('hex'),
+          dom: createHash('sha256').update(pages.get('agent').dom).digest('hex') }
+      }
+      const baseline = await capture()
+      assert.deepEqual(await capture(), baseline, 'The authored page was not stable before pointer presentation')
+      assert.equal((await child.call('hover_element', { target: '#agent-pointer' })).success, true)
+      await inspect('assigned-visible', 'visible')
+      const shown = await capture()
+      assert.deepEqual(shown, baseline, 'Native pointer presentation changed page DOM, AX or CDP screenshot bytes')
+      parity = { baseline, shown }
+    }
     const button = await child.call('get_browser_state', { snapshot: { target: '#agent-pointer', depth: 0, boxes: true } })
     const hit = readBox(button.content, 'agent button')
     assert.equal((await child.call('click_at', { x: hit.x + hit.width / 2, y: hit.y + hit.height / 2, button: 'right' })).success, true)
     await browserPanel('lab-select-tab', { tabId: userTabId })
+    await inspect('personal-after-visible-pointer', 'absent')
     const observed = await child.call('get_browser_state', {})
     const oldIndex = Number(/^\[(\d+)\] Agent button$/mu.exec(observed.content)?.[1])
     assert.ok(Number.isSafeInteger(oldIndex), 'The assigned tab did not publish its button reference')
@@ -184,6 +215,7 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
     const oldClient = await rejected(child.call('click_element', { index: oldIndex }), revokedError)
     const stoppedStatus = await browserPanel('lab-status')
     assert.equal(stoppedStatus.running, false)
+    await inspect('taken-over', 'absent')
     assert.equal((await browserPanel('lab-tabs')).activeTabId, userTabId)
     await waitFor(() => gate.inflight, 'Takeover did not close the already-started page fetch')
     gate.released = true
@@ -206,6 +238,27 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, wait
       lateCompletion: { beforeMarker, beforeFetch, stoppedStatus, afterMarker: pages.get('agent').lateMarker,
         tabId: late.tabId, activeTabId: late.activeTabId, inflight: gate.inflight } }
     validateAgentPointerEvidence(evidence)
+    if (inspectPointer) {
+      await browserPanel('lab-select-tab', { tabId })
+      await inspect('restored-before-fresh-input', 'absent')
+      assert.equal((await successor.call('hover_element', { target: '#agent-pointer' })).success, true)
+      await inspect('recovered-visible', 'visible')
+      await browserPanel('lab-stop')
+      await inspect('visible-taken-over', 'absent')
+      await successor.close()
+      successor = await launch()
+      assert.equal(await successor.call('lab_claim_tab', { tabId }), tabId)
+      await inspect('new-owner-before-input', 'absent')
+      assert.equal((await successor.call('hover_element', { target: '#agent-pointer' })).success, true)
+      await inspect('new-owner-visible', 'visible')
+      assert.equal((await successor.call('navigate', { url, navigationApproved: true })).success, true)
+      await inspect('navigated', 'absent')
+      assert.equal((await successor.call('hover_element', { target: '#agent-pointer' })).success, true)
+      await inspect('new-document-visible', 'visible')
+      await browserPanel('lab-close-tab', { tabId })
+      await inspect('closed-tab', 'absent')
+      evidence.nativeIndicator = { stages: nativeStages, parity }
+    }
     return { agentPointer: evidence }
   } finally {
     if (gate.pending) gate.pending.destroy()

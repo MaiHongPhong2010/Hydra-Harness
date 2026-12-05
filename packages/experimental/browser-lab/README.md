@@ -38,6 +38,8 @@ On Windows x64 with Python 3.11 or newer, run `python -B packages/experimental/b
 
 The probe does not certify CEF rendering or physical input. `RealChildWindowFromPoint` can return the layered HWND even when the explicit skip-flags query returns its underlay. The [native pointer proposal](../../../.agents/notes/proposed/architecture/2026-12-05-cef-native-pointer-indicator.md) defines the ownership, DPI, capture and real-CEF acceptance checks. The source indicator hides when device-metrics emulation, pinch zoom or native geometry cannot be verified; full worker build and runtime acceptance remain required.
 
+The [assembled private CEF indicator fixture](../../../apps/desktop/native/README.md#verify-the-native-cef-pointer-indicator) checks the rebuilt worker inside Desktop, including real HWND visibility, tab ownership, takeover, navigation, close and unchanged page evidence.
+
 ## Run on Windows x64
 
 Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.

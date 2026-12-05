@@ -15,7 +15,9 @@ Isolated worktree `D:/hydra-cef-pointer-indicator`, branch `feat/cef-agent-point
 
 The private Win32 probe accepts direct ARGB bitmap presentation with `UpdateLayeredWindow`. Layered/disabled/transparent/no-activate child styles, native parent geometry, `HTTRANSPARENT`, `MA_NOACTIVATE`, skip-flags child resolution, blocking negative control and directed messages are checked. No focus/activation messages, leaked private HWNDs/GDI resources/processes or input-desktop exposure are observed. Initial WM_PAINT attempts remain failed receipts; `RealChildWindowFromPoint` returns the indicator and cannot be used alone to prove pass-through. Evidence: `D:/HydraCEFPointerWindowProof/`.
 
-Product source adds a worker-owned bitmap child and captures accepted main-session mouse input. Its ticket includes tab/document/view/lease epoch/latest input and native geometry. Selection, ownership loss, navigation, resize and DPI transitions clear it. Invalid geometry disables the optional indicator until the viewing scope changes; action results are retained. Native window code type-checks offline against pinned windows-sys; two standalone Rust scope/geometry tests pass. The full CEF crate remains uncompiled.
+Product source adds a worker-owned bitmap child and captures accepted main-session mouse input. Its ticket includes tab/document/view/lease epoch/latest input and native geometry. Selection, ownership loss, navigation, resize and DPI transitions clear it. Invalid geometry disables the optional indicator until the viewing scope changes; action results are retained. Native window code type-checks offline against pinned windows-sys; two standalone Rust scope/geometry tests pass.
+
+Normal Windows x64 sandbox build of source `947bb017db54fe179543fd2117a51d1461f24b31` passes in `D:/hpi-t`, 316.52s, jobs1, offline/locked and existing SDK. `build-result.json` under the proof directory records process15160 and protected hashes unchanged. Candidate runtime `D:/hpi-t/release/build/hydra_cef_worker.exe` retains bootstrap `ccf3aef...` and libcef `41555ff2...`; new DLL is `c9371a31cf9873fa0cce849091f1d5bcc7e2f517b01ff2ba755064609d2f919f`. No installed application or old runtime was modified.
 
 ## Relevant Files
 
@@ -23,6 +25,8 @@ Product source adds a worker-owned bitmap child and captures accepted main-sessi
 - `packages/experimental/browser-lab/cef-worker/src/browser/pointer_scope.rs`: late-callback and coordinate validation.
 - `packages/experimental/browser-lab/cef-worker/src/browser/pointer_window.rs`: owned non-interactive layered child.
 - `packages/experimental/browser-lab/tests/cef-pointer-window.py`: private native-window probe.
+- `packages/experimental/browser-lab/tests/cef-desktop-pointer-indicator.py`: assembled Desktop entrypoint.
+- `packages/experimental/browser-lab/tests/cef-pointer-inspect.py`: private worker HWND inspector with default-desktop rejection.
 
 ## Next Actions
 

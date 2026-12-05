@@ -19,6 +19,8 @@ pub(super) mod drop_action;
 mod click;
 #[path = "browser_agent_coordinates.rs"]
 mod coordinates;
+#[path = "browser_agent_capture.rs"]
+mod capture;
 #[path = "browser_agent_ax.rs"]
 mod ax;
 #[path = "browser_agent_cdp.rs"]
@@ -359,7 +361,7 @@ fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Val
     Ok((mode, json!({ "x": x, "y": y, "width": width, "height": height, "scale": scale })))
 }
 
-pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<Value, String> {
+pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab: u32, args: &Value) -> Result<Value, String> {
     let view = &page.view;
     let url = view.url().map_err(|error| error.to_string())?;
     let document = page.signals.document.get();
@@ -382,9 +384,13 @@ pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<V
     check_page()?;
     let (mode, clip) = screenshot_region(&metrics, args)?;
     check_page()?;
-    let data = cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
-        "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
-    }), &page.signals)?;
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0;
+    let data = capture::with_rendering(view, owner, || {
+        check_page()?;
+        cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
+            "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
+        }), &page.signals)
+    })?;
     check_page()?;
     let current = cdp_with_dialog(&browser,"Page.getLayoutMetrics",json!({}),&page.signals)?;
     check_page()?;

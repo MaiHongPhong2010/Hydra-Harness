@@ -4,6 +4,18 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 
+export function parsePopupTabs(content) {
+  if (content === '') return []
+  const tabs = content.split('\n').map(line => {
+    const match = /^\[(\d+)\] (?:(\(active\)) )?(.*?) — (.*?) \((loading|complete)\)$/u.exec(line)
+    assert.ok(match, 'Expected the model-visible browser_tabs line format')
+    return { id: Number(match[1]), active: match[2] !== undefined, title: match[3], url: match[4], status: match[5] }
+  })
+  assert.equal(new Set(tabs.map(tab => tab.id)).size, tabs.length)
+  assert.equal(tabs.filter(tab => tab.active).length, 1)
+  return tabs
+}
+
 export function popupFixture() {
   let source, clickChild, keyChild, clickMessage, keyboardMessage, selected = false, manual = false, personalChecked = false
   let lastTabs
@@ -100,14 +112,14 @@ export function popupFixture() {
     },
     observe(step, result) {
       if (step === 0) {
-        const tabs = JSON.parse(result.content)
+        const tabs = parsePopupTabs(result.content)
         assert.equal(tabs.length, 1)
         assert.equal(tabs[0].active, true); source = tabs[0].id
       }
       if (step === 1) clickMessage = result.content
       if (step === 7) keyboardMessage = result.content
       if (step === 2 || step === 8) {
-        const tabs = JSON.parse(result.content)
+        const tabs = parsePopupTabs(result.content)
         lastTabs = tabs
         assert.equal(tabs.length, 2, 'Expected a same-origin popup after the trusted Agent input')
         assert.equal(tabs.find(tab => tab.id === source)?.active, true, 'Popup changed the Agent assignment')
@@ -119,7 +131,7 @@ export function popupFixture() {
         else keyChild = child.id
       }
       if (step === 10) assert.match(result.content, /Popup stayed blocked.*browser_open_tab/u)
-      if (step === 11) assert.deepEqual(JSON.parse(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
+      if (step === 11) assert.deepEqual(parsePopupTabs(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
     },
     verify() {
       assert.deepEqual(visits, ['/popup-child-click', '/popup-child-key', '/popup-user-child'])

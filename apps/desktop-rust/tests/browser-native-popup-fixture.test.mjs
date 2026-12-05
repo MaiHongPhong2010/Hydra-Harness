@@ -1,9 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { popupFixture } from './fixtures/browser-native-popups.mjs'
+import { parsePopupTabs, popupFixture } from './fixtures/browser-native-popups.mjs'
 
-const tabs = value => ({ content: JSON.stringify(value) })
+const tabs = value => ({ content: value.map(tab => `[${tab.id}] ${tab.active ? '(active) ' : ''}Agent fixture — http://127.0.0.1:5000/agent (complete)`).join('\n') })
 const root = { id: 4, active: true }
+
+test('Popup fixture reads actual rendered tab lines including a loading child', () => {
+  assert.deepEqual(parsePopupTabs('[2] (active) Agent fixture — http://127.0.0.1:57638/agent (complete)\n[3]  — about:blank (loading)'), [
+    { id: 2, active: true, title: 'Agent fixture', url: 'http://127.0.0.1:57638/agent', status: 'complete' },
+    { id: 3, active: false, title: '', url: 'about:blank', status: 'loading' },
+  ])
+  assert.throws(() => parsePopupTabs('[{"id":2,"active":true}]'), /model-visible browser_tabs/u)
+  assert.throws(() => parsePopupTabs('[2] Agent fixture — about:blank (loading)'), /1/u)
+})
 
 test('Popup fixture identifies the default Windows failure after the actual click result', () => {
   const fixture = popupFixture()

@@ -139,10 +139,23 @@ fn command_item(
 }
 
 pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::core::Result<()> {
+    let core = unsafe { page.view.controller().CoreWebView2()? };
     if page.agent_session.is_some() {
+        let signals = page.signals.clone();
+        unsafe {
+            core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+                &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    if super::inflight::blocks_native_menu(&signals, true) {
+                        args.SetHandled(true)?;
+                    }
+                    Ok(())
+                })),
+                &mut 0,
+            )?;
+        }
         return Ok(());
     }
-    let core = unsafe { page.view.controller().CoreWebView2()? };
     let signals = page.signals.clone();
     let host = owner.state::<Browser>().host.clone();
     unsafe {
@@ -177,17 +190,12 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
     let tab = page.id;
     let owner = owner.clone();
     let signals = page.signals.clone();
-    let agent = page.agent_session.is_some();
     unsafe {
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
             &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else {
                     return Ok(());
                 };
-                if super::inflight::blocks_native_menu(&signals, agent) {
-                    args.SetHandled(true)?;
-                    return Ok(());
-                }
                 let current = with_tabs(&owner, |tabs, _| {
                     if tabs.active != Some(tab)
                         || tabs

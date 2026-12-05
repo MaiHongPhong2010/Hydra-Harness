@@ -38,7 +38,8 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0)
+// The core phase has eight actions. Popup setup contains navigation and observation.
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : popups ? 2 - 8 : pageActions ? 3 : 0)
   + (pageKeys ? keyActions.length : 0) + (popups ? popups.actions().length : 0)
 const calls = []
 const pageReceipts = new Set()
@@ -132,12 +133,12 @@ const server = createServer(async (request, response) => {
     const url = 'http://127.0.0.1:' + server.address().port + '/agent'
     const result = body.messages?.findLast(message => message.role === 'tool')
     if (toolTurn && popups) {
-      if (seq >= 12 && seq <= 23) {
+      if (seq >= 3 && seq <= 14) {
         assert.equal(result.tool_call_id, 'agent-fixture-' + (seq - 1))
-        popups.observe(seq - 12, result)
+        popups.observe(seq - 3, result)
         popupResults.set(result.tool_call_id, { text: result.content, isError: false })
       }
-      await popups.before(seq - 11)
+      await popups.before(seq - 2)
     }
     if (!pageActions && !dialogs && !formFill && toolTurn && seq === 4) {
       const snapshot = JSON.stringify(result)
@@ -170,6 +171,10 @@ const server = createServer(async (request, response) => {
       ['browser_fill_form', { fields: [{ target: '#disabled-check', text: 'true' }] }],
       ['browser_wait_for', { text: 'Resolved beta', time: 2 }],
       ['browser_type', { target: '#editor', text: 'Typed editor text' }],
+    ] : popups ? [
+      ['browser_navigate', { url }],
+      ['browser_wait_for', { text: 'Click popup', time: 3 }],
+      ...popups.actions(),
     ] : pageActions ? [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -183,7 +188,6 @@ const server = createServer(async (request, response) => {
       ['browser_select_text', { target: '#selection-replace' }],
       ['browser_wait_for', { text: 'Selected Second', text_gone: 'Selection pending', time: 2 }],
       ...(pageKeys ? keyActions : []),
-      ...(popups ? popups.actions() : []),
     ] : [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -222,7 +226,7 @@ const server = createServer(async (request, response) => {
         if (seq === 7) assert.match(JSON.stringify(result), /Dismissed dialog[\s\S]*Alert answered/)
         if (seq === 12) assert.match(JSON.stringify(result), /Confirm dismissed/)
       }
-      if (pageActions && seq >= 2 && seq <= 11) {
+      if (pageActions && !popups && seq >= 2 && seq <= 11) {
         const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Selected text', 'Selected text', 'text selection target changed', 'Wait completed'][seq - 2]
         assert.match(JSON.stringify(result), new RegExp(expected))
         if (seq >= 7 && seq <= 9) {
@@ -296,6 +300,7 @@ const server = createServer(async (request, response) => {
     const firstFailure = failure === undefined
     failure ??= error
     if (firstFailure) process.stderr.write('Browser fixture model failed: ' + String(error.stack ?? error) + '\n')
+    if (firstFailure && popups) process.stderr.write(JSON.stringify({ event: 'native-popup-fixture-failure', ...popups.diagnostics() }) + '\n')
     response.writeHead(500).end(String(error))
   }
 })
@@ -382,7 +387,8 @@ try {
   }
   if (failure !== undefined) throw failure
   const pageCalls = dialogs ? ['browser_navigate','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click'] : formFill
-    ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for', 'browser_type'] : pageActions
+    ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for', 'browser_type'] : popups
+    ? ['browser_navigate', 'browser_wait_for'] : pageActions
     ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_wait_for']
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
@@ -391,7 +397,7 @@ try {
   assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? [pageKeys ? 'browser_press' : 'browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
-  if (pageActions) {
+  if (pageActions && !popups) {
     assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second',
       `Selected document Keyboard ${pageText}`, `Selected value ${pageText}`, 'Selected readonly-text Readonly selection fixture', 'Selection target replaced',
     ].sort())

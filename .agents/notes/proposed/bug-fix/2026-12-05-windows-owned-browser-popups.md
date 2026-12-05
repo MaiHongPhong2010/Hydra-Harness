@@ -27,3 +27,7 @@ Use the same keyless loopback fixture to prove that exact `52d6ead153` blocks a 
 ## Risks
 
 Popup admission is restricted to the main frame and one queued destination per input action. Cross-origin Agent destinations require the normal explicit navigation approval flow. The WebView2 frame-attribution interfaces and incognito cookie sharing require actual runtime verification. The paused user child adds another page that must be returned explicitly. Native source changes are a prototype until the real fixture passes.
+
+## Verification
+
+The first private-desktop `52d6ead153` attempt stopped before its popup action. Enter in the inherited page-actions setup left the form at `Keyboard pending`. This result does not establish a popup failure. The popup scenario uses a navigation-and-observation setup, and the regular page-actions and page-key action rosters remain unchanged. The original failed result and graceful process/profile cleanup remain at `D:/HydraWindowsBrowserPopups/red52-1`. Nine focused source and fixture checks pass. The clean `09c68ee` Windows executable compiled with 275 recorded desktop inputs. Its actual popup acceptance remains pending.

@@ -6,6 +6,7 @@ import { once } from 'node:events'
 
 export function popupFixture() {
   let source, clickChild, keyChild, clickMessage, keyboardMessage, selected = false, manual = false, personalChecked = false
+  let lastTabs
   const visits = [], childInputs = [], sourceInputs = [], rendered = new Set()
   let foreignRequests = 0
   const foreign = createServer((request, response) => { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') })
@@ -107,6 +108,7 @@ export function popupFixture() {
       if (step === 7) keyboardMessage = result.content
       if (step === 2 || step === 8) {
         const tabs = JSON.parse(result.content)
+        lastTabs = tabs
         assert.equal(tabs.length, 2, 'Expected a same-origin popup after the trusted Agent input')
         assert.equal(tabs.find(tab => tab.id === source)?.active, true, 'Popup changed the Agent assignment')
         const child = tabs.find(tab => tab.id !== source)
@@ -130,5 +132,7 @@ export function popupFixture() {
         sourceAssignmentPreserved: true, personalSelectionPreserved: true, isolatedProfilePreserved: true,
         personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size, trustedSourceInputs: sourceInputs.length }
     },
+    diagnostics() { return { source, clickMessage: clickMessage?.split('\n')[0], lastTabs,
+      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, selected } },
   }
 }

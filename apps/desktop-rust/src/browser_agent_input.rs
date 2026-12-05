@@ -4,6 +4,9 @@ use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use windows::core::BOOL;
 use wry::WebViewExtWindows;
 
+#[path = "browser_agent_keys.rs"]
+mod keys;
+
 pub(super) fn with_focus_emulation<T>(
     page: &super::super::Page,
     browser: &ICoreWebView2,
@@ -41,58 +44,10 @@ pub(super) fn animation_frame(page: &super::super::Page, browser: &ICoreWebView2
 }
 
 fn key_event(value: &str) -> Result<Value, String> {
-    let mut parts = value.split('+').collect::<Vec<_>>();
-    let key = parts
-        .pop()
-        .filter(|key| !key.is_empty())
-        .ok_or("Choose a supported page key")?;
-    let mut modifiers = 0;
-    for part in parts {
-        let flag = match part {
-            "Alt" => 1,
-            "Control" | "Ctrl" => 2,
-            "Meta" => 4,
-            "Shift" => 8,
-            _ => return Err("Choose Control, Alt, Meta or Shift modifiers".into()),
-        };
-        if modifiers & flag != 0 {
-            return Err("Do not repeat keyboard modifiers".into());
-        }
-        modifiers |= flag;
-    }
-    let (name, code, virtual_key) = match key {
-        "Enter" => ("Enter".into(), "Enter".into(), 13),
-        "Tab" => ("Tab".into(), "Tab".into(), 9),
-        "Escape" | "Esc" => ("Escape".into(), "Escape".into(), 27),
-        "Backspace" => ("Backspace".into(), "Backspace".into(), 8),
-        "Delete" => ("Delete".into(), "Delete".into(), 46),
-        "Space" | " " => (" ".into(), "Space".into(), 32),
-        "ArrowLeft" => ("ArrowLeft".into(), "ArrowLeft".into(), 37),
-        "ArrowUp" => ("ArrowUp".into(), "ArrowUp".into(), 38),
-        "ArrowRight" => ("ArrowRight".into(), "ArrowRight".into(), 39),
-        "ArrowDown" => ("ArrowDown".into(), "ArrowDown".into(), 40),
-        "Home" => ("Home".into(), "Home".into(), 36),
-        "End" => ("End".into(), "End".into(), 35),
-        "PageUp" => ("PageUp".into(), "PageUp".into(), 33),
-        "PageDown" => ("PageDown".into(), "PageDown".into(), 34),
-        value if value.len() == 1 && value.as_bytes()[0].is_ascii_alphanumeric() => {
-            let character = value.as_bytes()[0];
-            let upper = character.to_ascii_uppercase();
-            let text = if modifiers & 8 != 0 { upper as char } else { character as char };
-            (text.to_string(), format!("{}{}", if character.is_ascii_alphabetic() { "Key" } else { "Digit" }, upper as char), upper as u32)
-        }
-        _ => return Err("Choose Enter, Tab, Escape, Backspace, Delete, Space, an arrow, Home, End, PageUp, PageDown or a letter or digit".into()),
-    };
-    let mut event =
-        json!({"key":name,"code":code,"windowsVirtualKeyCode":virtual_key,"modifiers":modifiers});
-    if modifiers & 7 == 0 {
-        if name.len() == 1 {
-            event["text"] = json!(name);
-        }
-        if name == "Enter" {
-            event["text"] = json!("\r");
-        }
-    }
+    let key = keys::parse(value)?;
+    let mut event = json!({"key":key.key,"code":key.code,
+        "windowsVirtualKeyCode":key.virtual_key,"modifiers":key.modifiers});
+    if let Some(text) = key.text { event["text"] = json!(text); }
     Ok(event)
 }
 

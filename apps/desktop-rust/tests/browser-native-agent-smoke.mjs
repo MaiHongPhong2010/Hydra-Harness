@@ -2,21 +2,25 @@
 import assert from 'node:assert/strict'
 import { execFile, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
+import { observeDropSession as observeSessionResults } from './browser-native-drop-smoke.mjs'
+import { keyActions, keyControls, keyScript, verifyKeyReceipts } from './fixtures/browser-native-keys.mjs'
 
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
+const pageKeys = process.argv.includes('--page-keys')
 const formFill = process.argv.includes('--form-fill')
 const dialogs = process.argv.includes('--dialogs')
 const hidden = process.argv.includes('--hidden')
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
+if (pageKeys) { assert.equal(pageActions, true); assert.equal(hidden, true) }
 if (formFill) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false); assert.equal(dialogs, false) }
 if (dialogs) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false) }
 if (hidden) { assert.equal(surface, 'desktop'); assert.equal(dialogs, false) }
@@ -30,9 +34,13 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0)
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0) + (pageKeys ? keyActions.length : 0)
 const calls = []
 const pageReceipts = new Set()
+const keyReceipts = []
+const personalKeyReceipts = []
+const keyResults = new Map()
+let keyProof
 let failure
 let primaryFailure
 let oldIndex
@@ -40,6 +48,12 @@ let formIndex
 let hydraHost
 const server = createServer(async (request, response) => {
   try {
+    if (pageKeys && request.method === 'POST' && ['/key-receipt', '/personal-key-receipt'].includes(request.url)) {
+      const receipt = JSON.parse((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
+      ;(request.url === '/key-receipt' ? keyReceipts : personalKeyReceipts).push(receipt)
+      response.writeHead(204).end()
+      return
+    }
     if ((pageActions || formFill) && request.method === 'POST' && request.url === '/page-receipt') {
       pageReceipts.add((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
       response.writeHead(204).end()
@@ -47,7 +61,8 @@ const server = createServer(async (request, response) => {
     }
     if (request.method === 'GET' && request.url === '/history-personal') {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
-        '<!doctype html><title>Personal history fixture</title><p>Personal visit</p>',
+        '<!doctype html><title>Personal history fixture</title><p>Personal visit</p>'
+          + (pageKeys ? '<script>document.onkeydown=e=>void fetch("/personal-key-receipt",{method:"POST",body:JSON.stringify({key:e.key})})</script>' : ''),
       )
       return
     }
@@ -70,6 +85,7 @@ const server = createServer(async (request, response) => {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
         '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px' + (pageActions ? ';min-width:1600px' : '') + '}</style>' + controls
         + '<button id="apply">Apply</button><output id="result">Pending</output>'
+        + (pageKeys ? keyControls : '')
         + (dialogs ? '<button id="confirm">Confirm</button><button id="prompt">Prompt</button><button id="alert">Alert</button>' : '')
         + '<script>document.getElementById("apply").onclick = () => {'
         + ' document.getElementById("result").textContent = document.getElementById("value").value };'
@@ -93,7 +109,7 @@ const server = createServer(async (request, response) => {
           + 'document.getElementById("confirm").onclick=()=>r.textContent=confirm("Send fixture?")?"Confirm accepted":"Confirm dismissed";'
           + 'document.getElementById("prompt").onclick=()=>r.textContent="Prompt "+prompt("Fixture name?");'
           + 'document.getElementById("alert").onclick=()=>{alert("Fixture notice");r.textContent="Alert answered"};' : '')
-        + '</script>',
+        + (pageKeys ? keyScript : '') + '</script>',
       )
       return
     }
@@ -149,6 +165,7 @@ const server = createServer(async (request, response) => {
       ['browser_select_text', { target: '#readonly-text' }],
       ['browser_select_text', { target: '#selection-replace' }],
       ['browser_wait_for', { text: 'Selected Second', text_gone: 'Selection pending', time: 2 }],
+      ...(pageKeys ? keyActions : []),
     ] : [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -161,7 +178,7 @@ const server = createServer(async (request, response) => {
       ['browser_click', { index: oldIndex }],
     ]
     if (surface === 'desktop') {
-      actions[afterCaptures(9)] = ['browser_open_tab', { url }]
+      actions[afterCaptures(9)] = pageKeys ? ['browser_press', { key: '/' }] : ['browser_open_tab', { url }]
       actions[afterCaptures(11)] = ['browser_snapshot', {}]
       actions[afterCaptures(13)] = ['browser_history_search', { query: 'Personal history fixture' }]
       actions[afterCaptures(15)] = ['browser_history_search', { query: 'Personal history fixture' }]
@@ -170,6 +187,16 @@ const server = createServer(async (request, response) => {
     const action = toolTurn ? actions[seq] : undefined
     if (toolTurn) {
       if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
+      if (pageKeys && ['browser_press', 'browser_press_key'].includes(actions[seq - 1]?.[0])) {
+        assert.equal(result.tool_call_id, 'agent-fixture-' + (seq - 1))
+        const invalid = ['Control++', 'Control+Ctrl+/'].includes(actions[seq - 1][1].key)
+        const paused = seq === afterCaptures(10)
+        assert.equal(typeof result.content, 'string')
+        assert.match(result.content, paused ? /The user took over this Browser/u
+          : invalid ? actions[seq - 1][1].key === 'Control++' ? /Choose a supported page key/u : /Do not repeat keyboard modifiers/u
+          : /Pressed key/u)
+        keyResults.set(result.tool_call_id, { text: result.content, isError: invalid || paused })
+      }
       if (dialogs) {
         if ([2,4,6,8].includes(seq)) assert.match(JSON.stringify(result), /JavaScript dialog:/)
         if (seq === 3) assert.match(JSON.stringify(result), /Accepted dialog[\s\S]*Confirm accepted/)
@@ -339,13 +366,21 @@ try {
     ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_wait_for']
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
+  if (pageKeys) pageCalls.push(...keyActions.map(([name]) => name))
   assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
-    ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
+    ...(surface === 'desktop' ? [pageKeys ? 'browser_press' : 'browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
   if (pageActions) {
     assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second',
       `Selected document Keyboard ${pageText}`, `Selected value ${pageText}`, 'Selected readonly-text Readonly selection fixture', 'Selection target replaced',
     ].sort())
+  }
+  if (pageKeys) {
+    for (let attempt = 0; attempt < 40 && keyReceipts.length < 6; attempt++) await delay(50)
+    const observed = verifyKeyReceipts(keyReceipts, personalKeyReceipts)
+    const { dropResultsReplayed: keyResultsReplayed } = observeSessionResults(home, keyResults)
+    assert.equal(keyResultsReplayed, 9)
+    keyProof = { ...observed, keyResultsReplayed, malformedChordsRefused: 2, takeoverKeyRefused: true }
   }
   if (formFill) {
     assert.equal(pageReceipts.has('second:wrong'), false)
@@ -389,4 +424,9 @@ try {
     if (primaryFailure === undefined) throw error
     process.stderr.write('Browser fixture cleanup also failed: ' + String(error) + '\n')
   }
+}
+if (pageKeys) {
+  assert.equal(existsSync(home), false)
+  console.log(JSON.stringify({ event: 'native-browser-page-keys-accepted', ...keyProof, privateProfileRemoved: true }))
+  console.log('Windows Browser verified trusted punctuation keys, modifier chords, malformed-key refusal, takeover and exact session replay.')
 }

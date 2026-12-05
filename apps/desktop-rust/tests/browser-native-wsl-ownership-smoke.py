@@ -43,13 +43,39 @@ def parse_cleanup(stdout):
     return receipts[0]
 
 
-def validate_upload_proof(proof, root):
+def validate_upload_proof(proof, root, mounted_source=None):
+    source_root = mounted_source if mounted_source is not None else root
     approved = PurePosixPath(proof["approvedPath"])
-    assert approved.is_absolute() and root in approved.parents and approved.name == "approved fixture.txt"
-    expected_hash = hashlib.sha256(b"Approved WSL rootfs upload bytes.\n").hexdigest()
+    assert approved.is_absolute() and ".." not in approved.parts and source_root in approved.parents and approved.name == "approved fixture.txt"
+    mode = "mounted" if mounted_source is not None else "rootfs"
+    assert proof.get("sourceMode", "rootfs") == mode
+    contents = b"Approved WSL mounted upload bytes.\n" if mounted_source is not None else b"Approved WSL rootfs upload bytes.\n"
+    expected_hash = hashlib.sha256(contents).hexdigest()
     assert proof["approvedSha256"] == expected_hash and proof["receivedSha256"] == [expected_hash] * 3
     assert proof["uploads"] == 3 and proof["selections"] == 3 and proof["toolTurns"] == 25
     assert proof["deferredSourceReplacementVerified"] is True
+
+
+def create_mounted_source(home, nonce):
+    source = home / "mounted upload source"
+    source.mkdir()
+    (source / ".hydra-upload-owner").write_text(nonce, encoding="ascii")
+    return source
+
+
+def remove_mounted_source(source, home, nonce):
+    if source != home / "mounted upload source" or source.resolve().parent != home or source.is_symlink():
+        raise ValueError("Unexpected mounted upload source directory")
+    if getattr(source.lstat(), "st_file_attributes", 0) & 0x400:
+        raise ValueError("Mounted upload source must not be a reparse point")
+    marker = source / ".hydra-upload-owner"
+    if marker.is_symlink() or marker.read_text(encoding="ascii") != nonce:
+        raise ValueError("The mounted upload source owner changed")
+    if list(source.iterdir()) != [marker]:
+        raise RuntimeError("Mounted upload source files remain after the sidecar stopped")
+    marker.unlink()
+    source.rmdir()
+    assert not os.path.lexists(source)
 
 
 def loopback_url(value, path=""):
@@ -141,6 +167,7 @@ def main():
     parser.add_argument("--fixture-root", type=Path, required=True, help="Disposable Windows scratch root, preferably D:")
     parser.add_argument("--linux-fixture-root", default="/tmp")
     parser.add_argument("--suite", choices=["ownership", "upload"], default="ownership")
+    parser.add_argument("--upload-source", choices=["rootfs", "mounted"], default="rootfs")
     args = parser.parse_args()
     sources = [Path(__file__), Path(__file__).with_name("fixtures") / "browser-wsl-ownership-host.py",
                Path(__file__).with_name("fixtures") / "browser-wsl-ownership-server.mjs",
@@ -176,6 +203,10 @@ def main():
         return value
     helper = linux_path(Path(__file__).with_name("fixtures") / "browser-wsl-ownership-host.py")
     archive = linux_path(args.archive)
+    if args.upload_source == "mounted" and (args.suite != "upload" or args.fixture_root.resolve().drive.casefold() != "d:"):
+        raise ValueError("Mounted upload fixtures require the upload suite and private D: scratch")
+    if args.upload_source == "mounted" and linux_root != PurePosixPath("/tmp"):
+        raise ValueError("Mounted upload fixtures keep the Linux Host under /tmp")
     args.fixture_root.mkdir(parents=True, exist_ok=True)
     parent = args.fixture_root.resolve()
     home = Path(tempfile.mkdtemp(prefix="Hydra WSL Browser Ownership ", dir=parent)).resolve()
@@ -186,16 +217,25 @@ def main():
     cleanup = None
     native_cleanup = None
     ready = None
+    source_directory = None
+    source_linux = None
+    source_removed = False
     try:
+        if args.upload_source == "mounted":
+            source_directory = create_mounted_source(home, nonce)
+            source_linux = linux_path(source_directory)
         command = [str(executable), "--distribution", args.distro, "--cd", "~", "--exec", "/bin/sh", "-lc",
                    'exec python3 "$@"', "hydra-wsl-ownership-fixture", helper, archive, args.cli_sha256,
                    "--hold-entry", "--fixture-root", str(linux_root), "--nonce", nonce, "--suite", args.suite]
+        if source_linux is not None:
+            command += ["--upload-source-dir", source_linux]
         setup = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, encoding="utf-8", errors="replace", env=environment, creationflags=creation)
         channel = Protocol(setup)
         ready = channel.receive("ready", 160)
         assert ready["nonce"] == nonce and ready["cliSha256"] == args.cli_sha256
         assert ready["platform"] == "linux" and ready["bind"] == "127.0.0.1" and ready["suite"] == args.suite
+        assert ready.get("uploadSourceDirectory") == source_linux
         root = PurePosixPath(ready["root"])
         assert root.parent == linux_root and root.name.startswith("hydra WSL ownership ")
         assert ready["entry"] == str(root / "isolated npm/node_modules/@hydraharness/harness/lib/bin.js")
@@ -220,7 +260,7 @@ def main():
         assert checked["nonce"] == nonce and checked["fixtureVerified"] is True and checked["profileRemoved"] is True
         assert checked["profile"] == native_cleanup["profile"]
         if args.suite == "upload":
-            validate_upload_proof(checked["upload"], root)
+            validate_upload_proof(checked["upload"], root, PurePosixPath(source_linux) if source_linux is not None else None)
             spool = home / "browser-fixture" / "upload-spool"
             assert spool.is_dir() and not (spool.lstat().st_file_attributes & 0x400), "Missing private native upload spool"
             assert not list(spool.iterdir()), "The native upload spool retained files after Desktop exit"
@@ -246,13 +286,24 @@ def main():
                 cleanup = receipts[0]
                 assert cleanup["nonce"] == nonce and cleanup["cliSha256"] == args.cli_sha256
                 assert cleanup["privatePrefixRemoved"] is True and cleanup["fixtureStopped"] is True
+                if source_directory is not None:
+                    assert cleanup["uploadSourceFilesRemoved"] is True
         finally:
-            remove_windows_profile(home, parent)
+            try:
+                if source_directory is not None:
+                    remove_mounted_source(source_directory, home, nonce)
+                    source_removed = True
+                    print(json.dumps({"event":"mounted-upload-source-cleanup", "directory":str(source_directory),
+                                      "linuxDirectory":source_linux, "removedBeforeWindowsProfileCleanup":True}), flush=True)
+            finally:
+                remove_windows_profile(home, parent)
     assert native_cleanup is not None and cleanup is not None
     assert source_hashes == {path.name:digest(path) for path in sources}, "Fixture sources changed during the run"
     print(json.dumps({"distro":args.distro, "node":ready["node"], "cliSha256":args.cli_sha256,
                       "nativeSha256":args.native_sha256, "windowsLocalhostForwarding":True,
-                      "fixtureSourceSha256":source_hashes, "suite":args.suite, "nativeOwnershipVerified":args.suite == "ownership", "nativeUploadVerified":args.suite == "upload",
+                      "fixtureSourceSha256":source_hashes, "uploadSourceMode":args.upload_source,
+                      **({"mountedSourceDirectory":source_linux,"mountedWindowsSourceDirectory":str(source_directory),"mountedSourceRemovedBeforeProfileRemoval":source_removed,
+                          "linuxPrefixRoot":str(root),"linuxHostProfile":native_cleanup["profile"]} if source_directory is not None else {}), "suite":args.suite, "nativeOwnershipVerified":args.suite == "ownership", "nativeUploadVerified":args.suite == "upload",
                       **({"upload":checked["upload"],"productSpoolEmptyBeforeProfileRemoval":True} if args.suite == "upload" else {}), "fixtureReceiptsVerified":True,
                       "linuxProfileRemoved":True, "privatePrefixRemoved":True, "windowsProfileRemoved":True}), flush=True)
 

@@ -66,6 +66,14 @@ impl Environment {
         wsl_share::linux_path(&self.distro, path)
     }
 
+    pub(crate) fn upload_probe(&self, path: &str) -> Command {
+        let mut command = Command::new(&self.executable);
+        command.creation_flags(CREATE_NO_WINDOW).env_remove("WSLENV").env_remove("ENV").env_remove("BASH_ENV")
+            .args(["--distribution", &self.distro, "--exec", "/bin/sh", "-c",
+                include_str!("wsl_upload_probe.sh"), "hydra-upload-path", path]);
+        command
+    }
+
     pub(crate) fn shell(&self, root: &Path, cwd: &Path) -> io::Result<crate::terminal::CommandBuilder> {
         let mut command = crate::terminal::shell_command(Some(&self.executable));
         command.env_remove("WSLENV");

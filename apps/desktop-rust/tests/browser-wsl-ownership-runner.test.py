@@ -58,6 +58,44 @@ class ProtocolChecks(unittest.TestCase):
             with self.assertRaises(AssertionError, msg=key):
                 runner.validate_upload_proof({**proof, key:value}, root)
 
+    def test_mounted_proof_is_bound_to_its_separate_source_and_original_bytes(self):
+        root = PurePosixPath("/tmp/private-host")
+        source = PurePosixPath("/custom-volume/private-source")
+        digest = hashlib.sha256(b"Approved WSL mounted upload bytes.\n").hexdigest()
+        proof = {"approvedPath":str(source / "upload/approved fixture.txt"), "approvedSha256":digest,
+                 "receivedSha256":[digest] * 3, "uploads":3, "selections":3, "toolTurns":25,
+                 "deferredSourceReplacementVerified":True, "sourceMode":"mounted"}
+        runner.validate_upload_proof(proof, root, source)
+        for key, value in [("approvedPath",str(root / "approved fixture.txt")),
+                           ("approvedPath",str(source / "../outside/approved fixture.txt")), ("sourceMode","rootfs"),
+                           ("receivedSha256",[digest] * 2), ("deferredSourceReplacementVerified",False)]:
+            with self.assertRaises(AssertionError, msg=key):
+                runner.validate_upload_proof({**proof, key:value}, root, source)
+        with self.assertRaises(AssertionError):
+            runner.validate_upload_proof(proof, root)
+
+    def test_mounted_source_cleanup_requires_exact_owner_and_an_empty_directory(self):
+        with tempfile.TemporaryDirectory() as name:
+            home = Path(name).resolve()
+            nonce = "a" * 64
+            source = runner.create_mounted_source(home, nonce)
+            self.assertEqual(host.validate_upload_source(source, nonce), source)
+            with self.assertRaises(ValueError):
+                host.validate_upload_source(source, "b" * 64)
+            sentinel = home / "keep.txt"
+            sentinel.write_text("keep")
+            retained = source / "retained.txt"
+            retained.write_text("not removed")
+            with self.assertRaises(ValueError):
+                host.validate_upload_source(source, nonce)
+            with self.assertRaises(RuntimeError):
+                runner.remove_mounted_source(source, home, nonce)
+            self.assertTrue(retained.exists())
+            retained.unlink()
+            runner.remove_mounted_source(source, home, nonce)
+            self.assertFalse(source.exists())
+            self.assertEqual(sentinel.read_text(), "keep")
+
     def test_windows_scratch_cleanup_removes_only_its_owned_directory(self):
         with tempfile.TemporaryDirectory() as name:
             parent = Path(name).resolve()

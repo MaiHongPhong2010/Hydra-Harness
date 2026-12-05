@@ -8,6 +8,8 @@ use wry::WebViewExtWindows;
 
 #[path = "browser_upload_spool.rs"]
 mod spool;
+#[path = "browser_upload_source.rs"]
+mod source;
 
 pub(super) fn shutdown() { spool::shutdown(); }
 
@@ -31,19 +33,20 @@ fn final_path_matches(path: &str, final_path: &str, distro: Option<&str>) -> boo
     final_path == path || comparable == path
 }
 
-fn approved_file(path: &str, wsl: Option<&crate::wsl_host::Environment>) -> Result<(File, PathBuf), String> {
-    let invalid_path = if wsl.is_some() { "Upload requires an absolute path in the selected WSL distribution" }
-        else { "Upload requires an absolute Windows file path" };
+fn approved_file(path: &str) -> Result<File, String> {
+    let invalid_path = "Upload requires an absolute Windows file path";
     if path.is_empty() || path.len() > 32_768 || path.contains('\0') {
         return Err(invalid_path.into());
     }
-    let native = if let Some(wsl) = wsl {
-        wsl.windows_path(Path::new(path)).map_err(|_| invalid_path)?
-    } else { PathBuf::from(path) };
+    let native = PathBuf::from(path);
     if !native.is_absolute() || native.as_os_str().len() > 32_768 {
         return Err("Upload requires an absolute Windows file path".into());
     }
-    let file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(&native)
+    pin_file(&native, |resolved| final_path_matches(path, resolved, None))
+}
+
+fn pin_file(native: &Path, matches: impl FnOnce(&str) -> bool) -> Result<File, String> {
+    let file = OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(native)
         .map_err(|_| "The approved upload file cannot be read")?;
     if !file.metadata().map_err(|_| "The approved upload file is unavailable")?.is_file() {
         return Err("Upload requires a readable regular file".into());
@@ -55,10 +58,10 @@ fn approved_file(path: &str, wsl: Option<&crate::wsl_host::Environment>) -> Resu
         return Err("The approved upload file path is unavailable".into());
     }
     let final_path = String::from_utf16(&final_path[..length]).map_err(|_| "The upload file path is unavailable")?;
-    if !final_path_matches(path, &final_path, wsl.map(|environment| environment.distro.as_str())) {
+    if !matches(&final_path) {
         return Err("The approved upload path changed. Request approval again.".into());
     }
-    Ok((file, native))
+    Ok(file)
 }
 
 #[cfg(test)]
@@ -118,12 +121,12 @@ mod tests {
         let path = directory.join("approved.txt");
         std::fs::write(&path, b"approved upload").unwrap();
         let canonical = path.canonicalize().unwrap();
-        let file = approved_file(canonical.to_str().unwrap(), None).unwrap().0;
+        let file = approved_file(canonical.to_str().unwrap()).unwrap();
         assert!(OpenOptions::new().write(true).open(&path).is_err());
         drop(file);
-        assert!(approved_file(directory.to_str().unwrap(), None).is_err());
-        assert!(approved_file(directory.join("missing.txt").to_str().unwrap(), None).is_err());
-        assert!(approved_file("relative.txt", None).is_err());
+        assert!(approved_file(directory.to_str().unwrap()).is_err());
+        assert!(approved_file(directory.join("missing.txt").to_str().unwrap()).is_err());
+        assert!(approved_file("relative.txt").is_err());
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(directory).unwrap();
     }
@@ -145,11 +148,11 @@ pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value,
         return Err("The upload target or tab control changed. Observe the page and request approval again.".into());
     }
     super::inflight::check(&page.signals)?;
-    let (source, native_path) = approved_file(&request.file_path, wsl)?;
-    let (_native_file, mut snapshot) = if wsl.is_some() {
+    let (_native_file, mut snapshot) = if let Some(environment) = wsl {
+        let source = source::Source::new(&request.file_path, environment)?;
         let name = Path::new(&request.file_path).file_name().and_then(|name| name.to_str()).ok_or("Invalid upload filename")?;
         let (send, receive) = std::sync::mpsc::sync_channel(1);
-        let cancellation = spool::start(profile, source, name, send.clone())?;
+        let cancellation = spool::start(profile, move |cancel| source.open(cancel), name, send.clone())?;
         let revoke = std::sync::Arc::clone(&cancellation);
         super::inflight::wake_on_revoke(&page.signals, Some(Box::new(move |error| {
             revoke.cancel(); let _ = send.try_send(Err(error));
@@ -162,7 +165,8 @@ pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value,
             return Err("The upload target or tab control changed. Observe the page and request approval again.".into());
         }
         (None, Some(snapshot))
-    } else { (Some(source), None) };
+    } else { (Some(approved_file(&request.file_path)?), None) };
+    let native_path = PathBuf::from(&request.file_path);
     let browser = unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let call=|method:&str,args:Value|super::agent::cdp_with_dialog(&browser,method,args,&page.signals);
     let frame = call("Page.getFrameTree", json!({}))?;

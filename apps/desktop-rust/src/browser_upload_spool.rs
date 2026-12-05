@@ -2,14 +2,14 @@
 use std::{
     cell::RefCell, fs::{self, File, OpenOptions}, io::{self, Read, Seek, SeekFrom, Write},
     os::windows::{fs::{MetadataExt, OpenOptionsExt}, io::{AsHandle, AsRawHandle, OwnedHandle}, ffi::{OsStrExt, OsStringExt}},
-    path::{Component, Path, PathBuf, Prefix}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}, mpsc::{self, SyncSender}},
+    path::{Component, Path, PathBuf, Prefix}, sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}, mpsc::{self, SyncSender}},
     thread::{self, JoinHandle}, time::Duration,
 };
 use windows_sys::Win32::{
     Foundation::LocalFree,
     Security::{Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1}, Cryptography::{BCRYPT_ALG_HANDLE, BCRYPT_HASH_HANDLE, BCRYPT_SHA256_ALGORITHM, BCryptOpenAlgorithmProvider, BCryptCreateHash, BCryptHashData, BCryptFinishHash, BCryptDestroyHash, BCryptCloseAlgorithmProvider}, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW},
     Storage::FileSystem::{FILE_ATTRIBUTE_REPARSE_POINT, FILE_SHARE_READ, GetFinalPathNameByHandleW, GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION},
-    System::{IO::CancelSynchronousIo, Threading::GetCurrentThreadId},
+    System::{IO::CancelSynchronousIo, Threading::{GetCurrentThreadId, TerminateProcess}},
     UI::WindowsAndMessaging::{PostThreadMessageW, WM_APP},
 };
 
@@ -23,11 +23,22 @@ const OWNER: &str = "Hydra Windows upload spool 1\n";
 #[derive(Default)]
 struct Quota { bytes: u64, files: usize }
 struct Run { directory: PathBuf, owner: Option<File>, quota: Mutex<Quota> }
-struct Reservation { run: Arc<Run>, bytes: u64, orphaned: AtomicBool }
+struct Reservation { run: Arc<Run>, bytes: AtomicU64, orphaned: AtomicBool }
+impl Reservation {
+    fn account(&self, bytes: u64) -> io::Result<()> {
+        if bytes > MAX_FILE { return Err(io::Error::other("Upload snapshot exceeds its byte limit")); }
+        let mut quota = self.run.quota.lock().map_err(|_| io::Error::other("Upload snapshot quota is unavailable"))?;
+        let total = quota.bytes.checked_sub(self.bytes.load(Ordering::Acquire)).and_then(|total| total.checked_add(bytes))
+            .filter(|total| *total <= MAX_TOTAL).ok_or_else(|| io::Error::other("Upload snapshots exceed their byte limit"))?;
+        quota.bytes = total;
+        self.bytes.store(bytes, Ordering::Release);
+        Ok(())
+    }
+}
 impl Drop for Reservation {
     fn drop(&mut self) {
         if self.orphaned.load(Ordering::Acquire) { return; }
-        if let Ok(mut quota) = self.run.quota.lock() { quota.bytes -= self.bytes; quota.files -= 1; }
+        if let Ok(mut quota) = self.run.quota.lock() { quota.bytes -= self.bytes.load(Ordering::Acquire); quota.files -= 1; }
     }
 }
 impl Drop for Run {
@@ -54,10 +65,22 @@ impl Drop for Snapshot {
 impl Snapshot { pub(super) fn path(&self) -> &Path { &self.path } }
 
 #[derive(Default)]
-pub(super) struct Cancellation { cancelled: AtomicBool, thread: Mutex<Option<OwnedHandle>> }
+pub(super) struct Cancellation { cancelled: AtomicBool, thread: Mutex<Option<OwnedHandle>>, process: Mutex<Option<OwnedHandle>> }
 impl Cancellation {
+    pub(super) fn check(&self) -> io::Result<()> {
+        if self.cancelled.load(Ordering::Acquire) { return Err(io::Error::other("Upload preparation was cancelled")); }
+        Ok(())
+    }
+    pub(super) fn watch_process(&self, process: Option<OwnedHandle>) -> io::Result<()> {
+        *self.process.lock().map_err(|_| io::Error::other("Upload process ownership is unavailable"))? = process;
+        if self.cancelled.load(Ordering::Acquire) { self.cancel(); }
+        Ok(())
+    }
     pub(super) fn cancel(&self) {
         self.cancelled.store(true, Ordering::Release);
+        if let Ok(process) = self.process.lock() {
+            if let Some(process) = &*process { unsafe { TerminateProcess(process.as_raw_handle(), 1); } }
+        }
         if let Ok(thread) = self.thread.lock() {
             if let Some(thread) = &*thread {
                 // A source driver may finish later; its unpublished reservation remains owned.
@@ -174,7 +197,7 @@ fn reserve(run: &Arc<Run>, bytes: u64) -> io::Result<Arc<Reservation>> {
         return Err(io::Error::other("Upload snapshot limit reached; close Desktop before selecting more files"));
     }
     quota.bytes += bytes; quota.files += 1;
-    Ok(Arc::new(Reservation { run: Arc::clone(run), bytes, orphaned: AtomicBool::new(false) }))
+    Ok(Arc::new(Reservation { run: Arc::clone(run), bytes: AtomicU64::new(bytes), orphaned: AtomicBool::new(false) }))
 }
 struct Hash { algorithm: BCRYPT_ALG_HANDLE, hash: BCRYPT_HASH_HANDLE }
 impl Drop for Hash {
@@ -243,7 +266,7 @@ fn final_path(file: &File) -> io::Result<PathBuf> {
 
 fn capture(mut source: File, name: String, reservation: Arc<Reservation>, cancellation: &Cancellation) -> io::Result<Snapshot> {
     let before = stamp(&source)?;
-    if before.1 != reservation.bytes { return Err(io::Error::other("The approved upload file changed before copying")); }
+    if before.1 != reservation.bytes.load(Ordering::Acquire) { return Err(io::Error::other("The approved upload file changed before copying")); }
     let directory = reservation.run.directory.join(format!("file-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&directory)?;
     let path = directory.join(name);
@@ -281,14 +304,13 @@ fn reap(state: &mut State) {
     state.jobs = pending;
 }
 
-pub(super) fn start(profile: &Path, source: File, name: &str, send: SyncSender<Result<Snapshot, String>>) -> Result<Arc<Cancellation>, String> {
+pub(super) fn start(profile: &Path, source: impl FnOnce(&Cancellation) -> io::Result<File> + Send + 'static, name: &str, send: SyncSender<Result<Snapshot, String>>) -> Result<Arc<Cancellation>, String> {
     crate::files::validate_name(name).map_err(|_| "The upload filename cannot be represented on Windows")?;
-    let bytes = source.metadata().map_err(|_| "The upload source is unavailable")?.len();
     let reservation = STATE.with_borrow_mut(|state| -> io::Result<_> {
         reap(state);
         if state.closed { return Err(io::Error::other("The Browser is closing")); }
         if state.run.is_none() { state.run = Some(create_run(profile)?); }
-        reserve(state.run.as_ref().unwrap(), bytes)
+        reserve(state.run.as_ref().unwrap(), 0)
     }).map_err(|error| error.to_string())?;
     let cancellation = Arc::new(Cancellation::default());
     let cancel = Arc::clone(&cancellation);
@@ -297,7 +319,13 @@ pub(super) fn start(profile: &Path, source: File, name: &str, send: SyncSender<R
     let ui_thread = unsafe { GetCurrentThreadId() };
     let output = send.clone();
     let worker = thread::Builder::new().name("hydra-upload-copy".into()).spawn(move || {
-        let result = capture(source, name, reservation, &cancel).map_err(|error| error.to_string());
+        let result = (|| {
+            cancel.check()?;
+            let source = source(&cancel)?;
+            cancel.check()?;
+            reservation.account(source.metadata()?.len())?;
+            capture(source, name, reservation, &cancel)
+        })().map_err(|error: io::Error| error.to_string());
         let _ = done.try_send(());
         let _ = output.try_send(result);
         unsafe { PostThreadMessageW(ui_thread, WM_APP, 0, 0); }
@@ -309,6 +337,7 @@ pub(super) fn start(profile: &Path, source: File, name: &str, send: SyncSender<R
         return Err(error.to_string());
     }
     *cancellation.thread.lock().map_err(|_| "Upload cancellation is unavailable")? = Some(thread.unwrap());
+    if cancellation.cancelled.load(Ordering::Acquire) { cancellation.cancel(); }
     let cancel = Arc::clone(&cancellation);
     let timer = thread::Builder::new().name("hydra-upload-deadline".into()).spawn(move || {
         if finished.recv_timeout(COPY_TIMEOUT) == Err(mpsc::RecvTimeoutError::Timeout) {
@@ -412,6 +441,29 @@ mod tests {
         drop(run); fs::remove_dir(root.join("upload-spool")).unwrap(); fs::remove_dir(root).unwrap();
     }
     #[test]
+    fn pending_sources_reserve_count_before_size_is_known_and_account_bytes_atomically() {
+        let root = directory(); let run = create_run(&root).unwrap();
+        let pending = reserve(&run, 0).unwrap();
+        assert_eq!(run.quota.lock().unwrap().files, 1);
+        pending.account(3).unwrap();
+        assert_eq!(run.quota.lock().unwrap().bytes, 3);
+        assert!(pending.account(MAX_FILE + 1).is_err());
+        assert_eq!(run.quota.lock().unwrap().bytes, 3);
+        drop(pending);
+        assert_eq!(run.quota.lock().unwrap().bytes, 0);
+        assert_eq!(run.quota.lock().unwrap().files, 0);
+        drop(run); fs::remove_dir(root.join("upload-spool")).unwrap(); fs::remove_dir(root).unwrap();
+    }
+    #[test]
+    fn a_failed_source_resolver_releases_its_pending_reservation() {
+        let root = directory(); let (send, receive) = mpsc::sync_channel(1);
+        start(&root, |_| Err(io::Error::other("fixture source unavailable")), "approved.txt", send).unwrap();
+        assert!(receive.recv_timeout(Duration::from_secs(5)).unwrap().is_err());
+        shutdown();
+        assert_eq!(fs::read_dir(root.join("upload-spool")).unwrap().count(), 0);
+        fs::remove_dir(root.join("upload-spool")).unwrap(); fs::remove_dir(root).unwrap();
+    }
+    #[test]
     fn recovery_removes_only_marked_abandoned_runs_and_preserves_a_live_owner() {
         let root = directory(); let live = create_run(&root).unwrap();
         let parent = live.directory.parent().unwrap();
@@ -447,7 +499,8 @@ mod tests {
     #[test]
     fn worker_result_is_retained_until_explicit_desktop_teardown() {
         let root = directory(); let (send, receive) = mpsc::sync_channel(1);
-        start(&root, source(&root, b"abc"), "approved.txt", send).unwrap();
+        let source = source(&root, b"abc");
+        start(&root, move |_| Ok(source), "approved.txt", send).unwrap();
         let snapshot = receive.recv_timeout(Duration::from_secs(3)).unwrap().unwrap();
         let path = retain(snapshot).unwrap(); assert_eq!(fs::read(&path).unwrap(), b"abc");
         for _ in 0..100 {

@@ -38,6 +38,15 @@ def read_line(process, timeout):
     return value
 
 
+def validate_upload_source(path, nonce):
+    if not path.is_absolute() or path.is_symlink() or path.resolve(strict=True) != path:
+        raise ValueError("Expected a canonical owned upload source directory")
+    marker = path / ".hydra-upload-owner"
+    if marker.is_symlink() or marker.read_text(encoding="ascii") != nonce or list(path.iterdir()) != [marker]:
+        raise ValueError("The upload source directory is not empty and nonce-owned")
+    return path
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("archive", type=Path)
@@ -46,11 +55,17 @@ def main():
     parser.add_argument("--fixture-root", type=Path, default=Path("/tmp"))
     parser.add_argument("--nonce", required=True)
     parser.add_argument("--suite", choices=["ownership", "upload"], default="ownership")
+    parser.add_argument("--upload-source-dir", type=Path)
     args = parser.parse_args()
     if sys.platform != "linux":
         raise RuntimeError("Run this helper inside the selected WSL distro")
     if not re.fullmatch(r"[a-f0-9]{64}", args.nonce):
         raise ValueError("Invalid forwarding nonce")
+    upload_source = args.upload_source_dir
+    if upload_source is not None:
+        if args.suite != "upload":
+            raise ValueError("A mounted source requires the upload suite")
+        validate_upload_source(upload_source, args.nonce)
     digest = hashlib.sha256(args.archive.read_bytes()).hexdigest()
     if digest != args.sha256:
         raise ValueError("Unexpected CLI archive")
@@ -67,6 +82,7 @@ def main():
     sidecar = None
     stopped = False
     verified = False
+    source_removed = False
     try:
         with tempfile.TemporaryDirectory(prefix="hydra WSL ownership ", dir=parent) as name:
             root = Path(name).resolve()
@@ -87,12 +103,16 @@ def main():
                 raise RuntimeError(install.stderr[-4000:] + install.stdout[-4000:])
             entry = prefix / "node_modules/@hydraharness/harness/lib/bin.js"
             assert entry.is_file(), "Installed CLI entry is missing"
-            sidecar = subprocess.Popen(["node", str(Path(__file__).with_name("browser-wsl-ownership-server.mjs")), args.nonce, args.suite],
+            sidecar_arguments = ["node", str(Path(__file__).with_name("browser-wsl-ownership-server.mjs")), args.nonce, args.suite]
+            if upload_source is not None:
+                sidecar_arguments.append(str(upload_source))
+            sidecar = subprocess.Popen(sidecar_arguments,
                                        cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=sys.stderr, text=True, encoding="utf-8", bufsize=1)
             try:
                 ready = read_line(sidecar, 20)
                 assert ready["event"] == "fixture-ready" and ready["nonce"] == args.nonce and ready["suite"] == args.suite
+                assert ready.get("uploadSourceDirectory") == (str(upload_source) if upload_source is not None else None)
                 assert ready["platform"] == "linux" and ready["bind"] == "127.0.0.1" and ready["node"] == version
                 print(json.dumps({**ready, "event":"ready", "entry":str(entry), "root":str(root), "cliSha256":digest}), flush=True)
                 for line in sys.stdin:
@@ -123,12 +143,16 @@ def main():
                     sidecar.terminate()
                     sidecar.wait(timeout=5)
                 stopped = sidecar.poll() is not None
+                if upload_source is not None and stopped:
+                    validate_upload_source(upload_source, args.nonce)
+                    source_removed = True
                 if verified:
                     assert sidecar.returncode == 0, "Ownership fixture shutdown failed"
     finally:
         if root is not None:
             print(json.dumps({"event":"cleanup", "nonce":args.nonce, "cliSha256":digest, "node":version,
-                              "privatePrefixRemoved":not os.path.lexists(root), "fixtureStopped":stopped}), flush=True)
+                              "privatePrefixRemoved":not os.path.lexists(root), "fixtureStopped":stopped,
+                              **({"uploadSourceFilesRemoved":source_removed} if upload_source is not None else {})}), flush=True)
 
 
 if __name__ == "__main__":

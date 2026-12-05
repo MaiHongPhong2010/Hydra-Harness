@@ -75,6 +75,12 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       if (url.pathname === '/coordinate/pending') { json(response, { held: held !== undefined }); return }
       if (url.pathname === '/coordinate/release') {
         assert.ok(held && verified.includes('takeover') && data.tabId === binding.tabId)
+        const deadline = Date.now() + 5000
+        while (held && !toolResults.has('coordinate-pending-0') && Date.now() < deadline) {
+          await new Promise(resolve => setTimeout(resolve, 25))
+        }
+        assert.ok(held && toolResults.get('coordinate-pending-0')?.isError === true,
+          'The pending coordinate result must be refused before the browser callback is released')
         clearTimeout(holdTimer)
         held.writeHead(200).end('Released')
         held = undefined
@@ -196,7 +202,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       assert.ok(canvas.length <= regularCanvas.length + 1)
       assert.ok(canvas.every(row => row.x === 80 && row.y === 80), 'Each trusted event must hit the validated whole CSS pixel')
       assert.deepEqual(receipts.filter(row => row.event !== 'canvas').map(row => row.event), ['replace', 'document'])
-      return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, documentInputStayedOnOriginalPage: true, takeoverReturned: true }
+      return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, documentInputStayedOnOriginalPage: true, pendingRefusedBeforeRelease: true, takeoverReturned: true }
     },
     close() {
       clearTimeout(holdTimer)

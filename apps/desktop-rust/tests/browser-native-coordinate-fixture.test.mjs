@@ -84,7 +84,7 @@ test('a document replacement cannot receive old-document pointer input', async t
 })
 
 test('takeover cannot release the held native pointer before the assigned tab acknowledgement', async t => {
-  const { post, base, setup } = await start(t)
+  const { post, base, model, setup } = await start(t)
   await setup()
   assert.equal((await fetch(base + '/coordinate/hold')).status, 204)
   assert.equal((await post('/coordinate/mode', { value: 'hold' })).status, 200)
@@ -95,6 +95,10 @@ test('takeover cannot release the held native pointer before the assigned tab ac
   }
   assert.equal((await post('/coordinate/release', { tabId: 91 })).status, 500)
   assert.equal((await post('/coordinate/verify', { phase: 'takeover', tabId: 91, personal: 92, document: 9 })).status, 200)
-  assert.equal((await post('/coordinate/release', { tabId: 91 })).status, 200)
+  const release = post('/coordinate/release', { tabId: 91 })
+  assert.equal((await (await fetch(base + '/coordinate/pending')).json()).held, true)
+  assert.equal((await model('pending')).status, 200)
+  assert.equal((await model('pending', 'The user took over this Browser')).status, 200)
+  assert.equal((await release).status, 200)
   assert.equal((await held).status, 200)
 })

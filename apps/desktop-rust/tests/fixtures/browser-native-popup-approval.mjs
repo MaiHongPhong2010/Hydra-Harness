@@ -5,8 +5,8 @@ import { join } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
 
 export function popupApproval() {
-  let pending, session, dispatch
-  const decisions = []
+  let pending, session, dispatch, failure
+  const decisions = [], transport = []
   return {
     decisions,
     async arm(callId, url, outcome) {
@@ -24,13 +24,13 @@ export function popupApproval() {
       if (!pending) return false
       assert.equal(pending.send, undefined, 'Only one native helper may own an approval hold')
       pending.send = send
-      pending.decision = decide(origin, pending, session).then(value => {
+      pending.decision = decide(origin, pending, session, transport).then(value => {
         session = value.sessionId
         decisions.push(value)
         return value
       })
-      // The model callback observes the rejection, including transport errors.
-      pending.decision.catch(() => {})
+      const held = pending
+      pending.decision.catch(error => { failure = String(error.stack ?? error); held.send(error) })
       if (pending.outcome === 'allowed-once') dispatch = pending
       pending.arrived()
       return true
@@ -48,6 +48,8 @@ export function popupApproval() {
       dispatch.requestClaimed = true
       await dispatch.decision
     },
+    diagnostics() { return { pending: pending && { callId: pending.callId, outcome: pending.outcome,
+      held: Boolean(pending.send), answerStarted: Boolean(pending.answerStarted) }, failure, transport } },
     close() {
       clearTimeout(pending?.timer)
       pending?.controller?.abort()
@@ -86,7 +88,7 @@ export function observePopupApprovalLog(home, decisions, results) {
   return { explicitApprovalPairsReplayed: 2, approvalAndToolResultsSameSessionLog: true }
 }
 
-async function decide(origin, expected, session) {
+async function decide(origin, expected, session, transport) {
   const address = new URL(origin)
   assert.equal(address.origin, origin)
   assert.equal(address.protocol, 'http:')
@@ -98,6 +100,7 @@ async function decide(origin, expected, session) {
   let reader
   try {
     const response = await fetch(origin + '/api/events.mux', { signal: cancellation.signal, redirect: 'error' })
+    transport.push({ endpoint: 'events.mux', status: response.status, contentType: response.headers.get('content-type') })
     assert.equal(response.status, 200)
     assert.match(response.headers.get('content-type'), /^text\/event-stream/u)
     reader = response.body.getReader()
@@ -116,6 +119,8 @@ async function decide(origin, expected, session) {
         if (!line.startsWith('data: ')) continue
         const frame = JSON.parse(line.slice(6))
         const payload = frame.payload
+        if (payload?.type === 'approval/requested' && transport.length < 8) transport.push({ type: frame.type,
+          payloadType: payload.type, toolName: payload.toolName, callId: payload.callId, reason: payload.reason })
         if (payload?.type !== 'approval/requested' || payload.toolName !== 'browser_open_tab') continue
         assert.equal(frame.type, 'server-request')
         assert.equal(payload.callId, expected.callId)

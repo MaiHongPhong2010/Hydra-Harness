@@ -93,8 +93,12 @@ export function popupFixture({ policy = false } = {}) {
         }
       }
       if (path === '/popup/stage') {
-        const send = () => json(response, { source, selectPersonal: source !== undefined && !selected,
-          child: keyChild ?? clickChild, personalChecked })
+        const send = error => {
+          if (response.writableEnded) return
+          if (error) response.writeHead(500).end(String(error))
+          else json(response, { source, selectPersonal: source !== undefined && !selected,
+            child: keyChild ?? clickChild, personalChecked })
+        }
         if (!approvals?.stage(cors.shellOrigin, send)) send()
         return true
       }
@@ -239,6 +243,7 @@ export function popupFixture({ policy = false } = {}) {
           explicitRejectKeptSource: true, explicitApprovedProfilePreserved: true, sourceAssignmentRestored: true } : {}) }
     },
     diagnostics() { return { source, clickMessage: clickMessage?.split('\n')[0], lastTabs,
-      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, explicitVisits, approvals: approvals?.decisions, selected, cors } },
+      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, explicitVisits, approvals: approvals?.decisions,
+      approvalTransport: approvals?.diagnostics(), selected, cors } },
   }
 }

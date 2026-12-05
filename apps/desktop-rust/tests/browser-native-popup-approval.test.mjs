@@ -58,8 +58,12 @@ test('Popup approval refuses a different invocation before sending any answer', 
   server.listen(0, '127.0.0.1'); await once(server, 'listening')
   try {
     const armed = approval.arm('agent-fixture-14', 'http://127.0.0.1:5001/popup-explicit', 'allowed-once')
-    approval.stage('http://127.0.0.1:' + server.address().port, () => {})
+    let receive
+    const failed = new Promise(resolve => { receive = resolve })
+    approval.stage('http://127.0.0.1:' + server.address().port, error => { receive(error) })
     await armed
+    assert.match(String(await failed), /other-invocation/u)
+    assert.match(approval.diagnostics().failure, /other-invocation/u)
     await assert.rejects(approval.observed(), /other-invocation/u)
     assert.equal(answers, 0)
   } finally {

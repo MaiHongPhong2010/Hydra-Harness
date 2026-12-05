@@ -86,6 +86,8 @@ test('a document replacement cannot receive old-document pointer input', async t
 test('takeover cannot release the held native pointer before the assigned tab acknowledgement', async t => {
   const { post, base, setup } = await start(t)
   await setup()
+  assert.equal((await fetch(base + '/coordinate/hold')).status, 204)
+  assert.equal((await post('/coordinate/mode', { value: 'hold' })).status, 200)
   const held = fetch(base + '/coordinate/hold')
   for (let count = 0; count < 30; count++) {
     if ((await (await fetch(base + '/coordinate/pending')).json()).held) break

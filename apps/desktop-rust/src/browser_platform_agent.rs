@@ -130,13 +130,13 @@ pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value,
     page.signals.console.borrow().read(level)
 }
 
-pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<Value, String> {
+pub(super) fn perform(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
     if method == "fill_fields" {
         let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)
             .ok_or("Provide between 1 and 32 form fields")?;
         let total=fields.len();
         for (completed,field) in fields.iter().enumerate() {
-            let result=perform(page,"fill_field",field)
+            let result=perform(page,"fill_field",field,None)
                 .map_err(|error|format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. {error}"))?;
             if page.signals.dialog.is_pending() {
                 return Ok(json!({"success":false,"message":format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. Handle the JavaScript dialog before continuing. Use browser_handle_dialog.")}));
@@ -172,6 +172,17 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     page.signals.feedback_context.set(Some(context));
     if method == "click_at" {
         return input::with_focus_emulation(page, &browser, || {
+            if let Some(fixture) = fixture {
+                let current = view.url().map_err(|error| error.to_string())?;
+                let current = super::Url::parse(&current).map_err(|error| error.to_string())?;
+                if current.origin() != fixture.origin() {
+                    return Err("Coordinate smoke input requires its private loopback page".into());
+                }
+                cdp_with_dialog(&browser, "Runtime.evaluate", json!({
+                    "contextId": context, "awaitPromise": true, "returnByValue": true,
+                    "expression": "fetch('/coordinate/hold').then(response => response.ok)",
+                }), &page.signals)?;
+            }
             let point = coordinates::prepare(page, &browser, context, frame_id, args)?;
             let result = click::perform(page, &browser, context, point.clone());
             if result.as_ref().is_ok_and(|result| result["success"] == true)

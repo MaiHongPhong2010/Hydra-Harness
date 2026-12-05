@@ -193,7 +193,9 @@ fn open_window(
     let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
         || matches!(smoke, Some(WindowSmoke::Files | WindowSmoke::General | WindowSmoke::Appearance | WindowSmoke::Notifications
             | WindowSmoke::Zoom | WindowSmoke::NativePicker | WindowSmoke::Browser));
-    let smoke_timeout = if visible_fixture { 60 } else { 30 };
+    let smoke_timeout = if hidden_browser_fixture && browser_fixture_phase == "agent-coordinate" {
+        120
+    } else if visible_fixture { 60 } else { 30 };
     let window_parity = if cfg!(target_os = "linux") {
         env::var("HYDRA_DESKTOP_WINDOW_PARITY").unwrap_or_default()
     } else {

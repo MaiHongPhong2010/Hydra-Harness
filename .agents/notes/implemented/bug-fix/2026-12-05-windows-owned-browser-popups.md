@@ -34,6 +34,8 @@ The accepted fixture observed two background Agent popups, one paused user popup
 
 The fixture uses a dedicated navigation-and-observation setup and reads the [rendered tab output](../../../../packages/browser/tool-browser/src/index.ts). Existing page-actions and page-key rosters remain unchanged. Its manual callback receives native CDP input on the unswitched private desktop. Physical Windows input is outside this proof.
 
+The actual in-flight module passes 16 standalone Windows tests. Its queued guard remains revoked after takeover, cancellation, disconnect, chat change or tab closure, even after control returns and a replacement call binds. A late cancellation retains the replacement call. This is authority-level evidence with plain signal storage.
+
 ## Coverage gaps
 
-The real-app proof covers stable source documents and settled takeover. Queued-callback revocation, explicit cross-origin approval and the packaged approval regression matrix remain outside this accepted scenario.
+The real-app proof covers stable source documents and settled takeover. Native queued-callback delivery, explicit cross-origin approval and the packaged approval regression matrix remain outside this accepted scenario. The optional external `--popup-policy` fixture holds the native helper before the explicit navigation request and resolves only that invocation through the ordinary Host approval API. Its actual app run remains pending.

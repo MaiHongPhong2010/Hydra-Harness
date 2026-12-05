@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
+import { popupApproval } from './browser-native-popup-approval.mjs'
 
 export function parsePopupTabs(content) {
   if (content === '') return []
@@ -16,19 +17,33 @@ export function parsePopupTabs(content) {
   return tabs
 }
 
-export function popupFixture() {
+export function popupFixture({ policy = false } = {}) {
   let source, clickChild, keyChild, clickMessage, keyboardMessage, selected = false, manual = false, personalChecked = false
   let lastTabs
   const visits = [], childInputs = [], sourceInputs = [], rendered = new Set()
   let foreignRequests = 0
-  const foreign = createServer((request, response) => { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') })
+  const approvals = policy ? popupApproval() : undefined
+  const explicitVisits = []
+  let foreignFailure, explicitChild
+  const foreign = createServer(async (request, response) => {
+    try {
+      if (policy && request.url === '/popup-explicit') {
+        await approvals.authorizedRequest()
+        assert.equal(request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('popup-scope=')), 'popup-scope=agent')
+        explicitVisits.push(request.url)
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Explicit foreign page</title><p>Explicit foreign page ready</p>')
+      } else { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') }
+    } catch (error) { foreignFailure = error; response.writeHead(500).end('Foreign popup fixture rejected its request') }
+  })
   const cors = { shellOrigin: undefined, requests: [] }
   const shellRoutes = new Set(['/popup/stage', '/popup/selected', '/popup/rendered', '/popup/manual-proof'])
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const cookie = request => request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('popup-scope='))
   return {
     async start() { foreign.listen(0, '127.0.0.1'); await once(foreign, 'listening') },
-    async close() { foreign.closeAllConnections(); if (foreign.listening) await new Promise(resolve => foreign.close(resolve)) },
+    async close() { approvals?.close(); foreign.closeAllConnections(); if (foreign.listening) await new Promise(resolve => foreign.close(resolve)) },
+    foreignBase() { return 'http://127.0.0.1:' + foreign.address().port + '/' },
+    failed(step) { return policy && step === 12 },
     headers(request, personal) {
       if (personal && request.url.includes('popup-check')) {
         assert.equal(cookie(request), 'popup-scope=personal', 'An Agent popup changed the personal profile cookie')
@@ -77,8 +92,12 @@ export function popupFixture() {
           response.writeHead(204).end(); return true
         }
       }
-      if (path === '/popup/stage') { json(response, { source, selectPersonal: source !== undefined && !selected,
-        child: keyChild ?? clickChild, personalChecked }); return true }
+      if (path === '/popup/stage') {
+        const send = () => json(response, { source, selectPersonal: source !== undefined && !selected,
+          child: keyChild ?? clickChild, personalChecked })
+        if (!approvals?.stage(cors.shellOrigin, send)) send()
+        return true
+      }
       if (path === '/popup/selected') {
         assert.ok(Number.isInteger(source))
         const value = JSON.parse((await Array.fromAsync(request)).join(''))
@@ -131,9 +150,18 @@ export function popupFixture() {
         ['browser_click', { target: '#prepare-key-popup' }], ['browser_press', { key: 'Enter' }],
         ['browser_tabs', { action: 'list' }], ['browser_close_tab', { tab_id: keyChild }],
         ['browser_click', { target: '#blocked-popup' }], ['browser_tabs', { action: 'list' }],
+        ...(policy ? [
+          ['browser_open_tab', { url: this.foreignBase() + 'popup-explicit' }], ['browser_tabs', { action: 'list' }],
+          ['browser_open_tab', { url: this.foreignBase() + 'popup-explicit' }], ['browser_tabs', { action: 'list' }],
+          ['browser_wait_for', { text: 'Explicit foreign page ready', time: 3, tab_id: explicitChild }],
+          ['browser_switch_tab', { tab_id: source }], ['browser_close_tab', { tab_id: explicitChild }], ['browser_tabs', { action: 'list' }],
+        ] : []),
       ]
     },
     async before(step) {
+      if (policy && (step === 12 || step === 14)) {
+        await approvals.arm('agent-fixture-' + (step + 2), this.foreignBase() + 'popup-explicit', step === 12 ? 'rejected' : 'allowed-once')
+      }
       if (step === 1) for (let count = 0; count < 40 && !selected; count++) await delay(50)
       if (step === 5 || step === 9) {
         const child = step === 5 ? clickChild : keyChild
@@ -163,8 +191,30 @@ export function popupFixture() {
       }
       if (step === 10) assert.match(result.content, /Popup stayed blocked.*browser_open_tab/u)
       if (step === 11) assert.deepEqual(parsePopupTabs(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
+      if (policy && step === 12) {
+        assert.match(result.content, /browsing was not approved \(rejected\)/u)
+        assert.equal(explicitVisits.length, 0)
+        return approvals.observed()
+      }
+      if (policy && step === 14) {
+        assert.doesNotMatch(result.content, /^Error:|Action failed/u)
+        return approvals.observed()
+      }
+      if (policy && step === 13) assert.deepEqual(parsePopupTabs(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
+      if (policy && step === 15) {
+        const tabs = parsePopupTabs(result.content)
+        assert.equal(tabs.length, 2)
+        assert.equal(tabs.find(tab => tab.id === source)?.active, false)
+        const child = tabs.find(tab => tab.id !== source)
+        assert.equal(child.active, true)
+        assert.ok(child.url === 'about:blank' || child.url === this.foreignBase() + 'popup-explicit')
+        explicitChild = child.id
+      }
+      if (policy && step === 16) assert.match(result.content, /Explicit foreign page ready/u)
+      if (policy && step === 19) assert.deepEqual(parsePopupTabs(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
     },
     verify() {
+      if (foreignFailure) throw foreignFailure
       assert.deepEqual(visits, ['/popup-child-click', '/popup-child-key', '/popup-user-child'])
       assert.equal(childInputs.length, 1)
       assert.deepEqual([...sourceInputs].sort(), ['click', 'foreign', 'key', 'user'])
@@ -176,12 +226,19 @@ export function popupFixture() {
       assert.ok(cors.requests.some(request => request.method === 'OPTIONS' && request.requestedMethod === 'POST'
         && request.requestedHeaders.join() === 'content-type' && request.origin === cors.shellOrigin && request.allowed))
       assert.ok(cors.requests.every(request => request.allowed && request.origin === cors.shellOrigin))
+      if (policy) {
+        assert.deepEqual(explicitVisits, ['/popup-explicit'])
+        assert.deepEqual(approvals.decisions.map(value => value.outcome), ['rejected', 'allowed-once'])
+        assert.notEqual(approvals.decisions[0].approvalId, approvals.decisions[1].approvalId)
+      }
       return { agentBackgroundPopups: 2, manualPausedPopups: 1, explicitChildInputs: 1,
         sourceAssignmentPreserved: true, personalSelectionPreserved: true, isolatedProfilePreserved: true,
         personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size,
-        trustedSourceInputs: sourceInputs.length, fixtureShellOrigin: cors.shellOrigin, observedShellCorsRequests: cors.requests }
+        trustedSourceInputs: sourceInputs.length, fixtureShellOrigin: cors.shellOrigin, observedShellCorsRequests: cors.requests,
+        ...(policy ? { explicitCrossOriginRequests: explicitVisits.length, explicitNavigationApprovals: approvals.decisions,
+          explicitRejectKeptSource: true, explicitApprovedProfilePreserved: true, sourceAssignmentRestored: true } : {}) }
     },
     diagnostics() { return { source, clickMessage: clickMessage?.split('\n')[0], lastTabs,
-      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, selected, cors } },
+      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, explicitVisits, approvals: approvals?.decisions, selected, cors } },
   }
 }

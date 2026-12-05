@@ -12,12 +12,14 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { observeDropSession as observeSessionResults } from './browser-native-drop-smoke.mjs'
 import { keyActions, keyControls, keyScript, verifyKeyReceipts } from './fixtures/browser-native-keys.mjs'
 import { popupFixture } from './fixtures/browser-native-popups.mjs'
+import { observePopupApprovalLog } from './fixtures/browser-native-popup-approval.mjs'
 
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
 const pageKeys = process.argv.includes('--page-keys')
 const pagePopups = process.argv.includes('--page-popups')
-const popups = pagePopups ? popupFixture() : undefined
+const popupPolicy = process.argv.includes('--popup-policy')
+const popups = pagePopups ? popupFixture({ policy: popupPolicy }) : undefined
 const formFill = process.argv.includes('--form-fill')
 const dialogs = process.argv.includes('--dialogs')
 const hidden = process.argv.includes('--hidden')
@@ -25,6 +27,7 @@ assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
 if (pageKeys) { assert.equal(pageActions, true); assert.equal(hidden, true) }
 if (pagePopups) { assert.equal(pageActions, true); assert.equal(hidden, true); assert.equal(pageKeys, false) }
+if (popupPolicy) assert.equal(pagePopups, true)
 if (formFill) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false); assert.equal(dialogs, false) }
 if (dialogs) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false) }
 if (hidden) { assert.equal(surface, 'desktop'); assert.equal(dialogs, false) }
@@ -133,10 +136,10 @@ const server = createServer(async (request, response) => {
     const url = 'http://127.0.0.1:' + server.address().port + '/agent'
     const result = body.messages?.findLast(message => message.role === 'tool')
     if (toolTurn && popups) {
-      if (seq >= 3 && seq <= 14) {
+      if (seq >= 3 && seq <= 2 + popups.actions().length) {
         assert.equal(result.tool_call_id, 'agent-fixture-' + (seq - 1))
-        popups.observe(seq - 3, result)
-        popupResults.set(result.tool_call_id, { text: result.content, isError: false })
+        await popups.observe(seq - 3, result)
+        popupResults.set(result.tool_call_id, { text: result.content, isError: popups.failed(seq - 3) })
       }
       await popups.before(seq - 2)
     }
@@ -366,6 +369,7 @@ try {
       HYDRA_DESKTOP_BROWSER_FIXTURE: base + '/',
       HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent',
       ...(pagePopups ? { HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE: '1' } : {}),
+      ...(popupPolicy ? { HYDRA_DESKTOP_BROWSER_HISTORY_FIXTURE: popups.foreignBase() } : {}),
   }
   if (surface !== 'desktop') {
     writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n  browserPermissions:\n    browsing: allow\n    downloads: block\n    uploads: block\n')
@@ -411,8 +415,9 @@ try {
   }
   if (popups) {
     const { dropResultsReplayed: popupResultsReplayed } = observeSessionResults(home, popupResults)
-    assert.equal(popupResultsReplayed, 12)
+    assert.equal(popupResultsReplayed, popupPolicy ? 20 : 12)
     popupProof = { ...popups.verify(), popupResultsReplayed }
+    if (popupPolicy) Object.assign(popupProof, observePopupApprovalLog(home, popupProof.explicitNavigationApprovals, popupResults))
   }
   if (formFill) {
     assert.equal(pageReceipts.has('second:wrong'), false)

@@ -67,6 +67,43 @@ mod tests {
     }
 
     #[test]
+    fn queued_popup_authority_stays_revoked_after_control_returns_and_a_new_call_binds() {
+        for change in ["takeover", "cancel", "disconnect", "conversation", "close"] {
+            let window = format!("queued-popup-{change}");
+            let signals = signals();
+            let lease = inflight::WindowLease::new(&window).unwrap();
+            inflight::bind(&window, "chat", "pipe", 1, 7, signals.clone()).unwrap();
+            let queued = inflight::guard(&signals).unwrap();
+            assert!(queued.check().is_ok());
+            match change {
+                "takeover" => inflight::intercept_ui(&window, &Request::AgentPaused { tab: 7, paused: true }),
+                "cancel" => inflight::cancel(&window, "chat", "pipe", Some(1)),
+                "disconnect" => inflight::disconnect(&window, "chat", "pipe"),
+                "conversation" => inflight::intercept_ui(&window, &Request::BindSession { session: Some("other".into()) }),
+                "close" => inflight::intercept_ui(&window, &Request::Close { tab: 7 }),
+                _ => unreachable!(),
+            }
+            let refusal = queued.check().unwrap_err();
+            signals.paused.set(true);
+            assert!(inflight::blocks_native_menu(&signals, true));
+            signals.paused.set(false);
+            assert_eq!(queued.check().unwrap_err(), refusal);
+            drop(lease);
+
+            let next = inflight::WindowLease::new(&window).unwrap();
+            inflight::bind(&window, "chat", "replacement", 2, 7, signals.clone()).unwrap();
+            let current = inflight::guard(&signals).unwrap();
+            assert!(current.check().is_ok());
+            assert_eq!(queued.check().unwrap_err(), refusal);
+            inflight::cancel(&window, "chat", "pipe", Some(1));
+            inflight::disconnect(&window, "chat", "pipe");
+            assert!(current.check().is_ok());
+            assert_eq!(queued.check().unwrap_err(), refusal);
+            drop(next);
+        }
+    }
+
+    #[test]
     fn old_disconnect_during_another_call_preserves_replacement_session_state() {
         let lease = inflight::WindowLease::new("shared-owner").unwrap();
         let signals = signals();

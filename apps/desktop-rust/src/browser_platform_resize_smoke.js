@@ -42,7 +42,7 @@
         await until('Resize initial page metrics', async () => { const status = await site('status'); return status.agent?.width > 0 && status.personal?.width > 0; });
         await site('bind', { tabId: assigned.id, personal });
         await api.request({ kind: 'select', tab: personal });
-        const verify = async (phase) => { const state = await api.request({ kind: 'state' }), current = state.tabs.find(tab => tab.agent); if (state.active !== personal || current?.id !== assigned.id)
+        const verify = async (phase, active = personal) => { const state = await api.request({ kind: 'state' }), current = state.tabs.find(tab => tab.agent); if (state.active !== active || current?.id !== assigned.id)
             throw new Error('Resize changed personal selection or assigned tab'); await until('Resize ' + phase + ' metrics', async () => { const status = await site('status'); return status.ready === phase; }); await site('verify', { phase, tabId: assigned.id, personal }); };
         for (const phase of ['large', 'image', 'click', 'small']) {
             await run(phase);
@@ -55,9 +55,13 @@
         await site('mode',{alert:true});
         await run('cancel');await verify('cancel');
         await api.request({ kind: 'agentPaused', tab: assigned.id, paused: true });
-        await verify('takeover');
-        if (!(await agent()).agentPaused)
-            throw new Error('Resize takeover was not acknowledged');
+        const stopped = await api.request({ kind: 'state' });
+        if (stopped.active !== personal || !stopped.tabs.find(tab => tab.id === assigned.id)?.agentPaused)
+            throw new Error('Resize takeover changed selection or was not acknowledged');
+        // A user activation resumes layout on the paused controller without Agent authority.
+        await api.request({ kind: 'select', tab: assigned.id });
+        await verify('takeover', assigned.id);
+        await api.request({ kind: 'select', tab: personal });
         await run('paused');
         await verify('paused');
         await api.request({ kind: 'agentPaused', tab: assigned.id, paused: false });

@@ -300,7 +300,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             super::agent_history::target(page,browser,backwards)?
         }
         "back" | "forward" => super::agent_history::navigate(page,browser,window,args,method=="back")?,
-        "handle_dialog" => super::dialog::handle(page, args)?,
+        "handle_dialog" => agent::viewport::handle_dialog(page, window, args)?,
         "get_upload_target" => {
             if !uploads.get() {
                 return Err("Uploads are unavailable or blocked in Browser settings".into());

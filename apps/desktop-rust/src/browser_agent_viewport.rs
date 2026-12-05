@@ -1,5 +1,5 @@
 //! A CSS viewport override belongs to one Agent WebView2 and ends on takeover.
-use super::super::Page;
+use super::super::{Page, dialog};
 use super::{capture, cdp_notify, cdp_with_dialog, main_frame_world};
 use serde_json::{Value, json};
 use std::{cell::Cell, rc::Rc};
@@ -84,6 +84,50 @@ pub(in crate::browser_platform) fn resize(
     capture::with_rendering(&page.view, owner, |was_hidden| resize_view(page, size, was_hidden))
 }
 
+pub(in crate::browser_platform) fn handle_dialog(
+    page: &Page,
+    window: &tauri::WebviewWindow,
+    args: &Value,
+) -> Result<Value, String> {
+    if page.signals.viewport_cleanup.borrow().is_none() {
+        return dialog::handle(page, args);
+    }
+    let owner = window.hwnd().map_err(|error| error.to_string())?.0;
+    capture::with_rendering(&page.view, owner, |was_hidden| {
+        let decision = dialog::handle(page, args)?;
+        if was_hidden && !page.signals.dialog.is_pending() {
+            let browser = unsafe { page.view.controller().CoreWebView2() }
+                .map_err(|error| error.to_string())?;
+            let (_, context) = main_frame_world(&browser, &page.signals)?;
+            wait_for_frame(page, &browser, context)?;
+        }
+        Ok(decision)
+    })
+}
+
+fn wait_for_frame(page: &Page, browser: &ICoreWebView2, context: i64) -> Result<(), String> {
+    // The frame runs after page resize handlers, without a capture changing device metrics.
+    let paint = cdp_with_dialog(browser, "Runtime.evaluate", json!({
+        "contextId": context,
+        "awaitPromise": true,
+        "returnByValue": true,
+        "expression": r#"new Promise(resolve => {
+            const frame = requestAnimationFrame(() => {
+                clearTimeout(deadline);
+                resolve(true);
+            });
+            const deadline = setTimeout(() => {
+                cancelAnimationFrame(frame);
+                resolve(false);
+            }, 2000);
+        })"#,
+    }), &page.signals)?;
+    if !page.signals.dialog.is_pending() && paint.pointer("/result/value") != Some(&Value::Bool(true)) {
+        return Err("The resized Browser viewport could not render a frame".into());
+    }
+    Ok(())
+}
+
 fn resize_view(page: &Page, size: (u32, u32), was_hidden: bool) -> Result<Value, String> {
     let browser =
         unsafe { page.view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
@@ -98,25 +142,7 @@ fn resize_view(page: &Page, size: (u32, u32), was_hidden: bool) -> Result<Value,
         let (method, args) = command(Some(size));
         cdp_with_dialog(&browser, method, args, &page.signals)?;
         if let Some(context) = context.filter(|_| !page.signals.dialog.is_pending()) {
-            // The frame runs after page resize handlers, without a capture changing device metrics.
-            let paint = cdp_with_dialog(&browser, "Runtime.evaluate", json!({
-                "contextId": context,
-                "awaitPromise": true,
-                "returnByValue": true,
-                "expression": r#"new Promise(resolve => {
-                    const frame = requestAnimationFrame(() => {
-                        clearTimeout(deadline);
-                        resolve(true);
-                    });
-                    const deadline = setTimeout(() => {
-                        cancelAnimationFrame(frame);
-                        resolve(false);
-                    }, 2000);
-                })"#,
-            }), &page.signals)?;
-            if !page.signals.dialog.is_pending() && paint.pointer("/result/value") != Some(&Value::Bool(true)) {
-                return Err("The resized Browser viewport could not render a frame".into());
-            }
+            wait_for_frame(page, &browser, context)?;
         }
         let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
         if page.signals.dialog.is_pending() {

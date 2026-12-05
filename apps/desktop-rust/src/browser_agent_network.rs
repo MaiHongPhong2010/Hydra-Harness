@@ -64,6 +64,7 @@ pub(in crate::browser_platform) fn attach(
     for event in [
         "Page.frameNavigated",
         "Network.requestWillBeSent",
+        "Network.requestWillBeSentExtraInfo",
         "Network.responseReceived",
         "Network.loadingFailed",
         "Network.loadingFinished",

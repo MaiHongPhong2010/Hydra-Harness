@@ -6,7 +6,7 @@ The desktop launcher uses Rust and Tauri 2. It starts the existing Hydra Host wi
 
 ## Build and run
 
-Run `node apps/desktop-rust/tests/browser-native-network-body-smoke.mjs` with explicit `HYDRA_TEST_CLI_ENTRY`, `HYDRA_DESKTOP_RUST_BIN` and `HYDRA_TEST_BROWSER_NETWORK_BODY_ROOT` paths to test approved Network bodies against disposable loopback pages. The fixture exercises one-use approvals, revoked documents and control, takeover during final receipt delivery, bounded text, binary refusal and exact durable tool-result replay. Its cross-platform oracle checks run with `node --test apps/desktop-rust/tests/browser-native-network-body-fixture.test.mjs` and do not establish native delivery.
+Run `node apps/desktop-rust/tests/browser-native-network-body-smoke.mjs` with explicit `HYDRA_TEST_CLI_ENTRY`, `HYDRA_DESKTOP_RUST_BIN` and `HYDRA_TEST_BROWSER_NETWORK_BODY_ROOT` paths to test approved Network bodies against disposable loopback pages. The fixture exercises one-use approvals, revoked documents and control, takeover during final receipt delivery, bounded text, binary refusal and exact durable tool-result replay. Pass `--response-only` to record the response cases without claiming POST acceptance. Its cross-platform oracle checks run with `node --test apps/desktop-rust/tests/browser-native-network-body-fixture.test.mjs` and do not establish native delivery.
 
 Install stable Rust and the system tools for the operating system where the app will run. Linux needs WebKitGTK 4.1, version 2.40 or later. Windows needs the MSVC C++ build tools and WebView2. macOS needs the Xcode command-line tools and uses the system WKWebView. [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
 

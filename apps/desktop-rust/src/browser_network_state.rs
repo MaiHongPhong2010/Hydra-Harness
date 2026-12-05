@@ -156,6 +156,7 @@ struct Entry {
     failed: bool,
     has_post_data: bool,
     post_data_length: Option<u64>,
+    post_extra_seen: bool,
     body_blocked: bool,
     finished: bool,
     request_headers: Map<String, Value>,
@@ -295,7 +296,8 @@ impl State {
             return;
         };
         if method == "Network.requestWillBeSent" {
-            // A redirect reuses its CDP request id but receives a new observed index.
+            // Redirect request ids cannot identify a late size event's original hop.
+            let redirected = value.get("redirectResponse").is_some() || self.entries.iter().any(|entry|entry.request == request);
             self.entries.retain(|entry| entry.request != request);
             let (Some(frame), Some(loader), Some(url), Some(verb)) = (
                 id(&value["frameId"]),
@@ -337,12 +339,22 @@ impl State {
                 failed: false,
                 has_post_data: value["request"]["hasPostData"] == true
                     || value["request"]["postData"].is_string(),
-                post_data_length: post_data_length(&value["request"]["headers"]),
-                body_blocked: private_headers(&value["request"]["headers"]),
+                post_data_length: None,
+                post_extra_seen: false,
+                body_blocked: redirected || private_headers(&value["request"]["headers"]),
                 finished: false,
                 request_headers: safe_headers(&value["request"]["headers"], false),
                 response_headers: Map::new(),
             });
+        } else if method == "Network.requestWillBeSentExtraInfo" {
+            // Early or foreign events have no verified request to receive their metadata.
+            let Some(entry) = self.entries.iter_mut().find(|entry| entry.request == request
+                && entry.identity.frame == self.frame && Some(entry.identity.origin.as_str()) == origin) else {return;};
+            entry.body_blocked |= entry.post_extra_seen || private_headers(&value["headers"]);
+            entry.post_extra_seen = true;
+            entry.post_data_length = if entry.method == "POST" && entry.has_post_data {
+                post_data_length(&value["headers"])
+            } else {None};
         } else if method == "Network.responseReceived" {
             let Some(index) = self
                 .entries
@@ -395,7 +407,9 @@ impl State {
             .ok_or("Network body inspection is unavailable for this private or expired request")?;
         let eligible = match part {
             "request-body" => {
-                entry.has_post_data
+                entry.method == "POST"
+                    && entry.has_post_data
+                    && entry.post_extra_seen
                     && entry.post_data_length.is_some()
                     && text_content_type(&entry.request_headers)
             }
@@ -715,6 +729,7 @@ mod tests {
         value["request"]["headers"] = json!({"Content-Type":"text/plain","Content-Length":"12"});
         value["request"]["hasPostData"] = json!(true);
         send(&mut state, epoch, "Network.requestWillBeSent", &value);
+        send(&mut state, epoch, "Network.requestWillBeSentExtraInfo", &json!({"requestId":"body","headers":{"Content-Length":"12"}}));
         send(
             &mut state,
             epoch,
@@ -945,6 +960,49 @@ mod tests {
                 )
                 .is_err()
         );
+    }
+
+    #[test]
+    fn post_size_extra_info_requires_an_already_owned_nonredirected_request() {
+        for change in ["valid","missing","early","foreign","frame","method","duplicate","oversize","invalid","private","redirect","reused","epoch"] {
+            let (mut state,epoch,proof) = setup();
+            let mut row = request("body");
+            row["request"]["method"] = json!(if change == "method" {"PUT"} else {"POST"});
+            row["request"]["headers"] = json!({"Content-Type":"text/plain","Content-Length":"12"});
+            row["request"]["hasPostData"] = json!(true);
+            let mut extra = json!({"requestId":"body","headers":{"Content-Length":"12"}});
+            if change == "early" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            if change == "frame" {row["frameId"] = json!("child");}
+            if change == "redirect" {row["redirectResponse"] = json!({"status":307});}
+            if change == "reused" {send(&mut state,epoch,"Network.requestWillBeSent",&row);}
+            send(&mut state,epoch,"Network.requestWillBeSent",&row);
+            if change == "foreign" {extra["requestId"] = json!("foreign");}
+            if change == "oversize" {extra["headers"]["Content-Length"] = json!("16385");}
+            if change == "invalid" {extra["headers"]["Content-Length"] = json!("unknown");}
+            if change == "private" {extra["headers"]["Cookie"] = json!("not-retained");}
+            if !matches!(change,"missing"|"early") {send(&mut state,if change=="epoch" {epoch+1}else{epoch},"Network.requestWillBeSentExtraInfo",&extra);}
+            if change == "duplicate" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            let approved = state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"request-body"}),"a".repeat(32)).is_ok();
+            assert_eq!(approved,change=="valid","{change}");
+            assert!(!list(&state,&proof).contains("not-retained"));
+        }
+    }
+
+    #[test]
+    fn private_extra_headers_revoke_a_pending_or_completed_body_read() {
+        let (mut state,epoch,proof) = setup();
+        let mut row=request("pending");
+        row["request"]["headers"]=json!({"Content-Type":"text/plain"});
+        send(&mut state,epoch,"Network.requestWillBeSent",&row);
+        send(&mut state,epoch,"Network.responseReceived",&json!({"requestId":"pending","frameId":"top","loaderId":"current",
+            "response":{"url":"https://fixture.test/api?q=fixture-private#private","status":200,"headers":{"Content-Type":"application/json"}}}));
+        send(&mut state,epoch,"Network.loadingFinished",&json!({"requestId":"pending"}));
+        let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
+        let permit=state.consume_body(&proof,"connection",4,7,0,&body_args(&target)).unwrap();
+        send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({"requestId":"pending","headers":{"Cookie":"not-retained"}}));
+        assert!(state.validate_body(&proof,&permit).is_err());
+        assert!(state.complete_body(permit).is_err());
+        assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
     }
 
     #[test]

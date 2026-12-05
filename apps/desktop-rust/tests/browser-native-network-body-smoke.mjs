@@ -23,7 +23,7 @@ async function main() {
   const parent = realpathSync(scratch), home = mkdtempSync(join(parent, 'Hydra Network '))
   const environment = Object.fromEntries(Object.entries(process.env).filter(([name]) =>
     !/^(HYDRA_|WEBVIEW2_|NODE_OPTIONS$)|KEY|TOKEN|PASSWORD|SECRET/iu.test(name)))
-  const fixture = networkBodyFixture()
+  const fixture = networkBodyFixture({responseOnly:process.argv.includes('--response-only')})
   const sha = async path => { const digest = createHash('sha256'); for await (const chunk of createReadStream(path)) digest.update(chunk); return digest.digest('hex') }
   const sources = [native, cli, fileURLToPath(import.meta.url), fileURLToPath(new URL('./fixtures/browser-native-network-body-server.mjs', import.meta.url))]
   let hashes, proof

@@ -4,10 +4,10 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import vm from 'node:vm'
-import { BODY_PHASES, BODY_TEXT, POST_TEXT, networkBodyFixture } from './fixtures/browser-native-network-body-server.mjs'
+import { BODY_TEXT, POST_TEXT, networkBodyFixture } from './fixtures/browser-native-network-body-server.mjs'
 
-async function start(t) {
-  const fixture=networkBodyFixture();fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');t.after(()=>fixture.close())
+async function start(t,options) {
+  const fixture=networkBodyFixture(options);fixture.server.listen(0,'127.0.0.1');await once(fixture.server,'listening');t.after(()=>fixture.close())
   const base='http://127.0.0.1:'+fixture.server.address().port
   const post=(path,body)=>fetch(base+path,{method:'POST',body:JSON.stringify(body)})
   const tools=['browser_navigate','browser_wait_for','browser_snapshot','browser_click','browser_network_requests','browser_network_request'].map(name=>({function:{name}}))
@@ -22,10 +22,10 @@ test('body pages and hidden shell parse with no browser or model',async t=>{
   new vm.Script(await readFile(new URL('../src/browser_platform_network_body_smoke.js',import.meta.url),'utf8'))
 })
 
-test('body oracle requires successful and refused text plus exact approval inventory',async t=>{
-  const {base,post,model,fixture}=await start(t)
+for(const responseOnly of [false,true])test('body oracle requires exact approval inventory, responseOnly='+responseOnly,async t=>{
+  const {base,post,model,fixture}=await start(t,{responseOnly})
   let held
-  for(const phase of BODY_PHASES){
+  for(const phase of fixture.phases){
     if(phase==='delivery') { await post('/body/arm',{}); held=fetch(base+'/body/read-barrier'); for(let i=0;i<100;i++){if((await(await post('/body/status',{})).json()).readPending)break; await new Promise(resolve=>setTimeout(resolve,1))} }
     const collect=['collect','refresh','refreshagain','refreshdelivery'].includes(phase)
     if(phase==='collect')assert.equal((await post('/body/bind',{tab:9,personal:10})).status,200)
@@ -41,7 +41,7 @@ test('body oracle requires successful and refused text plus exact approval inven
     if(phase==='delivery'){await post('/body/takeover',{tab:9});await post('/body/release',{});assert.equal((await held).status,200)}
   }
   assert.equal((await post('/body/verified',{tab:9,personal:10})).status,200)
-  assert.equal(fixture.check().modelResults,28)
+  assert.equal(fixture.check().modelResults,responseOnly?27:28)
 })
 
 for(const hidden of ['body-private-personal','body-private-binary','body-private-oversize'])test('body oracle rejects private field: '+hidden,async t=>{

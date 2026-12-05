@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+
+const golden = JSON.parse(await readFile(new URL('./browser-native-coordinate.expected.json', import.meta.url), 'utf8'))
+const phases = ['setup', 'visual', 'left', 'double', 'triple', 'middle', 'right', 'outside', 'file', 'label', 'frame', 'replace', 'document', 'pending', 'paused', 'returned']
+
+export function coordinateFixture({ onVerify = async () => {} } = {}) {
+  const turns = new Map()
+  const receipts = []
+  const verified = []
+  const toolResults = new Map()
+  let binding
+  let mode = 'normal'
+  let phase
+  let held
+  let holdTimer
+  let failure
+  let finished = false
+  const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+  const server = createServer(async (request, response) => {
+    response.setHeader('Access-Control-Allow-Origin', '*')
+    try {
+      const base = 'http://127.0.0.1:' + server.address().port
+      const url = new URL(request.url, base)
+      let raw = ''
+      for await (const chunk of request) raw += chunk.toString()
+      const data = raw ? JSON.parse(raw) : undefined
+      if (request.method === 'GET' && url.pathname === '/coordinate/personal') {
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Coordinate personal page</title><p>User personal page</p>')
+        return
+      }
+      if (request.method === 'GET' && ['/coordinate/agent', '/coordinate/new'].includes(url.pathname)) {
+        response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
+          '<!doctype html><title>Coordinate Agent page</title><style>body{margin:0}canvas{position:absolute;left:40px;top:40px;width:140px;height:80px;background:#2165cf}input{position:absolute;left:220px;top:150px;width:160px;height:32px}label{position:absolute;left:220px;top:200px}iframe{position:absolute;left:220px;top:260px;width:160px;height:60px}</style>'
+          + '<h1>Coordinates ready</h1><canvas id="canvas"></canvas><input id="file" type="file"><label for="file">Choose fixture file</label><iframe src="/coordinate/frame"></iframe><script>'
+          + 'const path=location.pathname;const record=data=>fetch("/coordinate/receipt",{method:"POST",keepalive:true,body:JSON.stringify({path,...data})});'
+          + 'const wire=target=>{target.onpointerdown=e=>{const mode=new XMLHttpRequest();mode.open("GET","/coordinate/input-mode",false);mode.send();const value=JSON.parse(mode.responseText).value;'
+          + 'if(value==="replace"){const next=e.currentTarget.cloneNode();wire(next);e.currentTarget.replaceWith(next);void record({event:"replace",trusted:e.isTrusted})}'
+          + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}'
+          + 'if(value==="hold"){const wait=new XMLHttpRequest();wait.open("GET","/coordinate/hold",false);wait.send();}};'
+          + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
+          + '</script>')
+        return
+      }
+      if (request.method === 'GET' && url.pathname === '/coordinate/frame') {
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><button id="child">Child frame</button><script>document.getElementById("child").onclick=()=>void fetch("/coordinate/receipt",{method:"POST",body:JSON.stringify({path:"frame",event:"forbidden"})})</script>')
+        return
+      }
+      if (url.pathname === '/coordinate/register') {
+        assert.equal(binding, undefined)
+        assert.ok(Number.isSafeInteger(data.tabId) && Number.isSafeInteger(data.document) && data.tabId !== data.personal)
+        binding = data
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/coordinate/mode' && request.method === 'POST') {
+        assert.ok(['normal', 'replace', 'document', 'hold'].includes(data.value))
+        mode = data.value
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/coordinate/input-mode') { json(response, { value: mode }); return }
+      if (url.pathname === '/coordinate/hold') {
+        assert.equal(held, undefined)
+        held = response
+        holdTimer = setTimeout(() => {
+          failure ??= new Error('Coordinate pointer hold expired before takeover')
+          held?.writeHead(504).end()
+          held = undefined
+        }, 15_000)
+        return
+      }
+      if (url.pathname === '/coordinate/pending') { json(response, { held: held !== undefined }); return }
+      if (url.pathname === '/coordinate/release') {
+        assert.ok(held && verified.includes('takeover') && data.tabId === binding.tabId)
+        clearTimeout(holdTimer)
+        held.writeHead(200).end('Released')
+        held = undefined
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/coordinate/receipt') {
+        assert.ok(['/coordinate/agent', '/coordinate/new'].includes(data.path))
+        assert.equal(data.trusted, true)
+        assert.ok(['canvas', 'replace', 'document'].includes(data.event))
+        receipts.push({ ...data, phase })
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/coordinate/verify') {
+        assert.ok(golden.verifiedPhases.includes(data.phase) && data.tabId === binding.tabId && data.personal === binding.personal)
+        assert.ok(Number.isSafeInteger(data.document))
+        if (['document', 'takeover', 'paused', 'returned'].includes(data.phase)) assert.notEqual(data.document, binding.document)
+        else assert.equal(data.document, binding.document)
+        await onVerify(data.phase)
+        verified.push(data.phase)
+        json(response, {})
+        return
+      }
+      if (url.pathname === '/coordinate/finished') {
+        assert.equal(data.tabId, binding.tabId)
+        assert.equal(data.personal, binding.personal)
+        finished = true
+        json(response, {})
+        return
+      }
+      if (request.method !== 'POST' || !url.pathname.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
+      const toolTurn = data.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
+      const goal = data.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content)).findLast(text => /COORDINATE [a-z]+/u.test(text))
+      const current = /COORDINATE ([a-z]+)/u.exec(goal ?? '')?.[1]
+      if (toolTurn) { assert.ok(phases.includes(current)); phase = current }
+      const seq = turns.get(current) ?? 0
+      const actions = current === 'setup' ? [
+        ['browser_navigate', { url: base + '/coordinate/agent' }], ['browser_wait_for', { text: 'Coordinates ready', time: 8 }],
+      ] : current === 'visual' ? [['browser_screenshot', { filename: 'coordinate-reference.png' }]] : [
+        ['browser_click_at', { x: current === 'outside' ? 100_000 : ['file', 'label', 'frame'].includes(current) ? 250 : 80,
+          y: current === 'file' ? 165 : current === 'label' ? 210 : current === 'frame' ? 280 : 80,
+          button: ['middle', 'right'].includes(current) ? current : 'left', click_count: current === 'double' ? 2 : current === 'triple' ? 3 : 1,
+          tab_id: binding?.tabId }],
+      ]
+      if (toolTurn && seq > 0) {
+        const result = data.messages.findLast(message => message.role === 'tool')
+        const text = typeof result?.content === 'string' ? result.content : JSON.stringify(result?.content)
+        assert.ok(text)
+        const refused = ['outside', 'file', 'label', 'frame', 'replace', 'document', 'pending', 'paused'].includes(current)
+        if (current !== 'setup') toolResults.set(result.tool_call_id, { text, isError: refused })
+        if (current === 'setup') assert.match(text, seq === 1 ? /Navigated/u : /Wait completed/u)
+        else if (current === 'visual') assert.match(text, /Browser screenshot/u)
+        else if (refused) {
+          assert.match(text, /Action failed:|The user took over|Browser document changed|Browser action cancelled|coordinate target|coordinates|No node found|File selection|main Browser document/iu)
+          if (current === 'paused') assert.match(text, /The user took over/u)
+        } else assert.match(text, /Clicked element|Clicked browser viewport/u)
+      }
+      const action = toolTurn ? actions[seq] : undefined
+      if (action) assert.ok(data.tools.some(tool => tool.function?.name === action[0]), action[0])
+      if (toolTurn) turns.set(current, seq + 1)
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({
+        id: 'coordinate-fixture', model: data.model, object: 'chat.completion.chunk', created: 0,
+        choices: [{ index: 0, delta, finish_reason }],
+      }) + '\n\n')
+      if (action) {
+        send({ role: 'assistant', tool_calls: [{ index: 0, id: 'coordinate-' + current + '-' + seq,
+          type: 'function', function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
+        send({}, 'tool_calls')
+      } else {
+        send({ role: 'assistant', content: toolTurn ? 'Coordinate ' + current + ' complete' : 'Coordinate fixture' }, null)
+        send({}, 'stop')
+      }
+      response.end('data: [DONE]\n\n')
+    } catch (error) {
+      failure ??= error
+      response.writeHead(500).end(String(error))
+    }
+  })
+  return {
+    server, toolResults,
+    get failure() { return failure },
+    check() {
+      if (failure) throw failure
+      assert.equal(finished, true)
+      assert.equal(held, undefined)
+      assert.deepEqual(verified, golden.verifiedPhases)
+      assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(phases.map(phase => [phase, phase === 'setup' ? 3 : 2])))
+      assert.deepEqual(receipts.filter(row => row.event === 'canvas').map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
+      assert.deepEqual(receipts.filter(row => row.event !== 'canvas').map(row => row.event), ['replace', 'document'])
+      return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, takeoverReturned: true }
+    },
+    close() {
+      clearTimeout(holdTimer)
+      held?.end()
+      server.closeAllConnections()
+      return new Promise(resolve => server.close(resolve))
+    },
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "canvasEvents": [
+    { "phase": "left", "button": 0, "detail": 1 },
+    { "phase": "double", "button": 0, "detail": 2 },
+    { "phase": "triple", "button": 0, "detail": 3 },
+    { "phase": "middle", "button": 1, "detail": 1 },
+    { "phase": "right", "button": 2, "detail": 0 },
+    { "phase": "returned", "button": 0, "detail": 1 }
+  ],
+  "verifiedPhases": [
+    "visual", "left", "double", "triple", "middle", "right", "outside", "file", "label", "frame",
+    "replace", "document", "takeover", "paused", "returned"
+  ]
+}

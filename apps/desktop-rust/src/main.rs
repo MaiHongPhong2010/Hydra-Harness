@@ -297,6 +297,8 @@ fn open_window(
                 include_str!("browser_platform_ownership_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-history" {
                 include_str!("browser_platform_agent_history_smoke.js")
+            } else if hidden_browser_fixture && browser_fixture_phase == "agent-coordinate" {
+                include_str!("browser_platform_coordinate_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-scroll" {
                 include_str!("browser_platform_agent_scroll_smoke.js")
              } else if hidden_browser_fixture && browser_fixture_phase == "agent-cdp" {

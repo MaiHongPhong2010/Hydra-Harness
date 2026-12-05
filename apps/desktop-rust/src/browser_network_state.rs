@@ -502,7 +502,7 @@ impl State {
         Ok(())
     }
 
-    pub(super) fn check_body_receipt(
+    pub(crate) fn check_body_receipt(
         &self,
         connection: &str,
         tab: u32,
@@ -536,7 +536,7 @@ impl State {
         self.validate_body(&receipt.identity, &receipt)
     }
 
-    pub(super) fn confirm_body(
+    pub(crate) fn confirm_body(
         &mut self,
         connection: &str,
         tab: u32,

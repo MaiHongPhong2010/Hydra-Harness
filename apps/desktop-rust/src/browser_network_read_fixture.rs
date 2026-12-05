@@ -2,6 +2,7 @@
 use super::{agent, Browser, Page};
 use serde_json::{json, Value};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+use wry::WebViewExtWindows;
 
 pub(super) fn wait(page: &Page, browser: &Browser, core: &ICoreWebView2, tree: &Value) -> Result<(), String> {
     if std::env::var("HYDRA_DESKTOP_BROWSER_NETWORK_LIFECYCLE").as_deref() != Ok("1") { return Ok(()); }

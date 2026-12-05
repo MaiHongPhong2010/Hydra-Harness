@@ -1142,9 +1142,7 @@ impl Tabs {
             #[cfg(windows)]
             Request::AgentPaused { tab, paused } => {
                 let page = &self.pages[self.index(tab)?];
-                if page.agent_session.is_none() {
-                    return Err("Select an Agent tab".into());
-                }
+                let session = page.agent_session.as_deref().ok_or("Select an Agent tab")?;
                 if paused {
                     page.signals.control_revision.set(page.signals.control_revision.get().saturating_add(1));
                 }
@@ -1154,7 +1152,8 @@ impl Tabs {
                         .map(|url| url.origin().ascii_serialization());
                 }
                 if paused {
-                    control::cancel_session_downloads(window.label(), page.agent_session.as_deref().unwrap());
+                    control::revoke_session_control(window.label(), session);
+                    control::cancel_session_downloads(window.label(), session);
                 }
                 page.signals.clear_agent_console();
                 dialog::user_control(page, paused);

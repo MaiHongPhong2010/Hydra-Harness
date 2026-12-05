@@ -72,9 +72,11 @@ fn current(signals: &Signals) -> Option<(Rc<Authority>, Rc<Active>)> {
     })
 }
 
+pub(super) const TAKEOVER_MESSAGE: &str = "The user took over this Browser. Wait for them to return control.";
+
 fn message(reason: Revoked) -> &'static str {
     match reason {
-        Revoked::Takeover => "The user took over this Browser. Wait for them to return control.",
+        Revoked::Takeover => TAKEOVER_MESSAGE,
         Revoked::SessionChanged => "The owning conversation changed. Observe its Browser again.",
         Revoked::TabClosed | Revoked::WindowClosed => "Agent Browser tab has closed",
         Revoked::Disconnected => "The Agent Browser connection has closed",

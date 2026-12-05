@@ -67,7 +67,8 @@ export function networkBodyFixture({responseOnly=false}={}) {
       else if (COLLECT.has(phase)) actions=[['browser_snapshot',target],['browser_click',{index:indexes.get('button'),...target}],
         ['browser_wait_for',{text:'Bodies collected '+({collect:1,refresh:2,refreshagain:3,refreshdelivery:4}[phase]),time:8,...target}],['browser_network_requests',{static:true,...target}]]
       else actions=[['browser_network_request',{index:indexes.get(phase==='binary'?'binary':phase==='oversize'?'oversize':'text'),part:phase==='request'?'request-body':'response-body',...target}]]
-      if(phase==='refreshdelivery')actions.unshift(['browser_network_requests',{static:true,...target}])
+      const restartsCapture = phase === 'refreshagain' || phase === 'refreshdelivery'
+      if (restartsCapture) actions.unshift(['browser_network_requests', { static: true, ...target }])
       if (toolTurn && seq>0) {
         const previous=data.messages.findLast(message=>message.role==='tool'), call=issued.get(previous?.tool_call_id)
         assert.ok(call); assert.equal(previous.tool_call_id,'body-'+phase+'-'+(seq-1)); assert.equal(call.phase,phase)
@@ -77,7 +78,7 @@ export function networkBodyFixture({responseOnly=false}={}) {
         if(DENIED.has(phase)) { assert.equal(text.includes(BODY_TEXT),false,'Revoked body reached model');assert.equal(text.includes(POST_TEXT),false,'Revoked POST reached model') }
         toolResults.set(previous.tool_call_id,{text,isError:DENIED.has(phase)})
         if(call.name==='browser_snapshot') { const found=/\[(\d+)\]<button[^>]*>\s*Collect bodies/u.exec(text); assert.ok(found,text); indexes.set('button',Number(found[1])); actions.find(action=>action[0]==='browser_click')[1].index=Number(found[1]) }
-        else if(call.name==='browser_network_requests' && phase==='refreshdelivery' && seq===1)assert.match(text,/No retained network requests/u)
+        else if(call.name==='browser_network_requests' && restartsCapture && seq===1)assert.match(text,/No retained network requests/u)
         else if(call.name==='browser_network_requests') {
           for(const name of ['text','binary','oversize']) { const found=new RegExp('\\[(\\d+)\\] (?:GET|POST) http://127\\.0\\.0\\.1:\\d+/body/'+name+' 200','u').exec(text); assert.ok(found,text); indexes.set(name,Number(found[1])) }
         } else if(call.name==='browser_navigate') assert.match(text,/Navigated/u)

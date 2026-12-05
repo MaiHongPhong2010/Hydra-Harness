@@ -108,7 +108,7 @@ export function uploadFixture({ path, stalePath, contents, afterFirstSelection, 
       const action = toolTurn ? actions[seq] : undefined
       if (toolTurn) {
         if ([5, 14, 24].includes(seq)) assert.match(result, /Wait completed/)
-        if (seq === 20) assert.match(result, /upload target or tab control changed/i)
+        if (seq === 20) assert.match(result, /The user took over this Browser/u)
         if (seq === 7) assert.match(result, /current file input|Observe the page again|upload document changed/i)
         if (seq === 9) assert.match(result, /uploads is blocked by Browser permissions/i)
         if (seq === 16) assert.match(result, /uploads was not approved|denied|reject/i)

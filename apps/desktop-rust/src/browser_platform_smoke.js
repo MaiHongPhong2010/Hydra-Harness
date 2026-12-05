@@ -283,11 +283,11 @@
               const before = (await state()).tabs.find(tab => tab.id === agent.id)
               await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
               if (!(await state()).tabs.some(tab => tab.id === agent.id && tab.agentPaused)) throw new Error('Drop takeover did not pause control')
+              await until('revoked Drop approval', () => !card.isConnected)
               await api.request({ kind: 'agentPaused', tab: agent.id, paused: false })
               if (!(await state()).tabs.some(tab => tab.id === agent.id && tab.document === before.document
                 && tab.url === before.url && !tab.agentPaused)) throw new Error('Drop takeover changed the document')
-            }
-            button.click()
+            } else button.click()
           }
           return document.body.innerText.includes(goal + ' finished')
         }, 20_000)
@@ -338,15 +338,16 @@
           const button = [...document.querySelectorAll('[data-approval-key] button')]
             .find(button => button.textContent.trim() === (reject ? 'Reject' : 'Allow once'))
           if (button) {
-            const key = button.closest('[data-approval-key]').getAttribute('data-approval-key')
+            const card = button.closest('[data-approval-key]')
+            const key = card.getAttribute('data-approval-key')
             if (!approvals.has(key)) {
               const approvedPath = beforeApproval ? manifest.stalePath : manifest.path
-              if (!button.closest('[data-approval-key]').innerText.includes(approvedPath)) {
+              if (!card.innerText.includes(approvedPath)) {
                 throw new Error('The upload approval did not identify the exact Host file path')
               }
               approvals.add(key)
-              await beforeApproval?.()
-              button.click()
+              if (beforeApproval) await beforeApproval(card)
+              else button.click()
             }
           }
           return document.body.innerText.includes(answer)
@@ -362,7 +363,7 @@
       if (approvals.size !== 3) throw new Error('The rejected upload did not request approval')
       const tabs = async () => (await api.request({ kind: 'state' })).tabs
       await run('ask', 'Test an upload approval interrupted by takeover.', 'Hydra upload revoked', {
-        beforeApproval: async () => {
+        beforeApproval: async card => {
           const owned = (await tabs()).filter(tab => tab.agent)
           if (owned.length !== 1 || owned[0].agentPaused) throw new Error('Expected one controlled upload tab')
           const [source] = owned
@@ -370,6 +371,7 @@
           if (!(await tabs()).some(tab => tab.id === source.id && tab.agentPaused)) {
             throw new Error('Upload tab takeover did not pause Agent control')
           }
+          await until('revoked Uploads approval', () => !card.isConnected)
           await api.request({ kind: 'agentPaused', tab: source.id, paused: false })
           if (!(await tabs()).some(tab => tab.id === source.id && tab.document === source.document
             && tab.url === source.url && !tab.agentPaused)) {

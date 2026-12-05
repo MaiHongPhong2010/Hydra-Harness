@@ -122,7 +122,8 @@ const server = createServer(async (request, response) => {
         if (['events', 'eventpage', 'eventcurrent'].includes(phase)) modelEvidence.push(output)
         if (phase === 'setup') assert.match(header, /^(Navigated|Wait completed)/u)
         else if (phase === 'reject' || phase === 'eventreject') assert.match(header, /not approved|rejected/u)
-        else if (['takeover', 'changed', 'eventtakeover', 'eventchanged'].includes(phase)) {
+        else if (phase === 'takeover' || phase === 'eventtakeover') assert.match(header, /The user took over this Browser/u)
+        else if (phase === 'changed' || phase === 'eventchanged') {
           assert.match(header, /The approved CDP origin, document or control revision changed/u)
         }
         else if (phase === 'events' || phase === 'eventcurrent') {

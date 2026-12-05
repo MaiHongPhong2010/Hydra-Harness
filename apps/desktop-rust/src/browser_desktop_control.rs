@@ -17,6 +17,7 @@ struct Connection {
     window: String,
     session: String,
     replies: Replies,
+    control_revision: Rc<Cell<u64>>,
     uploads: Rc<Cell<bool>>,
     diagnostics: Rc<agent::diagnostics::Policy>,
     downloads: Rc<super::download_permissions::State>,
@@ -122,11 +123,12 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             for sibling in siblings { sibling.cancel(None); }
             CONNECTIONS.with_borrow_mut(|connections| connections.insert(id.into(), Connection {
                 window: window.label().into(), session: session.into(), replies: replies.clone(),
+                control_revision: Rc::new(Cell::new(0)),
                 uploads: Rc::new(Cell::new(uploads_allowed(&frame["settings"]))),
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true,"agentNetworkObservation":true,"agentNetworkBodyReads":true}}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true,"agentNetworkObservation":true,"agentNetworkBodyReads":true,"agentControlRevision":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -195,6 +197,15 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 if tabs.session.as_deref() != Some(&connection.session) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
                 }
+                if let Some(revision) = call.get("browserControlRevision") {
+                    if revision.as_u64() != Some(connection.control_revision.get()) {
+                        return Err(super::inflight::TAKEOVER_MESSAGE.into());
+                    }
+                }
+                if method == "check_browser_control" {
+                    ensure_control(tabs, &connection.session)?;
+                    return Ok(Value::Null);
+                }
                 let before = (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
                 let result = action(tabs, &window, browser, &connection.session, &connection.uploads, &connection.diagnostics, id, request, method, &call["args"], &mut reveal);
                 changed = before != (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
@@ -222,12 +233,17 @@ fn uploads_allowed(settings: &Value) -> bool {
     matches!(settings["uploadPolicy"].as_str(), Some("allow" | "ask"))
 }
 
+fn ensure_control(tabs: &Tabs, session: &str) -> Result<(), String> {
+    if tabs.pages.iter().any(|page| page.agent_session.as_deref() == Some(session) && page.signals.paused.get()) {
+        return Err(super::inflight::TAKEOVER_MESSAGE.into());
+    }
+    Ok(())
+}
+
 fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>, diagnostics: &agent::diagnostics::Policy, connection:&str,call:u64,
     method: &str, args: &Value, reveal: &mut bool) -> Result<Value, String> {
+    ensure_control(tabs, session)?;
     let owned = |page: &super::Page| page.agent_session.as_deref() == Some(session);
-    if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
-        return Err("The user took over this Browser. Wait for them to return control.".into());
-    }
     if method == "search_browser_history" {
         let query = args["query"].as_str().ok_or("Invalid Browser history query")?;
         let limit = args["limit"].as_u64().and_then(|value| usize::try_from(value).ok())
@@ -475,4 +491,16 @@ pub(super) fn cancel_session_downloads(window: &str, session: &str) {
     let states = CONNECTIONS.with_borrow(|connections| connections.values().filter(|connection|
         connection.window == window && connection.session == session).map(|connection| Rc::clone(&connection.downloads)).collect::<Vec<_>>());
     for state in states { state.cancel(None); }
+}
+
+pub(super) fn revoke_session_control(window: &str, session: &str) {
+    CONNECTIONS.with_borrow(|connections| {
+        for (id, connection) in connections.iter().filter(|(_, connection)|
+            connection.window == window && connection.session == session)
+        {
+            let revision = connection.control_revision.get() + 1;
+            connection.control_revision.set(revision);
+            send(&connection.replies, id, json!({"event":"browser:control-revoked","result":revision}));
+        }
+    });
 }

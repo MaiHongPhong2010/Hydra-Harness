@@ -167,7 +167,8 @@ export function dropFixture({ approved, revokedPath, plainText }) {
           if ([GOALS[1], GOALS[2], GOALS[8]].includes(phase)) assert.match(last, /Wait completed/u)
           if (phase === GOALS[3]) assert.match(last, /uploads.*blocked|blocked.*uploads/iu)
           if (phase === GOALS[4]) assert.match(last, /not approved|rejected|denied/iu)
-          if ([GOALS[5], GOALS[6], GOALS[7]].includes(phase)) assert.match(last, /drop target|observe the page again|control changed/iu)
+          if ([GOALS[5], GOALS[6]].includes(phase)) assert.match(last, /drop target|observe the page again|control changed/iu)
+          if (phase === GOALS[7]) assert.match(last, /The user took over this Browser/u)
         }
         if (action) assert.ok(data.tools.some(tool => tool.function?.name === action[0]), action[0])
         turns.set(phase, seq + 1)

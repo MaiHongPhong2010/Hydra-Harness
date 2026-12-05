@@ -1,5 +1,7 @@
 # Browser runtime
 
+On Windows, takeover cancels pending Browser action and screenshot approvals for the owning conversation. Returning control permits a new request. The Host and native window retain the original control revision from approval through dispatch.
+
 The service runs controlled Browser operations for the owning agent. Rust Desktop uses its private connection to the native window. Standalone Web and Headless start separate Playwright Chromium contexts on first use. Install the matching headless browser with `npx playwright-core@1.61.1 install chromium --only-shell`.
 
 The Browser service owns approval checks and the lifetime of each connection. The shared settings section reads the durable `browser-electron` namespace so saved Browser preferences still apply across the change of runtime.

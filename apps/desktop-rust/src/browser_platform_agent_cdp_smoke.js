@@ -75,8 +75,11 @@
           .find(card => card.textContent.includes(options.label)
             && card.textContent.includes(new URL(fixture).origin)
             && card.textContent.includes('[' + options.tab + ']')))
-        if (options.before) await options.before()
-        ;(await until(options.choice, () => button(approval, options.choice))).click()
+        if (options.revoke) await options.revoke(approval)
+        else {
+          if (options.before) await options.before()
+          ;(await until(options.choice, () => button(approval, options.choice))).click()
+        }
       }
       await until('CDP ' + phase, () => document.body.innerText.includes('CDP ' + phase + ' complete'))
     }
@@ -87,8 +90,9 @@
     await setDiagnostics(true)
     const layout = { label: 'Run CDP Page.getLayoutMetrics', choice: 'Allow once', tab: agent.id }
     const events = { ...layout, label: 'Read CDP events' }
-    const takeover = async () => {
+    const takeover = async approval => {
       await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
+      await until('revoked CDP approval', () => !approval.isConnected)
       await api.request({ kind: 'agentPaused', tab: agent.id, paused: false })
     }
     const navigateDuringApproval = async revision => {
@@ -104,8 +108,8 @@
     await run('eventpage', events)
     await run('eventempty', events)
     await run('eventreject', { ...events, choice: 'Reject' })
-    await run('eventtakeover', { ...events, before: takeover })
-    await run('takeover', { ...layout, before: takeover })
+    await run('eventtakeover', { ...events, revoke: takeover })
+    await run('takeover', { ...layout, revoke: takeover })
     await run('changed', { ...layout, before: () => navigateDuringApproval(2) })
     await run('refresh', layout)
     await run('eventchanged', { ...events, before: () => navigateDuringApproval(3) })

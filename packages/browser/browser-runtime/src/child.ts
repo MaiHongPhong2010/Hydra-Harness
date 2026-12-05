@@ -38,14 +38,17 @@ export interface BrowserChild {
   readonly agentNetworkObservation?: boolean | undefined
   /** Whether fixed Network body reads require a one-use native target permit. */
   readonly agentNetworkBodyReads?: boolean | undefined
+  /** Current Desktop control revision and signal. Takeover aborts the captured signal permanently. */
+  readonly agentControl?: { readonly revision: number; readonly signal: AbortSignal } | undefined
   /**
    * Send one request and await its reply.
    * @param method - protocol method the Electron main process understands.
    * @param args - JSON-safe arguments.
    * @param signal - cancels the native request and its permission questions; rejection waits for the child to finish it.
+   * @param browserControlRevision - optional Desktop control revision carried separately from method arguments.
    * @returns the JSON-safe result.
    */
-  call(method: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
+  call(method: string, args: Record<string, unknown>, signal?: AbortSignal, browserControlRevision?: number): Promise<unknown>
   /** Ask the child to exit, killing it if it will not. */
   close(): Promise<void>
   /** Settles when the child ends, however it ends. Never rejects. */
@@ -260,6 +263,9 @@ export async function launchManagedBrowser(
   let agentViewportResize = false
   let agentNetworkObservation = false
   let agentNetworkBodyReads = false
+  let supportsControlRevision = false
+  let controlRevision = 0
+  let control = new AbortController()
   const exited = Promise.withResolvers<void>()
   let nextId = 0
   let started = false
@@ -270,6 +276,7 @@ export async function launchManagedBrowser(
   const end = (error: BrowserError): void => {
     if (ended !== undefined) return
     ended = error
+    control.abort(error)
     for (const controller of permissions.values()) controller.abort()
     permissions.clear()
     for (const call of pending.values()) {
@@ -307,9 +314,23 @@ export async function launchManagedBrowser(
           && (capabilities as Record<string, unknown>).agentNetworkObservation === true
         agentNetworkBodyReads = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
           && (capabilities as Record<string, unknown>).agentNetworkBodyReads === true
+        supportsControlRevision = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
+          && (capabilities as Record<string, unknown>).agentControlRevision === true
       }
       started = true
       ready.resolve()
+      return
+    }
+    if (reply.event === 'browser:control-revoked' && supportsControlRevision) {
+      if (!Number.isSafeInteger(reply.result) || reply.result !== controlRevision + 1) {
+        end(new BrowserError('The Browser control revision is invalid', 'BROWSER_GONE'))
+        void close()
+        return
+      }
+      controlRevision = reply.result
+      const revoked = control
+      control = new AbortController()
+      revoked.abort(new BrowserError('The user took over this Browser. Wait for them to return control.', 'BROWSER_POLICY_DENIED'))
       return
     }
     if (reply.event === 'browser:permission-cancelled') {
@@ -434,8 +455,11 @@ export async function launchManagedBrowser(
     agentViewportResize,
     agentNetworkObservation,
     agentNetworkBodyReads,
+    get agentControl() {
+      return supportsControlRevision ? { revision: controlRevision, signal: control.signal } : undefined
+    },
 
-    call: (method, args, signal) => new Promise<unknown>((resolve, reject) => {
+    call: (method, args, signal, browserControlRevision) => new Promise<unknown>((resolve, reject) => {
       signal?.throwIfAborted()
       if (ended !== undefined) {
         reject(ended)
@@ -477,7 +501,8 @@ export async function launchManagedBrowser(
       signal?.addEventListener('abort', cancel, { once: true })
       if (permissions.size > 0) clearTimeout(timer)
       pending.set(id, call)
-      child.stdin.write(`${JSON.stringify({ id, method, args })}\n`)
+      const request = { id, method, args, ...browserControlRevision === undefined ? {} : { browserControlRevision } }
+      child.stdin.write(`${JSON.stringify(request)}\n`)
     }),
 
     close,

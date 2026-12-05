@@ -54,9 +54,10 @@
     window.addEventListener('hydra:browser-tab-state-changed', () => { tabUpdates++ })
     await api.bindSession(sessionId)
     await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
-    await rpc('settings.update', { ns: 'browser-electron', patch: {
-      controlEnabled: true, browserPermissions: { browsing: 'allow', downloads: 'block', uploads: 'block' },
+    const browsingPermission = browsing => rpc('settings.update', { ns: 'browser-electron', patch: {
+      controlEnabled: true, browserPermissions: { browsing, downloads: 'block', uploads: 'block' },
     } })
+    await browsingPermission('allow')
     const state = () => api.request({ kind: 'state' })
     const created = await api.request({ kind: 'new' })
     const personal = created.active
@@ -184,9 +185,17 @@
     if (ownTab(await remote('state'), 'BETA').agentPaused) throw new Error('Takeover revoked the other conversation')
     await site('ownership/release', {})
     await finished('pending')
-    await run('prompt', 'paused')
-    await finished('paused')
     await api.request({ kind: 'agentPaused', tab: alpha.id, paused: false })
+    await browsingPermission('ask')
+    await run('prompt', 'paused')
+    const oldApproval = await until('queued Browser typing approval', () =>
+      [...document.querySelectorAll('[data-approval-key]')]
+        .find(card => card.textContent.includes('Browser permissions: browsing. Action: browser_type.')))
+    await api.request({ kind: 'agentPaused', tab: alpha.id, paused: true })
+    await until('revoked Browser typing approval', () => !oldApproval.isConnected)
+    await api.request({ kind: 'agentPaused', tab: alpha.id, paused: false })
+    await finished('paused')
+    await browsingPermission('allow')
     await run('prompt', 'resumed')
     await finished('resumed')
     const returnedAlpha = ownTab(await state(), 'ALPHA')

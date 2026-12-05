@@ -374,6 +374,21 @@ function nativeDocumentTarget(value: unknown, tabId: number | undefined, unavail
   return target as unknown as NativeDocumentTarget
 }
 
+/** Capture native control before asking for approval and retain it through dispatch. */
+async function bindDesktopControl<T extends BrowserExecutionContext>(
+  child: BrowserChild,
+  execution: T,
+  control = child.agentControl,
+): Promise<{ child: BrowserChild; execution: T }> {
+  if (control === undefined) return { child, execution }
+  const signal = execution.signal === undefined ? control.signal : AbortSignal.any([execution.signal, control.signal])
+  const call: BrowserChild['call'] = (method, args) => {
+    return child.call(method, args, signal, control.revision)
+  }
+  await call('check_browser_control', {})
+  return { child: { ...child, call }, execution: { ...execution, signal } }
+}
+
 interface NativeDropTarget extends NativeDocumentTarget { node: number }
 
 function nativeDropTarget(value: unknown, tabId: number | undefined): NativeDropTarget {
@@ -621,18 +636,20 @@ export class BrowserSessionService extends Service implements BrowserService {
    * false, the trailing read contains only page identity, tabs, loading, and
    * dialogs; callers must observe the page before reusing numeric indexes.
    * Explicit targets are ordered per tab; implicit and lifecycle actions are barriers.
+   * Windows takeover cancels pending approvals and invalidates their dispatch.
    * @param owner - agent whose window this is; its first call starts one.
    * @param action - what to do, in page-agent's own vocabulary.
-   * @param execution - tool-call identity, cancellation, and optional captureState (default true).
+   * @param requested - tool-call identity, cancellation, and optional captureState (default true).
    * @returns the action's report and state; a failed trailing read preserves the report with observationError and live metadata.
    */
   async perform(
     owner: Agent,
     action: BrowserAction,
-    execution: BrowserExecutionContext & { captureState?: boolean } = {},
+    requested: BrowserExecutionContext & { captureState?: boolean } = {},
   ): Promise<BrowserOutcome> {
+    const control = this.sessions.get(owner)?.agentControl
     return this.serialized(owner, queueTabId(action), async () => {
-      execution.signal?.throwIfAborted()
+      requested.signal?.throwIfAborted()
       if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
       if (!this.browserSettings().controlEnabled) {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
@@ -644,9 +661,12 @@ export class BrowserSessionService extends Service implements BrowserService {
       const bodyAuthorization = this.nativeBodyAuthorization
       if (nativeDrop) checkNativeDrop(action)
       const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
-      if (uploads) this.checkPermission('uploads')
+      if (action.method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
       const browsingApproval = this.permissions().browsing === 'ask'
-      if (desktopHistory || nativeDrop && !uploads) this.checkPermission('browsing')
+      const desktop = this.rustDesktop
+        ? await bindDesktopControl(await this.session(owner, requested.signal), requested, control)
+        : undefined
+      const execution = desktop?.execution ?? requested
       if (!uploads && !desktopHistory && !nativeDrop && action.method !== 'page_agent_stop') {
         await this.approveBrowserPermission(owner, 'browsing', action.method,
           'url' in action ? action.url : undefined, execution)
@@ -656,7 +676,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         && !this.experimentalScriptExecution) {
         throw new Error('experimental browser JavaScript is disabled by the host')
       }
-      const child = await this.session(owner, execution.signal)
+      const child = desktop?.child ?? await this.session(owner, execution.signal)
       if (nativeDrop && child.agentDrops !== true) {
         throw new BrowserError('This Browser connection does not support file or text drops.', 'BROWSER_POLICY_DENIED')
       }
@@ -862,30 +882,33 @@ export class BrowserSessionService extends Service implements BrowserService {
    * Read one live tab's URL, title, and selection without refreshing its page state.
    * Background reads without a call id fail closed when Browsing approval is set to `ask`.
    * @param owner - agent whose open browser owns the tab.
-   * @param execution - tool-call identity and cancellation for the browsing approval.
+   * @param requested - tool-call identity and cancellation for the browsing approval.
    * @param tabId - optional positive controlled-tab id; omission uses the selected tab.
    * @returns live page metadata, or `undefined` when the owner has no open browser.
    */
   async currentPage(
     owner: Agent,
-    execution: BrowserExecutionContext = {},
+    requested: BrowserExecutionContext = {},
     tabId?: number,
   ): Promise<BrowserPageIdentity | undefined> {
     if (tabId !== undefined && (!Number.isSafeInteger(tabId) || tabId < 1)) {
       throw new Error('tabId must be a positive integer')
     }
+    const control = this.sessions.get(owner)?.agentControl
     return this.serialized(owner, tabId, async () => {
-      execution.signal?.throwIfAborted()
-      const child = this.sessions.get(owner)
-      if (child === undefined) return undefined
+      requested.signal?.throwIfAborted()
+      const existing = this.sessions.get(owner)
+      if (existing === undefined) return undefined
       /* v8 ignore next -- disposeAll clears sessions synchronously when disposal begins. */
       if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
       if (!this.browserSettings().controlEnabled) {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
       }
-      if (this.permissions().browsing === 'ask' && execution.callId === undefined) {
+      if (this.permissions().browsing === 'ask' && requested.callId === undefined) {
         throw new BrowserError('reading the current page requires an active Browser call when browsing approval is enabled', 'BROWSER_POLICY_DENIED')
       }
+      this.checkPermission('browsing')
+      const { child, execution } = await bindDesktopControl(existing, requested, control)
       await this.approveBrowserPermission(owner, 'browsing', 'browser_current_page', undefined, execution)
       execution.signal?.throwIfAborted()
       this.checkPermission('browsing')
@@ -917,15 +940,21 @@ export class BrowserSessionService extends Service implements BrowserService {
     const legacyExecution = 'callId' in optionsOrExecution || 'signal' in optionsOrExecution
     const options = legacyExecution ? {} : optionsOrExecution
     const actualExecution = legacyExecution ? optionsOrExecution : execution
+    const control = this.sessions.get(owner)?.agentControl
     return this.serialized(owner, undefined, async () => {
       if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
       if (!this.browserSettings().controlEnabled) {
         throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
       }
-      await this.approveBrowserPermission(owner, 'browsing', 'browser_screenshot', undefined, actualExecution)
-      const child = await this.session(owner, actualExecution.signal)
       this.checkPermission('browsing')
-      const screenshot = browserScreenshotOf(await child.call('browser_screenshot', { ...options }, actualExecution.signal))
+      const desktop = this.rustDesktop
+        ? await bindDesktopControl(await this.session(owner, actualExecution.signal), actualExecution, control)
+        : undefined
+      const scoped = desktop?.execution ?? actualExecution
+      await this.approveBrowserPermission(owner, 'browsing', 'browser_screenshot', undefined, scoped)
+      const child = desktop?.child ?? await this.session(owner, scoped.signal)
+      this.checkPermission('browsing')
+      const screenshot = browserScreenshotOf(await child.call('browser_screenshot', { ...options }, scoped.signal))
       if (this.rustDesktop && child.agentViewportResize === true && screenshot.coordinates === undefined) {
         throw new Error('embedded browser omitted screenshot CSS coordinates')
       }
@@ -1132,17 +1161,19 @@ export class BrowserSessionService extends Service implements BrowserService {
     owner: Agent,
     toolName: 'browser_cdp_command' | 'browser_cdp_read_events',
     tabId: number | undefined,
-    execution: BrowserExecutionContext,
+    requested: BrowserExecutionContext,
     reason: string,
     read: (child: BrowserChild, target: NativeDocumentTarget) => Promise<T>,
   ): Promise<T> {
+    const control = this.sessions.get(owner)?.agentControl
     return this.serialized(owner, tabId, async () => {
       this.assertCdpAccess(true)
       const authorization = this.nativeCdpAuthorization
+      this.checkPermission('browsing')
+      const { child, execution } = await bindDesktopControl(await this.session(owner, requested.signal), requested, control)
       await this.approveBrowserPermission(owner, 'browsing', toolName, undefined, execution)
       execution.signal?.throwIfAborted()
       this.assertCdpAccess(true, authorization)
-      const child = await this.session(owner, execution.signal)
       const target = nativeDocumentTarget(await child.call('get_cdp_target',
         tabId === undefined ? {} : { tabId }, execution.signal), tabId, 'native Browser CDP target is unavailable')
       execution.signal?.throwIfAborted()
@@ -1480,6 +1511,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       ...execution.callId === undefined ? {} : { callId: execution.callId },
       ...execution.signal === undefined ? {} : { signal: execution.signal },
     })
+    execution.signal?.throwIfAborted()
     if (outcome !== 'allowed-once') {
       throw new BrowserError(`browser CDP command was not approved (${outcome})`, 'BROWSER_POLICY_DENIED')
     }

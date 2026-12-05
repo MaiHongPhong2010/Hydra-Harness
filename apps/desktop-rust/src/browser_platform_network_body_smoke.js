@@ -54,8 +54,11 @@
         const card = await until('Body approval ' + phase, () => [...document.querySelectorAll('[data-approval-key]')].find(node =>
           node.textContent.includes('Read ' + (phase === 'request' ? 'request' : 'response') + '-body')
           && node.textContent.includes(new URL(fixture).origin) && node.textContent.includes('[' + tab + ']')))
-        await approval.before?.()
-        ;(await until('Body approval choice', () => button(card, approval.reject ? 'Reject' : 'Allow once'))).click()
+        if (approval.revoke) await approval.revoke(card)
+        else {
+          await approval.before?.()
+          ;(await until('Body approval choice', () => button(card, approval.reject ? 'Reject' : 'Allow once'))).click()
+        }
         if (approval.after) await approval.after()
         await site('approval', { phase, tab, rejected: approval.reject === true })
       }
@@ -66,8 +69,9 @@
       if (state.active !== personal && phase !== 'setup') throw new Error('Body read changed the personal selection')
       if (current?.id !== tab || state.tabs.filter(item => item.agent).length !== 1) throw new Error('Body read changed assigned tab')
     }
-    const takeover = async () => {
+    const takeover = async card => {
       await api.request({ kind: 'agentPaused', tab, paused: true })
+      await until('revoked Body approval', () => !card.isConnected)
       await api.request({ kind: 'agentPaused', tab, paused: false })
     }
     await run('setup')
@@ -79,7 +83,7 @@
     await run('reject', { reject: true })
     await run('policy', { before: async () => { await settings('block'); await settings('allow') } })
     await run('refresh')
-    await run('takeover', { before: takeover })
+    await run('takeover', { revoke: takeover })
     await run('refreshagain')
     await site('arm')
     await run('delivery', { after: async () => {

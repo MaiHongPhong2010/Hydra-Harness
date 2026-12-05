@@ -456,7 +456,7 @@ export interface BrowserPermissions {
 export type BrowserDecision = 'allow' | 'ask' | 'block'
 ```
 
-Source: [`packages/browser/browser-runtime/src/index.ts:127`](../packages/browser/browser-runtime/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:131`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="hydraharness-client-connection"></a>
 
@@ -3002,7 +3002,7 @@ export interface Config {
   timeoutMs?: number
   /** Register elevated CDP tools when the browser service grants access. */
   enableCdpTools?: boolean
-  /** Auto-approve only browser CDP requests in this scoped plugin composition. */
+  /** Auto-approve raw browser CDP requests in this scoped plugin composition. */
   autoApproveCdp?: boolean
 }
 ```

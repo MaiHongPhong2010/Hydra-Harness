@@ -587,6 +587,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'A provider\'s controlled tabs and actions, scoped to the owning agent.',
     methods: [
       {
+        signature: 'readonly cdpDiagnosticsEnabled?: boolean',
+        description: 'Whether approved read-only native CDP metrics are available.',
+        parameters: [],
+      },
+      {
         signature: 'readonly supportedTools?: ReadonlySet<string> | undefined',
         description: 'Optional set of tool names implemented by this provider.',
         parameters: [],
@@ -3134,6 +3139,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'One authorization attempt has finished and released its key.',
     description: 'One authorization attempt has finished and released its key. The event carries no credential value, so remote configuration surfaces may use it to refresh account state.',
     parameters: [{ name: 'key', description: 'the credential flow key whose attempt finished.' }, { name: 'settlement', description: 'the public terminal outcome.' }],
+  },
+  {
+    name: 'browser/cdp-diagnostics-access',
+    mode: 'emit',
+    signature: '\'browser/cdp-diagnostics-access\'(enabled: boolean): void',
+    summary: 'Native CDP metrics tools follow the effective organization and user settings.',
+    description: 'Native CDP metrics tools follow the effective organization and user settings.',
+    parameters: [{ name: 'enabled', description: 'whether approved native metrics reads are available.' }],
   },
   {
     name: 'browser/full-cdp-access',

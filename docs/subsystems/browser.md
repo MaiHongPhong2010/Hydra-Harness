@@ -310,6 +310,23 @@ Source: [`packages/browser/browser/src/index.ts`](../../packages/browser/browser
 
 ### `browser/*` events
 
+<a id="browsercdp-diagnostics-access--emit"></a>
+
+#### `browser/cdp-diagnostics-access` — emit
+
+Native CDP metrics tools follow the effective organization and user settings.
+
+```ts cordis-catalog
+/**
+ * Native CDP metrics tools follow the effective organization and user settings.
+ * @mode emit
+ * @param enabled - whether approved native metrics reads are available.
+ */
+'browser/cdp-diagnostics-access'(enabled: boolean): void
+```
+
+Source: [`packages/browser/browser/src/index.ts`](../../packages/browser/browser/src/index.ts)
+
 <a id="browserfull-cdp-access--emit"></a>
 
 #### `browser/full-cdp-access` — emit

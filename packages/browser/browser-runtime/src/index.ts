@@ -637,6 +637,9 @@ export class BrowserSessionService extends Service implements BrowserService {
       if (nativeDrop && child.agentDrops !== true) {
         throw new BrowserError('This Browser connection does not support file or text drops.', 'BROWSER_POLICY_DENIED')
       }
+      if (this.rustDesktop && prepared.method === 'click_at' && child.agentCoordinateClicks !== true) {
+        throw new BrowserError('This Browser connection does not support coordinate clicks.', 'BROWSER_POLICY_DENIED')
+      }
       const { method, ...args } = prepared
       let historyTabId: number | undefined
       let dropTabId: number | undefined
@@ -1430,6 +1433,7 @@ const DESKTOP_BROWSER_TOOLS = new Set([
   'browser_back', 'browser_navigate_back', 'browser_forward',
   'browser_cdp_command', 'browser_cdp_read_events',
   'browser_drop',
+  'browser_click_at',
 ])
 
 export default BrowserSessionService

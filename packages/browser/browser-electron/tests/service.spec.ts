@@ -223,6 +223,43 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([undefined, {}, { agentCoordinateClicks: false }, { agentCoordinateClicks: 'true' }])('withholds native coordinate dispatch without negotiated support (%j)', async (capabilities) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-coordinate-unsupported', undefined, undefined, true, capabilities)
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-coordinate-unsupported')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      expect(ctx.browsers.supportedTools?.has('browser_click_at')).toBe(true)
+      await expect(ctx.browsers.perform(owner, { method: 'click_at', x: 20, y: 30, tabId: 4 }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED', message: 'This Browser connection does not support coordinate clicks.' })
+      expect(child.seen).toEqual([])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('pins native coordinate input and its observation to the requested tab', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-coordinate', undefined, undefined, true, { agentCoordinateClicks: true })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-coordinate')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
+      await ctx.browsers.perform(owner, { method: 'click_at', x: 20.5, y: 30.25, button: 'right', clickCount: 2, tabId: 4 })
+      expect(child.requests).toEqual([
+        { method: 'click_at', args: { x: 20.5, y: 30.25, button: 'right', clickCount: 2, tabId: 4 } },
+        { method: 'get_browser_state', args: { tabId: 4, waitForReady: true } },
+      ])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each(['files', 'text', 'mixed'] as const)('pins native %s drops to the approved node and exact target', async (kind) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

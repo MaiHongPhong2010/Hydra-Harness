@@ -17,6 +17,8 @@ mod drag;
 pub(super) mod drop_action;
 #[path = "browser_agent_click.rs"]
 mod click;
+#[path = "browser_agent_coordinates.rs"]
+mod coordinates;
 #[path = "browser_agent_ax.rs"]
 mod ax;
 #[path = "browser_agent_cdp.rs"]
@@ -166,6 +168,17 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
         return Err("The user took over this Browser. Wait for them to return control.".into());
     }
     page.signals.feedback_context.set(Some(context));
+    if method == "click_at" {
+        return input::with_focus_emulation(page, &browser, || {
+            let point = coordinates::prepare(page, &browser, context, frame_id, args)?;
+            let result = click::perform(page, &browser, context, point.clone());
+            if result.as_ref().is_ok_and(|result| result["success"] == true)
+                && !page.signals.dialog.is_pending() && page.signals.document.get() == document && !page.signals.paused.get() {
+                show_feedback(&browser, &page.signals, context, json!({"kind":"click","x":point["x"],"y":point["y"]}));
+            }
+            result
+        });
+    }
     if method == "press" {
         let value = input::with_focus_emulation(page, &browser, || input::press(&browser, args, &page.signals))?;
         if page.signals.document.get() == document && !page.signals.paused.get() {

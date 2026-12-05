@@ -30,6 +30,8 @@ export interface BrowserChildProcess {
 export interface BrowserChild {
   /** Native support negotiated once on this connection's ready frame. Absence means unsupported. */
   readonly agentDrops?: boolean | undefined
+  /** Coordinate input support from the first native ready frame. Absence means unsupported. */
+  readonly agentCoordinateClicks?: boolean | undefined
   /**
    * Send one request and await its reply.
    * @param method - protocol method the Electron main process understands.
@@ -248,6 +250,7 @@ export async function launchManagedBrowser(
   const permissions = new Map<number, AbortController>()
   const ready = Promise.withResolvers<void>()
   let agentDrops = false
+  let agentCoordinateClicks = false
   const exited = Promise.withResolvers<void>()
   let nextId = 0
   let started = false
@@ -287,6 +290,8 @@ export async function launchManagedBrowser(
         const capabilities = reply.capabilities
         agentDrops = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
           && (capabilities as Record<string, unknown>).agentDrops === true
+        agentCoordinateClicks = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
+          && (capabilities as Record<string, unknown>).agentCoordinateClicks === true
       }
       started = true
       ready.resolve()
@@ -410,6 +415,7 @@ export async function launchManagedBrowser(
   return {
     closed: exited.promise,
     agentDrops,
+    agentCoordinateClicks,
 
     call: (method, args, signal) => new Promise<unknown>((resolve, reject) => {
       signal?.throwIfAborted()

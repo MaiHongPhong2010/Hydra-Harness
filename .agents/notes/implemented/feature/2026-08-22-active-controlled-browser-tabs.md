@@ -68,6 +68,8 @@ The Windows ownership fixture opens additional Agent tabs behind a selected pers
 
 A WebView2 tab can acknowledge native input before its first visible surface while delaying or dropping the page event. Trusted click, hover, key and drag sequences share Chromium focus emulation for tabs that have never been displayed. Button and drag cleanup runs before focus emulation is cleared. The existing dialog-aware queue restores normal focus behavior after loss of authority or an interrupted call. The fixture requires trusted page receipts for each type of input on the background tab.
 
+Windows coordinate clicks retain the backend node at the supplied CSS viewport point. DOM hit testing includes closed shadow roots before each trusted pointer step, and a fixed node validator rejects file inputs, file-picker labels, child frames, disabled controls, detached nodes and overlays. The first native ready frame advertises `agentCoordinateClicks`; the Host rejects this action on an older connection. Tool schemas retain their synchronous provider registration. A coordinate request has no screenshot-revision parameter, so it binds the current document when the gesture starts and withdraws later steps when that document or its authority changes. The Chromium fixture verifies trusted canvas events for each button, click counts, fractional points and personal-tab isolation. Native WebView2 execution and system cursor checks remain separate acceptance requirements.
+
 ## Related
 
 The native chrome isolation decision remains in [Embedded browser chrome](2026-08-22-embedded-browser-chrome.md). Chromium-compatible SSO navigation remains in [Chromium-compatible embedded browser navigation](../architecture/2026-08-22-unrestricted-embedded-browser-navigation.md).

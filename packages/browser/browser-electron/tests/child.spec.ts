@@ -194,6 +194,20 @@ describe('launchBrowser startup', () => {
     await child.close()
   })
 
+  it.each([
+    [undefined, false], [null, false], [[], false], [{ agentCoordinateClicks: false }, false],
+    [{ agentCoordinateClicks: 'true' }, false], [{ agentCoordinateClicks: true }, true],
+  ])('negotiates coordinate input from the first ready frame (%j)', async (capabilities, supported) => {
+    const fake = new FakeElectron()
+    const launching = launchBrowser(options(fake))
+    fake.say({ event: 'ready', capabilities })
+    const child = await launching
+    expect(child.agentCoordinateClicks).toBe(supported)
+    fake.say({ event: 'ready', capabilities: { agentCoordinateClicks: !supported } })
+    expect(child.agentCoordinateClicks).toBe(supported)
+    await child.close()
+  })
+
   it('reports a launch failure when the child exits before it is ready', async () => {
     const fake = new FakeElectron()
     const launching = launchBrowser(options(fake))

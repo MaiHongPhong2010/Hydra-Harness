@@ -126,7 +126,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true}}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -377,7 +377,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             page.view.load_url(url.as_str()).map_err(|error| error.to_string())?;
             success("Navigated")
         }
-        "click_element" | "input_text" | "fill_fields" | "scroll" | "scroll_horizontally"
+        "click_element" | "click_at" | "input_text" | "fill_fields" | "scroll" | "scroll_horizontally"
         | "hover_element" | "press" | "select_option" | "select_text" | "find_element" | "drag_element" => {
             if page.signals.loading.get() {
                 return Err("The page is still loading. Read the page again before acting.".into());

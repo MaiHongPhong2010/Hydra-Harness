@@ -3,7 +3,7 @@ use super::{agent::cdp, allowed, with_tabs, Browser, Page, Signals, Tabs};
 use crate::{browser_address::google_search, sign_in::external_link};
 use base64::Engine;
 use serde_json::json;
-use std::rc::Rc;
+use std::{cell::RefCell, rc::Rc};
 use tauri::{Manager, Url};
 use webview2_com::{
     take_pwstr, CallDevToolsProtocolMethodCompletedHandler, ContextMenuRequestedEventHandler,
@@ -139,13 +139,19 @@ fn command_item(
             None,
             COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
         )?;
-        let signals = signals.clone();
+        let signals = Rc::downgrade(signals);
         item.add_CustomItemSelected(
             &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                *signals.page_command.borrow_mut() = Some(Pending {
-                    document,
-                    action: action.clone(),
-                });
+                if let Some(signals) = signals.upgrade() {
+                    if matches!(action, Action::DeveloperTools)
+                        && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("personal-inspector") {
+                        eprintln!("hydra desktop: Inspector fixture received the custom item selection");
+                    }
+                    *signals.page_command.borrow_mut() = Some(Pending {
+                        document,
+                        action: action.clone(),
+                    });
+                }
                 Ok(())
             })),
             &mut 0,
@@ -206,6 +212,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
     let tab = page.id;
     let owner = owner.clone();
     let signals = page.signals.clone();
+    let current_items = RefCell::new(Vec::new());
     unsafe {
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
             &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
@@ -230,6 +237,8 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 }
                 let document = signals.document.get();
                 let items = args.MenuItems()?;
+                // WebView2 reports the selection after the request handler returns.
+                drop(current_items.replace(Vec::new()));
                 let navigation = [Navigation::Link, Navigation::Image, Navigation::Selection];
                 let mut count = 0;
                 items.Count(&mut count)?;
@@ -276,6 +285,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                         Action::Open(url),
                     )?;
                     items.InsertValueAtIndex(index, &item)?;
+                    current_items.borrow_mut().push(item.clone());
                     index += 1;
                     if fixture_action == Some(FixtureMenu::Navigation(action)) {
                         let mut command = 0;
@@ -293,11 +303,15 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                     let item = command_item(&environment, label, &signals, document, action)?;
                     items.Count(&mut count)?;
                     items.InsertValueAtIndex(count, &item)?;
+                    current_items.borrow_mut().push(item.clone());
                     if selected {
                         let mut command = 0;
                         item.CommandId(&mut command)?;
                         args.SetHandled(true)?;
                         args.SetSelectedCommandId(command)?;
+                        if inspector_fixture {
+                            eprintln!("hydra desktop: Inspector fixture submitted the selected menu item {command}");
+                        }
                     }
                 }
                 Ok(())

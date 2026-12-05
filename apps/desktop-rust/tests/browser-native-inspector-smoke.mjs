@@ -331,6 +331,7 @@ async function main() {
     assert.equal(observerReceipt.ownedProcessCountAfterCleanup, 0); assert.equal(observerReceipt.privateWindowCountAfterCleanup, 0)
     const childLog = readFileSync(join(run, 'child.log'), 'utf8')
     assert.match(childLog, /Inspector fixture received the WebView2 page menu/u)
+    assert.match(childLog, /Inspector fixture received the custom item selection/u)
     assert.match(childLog, /Inspector fixture opened DevTools from the WebView2 menu/u)
     assert.match(childLog, /private WebView2 personal Browser Developer tools passed/u)
     proof = fixture.check()

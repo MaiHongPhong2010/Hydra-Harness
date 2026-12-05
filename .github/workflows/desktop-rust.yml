@@ -165,6 +165,7 @@ jobs:
           HYDRA_TEST_CLI_ENTRY: ${{ github.workspace }}/apps/cli/lib/bin.js
         run: >-
           node apps/desktop-rust/tests/browser-native-console-smoke.mjs &&
+          node apps/desktop-rust/tests/browser-native-network-smoke.mjs --lifecycle &&
           node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --form-fill &&
           node apps/desktop-rust/tests/browser-native-scroll-smoke.mjs &&
           node apps/desktop-rust/tests/browser-native-cdp-smoke.mjs &&

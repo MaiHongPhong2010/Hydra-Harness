@@ -2,9 +2,10 @@
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { createRequire } from 'node:module'
 import { zstdDecompressSync } from 'node:zlib'
 
-export function popupApproval() {
+export function popupApproval(WebSocket) {
   let pending, session, dispatch, failure
   const decisions = [], transport = []
   return {
@@ -12,27 +13,28 @@ export function popupApproval() {
     async arm(callId, url, outcome) {
       assert.equal(pending, undefined)
       assert.ok(['allowed-once', 'rejected'].includes(outcome))
-      let release
-      const arrived = new Promise(resolve => { release = resolve })
-      pending = { callId, url, outcome, arrived: release }
-      await Promise.race([arrived, new Promise((_, reject) => {
-        pending.timer = setTimeout(() => reject(new Error('The popup approval helper did not enter its fixed hold')), 5000)
-      })])
-      clearTimeout(pending.timer)
+      let release, fail
+      const arrived = new Promise((resolve, reject) => { release = resolve; fail = reject })
+      const held = { callId, url, outcome, arrived: release, failed: fail }
+      pending = held
+      try {
+        await Promise.race([arrived, new Promise((_, reject) => {
+          held.timer = setTimeout(() => reject(new Error('The popup approval helper did not enter its fixed hold')), 5000)
+        })])
+      } finally { clearTimeout(held.timer) }
     },
     stage(origin, send) {
       if (!pending) return false
       assert.equal(pending.send, undefined, 'Only one native helper may own an approval hold')
       pending.send = send
-      pending.decision = decide(origin, pending, session, transport).then(value => {
+      pending.decision = decide(origin, pending, session, transport, WebSocket).then(value => {
         session = value.sessionId
         decisions.push(value)
         return value
       })
       const held = pending
-      pending.decision.catch(error => { failure = String(error.stack ?? error); held.send(error) })
+      pending.decision.catch(error => { failure = String(error.stack ?? error); held.failed(error); held.send(error) })
       if (pending.outcome === 'allowed-once') dispatch = pending
-      pending.arrived()
       return true
     },
     async observed() {
@@ -88,7 +90,7 @@ export function observePopupApprovalLog(home, decisions, results) {
   return { explicitApprovalPairsReplayed: 2, approvalAndToolResultsSameSessionLog: true }
 }
 
-async function decide(origin, expected, session, transport) {
+async function decide(origin, expected, session, transport, WebSocket) {
   const address = new URL(origin)
   assert.equal(address.origin, origin)
   assert.equal(address.protocol, 'http:')
@@ -97,53 +99,75 @@ async function decide(origin, expected, session, transport) {
   const cancellation = new AbortController()
   expected.controller = cancellation
   const timer = setTimeout(() => cancellation.abort(new Error('The explicit popup approval did not become ready')), 8000)
-  let reader
+  let socket
   try {
-    const response = await fetch(origin + '/api/events.mux', { signal: cancellation.signal, redirect: 'error' })
-    transport.push({ endpoint: 'events.mux', status: response.status, contentType: response.headers.get('content-type') })
-    assert.equal(response.status, 200)
-    assert.match(response.headers.get('content-type'), /^text\/event-stream/u)
-    reader = response.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = '', bytes = 0
-    while (true) {
-      const { value, done } = await reader.read()
-      assert.equal(done, false, 'The approval stream ended before its exact request')
-      bytes += value.length
-      assert.ok(bytes <= 1_048_576, 'The approval fixture stream exceeded its bound')
-      buffer += decoder.decode(value, { stream: true })
-      let end
-      while ((end = buffer.indexOf('\n')) >= 0) {
-        const line = buffer.slice(0, end).replace(/\r$/u, '')
-        buffer = buffer.slice(end + 1)
-        if (!line.startsWith('data: ')) continue
-        const frame = JSON.parse(line.slice(6))
-        const payload = frame.payload
-        if (payload?.type === 'approval/requested' && transport.length < 8) transport.push({ type: frame.type,
-          payloadType: payload.type, toolName: payload.toolName, callId: payload.callId, reason: payload.reason })
-        if (payload?.type !== 'approval/requested' || payload.toolName !== 'browser_open_tab') continue
-        assert.equal(frame.type, 'server-request')
-        assert.equal(payload.callId, expected.callId)
-        assert.equal(payload.reason, 'Browser permissions: browsing. Action: browser_open_tab. ' + expected.url)
-        assert.equal(typeof payload.sessionId, 'string')
-        assert.equal(typeof payload.approvalId, 'string')
-        assert.equal(typeof frame.rpcId, 'string')
-        if (session !== undefined) assert.equal(payload.sessionId, session)
-        expected.answerStarted = true
-        const reply = await fetch(origin + '/api/respond', {
-          method: 'POST', headers: { 'content-type': 'application/json' }, signal: cancellation.signal, redirect: 'error',
-          body: JSON.stringify({ type: 'client-response', rpcId: frame.rpcId, result: { ok: true,
-            value: { sessionId: payload.sessionId, approvalId: payload.approvalId, outcome: expected.outcome } } }),
+    const Socket = WebSocket ?? createRequire(process.env.HYDRA_TEST_CLI_ENTRY)('ws')
+    socket = new Socket(origin.replace('http:', 'ws:') + '/api/events.mux', {
+      origin, followRedirects: false, handshakeTimeout: 8000, maxPayload: 1_048_576,
+    })
+    let ready
+    const matched = await new Promise((resolve, reject) => {
+      let bytes = 0
+      socket.once('open', () => {
+        transport.push({ endpoint: 'events.mux', carrier: 'websocket', origin, open: true })
+        ready = checkAsk(origin, cancellation.signal).then(() => {
+          transport.push({ endpoint: 'settings.describe', browsing: 'ask', controlEnabled: true })
+          expected.arrived()
         })
-        assert.equal(reply.status, 200)
-        assert.deepEqual(await reply.json(), { accepted: true })
-        return { sessionId: payload.sessionId, approvalId: payload.approvalId, rpcId: frame.rpcId,
-          callId: payload.callId, url: expected.url, outcome: expected.outcome, accepted: true }
-      }
-    }
+        ready.catch(reject)
+      })
+      socket.once('unexpected-response', (_request, response) => reject(new Error('Approval WebSocket upgrade refused: ' + response.statusCode)))
+      socket.once('error', reject)
+      socket.once('close', () => reject(new Error('The approval stream ended before its exact request')))
+      cancellation.signal.addEventListener('abort', () => reject(cancellation.signal.reason), { once: true })
+      socket.on('message', value => {
+        try {
+          bytes += value.length
+          assert.ok(bytes <= 1_048_576, 'The approval fixture stream exceeded its bound')
+          const frame = JSON.parse(value.toString())
+          const payload = frame.payload
+          if (payload?.type === 'approval/requested' && transport.length < 8) transport.push({ type: frame.type,
+            payloadType: payload.type, toolName: payload.toolName, callId: payload.callId, reason: payload.reason })
+          if (payload?.type !== 'approval/requested' || payload.toolName !== 'browser_open_tab') return
+          assert.equal(frame.type, 'server-request')
+          assert.equal(payload.callId, expected.callId)
+          assert.equal(payload.reason, 'Browser permissions: browsing. Action: browser_open_tab. ' + expected.url)
+          assert.equal(typeof payload.sessionId, 'string')
+          assert.equal(typeof payload.approvalId, 'string')
+          assert.equal(typeof frame.rpcId, 'string')
+          if (session !== undefined) assert.equal(payload.sessionId, session)
+          resolve(frame)
+        } catch (error) { reject(error) }
+      })
+    })
+    await ready
+    const payload = matched.payload
+    expected.answerStarted = true
+    const reply = await fetch(origin + '/api/respond', {
+      method: 'POST', headers: { 'content-type': 'application/json', Origin: origin }, signal: cancellation.signal, redirect: 'error',
+      body: JSON.stringify({ type: 'client-response', rpcId: matched.rpcId, result: { ok: true,
+        value: { sessionId: payload.sessionId, approvalId: payload.approvalId, outcome: expected.outcome } } }),
+    })
+    assert.equal(reply.status, 200)
+    assert.deepEqual(await reply.json(), { accepted: true })
+    return { sessionId: payload.sessionId, approvalId: payload.approvalId, rpcId: matched.rpcId,
+      callId: payload.callId, url: expected.url, outcome: expected.outcome, accepted: true, carrier: 'websocket' }
   } finally {
     clearTimeout(timer)
     cancellation.abort()
-    await reader?.cancel().catch(() => {})
+    socket?.terminate()
   }
+}
+
+async function checkAsk(origin, signal) {
+  const response = await fetch(origin + '/api/settings.describe', {
+    method: 'POST', headers: { 'content-type': 'application/json', Origin: origin }, redirect: 'error', signal,
+    body: JSON.stringify({ type: 'client-request', rpcId: 'popup-policy-settings', method: 'settings.describe', payload: {} }),
+  })
+  assert.equal(response.status, 200)
+  const { result } = await response.json()
+  assert.equal(result.ok, true)
+  const settings = result.value.namespaces.find(row => row.ns === 'browser-electron').value
+  assert.equal(settings.controlEnabled, true)
+  assert.equal(settings.browserPermissions?.browsing ?? settings.navigationPolicy, 'ask')
 }

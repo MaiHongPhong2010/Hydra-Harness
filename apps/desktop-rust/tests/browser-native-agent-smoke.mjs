@@ -371,8 +371,9 @@ try {
       ...(pagePopups ? { HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE: '1' } : {}),
       ...(popupPolicy ? { HYDRA_DESKTOP_BROWSER_HISTORY_FIXTURE: popups.foreignBase() } : {}),
   }
-  if (surface !== 'desktop') {
-    writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n  browserPermissions:\n    browsing: allow\n    downloads: block\n    uploads: block\n')
+  if (surface !== 'desktop' || popupPolicy) {
+    writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n' + (popupPolicy ? '  controlEnabled: true\n' : '')
+      + '  browserPermissions:\n    browsing: ' + (popupPolicy ? 'ask' : 'allow') + '\n    downloads: block\n    uploads: block\n')
   }
   const args = surface === 'desktop' ? ['desktop', hidden ? '--smoke-browser-hidden' : '--smoke-browser']
     : ['--profile', 'headless', 'Test the integrated Browser.']

@@ -53,6 +53,15 @@
     await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
     const { directory, scenarios } = await command('config')
     const settings = patch => rpc('settings.update', { ns: 'browser-electron', patch })
+    const cancel = async scenario => {
+      await until('post-click model request held', async () => {
+        const current = await command('diagnostics')
+        return current.scenario === scenario.name && current.step === 4 && current.modelHeld && !current.modelClosed
+      })
+      await command('cancel-ready', { name: scenario.name })
+      const result = await rpc('session.cancel', { sessionId })
+      if (result.accepted !== true) throw new Error('Session cancellation was not accepted')
+    }
     const approvals = () => [...document.querySelectorAll('[data-approval-key]')]
       .filter(card => card.textContent.includes('Browser permissions: downloads.'))
     for (const scenario of scenarios) {
@@ -82,7 +91,7 @@
         if (scenario.name === 'replace-document') await command('replace', { name: scenario.name })
         else if (scenario.name === 'takeover-approval') await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
         else if (scenario.name === 'revoke-approval') await settings({ controlEnabled: false })
-        else if (scenario.name === 'cancel-approval') await rpc('session.cancel', { sessionId })
+        else if (scenario.name === 'cancel-approval') await cancel(scenario)
         else {
           const answer = scenario.name === 'deny' ? 'Reject' : 'Allow once'
           const button = [...card.querySelectorAll('button')].find(button => button.textContent.trim() === answer)
@@ -96,7 +105,7 @@
         if (scenario.name === 'takeover-transfer') await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
         else if (scenario.name === 'revoke-transfer') await settings({ controlEnabled: false })
         else if (scenario.name === 'block-transfer') await settings({ browserPermissions: { browsing: 'allow', uploads: 'block', downloads: 'block' } })
-        else if (scenario.name === 'cancel-transfer') await rpc('session.cancel', { sessionId })
+        else if (scenario.name === 'cancel-transfer') await cancel(scenario)
         await command('release', { name: scenario.name })
       }
       if (scenario.policy !== 'block') await until('settled Agent download receipt', async () => (await receipts()).some(row =>

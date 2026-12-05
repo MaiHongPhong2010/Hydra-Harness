@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { zstdDecompressSync } from 'node:zlib'
 
 assert.equal(process.platform, 'win32')
 const hidden = process.argv.includes('--hidden')
@@ -40,7 +41,27 @@ const runs = new Map()
 let current
 let failure
 let verified = false
-const diagnostics = () => current ? ({ scenario: current.scenario.name, step: current.step, requested: current.requested === true, calls: current.calls, lastTool: current.lastTool }) : { scenario: null }
+const diagnostics = () => current ? ({ scenario: current.scenario.name, step: current.step, requested: current.requested === true,
+  modelHeld: current.modelHeld === true, modelClosed: current.modelClosed === true, closedBeforeComplete: current.closedBeforeComplete === true,
+  cancelReady: current.cancelReady === true, calls: current.calls, lastTool: current.lastTool }) : { scenario: null }
+const cancellationLog = () => {
+  const root = join(home, 'sessions')
+  const events = []
+  for (const file of readdirSync(root, { recursive: true })) {
+    if (!/\.jsonl(?:\.zstd)?$/u.test(file)) continue
+    const bytes = readFileSync(join(root, file))
+    const text = (file.endsWith('.zstd') ? zstdDecompressSync(bytes) : bytes).toString('utf8')
+    for (const line of text.split('\n')) {
+      if (!line.trim()) continue
+      const event = JSON.parse(line)
+      if (['turn/start', 'turn/end', 'approval/asked', 'approval/decided'].includes(event.type)) {
+        events.push({ file, type: event.type, seq: event.seq, time: event.time,
+          data: event.type === 'approval/asked' ? { id: event.data.id, toolName: event.data.toolName } : event.data })
+      }
+    }
+  }
+  return events
+}
 const staged = () => readdirSync(directory).some(name => {
   if (!name.endsWith('.part')) return false
   try { return statSync(join(directory, name)).size > 0 } catch (error) {
@@ -104,12 +125,24 @@ const server = createServer(async (request, response) => {
         }
         case '/fixture/replace': assert.ok(run); run.replace = true; break
         case '/fixture/release': assert.ok(run); run.release.resolve(); break
+        case '/fixture/cancel-ready':
+          assert.ok(run?.scenario.cancelled)
+          assert.equal(run.step, 4)
+          assert.equal(run.modelHeld, true)
+          assert.notEqual(run.modelClosed, true)
+          run.cancelReady = true
+          break
         case '/fixture/complete': {
           assert.ok(run)
-          for (let attempt = 0; attempt < 160 && (run.step < 4 || !run.requested || staged()); attempt++) await delay(50)
+          for (let attempt = 0; attempt < 160 && (run.step < 4 || !run.requested || staged()
+            || (run.scenario.cancelled && !run.modelClosed)); attempt++) await delay(50)
           assert.equal(run.requested, true)
           assert.equal(run.step, 4)
           assert.equal(staged(), false)
+          if (run.scenario.cancelled) {
+            assert.equal(run.cancelReady, true)
+            assert.equal(run.closedBeforeComplete, true, 'Cancellation must close the held model response before fixture completion')
+          }
           // Block emits no native question or receipt. Wait beyond its queued event before checking disk.
           if (run.scenario.policy === 'block') await delay(250)
           const completed = scenarios.filter(item => runs.has(item.name) && (runs.get(item.name).completed || item.name === body.name) && item.success).length
@@ -149,7 +182,15 @@ const server = createServer(async (request, response) => {
       assert.ok(step <= 3, 'Unexpected model request after the fixture turn')
       if (step > 0) assert.doesNotMatch(JSON.stringify(body.messages.findLast(message => message.role === 'tool')), /embedded browser exited|failed to start|operation is unavailable/i)
       if (action) { assert.ok(body.tools.some(tool => tool.function?.name === action[0])); run.calls.push(action[0]) }
-      else await run.done.promise
+      else {
+        run.modelHeld = true
+        response.once('close', () => {
+          run.modelClosed = true
+          run.closedBeforeComplete = !run.completed
+        })
+        await run.done.promise
+        if (response.destroyed) return
+      }
     }
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({
@@ -200,6 +241,8 @@ try {
   console.log('Windows Agent downloads passed ' + scenarios.length + ' approval, tab, publication and revocation cases.')
 } catch (error) {
   console.error('Agent download fixture diagnostics: ' + JSON.stringify(diagnostics()))
+  try { console.error('Agent download cancellation log: ' + JSON.stringify(cancellationLog())) }
+  catch (logError) { console.error('Agent download cancellation log unavailable: ' + String(logError)) }
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
   if (failure) throw failure

@@ -34,11 +34,14 @@ test('one background viewport resizes independently, maps bounded PNG pixels to 
     await session.send('Emulation.setFocusEmulationEnabled', { enabled: false })
     assert.deepEqual(await page.evaluate(() => receipts), [{ trusted: true, x: 1230, y: 630 }])
     assert.deepEqual(await personal.evaluate(() => [innerWidth, innerHeight, document.hasFocus(), document.body.innerText]), [640, 480, true, 'Personal page'])
-    await session.send('Emulation.clearDeviceMetricsOverride')
-    assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [800, 600])
+    const clear = async () => {
+      await session.send('Emulation.clearDeviceMetricsOverride')
+      // A background renderer can apply the restored layout after CDP acknowledges the clear.
+      await page.waitForFunction(() => innerWidth === 800 && innerHeight === 600, undefined, { polling: 50, timeout: 2000 })
+    }
+    await clear()
     await session.send('Emulation.setDeviceMetricsOverride', { width: 360, height: 640, deviceScaleFactor: 1, mobile: false })
     assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [360, 640])
-    await session.send('Emulation.clearDeviceMetricsOverride')
-    assert.deepEqual(await page.evaluate(() => [innerWidth, innerHeight]), [800, 600])
+    await clear()
   } finally { await browser.close() }
 })

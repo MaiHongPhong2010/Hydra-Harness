@@ -80,8 +80,9 @@ const server = createServer(async (request, response) => {
         const [header, ...lines] = output.split('\n')
         if (phase === 'setup') assert.match(header, /^(Navigated|Wait completed)/u)
         else if (phase === 'reject') assert.match(header, /not approved|rejected/u)
-        else if (phase === 'takeover') assert.match(header, /control changed|took over|approval.*revoked/iu)
-        else if (phase === 'changed') assert.match(header, /document changed|page changed|target changed/u)
+        else if (phase === 'takeover' || phase === 'changed') {
+          assert.match(header, /The approved CDP origin, document or control revision changed/u)
+        }
         else if (phase === 'performance') {
           assert.equal(header, performance)
           const { metrics } = JSON.parse(lines.join('\n'))

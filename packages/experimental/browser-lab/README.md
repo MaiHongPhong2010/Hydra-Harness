@@ -32,6 +32,12 @@ The [private-desktop policy fixture](../../../apps/desktop/native/README.md#veri
 
 The [private-desktop input fixture](../../../apps/desktop/native/README.md#verify-assigned-cef-tab-input-on-a-private-desktop) verifies scoped native browser input on assigned tab A while user tab B is selected, takeover, rejected stale authority and fresh-controller recovery. It records page events without Windows input injection or a website overlay.
 
+## Verify native pointer-window primitives
+
+On Windows x64 with Python 3.11 or newer, run `python -B packages/experimental/browser-lab/tests/cef-pointer-window.py --temporary-root D:/hcf9tmp`. The existing temporary root must be writable. This bounded fixture uses an unswitched private desktop, benign child identity verification and an owned Job Object. It creates only authored Win32 windows, presents an ARGB layered child, checks styles, parent geometry, hit-test responses, a blocking negative control and directed messages, then removes its HWNDs, bitmap, device context and temporary directory. It launches no browser or model and sends no global input.
+
+The probe does not certify CEF rendering or physical input. `RealChildWindowFromPoint` can return the layered HWND even when the explicit skip-flags query returns its underlay. The [native pointer proposal](../../../.agents/notes/proposed/architecture/2026-12-05-cef-native-pointer-indicator.md) defines the ownership, DPI, capture and real-CEF acceptance checks. The source indicator hides when device-metrics emulation, pinch zoom or native geometry cannot be verified; full worker build and runtime acceptance remain required.
+
 ## Run on Windows x64
 
 Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.

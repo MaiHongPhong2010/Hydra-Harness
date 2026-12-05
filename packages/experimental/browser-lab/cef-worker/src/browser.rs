@@ -40,6 +40,9 @@ mod navigation;
 mod page_controls;
 mod page_agent;
 mod page_script;
+mod pointer;
+mod pointer_scope;
+mod pointer_window;
 mod profile_data;
 mod print_dialog;
 mod readiness;
@@ -118,6 +121,7 @@ struct State {
     view_revision: u64,
     agent_tab: Option<i32>,
     agent_pinned: bool,
+    pointer: pointer::Indicator,
     agent_tab_closes: BTreeMap<i32, Reply>,
     next_message: i32,
     next_dialog: u64,
@@ -145,6 +149,7 @@ impl State {
 
     fn select(&mut self, id: Option<i32>) {
         if self.visible_tab != id {
+            self.pointer.clear();
             self.visible_tab = id;
             self.view_revision += 1;
         }
@@ -376,6 +381,7 @@ wrap_load_handler! {
                 let url = CefString::from(&frame.url()).to_string();
                 let origin = http_url(&url).map(|url| url.origin().ascii_serialization());
                 let (cleared_icon, continuation) = STATE.with_borrow_mut(|state| {
+                    if state.agent_tab == Some(id) { state.pointer.clear(); }
                     if let Some(tab) = state.tabs.get_mut(&id) {
                         tab.origin = origin;
                         tab.document += 1;
@@ -664,6 +670,7 @@ fn close() {
 }
 
 fn fail_requests(tab_id: Option<i32>, reason: &str) {
+    STATE.with_borrow_mut(|state| state.pointer.clear());
     page_agent::cancel(tab_id, reason);
     readiness::cancel_tab(tab_id, reason);
     page_script::cancel(tab_id, reason);
@@ -1109,6 +1116,7 @@ fn handle(frame: &Json) {
                 let visible = frame["value"]["visible"] == true;
                 let window = frame["value"]["windowKey"].as_u64();
                 if state.panel_visible != visible || state.panel_window != window {
+                    state.pointer.clear();
                     state.panel_visible = visible;
                     state.panel_window = window;
                     state.view_revision += 1;
@@ -1524,6 +1532,7 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
             if state.agent_tab.is_some() {
                 return false;
             }
+            state.pointer.clear();
             state.agent_tab = Some(tab_id);
             if state.visible_tab == Some(tab_id) { state.view_revision += 1; }
             true
@@ -1940,6 +1949,14 @@ fn cdp_session(tab_id: i32, session: Option<&str>, method: &str, args: Json, don
         done(Err("CEF tab is unavailable".into()));
         return;
     };
+    let done: Reply = if method == "Input.dispatchMouseEvent" && session.is_none() {
+        if let Some(ticket) = pointer::prepare(tab_id, &args) {
+            Box::new(move |result| {
+                if result.is_ok() { pointer::accepted(ticket); }
+                done(result);
+            })
+        } else { done }
+    } else { done };
     let reports_dialog = matches!(
         method,
         "Input.dispatchMouseEvent"
@@ -2052,6 +2069,7 @@ fn resize_viewport(tab_id: i32, args: &Json, done: Reply) {
     };
     let started = STATE.with_borrow_mut(|state| {
         if state.closing || state.agent_tab != Some(tab_id) { return false; }
+        state.pointer.clear();
         let Some(tab) = state.tabs.get_mut(&tab_id) else { return false; };
         tab.viewport_overridden = true;
         tab.document += 1;
@@ -2064,6 +2082,7 @@ fn resize_viewport(tab_id: i32, args: &Json, done: Reply) {
 
 fn restore_viewport(tab_id: i32, done: Reply) {
     let revision = STATE.with_borrow_mut(|state| {
+        state.pointer.clear();
         let tab = state.tabs.get_mut(&tab_id)?;
         if !std::mem::take(&mut tab.viewport_overridden) { return None; }
         tab.document += 1;
@@ -2463,6 +2482,7 @@ fn create_window() -> HWND {
 }
 
 fn fit(hwnd: HWND) {
+    STATE.with_borrow_mut(|state| state.pointer.clear());
     let (tabs, viewport) = STATE.with_borrow(|state| {
         let tabs: Vec<_> = state
             .tabs
@@ -2509,6 +2529,10 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match message {
+        windows_sys::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
+            STATE.with_borrow_mut(|state| state.pointer.clear());
+            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+        }
         WM_SIZE => {
             fit(hwnd);
             0

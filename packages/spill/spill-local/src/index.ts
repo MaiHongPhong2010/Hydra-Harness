@@ -39,12 +39,19 @@ export class LocalSpillStore extends SpillStore {
     root: z.string(),
   })
 
-  /** Resolved absolute spill root (config `root`, else the private default), fixed at construction. */
-  readonly root: string
+  private readonly configuredRoot: string | undefined
+
+  /**
+   * Absolute spill root. Reading an unconfigured root creates the private default.
+   * @returns The configured root or the process's shared private spill directory.
+   */
+  get root(): string {
+    return this.configuredRoot ?? privateRoot()
+  }
 
   constructor(ctx: Context, config: Config) {
     super(ctx)
-    this.root = config.root !== undefined ? resolve(config.root) : privateRoot()
+    this.configuredRoot = config.root !== undefined ? resolve(config.root) : undefined
   }
 
   async saveText(input: SaveTextSpill): Promise<SpillRef> {

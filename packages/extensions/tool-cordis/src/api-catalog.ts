@@ -3850,7 +3850,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BrowserScreenshot',
-    declaration: 'export interface BrowserScreenshot {\n    mediaType: \'image/png\';\n    data: string;\n    bytes: number;\n    width: number;\n    height: number;\n    tabId: number;\n    mode: \'viewport\' | \'full-page\' | \'clip\';\n    clip?: BrowserScreenshotClip;\n    url: string;\n    title: string;\n    capturedAt: string;\n}',
+    declaration: 'export interface BrowserScreenshot {\n    mediaType: \'image/png\';\n    data: string;\n    bytes: number;\n    width: number;\n    height: number;\n    tabId: number;\n    mode: \'viewport\' | \'full-page\' | \'clip\';\n    clip?: BrowserScreenshotClip;\n    coordinates?: {\n        viewport: {\n            width: number;\n            height: number;\n        };\n        region: BrowserScreenshotClip;\n    };\n    url: string;\n    title: string;\n    capturedAt: string;\n}',
   },
   {
     name: 'BrowserScreenshotClip',

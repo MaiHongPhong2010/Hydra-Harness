@@ -132,7 +132,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         if (current === 'setup') assert.match(text, seq === 1 ? /Navigated/u : /Wait completed/u)
         else if (current === 'visual') {
           const modes = ['viewport', 'clip', 'full-page']
-          assert.ok(text.includes('Browser screenshot of tab [' + binding.tabId + ']'))
+          assert.ok(text.includes('Browser screenshot of tab [' + binding.tabId + ']'), 'Capture ' + modes[seq - 1] + ' failed: ' + text)
           assert.ok(text.includes('/coordinate/agent'))
           assert.ok(text.includes('Mode: ' + modes[seq - 1]))
           assert.match(text, /CSS viewport: [0-9.]+x[0-9.]+/u)

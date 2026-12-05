@@ -380,24 +380,31 @@ pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab:
     };
     check_page()?;
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
-    let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
-    check_page()?;
-    let (mode, clip) = screenshot_region(&metrics, args)?;
-    check_page()?;
     let owner = window.hwnd().map_err(|error| error.to_string())?.0;
-    let data = capture::with_rendering(view, owner, || {
+    let (mode, clip, metrics, data) = capture::with_rendering(view, owner, || {
         check_page()?;
-        cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
+        let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+        check_page()?;
+        let (mode, clip) = screenshot_region(&metrics, args)?;
+        let data = cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
             "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
-        }), &page.signals)
+        }), &page.signals)?;
+        // Chromium can complete a full-page capture before its temporary viewport resize settles.
+        let until = std::time::Instant::now() + std::time::Duration::from_millis(250);
+        loop {
+            check_page()?;
+            let current = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+            check_page()?;
+            if ["pageX", "pageY", "clientWidth", "clientHeight", "scale"].iter().all(|key|
+                current["cssVisualViewport"][*key] == metrics["cssVisualViewport"][*key]) {
+                return Ok((mode, clip, metrics, data));
+            }
+            if mode != "full-page" || std::time::Instant::now() >= until {
+                return Err("Browser viewport changed during capture; take another screenshot".into());
+            }
+        }
     })?;
     check_page()?;
-    let current = cdp_with_dialog(&browser,"Page.getLayoutMetrics",json!({}),&page.signals)?;
-    check_page()?;
-    if ["pageX","pageY","clientWidth","clientHeight","scale"].iter().any(|key|
-        current["cssVisualViewport"][*key] != metrics["cssVisualViewport"][*key]) {
-        return Err("Browser viewport changed during capture; take another screenshot".into());
-    }
     let encoded = data["data"].as_str().filter(|data| data.len() <= 4_666_668)
         .ok_or("Browser screenshot is too large")?;
     let png = STANDARD.decode(encoded).map_err(|error| error.to_string())?;

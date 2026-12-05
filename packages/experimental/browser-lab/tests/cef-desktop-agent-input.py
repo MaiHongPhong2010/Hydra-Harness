@@ -11,4 +11,4 @@ if __name__ == '__main__':
     spec = importlib.util.spec_from_file_location('cef_desktop', Path(__file__).with_name('cef-desktop-site-permissions.py'))
     fixture = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(fixture)
-    sys.exit(fixture.main('agent-pointer'))
+    sys.exit(fixture.main('agent-input'))

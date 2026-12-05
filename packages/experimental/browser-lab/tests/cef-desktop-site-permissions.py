@@ -122,7 +122,7 @@ def phase(windows, command, environment, home, restore, scenario='site-permissio
     stop = threading.Event()
     stdout, stderr, violations, private_windows = [], [], [], {}
     foreground = windows.foreground()
-    report = {'phase': ('restore' if restore else 'write') if scenario == 'site-permissions' else 'agent-pointer',
+    report = {'phase': ('restore' if restore else 'write') if scenario == 'site-permissions' else 'agent-input',
               'initialForeground': foreground}
 
     def read(stream, lines):
@@ -260,7 +260,7 @@ def main(scenario='site-permissions'):
             if scenario == 'site-permissions':
                 environment.update(HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY='1', HYDRA_CEF_LAB_SMOKE_POLICY_PORT=str(port))
             else:
-                environment['HYDRA_CEF_LAB_SMOKE_AGENT_POINTER'] = '1'
+                environment['HYDRA_CEF_LAB_SMOKE_AGENT_INPUT'] = '1'
             command = [str(args.desktop), '--node', str(args.node), '--entry', str(args.entry), '--host', str(args.host), '--smoke-browser']
             report['command'] = command
             report['artifacts'] = {}

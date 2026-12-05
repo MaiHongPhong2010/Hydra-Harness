@@ -1,6 +1,6 @@
 # Task: CEF assigned-tab input acceptance
 
-Status: in_progress
+Status: completed
 Updated: 2026-12-05
 
 ## Objective
@@ -9,11 +9,11 @@ Verify real CEF agent input on assigned tab A while user tab B is selected, foll
 
 ## Scope and Constraints
 
-Worktree `D:/hydra-cef-headless-shutdown`, branch `test/cef-assigned-tab-input`, based on verified `a292bc6a48`. Preserve the normal `77daa` worker and preview.9 Desktop receipts. No live CEF/Desktop/browser run until the parent releases its runtime lane. No input-desktop interaction, global input, media, notifications, user profiles, BrowserGym, default switch, push or publication.
+Worktree `D:/hydra-cef-headless-shutdown`, branch `test/cef-assigned-tab-input`, based on verified `a292bc6a48`. Preserve the normal `77daa` worker and preview.9 Desktop receipts. Parent authorized the private runtime fixture after releasing its packaging lane. No input-desktop interaction, global input, media, notifications, user profiles, BrowserGym, default switch, push or publication.
 
 ## Current State
 
-The existing agent-pointer smoke uses owned loopback event receipts and real controller actions. The private-desktop driver reuses the verified suspended Job launcher, benign desktop inheritance check, foreground ownership monitor and cleanup. Live acceptance remains pending.
+The real private-desktop assigned-tab scenario passes, including cancellation, stale authority, fetch cancellation and fresh-controller recovery. The private `agent-input` selector avoids the separate interactive smoke's `GetCursorPos` query, which Windows refuses on a non-input desktop. The original interactive check and all production browser guards remain unchanged.
 
 ## Relevant Files
 
@@ -25,8 +25,14 @@ The existing agent-pointer smoke uses owned loopback event receipts and real con
 
 ## Verification
 
-Node syntax checks, Python AST parsing and CLI help, the Node receipt validator test, scoped CJS Oxlint, Markdown wrap/links, Agent Note format, documentation budgets and `git diff --check` pass. No live Desktop/CEF run has occurred for the expanded scenario. Full `doc-sync` and the build-dependent repository lint remain unrun while packaging owns the runtime lane.
+Node syntax checks, Python AST parsing and CLI help, Node fixture-script/receipt validator tests, scoped CJS Oxlint, Markdown wrap/links, Agent Note format, documentation budgets and `git diff --check` pass. Full `doc-sync` and build-dependent repository lint remain unrun; the change contains no TypeScript or production input/lifecycle modification.
+
+The first private runtime attempt is preserved at `D:/HydraCEFPreview9/final/desktop-agent-input.result.json`: Desktop exited1 before controller actions because the interactive smoke called `GetCursorPos` and received access denied. Benign desktop inheritance passed; no input-desktop HWND/foreground violations or processes requiring forced cleanup remained, and the home was removed. Protected binary and prior overlay hashes match `desktop-agent-input-preflight.json`.
+
+The private selector baseline passes at `desktop-agent-input-private.result.json` in the same receipt directory. The held-fetch completion experiment fails at `desktop-agent-input-late.result.json`; takeover cancels that fetch. The authored subsequent-heartbeat variant passes at `desktop-agent-input-poll.result.json`.
+
+Final receipt: `D:/HydraCEFPreview9/final/desktop-agent-input-final.result.json`, 5.4476s, Desktop/Host exit0, no remaining or forcibly cleaned processes, no owned input-desktop visibility/foreground violations, disposable home removed. Four inventories retain assigned A=1 and selected B=2. A receives trusted pointer, insertion, Backspace, selection and recovery input; B receives none. The old pending wait and client reject, the successor rejects the old index, and a new post-takeover page condition is observed by that successor. The pending fetch is open before takeover, then its response is destroyed unfinished and the page reports `TypeError`. Protected `.9` Desktop/CLI and normal `77daa` worker hashes remain unchanged; the final Host overlay is `D:/hcf-host-input-final` and its source hashes are in `desktop-agent-input-final-preflight.json`.
 
 ## Next Actions
 
-Prepare a separate D-only Host test overlay containing the updated smoke/helper and compatible installed dependencies, while preserving `native-browser.cjs`. After parent runtime authorization, run the documented private driver with normal `77daa` worker, exact preview.9 Desktop and CLI, and the identified Host overlay. Record source and artifact hashes, actual page events, rejection errors, foreground ownership and normal process/EOF cleanup. Fix genuine fixture or product failures without weakening the assertions. Physical hardware routing and visible virtual-cursor design remain separate.
+The fixture is complete for its isolated acceptance scope. Physical hardware routing, OS pointer coordinates, visible virtual-cursor design, the model-driven `browser_task` loop and full original `.9` Site Permissions acceptance remain separate. No default switch, benchmark, push or publication is authorized by this fixture result.

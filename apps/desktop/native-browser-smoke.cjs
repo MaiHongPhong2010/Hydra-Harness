@@ -2059,7 +2059,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   const contextMenu = scenario === 'context-menu'
   const contextSearch = contextMenu && process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_SEARCH === '1'
   const contextCopyReceipt = contextMenu && process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_COPY_RECEIPT === '1'
-  const agentPointer = scenario === 'agent-pointer'
+  const agentPointer = scenario === 'agent-pointer' || scenario === 'agent-input'
   const sitePermissionPolicy = scenario === 'site-permission-policy'
   const sitePermissions = scenario === 'site-permissions' || sitePermissionPolicy
   const saveAs = scenario === 'save-as'
@@ -2084,6 +2084,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   const external = []
   const received = []
   const agentPointerPages = new Map()
+  const agentPointerGate = {}
   const pickerResults = new Map()
   const osDropResults = new Map()
   const frameReceipts = new Map()
@@ -2231,7 +2232,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         return
       }
       if (agentPointer) {
-        await serveAgentPointer(request, response, agentPointerPages)
+        await serveAgentPointer(request, response, agentPointerPages, agentPointerGate)
         return
       }
       if (contextMenu) {
@@ -2709,7 +2710,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
           ? '?smoke=page-shortcuts' : tabMenu
           ? `?smoke=${scenario}${tlsProbe ? `&tls=${encodeURIComponent(tlsProbe.href)}` : ''}#keep`
           : contextMenu ? `?smoke=context-menu${contextSearch ? '&search=1' : ''}${contextCopyReceipt ? '&copyReceipt=1' : ''}`
-            : agentPointer ? '?smoke=agent-pointer' : ''
+            : agentPointer ? `?smoke=${scenario}` : ''
     url = `http://127.0.0.1:${fixture.address().port}/fixture${smoke}`
     return url
   }
@@ -2902,7 +2903,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       }
     }
     if (agentPointer) {
-      return verifyAgentPointer({ launch, browserPanel, url, pages: agentPointerPages, waitFor, readBox })
+      return verifyAgentPointer({ launch, browserPanel, url, pages: agentPointerPages, gate: agentPointerGate, waitFor, readBox })
     }
     if (documentTools) {
       if (shutdownWithPagePrint && menu === 'Request page print') {

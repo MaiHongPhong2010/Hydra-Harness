@@ -9,11 +9,21 @@ function agentPointerFixture(user) {
     <button id="agent-pointer">Agent button</button>
     <input id="agent-entry" aria-label="Agent entry">
     <p id="agent-drag" style="width:max-content;font:18px/28px Consolas,monospace">ALPHA BETA GAMMA</p>
+    <button id="agent-late">Arm late condition</button><p id="late-result"></p>
     <script>
       const events=[];
-      let sequence=0, overflow=false;
+      let sequence=0, overflow=false, armed=false, lastReceiptError='', inflightResult='';
       const publish=()=>fetch('/agent-input-receipt', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({page:${JSON.stringify(page)},sequence:++sequence,overflow,events})});
+        body:JSON.stringify({page:${JSON.stringify(page)},sequence:++sequence,overflow,events,
+          lateArmed:armed,lateMarker:document.getElementById('late-result').textContent,lastReceiptError,inflightResult})})
+        .then(response=>response.json()).then(reply=>{
+          if(armed && reply.release) document.getElementById('late-result').textContent='Late condition fulfilled';
+        },error=>{lastReceiptError=error.name;});
+      document.getElementById('agent-late').onclick=()=>{
+        armed=true;inflightResult='pending';
+        void fetch('/agent-input-inflight').then(()=>{inflightResult='completed';},error=>{inflightResult=error.name;});
+        void publish();
+      };
       for(const type of ['pointermove','pointerdown','pointerup','click','auxclick','contextmenu','keydown','keyup','input']) {
         document.addEventListener(type,event=>{
           if(events.length===256) { overflow=true; return; }
@@ -29,7 +39,16 @@ function agentPointerFixture(user) {
 }
 
 /** Serves pages and bounded page receipts; later heartbeats cannot be overwritten by older requests. */
-async function serveAgentPointer(request, response, pages) {
+async function serveAgentPointer(request, response, pages, gate) {
+  if (request.method === 'GET' && request.url === '/agent-input-inflight') {
+    assert.equal(gate.pending, undefined, 'The in-flight page request was repeated')
+    gate.pending = response
+    response.once('close', () => {
+      gate.inflight = { path: request.url, responseDestroyed: response.destroyed, writableFinished: response.writableFinished }
+      gate.pending = undefined
+    })
+    return
+  }
   if (request.method === 'POST' && request.url === '/agent-input-receipt') {
     let body = ''
     for await (const chunk of request) {
@@ -41,7 +60,7 @@ async function serveAgentPointer(request, response, pages) {
     assert.ok(Number.isSafeInteger(receipt.sequence) && receipt.sequence > 0)
     assert.ok(Array.isArray(receipt.events) && receipt.events.length <= 256)
     if ((pages.get(receipt.page)?.sequence ?? 0) < receipt.sequence) pages.set(receipt.page, receipt)
-    response.writeHead(204).end()
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ release: gate.released === true }))
     return
   }
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
@@ -82,6 +101,7 @@ function validateAgentPointerEvidence(evidence) {
     event.trusted === true && event.type === type && event.target === target && extra(event))
   assert.ok(native('pointermove', 'agent-pointer'), 'Missing trusted hover on the assigned tab')
   assert.ok(native('click', 'agent-pointer'), 'Missing trusted click on the assigned tab')
+  assert.ok(native('click', 'agent-late'), 'Missing trusted action that arms the late condition')
   assert.ok(native('contextmenu', 'agent-pointer'), 'Missing trusted context menu on the assigned tab')
   assert.ok(native('input', 'agent-entry', event => event.value === 'abc'), 'Missing trusted insertion')
   assert.ok(native('keydown', 'agent-entry', event => event.key === 'Backspace'), 'Missing trusted deletion key')
@@ -91,10 +111,20 @@ function validateAgentPointerEvidence(evidence) {
   assert.match(revoked.pending, revokedError)
   assert.match(revoked.oldClient, revokedError)
   assert.match(revoked.oldIndex, staleError)
+  assert.equal(evidence.lateCompletion.beforeMarker, '')
+  assert.equal(evidence.lateCompletion.stoppedStatus.running, false)
+  assert.equal(evidence.lateCompletion.afterMarker, 'Late condition fulfilled')
+  assert.equal(evidence.lateCompletion.tabId, assignedTabId)
+  assert.equal(evidence.lateCompletion.activeTabId, userTabId)
+  assert.equal(evidence.lateCompletion.inflight.path, '/agent-input-inflight')
+  assert.equal(evidence.lateCompletion.inflight.responseDestroyed, true)
+  assert.equal(evidence.lateCompletion.inflight.writableFinished, false)
+  assert.deepEqual(evidence.lateCompletion.beforeFetch, { responseDestroyed: false, writableFinished: false })
+  assert.equal(evidence.pages.agent.inflightResult, 'TypeError')
 }
 
 /** Exercises the real assigned-tab input route, revocation and a fresh controller on the same page. */
-async function verifyAgentPointer({ launch, browserPanel, url, pages, waitFor, readBox }) {
+async function verifyAgentPointer({ launch, browserPanel, url, pages, gate, waitFor, readBox }) {
   const tabId = (await browserPanel('lab-tabs')).activeTabId
   assert.ok(Number.isSafeInteger(tabId))
   const child = await launch()
@@ -138,20 +168,33 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, waitFor, r
     const oldIndex = Number(/^\[(\d+)\] Agent button$/mu.exec(observed.content)?.[1])
     assert.ok(Number.isSafeInteger(oldIndex), 'The assigned tab did not publish its button reference')
     let settled
-    const pending = child.call('lab_wait_for', { seconds: 9, text: 'Never present in the Agent pointer fixture' })
+    const pending = child.call('lab_wait_for', { seconds: 9, text: 'Late condition fulfilled' })
       .then(value => { settled = { value }; return settled }, error => { settled = { error: error.message }; return settled })
+    assert.equal((await child.call('click_element', { target: '#agent-late' })).success, true)
+    await waitFor(() => gate.pending && pages.get('agent')?.lateArmed === true, 'The assigned page did not arm its late condition')
     await child.call('get_browser_state', { metadataOnly: true })
     assert.equal(settled, undefined, 'The conditional wait did not remain pending before takeover')
+    const beforeMarker = pages.get('agent').lateMarker
+    assert.equal(beforeMarker, '')
+    assert.equal(gate.inflight, undefined)
+    const beforeFetch = { responseDestroyed: gate.pending.destroyed, writableFinished: gate.pending.writableFinished }
     await browserPanel('lab-stop')
     const cancelled = await pending
     assert.match(cancelled.error ?? '', revokedError)
     const oldClient = await rejected(child.call('click_element', { index: oldIndex }), revokedError)
-    assert.equal((await browserPanel('lab-status')).running, false)
+    const stoppedStatus = await browserPanel('lab-status')
+    assert.equal(stoppedStatus.running, false)
     assert.equal((await browserPanel('lab-tabs')).activeTabId, userTabId)
+    await waitFor(() => gate.inflight, 'Takeover did not close the already-started page fetch')
+    gate.released = true
     successor = await launch()
     assert.equal(await successor.call('lab_claim_tab', { tabId }), tabId)
     const oldReference = await rejected(successor.call('click_element', { index: oldIndex }), staleError)
     await inventory(successor, 'successor')
+    const late = await waitFor(async () => {
+      const state = await successor.call('get_browser_state', {})
+      return state.content?.includes('Late condition fulfilled') && state
+    }, 'The fulfilled late condition did not reach the fresh controller')
     assert.equal((await successor.call('fill_fields', { fields: [{ target: '#agent-entry', text: 'Recovered' }] })).success, true)
     assert.equal((await successor.call('click_element', { target: '#agent-pointer' })).success, true)
     const sequence = { agent: pages.get('agent')?.sequence ?? 0, user: pages.get('user').sequence }
@@ -159,10 +202,13 @@ async function verifyAgentPointer({ launch, browserPanel, url, pages, waitFor, r
       'The pages did not publish fresh input receipts after recovery')
     await inventory(successor, 'recovered')
     const evidence = { assignedTabId: tabId, userTabId, inventories, selection, oldIndex,
-      pages: Object.fromEntries(pages), revoked: { pending: cancelled.error, oldClient, oldIndex: oldReference } }
+      pages: Object.fromEntries(pages), revoked: { pending: cancelled.error, oldClient, oldIndex: oldReference },
+      lateCompletion: { beforeMarker, beforeFetch, stoppedStatus, afterMarker: pages.get('agent').lateMarker,
+        tabId: late.tabId, activeTabId: late.activeTabId, inflight: gate.inflight } }
     validateAgentPointerEvidence(evidence)
     return { agentPointer: evidence }
   } finally {
+    if (gate.pending) gate.pending.destroy()
     if (successor) await successor.close()
     await child.close()
   }

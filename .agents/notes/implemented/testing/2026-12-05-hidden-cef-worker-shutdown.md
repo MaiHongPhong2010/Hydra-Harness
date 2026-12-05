@@ -12,14 +12,20 @@ The lab has a direct Windows worker fixture with an unpresented parent window on
 
 The existing [disposable profile paths](../bug-fix/2026-12-05-cef-disposable-profile-paths.md) decision continues to govern short Windows fixture paths. Each test records the selected executable and adjacent DLL hashes so a rebuilt diagnostic worker is distinguishable from an extracted release.
 
+The Site Permissions fixture uses the same private launcher to compare live `navigator.permissions` and `Notification.permission` values with configured allow, block and reset decisions. It exercises notification approval, refusal and dismissal, location refusal and dismissal, takeover with stale replies, and shutdown with a pending notification question. It only queries granted location state; its page refuses location acquisition when that state is granted. The authored page contains no native notification construction, guards its notification constructor and disables workers. Persistence acknowledgement comes from the test driver, so Host settings-file persistence remains independently unverified.
+
+The fixture also checks Chromium's notification-denial cooldown: resetting site settings does not immediately permit another prompt in that document. A browser navigation starts the next document before another decision is requested, following the [pinned Chromium behavior](https://github.com/chromium/chromium/blob/158.0.8127.89/components/permissions/README.md#automatic-actions).
+
 ## Alternatives considered
 
 **Infer completion from the marker.** The marker precedes CEF shutdown and cannot establish process exit or pipe closure.
 
 **Use the Desktop Site Permissions smoke alone.** Its permission, presentation and Host lifecycle cover additional behavior. The direct fixture isolates worker closure while that full acceptance run remains independently necessary.
 
+**Deliver a Windows notification on a private desktop.** System notification delivery is not proven to stay on that desktop. Permission approval and actual page state can be verified without constructing a notification.
+
 **Run an unpresented worker on the user's desktop.** A continuously sampled probe observed the worker's hidden `HydraCefLab` HWND gaining foreground ownership during startup. A private desktop contains that activation and checks the [native focus policy](../bug-fix/2026-12-05-cef-native-focus-ownership.md), while foreground behavior on the user's desktop remains a separate acceptance requirement.
 
 ## Consequences
 
-The fixture uses only Python's standard library and a Windows CEF runtime. It needs no model, Desktop window, provider account or capture device. It does not certify product foreground activation, notification display, granted device access or Desktop's shutdown deadline.
+The fixtures use only Python's standard library and a Windows CEF runtime. They need no model, Desktop window, provider account or capture device. They do not certify product foreground activation, Host settings-file persistence, notification display, location delivery, granted device access or Desktop's shutdown deadline.

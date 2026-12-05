@@ -18,6 +18,16 @@ python packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker .
 
 This fixture checks isolated worker shutdown. Activation on the user's desktop, Desktop's shutdown deadline and the granted-location, notification-display and takeover scenario require separate acceptance runs.
 
+## Verify site permission policy without delivery
+
+Use the same Windows prerequisites and temporary-directory rules for the Site Permissions fixture. It checks actual page permission states for allow, block and reset, notification approval and refusal, location refusal, dismissal, takeover, stale replies and shutdown with a pending notification question. Location allow is queried without acquiring a position. The page never constructs a native notification, and its notification constructor guard rejects display attempts. It uses the worker's normal scoped browser input without Windows input injection.
+
+```powershell
+python packages/experimental/browser-lab/tests/cef-site-permissions.py --worker .hydra-build/cef-lab/debug/build/hydra_cef_worker.exe --temporary-root D:/hcf9tmp
+```
+
+The fixture records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup. It supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
+
 ## Run on Windows x64
 
 Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.

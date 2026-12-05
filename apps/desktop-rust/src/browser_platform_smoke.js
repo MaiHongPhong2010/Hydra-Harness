@@ -230,7 +230,7 @@
       await rpc('settings.update', { ns: 'browser-electron',
         patch: { browserPermissions: { browsing: 'allow', downloads: 'block', uploads: 'block' } } })
       const approvals = new Set()
-      const run = async (policy, goal, answer, reject = false) => {
+      const run = async (policy, goal, answer, { reject = false, beforeApproval } = {}) => {
         window.dispatchEvent(new Event('hydra:open-settings'))
         const settings = await until('Upload Settings dialog', () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
           .find(node => (node.getAttribute('aria-label') ?? document.getElementById(node.getAttribute('aria-labelledby'))?.textContent) === 'Settings'))
@@ -248,13 +248,14 @@
         await until('Upload Settings saved', () => !upload.disabled)
         ;[...settings.querySelectorAll('button')].find(button => button.getAttribute('aria-label') === 'Close' || button.textContent.trim() === 'Close').click()
         await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: goal }] })
-        await until(answer, () => {
+        await until(answer, async () => {
           const button = [...document.querySelectorAll('[data-approval-key] button')]
             .find(button => button.textContent.trim() === (reject ? 'Reject' : 'Allow once'))
           if (button) {
             const key = button.closest('[data-approval-key]').getAttribute('data-approval-key')
             if (!approvals.has(key)) {
               approvals.add(key)
+              await beforeApproval?.()
               button.click()
             }
           }
@@ -267,8 +268,28 @@
       if (approvals.size !== 2) throw new Error('A blocked upload prompted for approval')
       await run('allow', 'Test the allowed native upload.', 'Hydra upload allowed')
       if (approvals.size !== 2) throw new Error('An allowed upload prompted for approval')
-      await run('ask', 'Test the rejected native upload.', 'Hydra upload rejected', true)
+      await run('ask', 'Test the rejected native upload.', 'Hydra upload rejected', { reject: true })
       if (approvals.size !== 3) throw new Error('The rejected upload did not request approval')
+      const tabs = async () => (await api.request({ kind: 'state' })).tabs
+      await run('ask', 'Test an upload approval interrupted by takeover.', 'Hydra upload revoked', {
+        beforeApproval: async () => {
+          const owned = (await tabs()).filter(tab => tab.agent)
+          if (owned.length !== 1 || owned[0].agentPaused) throw new Error('Expected one controlled upload tab')
+          const [source] = owned
+          await api.request({ kind: 'agentPaused', tab: source.id, paused: true })
+          if (!(await tabs()).some(tab => tab.id === source.id && tab.agentPaused)) {
+            throw new Error('Upload tab takeover did not pause Agent control')
+          }
+          await api.request({ kind: 'agentPaused', tab: source.id, paused: false })
+          if (!(await tabs()).some(tab => tab.id === source.id && tab.document === source.document
+            && tab.url === source.url && !tab.agentPaused)) {
+            throw new Error('Upload tab did not return with the same document')
+          }
+        },
+      })
+      if (approvals.size !== 4) throw new Error('The interrupted upload did not request approval')
+      await run('ask', 'Test a fresh upload approval after control returns.', 'Hydra upload resumed')
+      if (approvals.size !== 5) throw new Error('The resumed upload did not request fresh approval')
       finish('ok')
       return
     }

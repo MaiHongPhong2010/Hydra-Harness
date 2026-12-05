@@ -53,11 +53,11 @@ pub(super) fn read(core: &ICoreWebView2, page: &Page, lease: &Rc<Cell<bool>>, af
     let signals = Rc::downgrade(&page.signals);
     let lease = Rc::clone(lease);
     let document = page.signals.document.get();
-    let revision = page.signals.cdp_control_revision.get();
+    let revision = page.signals.control_revision.get();
     let handler = DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
         let (Some(state), Some(signals), Some(args)) = (owner.upgrade(), signals.upgrade(), args) else { return Ok(()) };
         if !active.get() || !lease.get() || authority.check().is_err() || signals.document.get() != document
-            || signals.cdp_control_revision.get() != revision || signals.loading.get() || signals.dialog.is_pending() { return Ok(()); }
+            || signals.control_revision.get() != revision || signals.loading.get() || signals.dialog.is_pending() { return Ok(()); }
         let mut raw = PWSTR::null();
         unsafe { args.ParameterObjectAsJson(&mut raw)?; }
         let _memory = CoTaskMemPWSTR::from(raw);

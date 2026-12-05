@@ -334,28 +334,28 @@ function boundedCdpEventPage(value: unknown): BrowserCdpEventPage {
   return page as unknown as BrowserCdpEventPage
 }
 
-interface NativeCdpTarget {
+interface NativeDocumentTarget {
   tabId: number
   origin: string
   document: number
   controlRevision: number
 }
 
-function nativeCdpTarget(value: unknown, tabId: number | undefined): NativeCdpTarget {
+function nativeDocumentTarget(value: unknown, tabId: number | undefined, unavailable: string): NativeDocumentTarget {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+    throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
   }
   const target = value as Record<string, unknown>
   const origin = typeof target.origin === 'string' && URL.canParse(target.origin) ? new URL(target.origin) : undefined
   if ((origin?.protocol !== 'http:' && origin?.protocol !== 'https:') || origin.origin !== target.origin
-    || !Number.isSafeInteger(target.tabId) || (target.tabId as number) < 1
+    || !Number.isSafeInteger(target.tabId) || (target.tabId as number) < 1 || (target.tabId as number) > 0xffff_ffff
     || tabId !== undefined && target.tabId !== tabId
     || !Number.isSafeInteger(target.document) || (target.document as number) < 1 || (target.document as number) > 0xffff_ffff
     || !Number.isSafeInteger(target.controlRevision) || (target.controlRevision as number) < 0
     || (target.controlRevision as number) > 0xffff_ffff) {
-    throw new BrowserError('native Browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+    throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
   }
-  return target as unknown as NativeCdpTarget
+  return target as unknown as NativeDocumentTarget
 }
 
 function nativeCdpEventPage(value: unknown, document: number, afterSequence: number, limit: number): BrowserCdpEventPage {
@@ -653,11 +653,18 @@ export class BrowserSessionService extends Service implements BrowserService {
         Object.assign(args, { navigationApproved: true })
       }
       if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
-        const target = await child.call('get_upload_target', {
+        const nativeUpload = this.rustDesktop && prepared.method === 'upload_file'
+        const resolved = await child.call('get_upload_target', {
           ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId },
-        }) as { origin?: unknown; tabId?: unknown; document?: unknown }
+        }, nativeUpload ? execution.signal : undefined)
+        const unavailable = 'browser upload target is unavailable'
+        const nativeTarget = nativeUpload ? nativeDocumentTarget(resolved, prepared.tabId, unavailable) : undefined
+        if (nativeTarget !== undefined && (nativeTarget.controlRevision === 0xffff_ffff || Object.keys(nativeTarget).length !== 4)) {
+          throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
+        }
+        const target = nativeTarget ?? resolved as { origin?: unknown; tabId?: unknown; document?: unknown }
         if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-          throw new BrowserError('browser upload target is unavailable', 'BROWSER_POLICY_DENIED')
+          throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
         }
         for (const filePath of prepared.method === 'upload_file' ? [prepared.filePath] : prepared.filePaths) {
           await this.approveUpload(owner, filePath, {
@@ -669,6 +676,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         execution.signal?.throwIfAborted()
         Object.assign(args, { expectedOrigin: target.origin, tabId: target.tabId })
         if (Number.isSafeInteger(target.document)) Object.assign(args, { expectedDocument: target.document })
+        if (nativeTarget !== undefined) Object.assign(args, { expectedControlRevision: nativeTarget.controlRevision })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
       const desktopWait = this.rustDesktop && (prepared.method === 'wait' || prepared.method === 'wait_for')
@@ -990,7 +998,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     tabId: number | undefined,
     execution: BrowserExecutionContext,
     reason: string,
-    read: (child: BrowserChild, target: NativeCdpTarget) => Promise<T>,
+    read: (child: BrowserChild, target: NativeDocumentTarget) => Promise<T>,
   ): Promise<T> {
     return this.serialized(owner, tabId, async () => {
       this.assertCdpAccess(true)
@@ -999,8 +1007,8 @@ export class BrowserSessionService extends Service implements BrowserService {
       execution.signal?.throwIfAborted()
       this.assertCdpAccess(true, authorization)
       const child = await this.session(owner, execution.signal)
-      const target = nativeCdpTarget(await child.call('get_cdp_target',
-        tabId === undefined ? {} : { tabId }, execution.signal), tabId)
+      const target = nativeDocumentTarget(await child.call('get_cdp_target',
+        tabId === undefined ? {} : { tabId }, execution.signal), tabId, 'native Browser CDP target is unavailable')
       execution.signal?.throwIfAborted()
       this.assertCdpAccess(true, authorization)
       await this.approveCdpAccess(owner, toolName, `${reason} ${target.origin} in tab [${target.tabId}].`, execution)
@@ -1011,7 +1019,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       execution.signal?.throwIfAborted()
       this.assertCdpAccess(true, authorization)
       this.checkPermission('browsing')
-      const current = nativeCdpTarget(await child.call('get_cdp_target', { tabId: target.tabId }, execution.signal), target.tabId)
+      const current = nativeDocumentTarget(await child.call('get_cdp_target', { tabId: target.tabId }, execution.signal), target.tabId, 'native Browser CDP target is unavailable')
       execution.signal?.throwIfAborted()
       this.assertCdpAccess(true, authorization)
       this.checkPermission('browsing')

@@ -309,7 +309,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             if page.signals.loading.get() {
                 return Err("The page is still loading. Observe the upload input again.".into());
             }
-            json!({"origin":url.origin().ascii_serialization(),"tabId":target,"document":page.signals.document.get()})
+            let revision = page.signals.control_revision.get();
+            if revision == u32::MAX {
+                return Err("Open a new Agent tab before uploading a file".into());
+            }
+            json!({"origin":url.origin().ascii_serialization(),"tabId":target,"document":page.signals.document.get(),"controlRevision":revision})
         }
         "upload_file" => {
             if !uploads.get() {

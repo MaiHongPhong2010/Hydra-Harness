@@ -1282,6 +1282,95 @@ describe('BrowserSessionService', () => {
     await dispose()
   })
 
+  it.each([0, 0xffff_fffe])('pins an approved Windows upload to its native control revision (%s)', async (controlRevision) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-upload')
+    child.responses.set('get_upload_target', { tabId: 4, origin: 'https://native-upload.test', document: 7, controlRevision })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-upload')
+      owner.session.append('turn/start', { turn: 1 })
+      const callId = CallId('native-upload-call')
+      await ctx.browsers.perform(owner, { method: 'upload_file', tabId: 4, index: 3, filePath: UPLOAD_FIXTURE }, { callId })
+      expect(child.requests.slice(0, 2)).toEqual([
+        { method: 'get_upload_target', args: { tabId: 4 } },
+        { method: 'upload_file', args: { tabId: 4, index: 3, filePath: realpathSync(UPLOAD_FIXTURE),
+          expectedOrigin: 'https://native-upload.test', expectedDocument: 7, expectedControlRevision: controlRevision } },
+      ])
+      expect(approvals).toHaveLength(1)
+      expect(approvals[0]).toMatchObject({ toolName: 'browser_upload_file', callId,
+        reason: `Browser permissions: uploads. Action: browser_upload_file. Upload ${realpathSync(UPLOAD_FIXTURE)} to https://native-upload.test in tab [4] through input [3].` })
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each([
+    { name: 'null', value: null },
+    { name: 'array', value: [] },
+    { name: 'empty', value: {} },
+    { name: 'file origin', patch: { origin: 'file:///tmp/private' } },
+    { name: 'noncanonical origin', patch: { origin: 'https://native-upload.test/' } },
+    { name: 'credential origin', patch: { origin: 'https://user:password@native-upload.test' } },
+    { name: 'zero tab', patch: { tabId: 0 } },
+    { name: 'wrong tab', patch: { tabId: 5 } },
+    { name: 'overflow tab', patch: { tabId: 0x1_0000_0000 } },
+    { name: 'missing document', patch: { document: undefined } },
+    { name: 'zero document', patch: { document: 0 } },
+    { name: 'overflow document', patch: { document: 0x1_0000_0000 } },
+    { name: 'missing control revision', patch: { controlRevision: undefined } },
+    { name: 'negative control revision', patch: { controlRevision: -1 } },
+    { name: 'fractional control revision', patch: { controlRevision: 0.5 } },
+    { name: 'string control revision', patch: { controlRevision: '0' } },
+    { name: 'saturated control revision', patch: { controlRevision: 0xffff_ffff } },
+    { name: 'overflow control revision', patch: { controlRevision: 0x1_0000_0000 } },
+    { name: 'extra target field', patch: { frameId: 'foreign' } },
+  ])('rejects an invalid Windows upload target before approval ($name)', async (test) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-upload-target')
+    child.responses.set('get_upload_target', 'value' in test ? test.value : {
+      tabId: 4, origin: 'https://native-upload.test', document: 7, controlRevision: 0, ...test.patch,
+    })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-upload-target')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'upload_file', tabId: 4, index: 3, filePath: UPLOAD_FIXTURE }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED', message: 'browser upload target is unavailable' })
+      expect(approvals).toHaveLength(0)
+      expect(child.seen).toEqual(['get_upload_target'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('retains the upload revision approved before takeover and return', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    let currentRevision = 0
+    const { ctx, dispose } = await harness({ approval: async () => { currentRevision = 1; return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('native-upload-takeover', async (method, args) => {
+      if (method !== 'upload_file') return
+      expect(args.expectedControlRevision).toBe(0)
+      expect(currentRevision).toBe(1)
+      throw new Error('The native Browser control revision changed')
+    })
+    child.responses.set('get_upload_target', { tabId: 4, origin: 'https://native-upload.test', document: 7, controlRevision: 0 })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'native-upload-takeover')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'upload_file', tabId: 4, index: 3, filePath: UPLOAD_FIXTURE }))
+        .rejects.toThrow('control revision changed')
+      expect(child.seen).toEqual(['get_upload_target', 'upload_file'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it('requires upload approval for a generated file even when its path is absent from the user message', async () => {
     const decision = Promise.withResolvers<ApprovalOutcome>()
     const approval = vi.fn((_request: ApprovalRequest) => decision.promise)

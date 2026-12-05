@@ -30,7 +30,7 @@ pub(in crate::browser_platform) fn perform(page: &Page, browser: &Browser, polic
     let lease: Rc<Cell<bool>> = policy.lease()?;
     let authority = inflight::guard(&page.signals)?;
     let document = page.signals.document.get();
-    let control_revision = page.signals.cdp_control_revision.get();
+    let control_revision = page.signals.control_revision.get();
     let url = page.view.url().map_err(|error| error.to_string())?;
     let current = browser.address(&url).map_err(str::to_owned)?;
     let origin = current.origin().ascii_serialization();
@@ -43,7 +43,7 @@ pub(in crate::browser_platform) fn perform(page: &Page, browser: &Browser, polic
         if page.signals.loading.get() || page.signals.dialog.is_pending() {
             return Err("Wait for the Browser page to settle before reading CDP diagnostics".into());
         }
-        if page.signals.document.get() != document || page.signals.cdp_control_revision.get() != control_revision
+        if page.signals.document.get() != document || page.signals.control_revision.get() != control_revision
             || page.view.url().ok().as_deref() != Some(url.as_str())
             || !browser.destination_allowed(&current) {
             return Err("The approved CDP document or site permission changed. Observe the page again.".into());

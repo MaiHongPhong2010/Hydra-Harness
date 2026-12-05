@@ -11,6 +11,7 @@ use wry::WebViewExtWindows;
 struct Upload {
     tab_id: u32,
     expected_document: u32,
+    expected_control_revision: u32,
     expected_origin: String,
     index: u64,
     file_path: String,
@@ -45,6 +46,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn upload_request_requires_the_approved_control_revision() {
+        let request = json!({"tabId":1,"expectedDocument":2,"expectedOrigin":"https://example.com",
+            "expectedControlRevision":0,"index":320,"filePath":"C:\\approved.txt"});
+        assert_eq!(serde_json::from_value::<Upload>(request.clone()).unwrap().expected_control_revision, 0);
+        let mut missing = request.clone();
+        missing.as_object_mut().unwrap().remove("expectedControlRevision");
+        assert!(serde_json::from_value::<Upload>(missing).is_err());
+        for invalid in [json!(null), json!(-1), json!(4294967296u64)] {
+            let mut request = request.clone(); request["expectedControlRevision"] = invalid;
+            assert!(serde_json::from_value::<Upload>(request).is_err());
+        }
+    }
+
+    #[test]
     fn approved_file_pins_one_existing_readable_file() {
         let directory = std::env::temp_dir().join(format!("hydra-upload-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir(&directory).unwrap();
@@ -63,7 +78,9 @@ mod tests {
 }
 
 fn current(page: &Page, request: &Upload, uploads: &Cell<bool>) -> bool {
+    let control_revision = page.signals.control_revision.get();
     uploads.get() && page.id == request.tab_id && page.signals.document.get() == request.expected_document
+        && control_revision != u32::MAX && control_revision == request.expected_control_revision
         && !page.signals.paused.get() && !page.signals.loading.get()
         && page.view.url().ok().and_then(|url| tauri::Url::parse(&url).ok())
             .is_some_and(|url| matches!(url.scheme(), "http" | "https")
@@ -73,7 +90,7 @@ fn current(page: &Page, request: &Upload, uploads: &Cell<bool>) -> bool {
 pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value) -> Result<Value, String> {
     let request = serde_json::from_value::<Upload>(args.clone()).map_err(|_| "The Host upload target is incomplete")?;
     if request.tab_id != tab || !current(page, &request, uploads) {
-        return Err("The upload document changed. Observe the page and request approval again.".into());
+        return Err("The upload target or tab control changed. Observe the page and request approval again.".into());
     }
     // Hold a read-only handle that excludes writers and renames until Chromium selects the file.
     let _file = approved_file(&request.file_path)?;

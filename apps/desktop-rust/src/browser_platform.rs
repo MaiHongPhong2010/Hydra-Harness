@@ -425,7 +425,7 @@ struct Signals {
     document: Cell<u32>,
     paused: Cell<bool>,
     #[cfg(windows)]
-    cdp_control_revision: Cell<u32>,
+    control_revision: Cell<u32>,
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
@@ -1044,7 +1044,7 @@ impl Tabs {
                     return Err("Select an Agent tab".into());
                 }
                 if paused {
-                    page.signals.cdp_control_revision.set(page.signals.cdp_control_revision.get().saturating_add(1));
+                    page.signals.control_revision.set(page.signals.control_revision.get().saturating_add(1));
                 }
                 if !paused {
                     page_controls::find(&page.view, Rc::clone(&page.signals), String::new())?;

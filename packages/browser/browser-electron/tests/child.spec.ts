@@ -236,6 +236,20 @@ describe('launchBrowser startup', () => {
     await child.close()
   })
 
+  it.each([
+    [undefined, false], [null, false], [[], false], [{ agentNetworkBodyReads: false }, false],
+    [{ agentNetworkBodyReads: 'true' }, false], [{ agentNetworkBodyReads: true }, true],
+  ])('negotiates approved network body reads from the first ready frame (%j)', async (capabilities, supported) => {
+    const fake = new FakeElectron()
+    const launching = launchBrowser(options(fake))
+    fake.say({ event: 'ready', capabilities })
+    const child = await launching
+    expect(child.agentNetworkBodyReads).toBe(supported)
+    fake.say({ event: 'ready', capabilities: { agentNetworkBodyReads: !supported } })
+    expect(child.agentNetworkBodyReads).toBe(supported)
+    await child.close()
+  })
+
   it('reports a launch failure when the child exits before it is ready', async () => {
     const fake = new FakeElectron()
     const launching = launchBrowser(options(fake))

@@ -223,6 +223,121 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each(['request-body', 'response-body'] as const)('requires one-use approval and pins the native %s permit', async (part) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('body', undefined, undefined, true, { agentNetworkObservation: true, agentNetworkBodyReads: true })
+    const target = { tabId: 4, origin: 'https://body.test', document: 7, controlRevision: 0,
+      index: 3, part, url: 'https://body.test/api', permit: 'a'.repeat(32) }
+    child.responses.set('get_network_body_target', target)
+    child.responses.set('network_request', { success: true, message: 'Response body [3]\n{"public":true}' })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'body')
+      owner.session.append('turn/start', { turn: 1 })
+      const callId = CallId('body-read')
+      const outcome = await ctx.browsers.perform(owner, { method: 'network_request', index: 3, part }, { callId, captureState: false })
+      expect(outcome.action).toEqual({ success: true, message: 'Response body [3]\n{"public":true}' })
+      expect(child.requests).toEqual([
+        { method: 'get_network_body_target', args: { index: 3, part } },
+        { method: 'network_request', args: { index: 3, part, tabId: 4, expectedOrigin: 'https://body.test', expectedDocument: 7,
+          expectedControlRevision: 0, bodyPermit: target.permit } },
+        { method: 'get_browser_state', args: { metadataOnly: true, waitForReady: false, tabId: 4,
+          expectedOrigin: 'https://body.test', expectedDocument: 7, expectedControlRevision: 0,
+          bodyPermit: target.permit, networkBodyIndex: 3, networkBodyPart: part } },
+      ])
+      expect(approvals).toHaveLength(1)
+      expect(approvals[0]).toMatchObject({ toolName: 'browser_network_request', callId,
+        reason: `Read ${part} for https://body.test/api in tab [4], request [3]. The body may contain private page data.` })
+      expect(owner.session.events.filter(event => event.type === 'approval/asked')).toHaveLength(1)
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it('withholds a completed body when its final pinned metadata confirmation fails', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, dispose } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('body-final-race', async (method, args) => {
+      if (method !== 'get_browser_state') return
+      expect(args).toMatchObject({ metadataOnly: true, tabId: 4, expectedOrigin: 'https://body.test',
+        expectedDocument: 7, expectedControlRevision: 0, bodyPermit: 'a'.repeat(32), networkBodyIndex: 3, networkBodyPart: 'response-body' })
+      throw new Error('The native body source changed before its final metadata confirmation')
+    }, undefined, true, { agentNetworkObservation: true, agentNetworkBodyReads: true })
+    child.responses.set('get_network_body_target', { tabId: 4, origin: 'https://body.test', document: 7, controlRevision: 0,
+      index: 3, part: 'response-body', url: 'https://body.test/api', permit: 'a'.repeat(32) })
+    child.responses.set('network_request', { success: true, message: 'Private body that must be withheld' })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'body-final-race')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'network_request', index: 3, part: 'response-body' }))
+        .rejects.toThrow('final metadata confirmation')
+      expect(child.seen).toEqual(['get_network_body_target', 'network_request', 'get_browser_state'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['denied', 'unavailable', 'abort', 'control-roundtrip', 'policy-roundtrip', 'result-revocation'] as const)('withholds native body bytes after %s', async (change) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const controller = new AbortController()
+    const { ctx, dispose } = await harness({ approval: async () => {
+      if (change === 'control-roundtrip') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: true })
+      }
+      if (change === 'policy-roundtrip') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'block' })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
+      }
+      if (change === 'abort') controller.abort()
+      return change === 'denied' ? 'rejected' : change === 'unavailable' ? 'unavailable' : 'allowed-once'
+    } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const child = new ScriptedChild('body-revoked', async (method) => {
+      if (method === 'network_request' && change === 'result-revocation') await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+    }, undefined, true, { agentNetworkObservation: true, agentNetworkBodyReads: true })
+    child.responses.set('get_network_body_target', { tabId: 4, origin: 'https://body.test', document: 7, controlRevision: 0,
+      index: 3, part: 'response-body', url: 'https://body.test/api', permit: 'a'.repeat(32) })
+    child.responses.set('network_request', { success: true, message: 'private fixture body' })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'body-revoked')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'network_request', tabId: 4, index: 3, part: 'response-body' }, { signal: controller.signal }))
+        .rejects.toThrow()
+      if (change !== 'result-revocation') expect(child.seen).not.toContain('network_request')
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
+  it.each(['missing', 'tab', 'origin', 'document', 'control', 'part', 'index', 'permit', 'query', 'extra'] as const)('rejects a malformed body permit before approval (%s)', async (change) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => { approvals.push(request); return 'allowed-once' } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const target: Record<string, unknown> = { tabId: 4, origin: 'https://body.test', document: 7, controlRevision: 0,
+      index: 3, part: 'response-body', url: 'https://body.test/api', permit: 'a'.repeat(32) }
+    const changes: Record<typeof change, Record<string, unknown>> = {
+      missing: { permit: undefined }, tab: { tabId: 5 }, origin: { origin: 'https://foreign.test' }, document: { document: 0 },
+      control: { controlRevision: 0xffff_ffff }, part: { part: 'request-body' }, index: { index: 4 },
+      permit: { permit: 'arbitrary' }, query: { url: 'https://body.test/api?private=value' }, extra: { requestId: 'private' },
+    }
+    const child = new ScriptedChild('body-target', undefined, undefined, true, { agentNetworkObservation: true, agentNetworkBodyReads: true })
+    child.responses.set('get_network_body_target', { ...target, ...changes[change] })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'body-target')
+      owner.session.append('turn/start', { turn: 1 })
+      await expect(ctx.browsers.perform(owner, { method: 'network_request', tabId: 4, index: 3, part: 'response-body' })).rejects.toThrow('body target is unavailable')
+      expect(approvals).toHaveLength(0)
+      expect(child.seen).toEqual(['get_network_body_target'])
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each([undefined, {}, { agentNetworkObservation: false }, { agentNetworkObservation: 'true' }])('withholds native network reads without first-ready support (%j)', async (capabilities) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

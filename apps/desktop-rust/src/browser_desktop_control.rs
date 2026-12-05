@@ -126,7 +126,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true,"agentNetworkObservation":true}}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true,"agentCoordinateClicks":true,"agentViewportResize":true,"agentNetworkObservation":true,"agentNetworkBodyReads":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -347,6 +347,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             "title": page.signals.title.borrow().as_str(), "settled": !page.signals.loading.get() && !page.signals.dialog.is_pending()
         }),
         "get_browser_state" => {
+            if args.get("bodyPermit").is_some() {
+                if page.signals.loading.get() || page.signals.dialog.is_pending() {return Err("The network body document is unsettled".into());}
+                page.signals.network.borrow().check_body_receipt(connection,target,page.signals.document.get(),
+                    page.signals.control_revision.get(),&current_url.origin().ascii_serialization(),args)?;
+            }
             let snapshot = if args["metadataOnly"] == true || page.signals.dialog.is_pending() { Value::Null }
                 else { agent::perform(page, window, "snapshot", &Value::Null, None)? };
             let dialog = super::dialog::summary(page)?;
@@ -361,14 +366,22 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                     "active": Some(page.id) == selected,
                 }))
             }).collect::<Result<Vec<_>, wry::Error>>().map_err(|error| error.to_string())?;
-            json!({
+            let state = json!({
                 "url": page.view.url().map_err(|error| error.to_string())?,
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
                 "tabs": rows, "settled": !page.signals.loading.get() && dialog.is_none(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
                 "header": snapshot["text"].as_str().unwrap_or_default(), "footer": footer,
                 "capturedAt": agent::timestamp(),
-            })
+            });
+            if args.get("bodyPermit").is_some() {
+                super::inflight::check(&page.signals)?;
+                if page.signals.loading.get() || page.signals.dialog.is_pending() {return Err("The network body document is unsettled".into());}
+                let live = Url::parse(&page.view.url().map_err(|error|error.to_string())?).map_err(|error|error.to_string())?;
+                page.signals.network.borrow_mut().confirm_body(connection,target,page.signals.document.get(),
+                    page.signals.control_revision.get(),&live.origin().ascii_serialization(),args)?;
+            }
+            state
         }
         "navigate" => {
             let url = agent_url(browser, args["url"].as_str().ok_or("Enter an absolute page URL")?)?;
@@ -393,7 +406,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             let level = args["level"].as_str().ok_or("Invalid Browser console level")?;
             agent::console_messages(page, level)?
         }
-        "network_requests" | "network_request" => {
+        "network_requests" | "network_request" | "get_network_body_target" => {
             if page.agent_network.is_none() {return Err("Network observation is unavailable in this tab".into());}
             super::agent_network::read(page,browser,connection,method,args)?
         }

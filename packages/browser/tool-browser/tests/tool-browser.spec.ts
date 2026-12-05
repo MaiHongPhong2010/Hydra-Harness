@@ -75,7 +75,7 @@ class ScriptedChild extends EventEmitter implements BrowserChildProcess {
   readonly requests: { method: string; args: Record<string, unknown> }[] = []
   readonly responses = new Map<string, unknown>()
 
-  constructor(private readonly content: string) {
+  constructor(private readonly content: string, capabilities?: unknown) {
     super()
     this.stdin.on('finish', () => this.emit('exit'))
     createInterface({ input: this.stdin }).on('line', (line: string) => {
@@ -122,7 +122,7 @@ class ScriptedChild extends EventEmitter implements BrowserChildProcess {
                       : { success: true, message: `did ${method}` }
       this.stdout.write(`${JSON.stringify({ id, ok: true, result })}\n`)
     })
-    queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready' })}\n`))
+    queueMicrotask(() => this.stdout.write(`${JSON.stringify({ event: 'ready', capabilities })}\n`))
   }
 
   kill(): void {
@@ -272,6 +272,30 @@ function text(content: readonly ContentBlock[]): string {
 }
 
 describe('tool-browser registration', () => {
+  it('renders only the explicitly approved native body through the existing result path', async () => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const { ctx, call, children } = await harness()
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const target = { tabId: 4, origin: 'https://shop.test', document: 7, controlRevision: 0,
+      index: 3, part: 'response-body', url: 'https://shop.test/api', permit: 'a'.repeat(32) }
+    electronBrowser(ctx).spawnChild = () => {
+      const child = new ScriptedChild(PAGE, { agentNetworkObservation: true, agentNetworkBodyReads: true })
+      child.responses.set('get_network_body_target', target)
+      child.responses.set('network_request', { success: true, message: 'Response body [3]\n{"public":true}' })
+      children.push(child)
+      return child
+    }
+    try {
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
+      const result = await call('browser_network_request', { index: 3, part: 'response-body', tab_id: 4 })
+      expect(result.isError).toBe(false)
+      expect(text(result.content)).toBe('Response body [3]\n{"public":true}\nTab [4] https://shop.test/order\nMetadata captured at: 2026-08-24T00:00:00.000Z')
+      expect(JSON.stringify(result.content)).not.toContain(target.permit)
+      expect(children[0]?.requests.filter(request => request.method === 'network_request')).toHaveLength(1)
+    } finally { await ctx.fiber.dispose(); vi.unstubAllEnvs() }
+  })
+
   it('exposes approved native metrics and lifecycle reads and removes both schemas after opt-out', async () => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

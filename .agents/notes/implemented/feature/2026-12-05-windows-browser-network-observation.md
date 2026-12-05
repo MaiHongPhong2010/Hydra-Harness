@@ -10,7 +10,7 @@ The Electron Browser exposes typed request diagnostics. Windows Agent tabs need 
 
 ## Decision
 
-The Windows provider registers the two typed Network tools when the controller advertises `agentNetworkObservation` at first ready. A bounded per-controller state retains sanitized metadata and allowlisted request and response headers. A fixed frame-tree read verifies the current main frame and loader under the action guard. Browsing permission applies. Host and native execution reject both body selections.
+The Windows provider registers the two typed Network tools when the controller advertises `agentNetworkObservation` at first ready. A bounded per-controller state retains sanitized metadata and allowlisted request and response headers. A fixed frame-tree read verifies the current main frame and loader under the action guard. Browsing permission applies. Host and native execution reject unapproved body selections. The [body-read proposal](../../proposed/feature/2026-12-05-windows-browser-network-body-approval.md) defines the separately approved candidate.
 
 The controller retains up to 100 entries and 32 KiB of encoded metadata, accepts events up to 64 KiB and caps each complete result at 16 KiB. The shared result-only Browser path records the model-visible result in the session log. Raw events live only within the native callback.
 

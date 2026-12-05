@@ -430,6 +430,8 @@ struct Page {
     id: u32,
     #[cfg(windows)]
     agent_console: Option<agent_console::Subscription>,
+    #[cfg(windows)]
+    presented: Cell<bool>,
     view: WebView,
     signals: Rc<Signals>,
     agent_session: Option<String>,
@@ -654,6 +656,8 @@ impl Tabs {
         let page = Page { id, view, signals, agent_session: session.map(str::to_owned),
             #[cfg(windows)]
             agent_console,
+            #[cfg(windows)]
+            presented: Cell::new(false),
             _agent_context: agent_context };
         #[cfg(windows)]
         annotation::install_menu(&page, window).map_err(|error| error.to_string())?;
@@ -685,9 +689,11 @@ impl Tabs {
             }
         }
         if let (Some(tab), Some(rect)) = (self.active, rect) {
-            let view = self.view(tab)?;
-            view.set_bounds(rect)?;
-            view.set_visible(true)?;
+            let page = &self.pages[self.index(tab)?];
+            page.view.set_bounds(rect)?;
+            page.view.set_visible(true)?;
+            #[cfg(windows)]
+            page.presented.set(true);
         }
         Ok(())
     }

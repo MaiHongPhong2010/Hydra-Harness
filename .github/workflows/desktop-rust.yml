@@ -156,14 +156,15 @@ jobs:
         run: >-
           node apps/desktop-rust/tests/browser-platform-smoke.mjs --hidden --page-controls-only &&
           node apps/desktop-rust/tests/browser-native-shortcut-guards.mjs
-      - name: Verify Windows x64 Agent console scope and form fill in hidden WebView2
+      - name: Verify Windows x64 Agent Browser actions and ownership in hidden WebView2
         if: matrix.target == 'x86_64-pc-windows-msvc'
         env:
           HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
           HYDRA_TEST_CLI_ENTRY: ${{ github.workspace }}/apps/cli/lib/bin.js
         run: >-
           node apps/desktop-rust/tests/browser-native-console-smoke.mjs &&
-          node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --form-fill
+          node apps/desktop-rust/tests/browser-native-agent-smoke.mjs desktop --hidden --form-fill &&
+          node apps/desktop-rust/tests/browser-native-ownership-smoke.mjs
       - name: Verify Linux desktop integrations
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         shell: bash

@@ -5,8 +5,10 @@ import { createServer } from 'node:http'
 export function ownershipFixture() {
   const turns = new Map()
   const receipts = []
+  const agentTabs = {}
   let bindings
   let verified = false
+  let foregroundVerified = false
   let failure
   let held
   let holdTimer
@@ -19,15 +21,15 @@ export function ownershipFixture() {
       for await (const chunk of request) text += chunk.toString()
       const data = text ? JSON.parse(text) : undefined
       const path = new URL(request.url, 'http://127.0.0.1').pathname
-      if (request.method === 'GET' && /^\/ownership\/(alpha|beta|personal-alpha|personal-beta)$/u.test(path)) {
+      if (request.method === 'GET' && /^\/ownership\/(alpha|alpha-extra|alpha-spare|beta|personal-alpha|personal-beta)$/u.test(path)) {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
           '<!doctype html><title>' + path.slice(11) + ' ownership fixture</title>'
           + '<input id="value" aria-label="Ownership value"><button id="apply">Apply</button>'
           + '<button id="hold">Hold native click</button><output id="result">Pending</output><script>'
           + 'const value=document.getElementById("value"),result=document.getElementById("result");'
-          + 'const record=event=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:value.value})});'
+          + 'const record=(event,trusted)=>fetch("/ownership/receipt",{method:"POST",body:JSON.stringify({path:location.pathname,event,value:value.value,trusted})});'
           + 'value.oninput=()=>void record("input");'
-          + 'document.getElementById("apply").onclick=()=>{result.textContent=value.value;void record("apply")};'
+          + 'document.getElementById("apply").onclick=event=>{result.textContent=value.value;void record("apply",event.isTrusted)};'
           // The server receipt establishes that Chromium is executing the assigned document's click handler.
           + 'document.getElementById("hold").onclick=()=>{const x=new XMLHttpRequest();x.open("GET","/ownership/hold/alpha?source="+encodeURIComponent(location.pathname),false);x.send();result.textContent="Released"};'
           + '</script>',
@@ -35,7 +37,8 @@ export function ownershipFixture() {
         return
       }
       if (path === '/ownership/receipt') {
-        assert.ok(/^\/ownership\/(alpha|beta|personal-alpha|personal-beta)$/u.test(data.path))
+        assert.ok(/^\/ownership\/(alpha|alpha-extra|alpha-spare|beta|personal-alpha|personal-beta)$/u.test(data.path))
+        if (data.event === 'apply') assert.equal(data.trusted, true, 'Apply must receive trusted browser input')
         receipts.push(data)
         json(response, {})
         return
@@ -45,6 +48,25 @@ export function ownershipFixture() {
         assert.ok(Number.isInteger(data.alpha) && Number.isInteger(data.beta))
         assert.ok(data.alphaSession && data.betaSession && data.alphaSession !== data.betaSession)
         bindings = data
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/register-tabs') {
+        assert.ok(bindings)
+        for (const [name, id] of Object.entries(data)) {
+          assert.ok(['alphaExtra', 'alphaSpare'].includes(name))
+          assert.ok(Number.isInteger(id) && id > 0 && id !== bindings.alpha && id !== bindings.beta)
+          assert.equal(agentTabs[name], undefined)
+          assert.ok(!Object.values(agentTabs).includes(id))
+          agentTabs[name] = id
+        }
+        json(response, {})
+        return
+      }
+      if (path === '/ownership/foreground-verified') {
+        assert.ok(agentTabs.alphaExtra && agentTabs.alphaSpare)
+        assert.deepEqual(data, { initialReveal: true, personalPreserved: true, followedAgent: true, notifications: true })
+        foregroundVerified = true
         json(response, {})
         return
       }
@@ -91,7 +113,7 @@ export function ownershipFixture() {
       const toolTurn = data.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
       const goal = data.messages.filter(message => message.role === 'user')
         .map(message => JSON.stringify(message.content)).findLast(content => /OWNERSHIP (ALPHA|BETA) /u.test(content))
-      const task = /OWNERSHIP (ALPHA|BETA) (setup|background|pending|independent|paused|resumed)/u.exec(goal ?? '')
+      const task = /OWNERSHIP (ALPHA|BETA) (setup|background|opened|spare|selected|following|pending|independent|paused|resumed)/u.exec(goal ?? '')
       if (toolTurn) assert.ok(task, 'The model request must retain its own conversation goal')
       const [, role, phase] = task ?? ['', 'TITLE', 'title']
       const key = role + ' ' + phase
@@ -100,14 +122,32 @@ export function ownershipFixture() {
       const own = role.toLowerCase()
       const tab_id = bindings?.[own]
       if (toolTurn && phase !== 'setup') assert.ok(Number.isInteger(tab_id))
+      if (toolTurn && ['selected', 'following'].includes(phase)) assert.ok(agentTabs.alphaExtra && agentTabs.alphaSpare)
       const typed = value => ['browser_type', { target: '#value', text: role + ' ' + value, ...(tab_id === undefined ? {} : { tab_id }) }]
       const clicked = target => ['browser_click', { target, ...(tab_id === undefined ? {} : { tab_id }) }]
+      const unpinnedType = value => ['browser_type', { target: '#value', text: 'ALPHA ' + value }]
+      const unpinnedClick = ['browser_click', { target: '#apply' }]
       const actions = phase === 'setup' ? [
         ['browser_navigate', { url: base + '/ownership/' + own }],
         ['browser_wait_for', { text: 'Hold native click', time: 8 }],
         typed('setup'), clicked('#apply'),
       ] : phase === 'pending' ? [typed('pending'), clicked('#hold'), typed('forbidden')]
         : phase === 'paused' ? [typed('forbidden')]
+        : phase === 'opened' ? [
+          ['browser_open_tab', { url: base + '/ownership/alpha-extra' }],
+          ['browser_wait_for', { text: 'Hold native click', time: 8 }], unpinnedType('opened'), unpinnedClick,
+        ] : phase === 'spare' ? [
+          ['browser_open_tab', { url: base + '/ownership/alpha-spare' }],
+          ['browser_wait_for', { text: 'Hold native click', time: 8 }],
+        ] : phase === 'selected' ? [
+          ['browser_switch_tab', { tab_id: agentTabs.alphaExtra }], unpinnedType('switched'), unpinnedClick,
+          ['browser_close_tab', { tab_id: agentTabs.alphaSpare }], unpinnedType('retained'), unpinnedClick,
+        ] : phase === 'following' ? [
+          ['browser_switch_tab', { tab_id: bindings.alpha }], unpinnedType('following'), unpinnedClick,
+          ['browser_close_tab', { tab_id: agentTabs.alphaExtra }],
+        ] : phase === 'background' && role === 'ALPHA' ? [
+          ['browser_switch_tab', { tab_id: bindings.alpha }], typed('background'), clicked('#apply'),
+        ]
         : [typed(phase), clicked('#apply')]
       if (toolTurn && seq > 0) {
         const result = JSON.stringify(data.messages.findLast(message => message.role === 'tool'))
@@ -116,12 +156,14 @@ export function ownershipFixture() {
           assert.match(result, /The user took over this Browser/u)
         } else if (phase === 'pending' && seq === 2) {
           assert.match(result, /cancel|took over|revoked|stopped|aborted/iu)
-        } else if (phase === 'setup' && seq === 1) {
-          assert.match(result, /Navigated/u)
+        } else if (['setup', 'opened', 'spare'].includes(phase) && seq === 1) {
+          assert.match(result, /Navigated|Opened a tab/u)
           assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
         } else {
           assert.match(result, new RegExp('/ownership/' + own, 'u'))
           assert.doesNotMatch(result, new RegExp('/ownership/' + (own === 'alpha' ? 'beta' : 'alpha'), 'u'))
+          if (['opened', 'selected'].includes(phase)) assert.match(result, /\/ownership\/alpha-extra/u)
+          if (phase === 'spare') assert.match(result, /\/ownership\/alpha-spare/u)
         }
       }
       const action = toolTurn ? actions[seq] : undefined
@@ -150,16 +192,20 @@ export function ownershipFixture() {
     server,
     check() {
       if (failure) throw failure
+      assert.ok(foregroundVerified, 'Native Agent tab management must preserve personal selection and logical targets')
       assert.ok(verified, 'The native shell must confirm both source tabs after returning control: '
         + JSON.stringify({ turns: Object.fromEntries(turns), registered: Boolean(bindings), acknowledged, receipts }))
       assert.deepEqual(Object.fromEntries(turns), {
-        'ALPHA setup': 5, 'BETA setup': 5, 'ALPHA background': 3, 'BETA background': 3,
+        'ALPHA setup': 5, 'BETA setup': 5, 'ALPHA background': 4, 'BETA background': 3,
+        'ALPHA opened': 5, 'ALPHA spare': 3, 'ALPHA selected': 7, 'ALPHA following': 5,
         'ALPHA pending': 4, 'BETA independent': 3, 'ALPHA paused': 2, 'ALPHA resumed': 3,
       })
       const applied = receipts.filter(row => row.event === 'apply').map(row => [row.path, row.value])
       assert.deepEqual(applied.sort(), [
         ['/ownership/alpha', 'ALPHA setup'], ['/ownership/beta', 'BETA setup'],
         ['/ownership/alpha', 'ALPHA background'], ['/ownership/beta', 'BETA background'],
+        ['/ownership/alpha-extra', 'ALPHA opened'], ['/ownership/alpha-extra', 'ALPHA switched'],
+        ['/ownership/alpha-extra', 'ALPHA retained'], ['/ownership/alpha', 'ALPHA following'],
         ['/ownership/beta', 'BETA independent'], ['/ownership/alpha', 'ALPHA resumed'],
       ].sort())
       assert.ok(receipts.every(row => !row.path.includes('personal') && !row.value.includes('forbidden')))

@@ -50,6 +50,8 @@
     })
     const sessionId = owner.searchParams.get('session')
     const api = window.hydraBrowser
+    let tabUpdates = 0
+    window.addEventListener('hydra:browser-tab-state-changed', () => { tabUpdates++ })
     await api.bindSession(sessionId)
     await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
     await rpc('settings.update', { ns: 'browser-electron', patch: {
@@ -116,8 +118,11 @@
       }
       return agents[0]
     }
-    const alpha = ownTab(await state(), 'ALPHA')
-    const betaTab = ownTab(await remote('state'), 'BETA')
+    const initialAlpha = await state()
+    const initialBeta = await remote('state')
+    const alpha = ownTab(initialAlpha, 'ALPHA')
+    const betaTab = ownTab(initialBeta, 'BETA')
+    if (initialAlpha.active !== alpha.id || initialBeta.active !== betaTab.id) throw new Error('The first Agent tab was not revealed')
     const identities = { alpha: alpha.id, beta: betaTab.id, alphaDocument: alpha.document,
       betaDocument: betaTab.document, alphaSession: sessionId, betaSession: beta }
     await site('ownership/register', identities)
@@ -133,6 +138,37 @@
       || ownTab(selected, 'ALPHA').document !== alpha.document || ownTab(selectedBeta, 'BETA').document !== betaTab.document) {
       throw new Error('Agent work changed its assigned tab')
     }
+    const notificationBaseline = tabUpdates
+    await run('prompt', 'opened')
+    await finished('opened')
+    const opened = await state()
+    const extra = opened.tabs.find(tab => tab.agent && tab.url === new URL('ownership/alpha-extra', fixture).href)
+    if (opened.active !== personal || !extra || extra.id === alpha.id) throw new Error('Opening an Agent target displaced the selected personal tab')
+    await until('Agent-open inventory notification', () => tabUpdates > notificationBaseline)
+    await site('ownership/register-tabs', { alphaExtra: extra.id })
+    await run('prompt', 'spare')
+    await finished('spare')
+    const withSpare = await state()
+    const spare = withSpare.tabs.find(tab => tab.agent && tab.url === new URL('ownership/alpha-spare', fixture).href)
+    if (withSpare.active !== personal || !spare || spare.id === extra.id) throw new Error('The second Agent open changed personal selection')
+    await site('ownership/register-tabs', { alphaSpare: spare.id })
+    const beforeSwitch = tabUpdates
+    await run('prompt', 'selected')
+    await finished('selected')
+    const afterSwitch = await state()
+    if (afterSwitch.active !== personal || afterSwitch.tabs.some(tab => tab.id === spare.id)) throw new Error('Agent switch or close took the personal tab')
+    await until('Agent-switch inventory notification', () => tabUpdates > beforeSwitch)
+    const extraButton = await until('extra Agent tab button', () =>
+      [...document.querySelectorAll('[aria-label="Browser tabs"] button[aria-pressed]')]
+        .find(node => node.title === 'Agent · alpha-extra ownership fixture'))
+    extraButton.click()
+    await until('user-selected Agent surface', async () => (await state()).active === extra.id)
+    await run('prompt', 'following')
+    await finished('following')
+    const followed = await state()
+    if (followed.active !== alpha.id || ownTab(followed, 'ALPHA').id !== alpha.id) throw new Error('The visible Agent surface did not follow its logical target')
+    if ((await remote('state')).active !== ready.personal) throw new Error('ALPHA tab management displaced the other window')
+    await site('ownership/foreground-verified', { initialReveal: true, personalPreserved: true, followedAgent: true, notifications: true })
     await api.request({ kind: 'select', tab: alpha.id })
     await run('prompt', 'pending')
     await until('native page click pending', async () => (await site('ownership/hold-state')).pending)

@@ -13,7 +13,7 @@ async function start(t) {
   const post = (path, value) => fetch(base + path, { method: 'POST', body: JSON.stringify(value) })
   const model = async (role, phase, result) => {
     const response = await post('/chat/completions', {
-      model: 'loopback', tools: ['browser_navigate', 'browser_wait_for', 'browser_type', 'browser_click']
+      model: 'loopback', tools: ['browser_navigate', 'browser_wait_for', 'browser_type', 'browser_click', 'browser_open_tab', 'browser_switch_tab', 'browser_close_tab']
         .map(name => ({ function: { name } })),
       messages: [{ role: 'user', content: 'OWNERSHIP ' + role + ' ' + phase },
         ...(result === undefined ? [] : [{ role: 'tool', content: result }])],
@@ -27,7 +27,8 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   const { fixture, base, post, model } = await start(t)
   const task = async (role, phase) => {
     let result
-    const count = phase === 'setup' ? 4 : phase === 'paused' ? 1 : 2
+    const count = phase === 'setup' || phase === 'opened' || phase === 'following' ? 4
+      : phase === 'selected' ? 6 : phase === 'paused' ? 1 : phase === 'background' && role === 'ALPHA' ? 3 : 2
     for (let step = 0; step <= count; step++) {
       const reply = await model(role, phase, result)
       assert.equal(reply.status, 200, reply.text)
@@ -36,15 +37,20 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
       if (step === count) assert.match(reply.text, / complete/u)
       else {
         assert.ok(action)
-        if (phase !== 'setup') assert.equal(JSON.parse(action.arguments).tab_id, role === 'ALPHA' ? 41 : 73)
+        const args = JSON.parse(action.arguments)
+        if (action.name === 'browser_switch_tab') assert.equal(args.tab_id, phase === 'selected' ? 42 : 41)
+        else if (action.name === 'browser_close_tab') assert.equal(args.tab_id, phase === 'selected' ? 43 : 42)
+        else if (['opened', 'spare', 'selected', 'following'].includes(phase)) assert.equal(args.tab_id, undefined)
+        else if (phase !== 'setup') assert.equal(args.tab_id, role === 'ALPHA' ? 41 : 73)
       }
-      result = phase === 'setup' && step === 0 ? 'Navigated about:blank'
+      const source = ['opened', 'selected'].includes(phase) ? 'alpha-extra' : phase === 'spare' ? 'alpha-spare' : role.toLowerCase()
+      result = ['setup', 'opened', 'spare'].includes(phase) && step === 0 ? 'Navigated or Opened a tab about:blank'
         : phase === 'paused' ? 'The user took over this Browser'
-        : '/ownership/' + role.toLowerCase() + ' (Page content unchanged since the previous browser result.)'
+        : '/ownership/' + source + ' (Page content unchanged since the previous browser result.)'
     }
   }
-  const receipt = (role, phase) => post('/ownership/receipt', {
-    path: '/ownership/' + role.toLowerCase(), event: 'apply', value: role + ' ' + phase,
+  const receipt = (role, phase, source = role.toLowerCase()) => post('/ownership/receipt', {
+    path: '/ownership/' + source, event: 'apply', value: role + ' ' + phase, trusted: true,
   })
   await task('ALPHA', 'setup')
   await task('BETA', 'setup')
@@ -56,6 +62,19 @@ test('loopback protocol checks exact source receipts, captured tab ids and held 
   await task('BETA', 'background')
   await receipt('ALPHA', 'background')
   await receipt('BETA', 'background')
+  await task('ALPHA', 'opened')
+  await receipt('ALPHA', 'opened', 'alpha-extra')
+  assert.equal((await post('/ownership/register-tabs', { alphaExtra: 42 })).status, 200)
+  await task('ALPHA', 'spare')
+  assert.equal((await post('/ownership/register-tabs', { alphaSpare: 43 })).status, 200)
+  await task('ALPHA', 'selected')
+  await receipt('ALPHA', 'switched', 'alpha-extra')
+  await receipt('ALPHA', 'retained', 'alpha-extra')
+  await task('ALPHA', 'following')
+  await receipt('ALPHA', 'following')
+  assert.equal((await post('/ownership/foreground-verified', {
+    initialReveal: true, personalPreserved: true, followedAgent: true, notifications: true,
+  })).status, 200)
   assert.equal((await model('ALPHA', 'pending')).status, 200)
   assert.equal((await model('ALPHA', 'pending', '/ownership/alpha ALPHA pending')).status, 200)
   const held = fetch(base + '/ownership/hold/alpha?source=/ownership/alpha')

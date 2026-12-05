@@ -9,6 +9,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindow};
 mod cleanup;
 #[path = "browser_action_dispatch.rs"]
 mod dispatch;
+#[path = "browser_agent_selection.rs"]
+mod selection;
 
 #[derive(Clone)]
 struct Connection {
@@ -180,14 +182,25 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 send(replies, id, json!({"id":request,"ok":true,"result":Value::Null}));
                 return;
             }
+            let mut reveal = false;
+            let mut changed = false;
             let result = with_tabs(&window, |tabs, browser| {
                 if tabs.session.as_deref() != Some(&connection.session) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
                 }
-                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, id, request, method, &call["args"]);
+                let before = (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
+                let result = action(tabs, &window, browser, &connection.session, &connection.uploads, id, request, method, &call["args"], &mut reveal);
+                changed = before != (tabs.pages.len(),tabs.active,tabs.agent_tabs.get(&connection.session).copied());
+                if before.1 != tabs.active { tabs.cancel_stale_annotation(); }
                 tabs.sync_visibility(&window).map_err(|error| error.to_string())?;
                 result
             });
+            if changed || reveal {
+                // Renderer state reads must see the restored native inventory, including deferred user requests.
+                let script = if reveal { "window.dispatchEvent(new Event('hydra:browser-tab-state-changed'));window.dispatchEvent(new Event('hydra:open-native-browser'));" }
+                    else { "window.dispatchEvent(new Event('hydra:browser-tab-state-changed'));" };
+                if let Err(error) = window.eval(script) { eprintln!("hydra desktop: could not refresh Agent Browser tabs: {error}"); }
+            }
             let line = match result {
                 Ok(value) => json!({ "id": request, "ok": true, "result": value }),
                 Err(error) => json!({ "id": request, "ok": false, "error": error }),
@@ -203,7 +216,7 @@ fn uploads_allowed(settings: &Value) -> bool {
 }
 
 fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &str, uploads: &Cell<bool>, connection:&str,call:u64,
-    method: &str, args: &Value) -> Result<Value, String> {
+    method: &str, args: &Value, reveal: &mut bool) -> Result<Value, String> {
     let owned = |page: &super::Page| page.agent_session.as_deref() == Some(session);
     if tabs.pages.iter().any(|page| owned(page) && page.signals.paused.get()) {
         return Err("The user took over this Browser. Wait for them to return control.".into());
@@ -216,10 +229,30 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     }
     if method == "open_new_tab" || method == "navigate" && !tabs.pages.iter().any(owned) && args["tabId"].is_null() {
         let url = args["url"].as_str().map(|address| agent_url(browser, address)).transpose()?;
+        let previous = tabs.active;
+        let has_agent = tabs.pages.iter().any(owned);
+        let personal = personal_selected(tabs);
+        let background_bounds = if has_agent && personal {
+            match tabs.bounds.rect(window).map_err(|error|error.to_string())? {
+                Some(rect) => Some(rect),
+                None => tabs.pages.iter().find(|page|owned(page)).map(|page|page.view.bounds())
+                    .transpose().map_err(|error|error.to_string())?,
+            }
+        } else { None };
         let id = tabs.add(window, browser, url, Some(session))?;
+        if let Some(bounds) = background_bounds {
+            // A tab that has never been visible still needs a viewport for background page actions.
+            let resize = tabs.view(id).map_err(str::to_owned)
+                .and_then(|view| view.set_bounds(bounds).map_err(|error| error.to_string()));
+            if let Err(error) = resize {
+                tabs.pages.pop();
+                tabs.active = previous;
+                return Err(error);
+            }
+        }
+        tabs.active = selection::visible_after_select(previous,has_agent,personal,id);
         tabs.agent_tabs.insert(session.into(), id);
-        window.eval("window.dispatchEvent(new Event('hydra:open-native-browser'))")
-            .map_err(|error| error.to_string())?;
+        *reveal = tabs.active == Some(id);
         return Ok(success(if method == "open_new_tab" { "Opened a tab" } else { "Navigated" }));
     }
     let selected = tabs.agent_tabs.get(session).copied()
@@ -267,14 +300,16 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             super::upload::perform(page, target, uploads, args)?
         }
         "switch_to_tab" => {
+            let visible = selection::visible_after_select(tabs.active,true,personal_selected(tabs),target);
             tabs.agent_tabs.insert(session.into(), target);
-            tabs.active = Some(target);
+            tabs.active = visible;
             success("Selected a tab")
         }
         "close_tab" => {
             tabs.downloads.cancel(Some(target));
             tabs.pages.remove(index);
-            tabs.agent_tabs.remove(session);
+            if let Some(retained) = selection::logical_after_close(selected,target) { tabs.agent_tabs.insert(session.into(),retained); }
+            else { tabs.agent_tabs.remove(session); }
             tabs.select_remaining();
             success("Closed a tab")
         }
@@ -336,6 +371,10 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
 
 fn success(message: &str) -> Value {
     json!({ "success": true, "message": message })
+}
+
+fn personal_selected(tabs: &Tabs) -> bool {
+    tabs.pages.iter().any(|page|Some(page.id) == tabs.active && page.agent_session.is_none())
 }
 
 fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {

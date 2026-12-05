@@ -8,6 +8,16 @@ Extract the Windows x64 preview to a writable folder with a short path. With Nod
 
 To pack a preview, build the Desktop executable and the lab plugin, use the release packer to produce the bundled Hydra npm tarball with the Windows x64 Desktop executable, and run `./packages/experimental/browser-lab/build-cef.ps1 -Release`. Pass the tarball and a new ZIP path to `pack-preview.ps1 -CliArchive <path> -Destination <path>`. Verify startup and normal exit from an extracted copy with `./Launch-Hydra.ps1 -Smoke`.
 
+## Verify worker shutdown without Desktop
+
+Use Python 3.11 or newer on Windows x64 with an extracted or built sandboxed CEF worker and a short existing temporary directory. The fixture verifies private-desktop assignment with a benign child before starting the unpresented worker there. The user's desktop is never switched. It checks the hidden worker root and absence of worker foreground activation, and closes an idle tab, a cancelled location prompt, and a pending location prompt. It grants no location permission. Its JSON output includes artifact hashes, protocol frames, process exit, pipe EOF, profile cleanup and unrelated foreground changes.
+
+```powershell
+python packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker .hydra-build/cef-lab/debug/build/hydra_cef_worker.exe --temporary-root D:/hcf9tmp
+```
+
+This fixture checks isolated worker shutdown. Activation on the user's desktop, Desktop's shutdown deadline and the granted-location, notification-display and takeover scenario require separate acceptance runs.
+
 ## Run on Windows x64
 
 Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Node.js toolchain, Rust MSVC, CMake and Ninja on `PATH`. Install the workspace dependencies before building the worker. The first Rust build downloads the CEF version pinned by `cef-worker/Cargo.lock` and embeds the CSS matcher from the workspace's pinned Playwright package.

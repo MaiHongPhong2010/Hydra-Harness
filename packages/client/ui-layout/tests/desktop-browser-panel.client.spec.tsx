@@ -83,11 +83,19 @@ describe('DesktopBrowserPanel', () => {
       zoomPercent: 100, muted: false, playingAudio: false, document: id, find: null })
     let tabs = [makeTab(9), makeTab(11)]
     let selected = 9
+    let revision = 0
+    let holdState = false
+    let releaseState: (() => void) | undefined
     const request = vi.fn<NonNullable<typeof window.hydraBrowser>['request']>(async (action) => {
       if (action.kind === 'new') { selected = 13; tabs.push(makeTab(selected)) }
       if (action.kind === 'select') selected = action.tab
       if (action.kind === 'close') { tabs = tabs.filter(tab => tab.id !== action.tab); selected = tabs[0]?.id ?? 0 }
-      return { active: selected || null, tabs: [...tabs] }
+      const snapshot = { active: selected || null, tabs: [...tabs], revision: ++revision }
+      if (action.kind === 'state' && holdState) {
+        holdState = false
+        await new Promise<void>((resolve) => { releaseState = resolve })
+      }
+      return snapshot
     })
     window.hydraBrowser = { basicNavigation: true, keyboardShortcuts: true, request, openLink: async () => false,
       setBounds: vi.fn(), setControlsFocus: async () => {}, bookmarks: async () => [] }
@@ -117,8 +125,11 @@ describe('DesktopBrowserPanel', () => {
     const before = request.mock.calls.length
     for (const extra of [{ altKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) key('t', extra)
     expect(request.mock.calls.length).toBe(before)
-    key('t')
+    const sourceTab = view.getByRole('button', { name: 'Page 9' })
+    sourceTab.focus()
+    fireEvent.keyDown(sourceTab, { key: 't', ctrlKey: true })
     await waitFor(() => { expect(address.value).toBe('https://example.test/13') })
+    expect(document.activeElement).toBe(address)
     key('w')
     await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'close', tab: 13 }) })
     await waitFor(() => { expect(view.getAllByRole('button', { name: /^Close browser tab / })).toHaveLength(2) })
@@ -126,15 +137,25 @@ describe('DesktopBrowserPanel', () => {
     await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
 
     address.blur()
+    holdState = true
+    act(() => { window.dispatchEvent(new Event('hydra:browser-tab-state-changed')) })
+    expect(releaseState).toBeDefined()
     selected = 14
     tabs.push({ ...makeTab(selected), url: '', title: '' })
     act(() => {
-      window.dispatchEvent(new Event('hydra:focus-browser-address'))
-      window.dispatchEvent(new Event('hydra:browser-tab-state-changed'))
+      window.dispatchEvent(new CustomEvent('hydra:browser-tab-opened', {
+        detail: { active: selected, tabs: [...tabs], revision: ++revision },
+      }))
     })
     await waitFor(() => { expect(view.getByRole('button', { name: 'New tab' }).getAttribute('aria-pressed')).toBe('true') })
     expect(document.activeElement).toBe(address)
     expect(address.value).toBe('')
+    const url = 'https://example.test/pasted'
+    fireEvent.change(address, { target: { value: url } })
+    await act(async () => { releaseState?.() })
+    expect(address.value).toBe(url)
+    fireEvent.click(view.getByRole('button', { name: 'Open browser address' }))
+    await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'navigate', tab: 14, url, activeOnly: true }) })
   })
 
   it('offers native Find, zoom and mute independently of profile management', async () => {

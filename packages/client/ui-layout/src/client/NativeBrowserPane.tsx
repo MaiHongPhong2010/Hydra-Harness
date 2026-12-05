@@ -1,5 +1,5 @@
 /** Trusted controls for pages hosted in separate native webviews. */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import {
   IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconPlusOutline16, IconRefreshOutline14, IconSearchOutline16, Menu,
@@ -33,6 +33,7 @@ interface NativeTab {
 interface BrowserState {
   active: number | null
   tabs: NativeTab[]
+  revision?: number
   downloadStatus?: string | null
   uploadStatus?: string | null
   canAnnotate?: boolean
@@ -47,7 +48,7 @@ interface Bookmark {
 
 type Request = { kind: 'state' | 'new' }
   | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward' | 'reload'; tab: number }
-  | { kind: 'navigate'; tab: number; url: string }
+  | { kind: 'navigate'; tab: number; url: string; activeOnly?: true }
   | { kind: 'agentPaused'; tab: number; paused: boolean }
   | { kind: 'handleUserDialog'; tab: number; document: number; id: string; accept: boolean; promptText?: string }
   | { kind: 'openBookmark'; tab: number; id: string }
@@ -187,6 +188,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const [startingAnnotation, setStartingAnnotation] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ tab: number; button: HTMLButtonElement; point?: DOMRect }>()
   const editing = useRef(false)
+  const latestRevision = useRef(0)
+  const addressFocusTab = useRef<number | null>(null)
   const pane = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
   const findField = useRef<HTMLInputElement>(null)
@@ -194,6 +197,25 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const reportFocus = useCallback((focused: boolean) => {
     void api.setControlsFocus(focused).catch((reason: unknown) => { setError(String(reason)) })
   }, [api])
+  const focusAddress = useCallback(() => {
+    field.current?.focus()
+    field.current?.select()
+  }, [])
+  const acceptSnapshot = useCallback((snapshot: BrowserState, focusNewTab = false) => {
+    if (snapshot.revision !== undefined) {
+      if (snapshot.revision < latestRevision.current) return
+      latestRevision.current = snapshot.revision
+    }
+    if (focusNewTab) {
+      editing.current = false
+      addressFocusTab.current = snapshot.active
+    }
+    setState(snapshot)
+  }, [])
+  useLayoutEffect(() => {
+    if (active && addressFocusTab.current !== null && state.active === addressFocusTab.current) focusAddress()
+    addressFocusTab.current = null
+  }, [active, state, focusAddress])
   const tab = state.tabs.find(entry => entry.id === state.active)
   const address = addressDraft !== undefined && addressDraft.tabId === tab?.id
     ? addressDraft.value : tab?.url ?? ''
@@ -232,10 +254,10 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       if (cancelled) return
       return snapshot.tabs.length === 0 ? api.request({ kind: 'new' }) : snapshot
     }).then((snapshot) => {
-      if (!cancelled && snapshot !== undefined) setState(snapshot)
+      if (!cancelled && snapshot !== undefined) acceptSnapshot(snapshot)
     }).catch((reason: unknown) => { if (!cancelled) setError(String(reason)) })
     return () => { cancelled = true }
-  }, [api])
+  }, [api, acceptSnapshot])
 
   useEffect(() => {
     if (!active) return
@@ -248,7 +270,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     const refresh = () => {
       clearTimeout(timer)
       void api.request({ kind: 'state' }).then((snapshot) => {
-        if (!cancelled) setState(snapshot)
+        if (!cancelled) acceptSnapshot(snapshot)
       }, (reason: unknown) => {
         if (!cancelled) setError(String(reason))
       }).finally(schedule)
@@ -260,7 +282,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       clearTimeout(timer)
       window.removeEventListener('hydra:browser-tab-state-changed', refresh)
     }
-  }, [active, api])
+  }, [active, api, acceptSnapshot])
 
   useEffect(() => {
     setAddressDraft(draft => editing.current && draft?.tabId === tab?.id ? draft : undefined)
@@ -339,9 +361,12 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
 
   useEffect(() => {
     if (!active) return
-    const focusAddress = () => {
-      field.current?.focus()
-      field.current?.select()
+    const focusNewTab = (event: Event) => {
+      if (!(event instanceof CustomEvent)) return
+      const snapshot = event.detail as BrowserState | null
+      if (!snapshot || !Number.isSafeInteger(snapshot.revision)
+        || !Number.isSafeInteger(snapshot.active) || !Array.isArray(snapshot.tabs)) return
+      acceptSnapshot(snapshot, true)
     }
     const onKeyDown = (event: KeyboardEvent) => {
       if (!event.ctrlKey || event.altKey || event.shiftKey || event.metaKey || event.key.toLowerCase() !== 'l') return
@@ -350,19 +375,21 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('hydra:focus-browser-address', focusAddress)
+    window.addEventListener('hydra:browser-tab-opened', focusNewTab)
     window.addEventListener('hydra:browser-tabs-empty', onEmpty)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('hydra:focus-browser-address', focusAddress)
+      window.removeEventListener('hydra:browser-tab-opened', focusNewTab)
       window.removeEventListener('hydra:browser-tabs-empty', onEmpty)
     }
-  }, [active, onEmpty])
+  }, [active, onEmpty, focusAddress, acceptSnapshot])
 
   const act = async (request: Request) => {
     setError(undefined)
     try {
       const snapshot = await api.request(request)
-      setState(snapshot)
+      acceptSnapshot(snapshot, request.kind === 'new' && api.keyboardShortcuts === true)
       if (request.kind === 'close' && snapshot.tabs.length === 0) onEmpty()
     } catch (reason: unknown) {
       setError(String(reason))
@@ -462,10 +489,10 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     if (findTab === undefined) return
     let cancelled = false
     void api.request({ kind: 'find', tab: findTab, query }).then((snapshot) => {
-      if (!cancelled) setState(snapshot)
+      if (!cancelled) acceptSnapshot(snapshot)
     }).catch((reason: unknown) => { if (!cancelled) setError(String(reason)) })
     return () => { cancelled = true }
-  }, [api, findTab, tab?.document, query])
+  }, [api, findTab, tab?.document, query, acceptSnapshot])
 
   const stepFind = (backwards: boolean) => {
     if (findTab !== undefined && matches && matches.count > 0) void act({ kind: 'findStep', tab: findTab, backwards })
@@ -538,9 +565,10 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     </span>}
     <form className={css.nativeBrowserAddress} onSubmit={(event) => {
       event.preventDefault()
-      if (tab === undefined) return
+      if (tab === undefined || address.trim() === '') return
       editing.current = false
-      void act({ kind: 'navigate', tab: tab.id, url: address })
+      void act({ kind: 'navigate', tab: tab.id, url: address,
+        ...api.keyboardShortcuts === true ? { activeOnly: true } : {} })
     }}>
       <button className={css.iconButton} type="button" aria-label="Browser back" title="Back" disabled={!tab?.canGoBack}
         onClick={() => { if (tab !== undefined) void act({ kind: 'back', tab: tab.id }) }}>
@@ -631,7 +659,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
           kind: 'handleUserDialog', tab: tab.id, document: tab.dialog.document, id: tab.dialog.id, accept,
           ...promptText === undefined ? {} : { promptText },
         })
-        setState(snapshot)
+        acceptSnapshot(snapshot)
       }} />}
     {error !== undefined
       ? <div className={css.panelError} role="alert">{error}</div>

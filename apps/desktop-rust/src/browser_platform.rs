@@ -329,7 +329,7 @@ pub enum Request {
     State,
     New,
     OpenLink { url: String },
-    Navigate { tab: u32, url: String },
+    Navigate { tab: u32, url: String, #[serde(default, rename = "activeOnly")] active_only: bool },
     Select { tab: u32 },
     Close { tab: u32 },
     Duplicate { tab: u32 },
@@ -412,6 +412,7 @@ struct Tabs {
     pages: Vec<Page>,
     context: Option<WebContext>,
     active: Option<u32>,
+    snapshot_revision: Cell<u64>,
     bounds: Bounds,
     #[cfg(windows)]
     session: Option<String>,
@@ -830,7 +831,9 @@ impl Tabs {
         let download_status = self.downloads.status.borrow().clone();
         #[cfg(target_os = "macos")]
         let download_status: Option<String> = None;
-        Ok(json!({ "active": self.active, "tabs": rows, "placement": placement, "downloadStatus":download_status, "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
+        let revision = self.snapshot_revision.get() + 1;
+        self.snapshot_revision.set(revision);
+        Ok(json!({ "revision": revision, "active": self.active, "tabs": rows, "placement": placement, "downloadStatus":download_status, "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
     }
 
     fn is_visible(&self, page: &Page) -> bool {
@@ -1011,7 +1014,10 @@ impl Tabs {
                 let url = browser.address(browser.bookmarks.url(&id)?.as_str())?;
                 self.view(tab)?.load_url(url.as_str())?;
             }
-            Request::Navigate { tab, url } => {
+            Request::Navigate { tab, url, active_only } => {
+                if active_only && self.active != Some(tab) {
+                    return Err("The active Browser tab changed before navigation".into());
+                }
                 self.require_manual(tab)?;
                 let url = browser.address(&url)?;
                 #[cfg(windows)]
@@ -1465,7 +1471,16 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
             return Err("The Browser shortcut tab, document or conversation changed".into());
         }
         let request = match action {
-            Action::New => Some(Request::New),
+            Action::New => {
+                let snapshot = tabs.dispatch(window, browser, Request::New, None).map_err(|error| error.to_string())?;
+                window.eval(format!(
+                    "window.dispatchEvent(new CustomEvent('hydra:browser-tab-opened', {{detail:{snapshot}}}))"
+                )).map_err(|error| error.to_string())?;
+                window.with_webview(|shell| unsafe {
+                    let _ = shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+                }).map_err(|error| error.to_string())?;
+                return Ok(());
+            }
             Action::Close => Some(Request::Close {tab:active}),
             Action::Cycle {backwards} => {
                 let ids=tabs.pages.iter().filter(|page|tabs.is_visible(page)).map(|page|page.id).collect::<Vec<_>>();
@@ -1496,9 +1511,8 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
             }
         };
         if let Some(request)=request {tabs.dispatch(window,browser,request,None).map_err(|error|error.to_string())?;}
-        if action==Action::New || (action==Action::Close && tabs.active.is_none()) {
+        if action==Action::Close && tabs.active.is_none() {
             window.with_webview(|shell| unsafe {let _=shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}).map_err(|error|error.to_string())?;
-            if action==Action::New {window.eval("window.dispatchEvent(new Event('hydra:focus-browser-address'))").map_err(|error|error.to_string())?;}
         } else if matches!(action,Action::Close|Action::Cycle {..}|Action::SelectIndex(_)) {
             if let Some(tab)=tabs.active {tabs.view(tab)?.focus().map_err(|error|error.to_string())?;}
         }

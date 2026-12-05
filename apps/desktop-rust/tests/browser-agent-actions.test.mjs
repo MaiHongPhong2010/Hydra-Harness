@@ -67,9 +67,11 @@ test('hover resolves a visible hit-tested point without moving the system mouse'
 test('text selection uses the document and input selection but rejects password fields', () => {
   const { dom, window, run } = fixture()
   try {
-    assert.equal(run({ method: 'select_text', target: '#text-block' }).success, true)
+    assert.deepEqual(JSON.parse(JSON.stringify(run({ method: 'select_text', target: '#text-block' }))), {
+      success: true, message: 'Selected text: "Selectable text".', selectedText: 'Selectable text',
+    })
     assert.equal(window.getSelection().toString(), 'Selectable text')
-    assert.equal(run({ method: 'select_text', target: '#text' }).success, true)
+    assert.equal(run({ method: 'select_text', target: '#text' }).selectedText, 'hello')
     const input = window.document.querySelector('#text')
     assert.equal(input.selectionStart, 0)
     assert.equal(input.selectionEnd, 5)
@@ -78,4 +80,86 @@ test('text selection uses the document and input selection but rejects password 
     run({ method: 'input_text', target: '#text', text: 'focused' })
     assert.equal(window.document.activeElement, input)
   } finally { dom.window.close() }
+})
+
+test('text selection reads readonly controls and rejects empty, unsupported or replaced targets', () => {
+  const { dom, window, run } = fixture()
+  try {
+    const input = window.document.querySelector('#text')
+    input.readOnly = true
+    assert.equal(run({ method: 'select_text', target: '#text' }).selectedText, 'hello')
+    assert.equal(input.value, 'hello')
+    input.value = ''
+    const empty = run({ method: 'select_text', target: '#text' })
+    assert.equal(empty.success, false)
+    assert.equal(empty.selectedText, '')
+    input.type = 'number'
+    assert.equal(run({ method: 'select_text', target: '#text' }).success, false)
+    input.type = 'text'
+    input.value = 'old draft'
+    input.readOnly = false
+    window.document.querySelector('#button').focus()
+    input.onfocus = () => {
+      const next = input.cloneNode()
+      next.value = 'replacement'
+      input.replaceWith(next)
+      next.focus()
+    }
+    assert.equal(run({ method: 'select_text', target: '#text' }).success, false)
+    assert.equal(input.isConnected, false)
+    assert.equal(window.document.querySelector('#text').value, 'replacement')
+    assert.equal(window.document.querySelector('#text').selectionStart, window.document.querySelector('#text').selectionEnd)
+  } finally { dom.window.close() }
+})
+
+test('coordinate text selection reports the resulting range and rejects a stale observed target', () => {
+  const { dom, window, run } = fixture()
+  try {
+    const text = window.document.querySelector('#text-block')
+    window.document.caretRangeFromPoint = x => {
+      const range = window.document.createRange()
+      range.setStart(text.firstChild, x === 10 ? 0 : 10)
+      return range
+    }
+    const result = run({ method: 'select_text', startX: 10, startY: 10, endX: 100, endY: 10 })
+    assert.equal(result.selectedText, 'Selectable')
+    assert.equal(window.getSelection().toString(), result.selectedText)
+    run({ method: 'snapshot', document: 1 })
+    const input = window.document.querySelector('#text')
+    input.replaceWith(input.cloneNode())
+    assert.equal(run({ method: 'select_text', index: 160, document: 1 }).success, false)
+  } finally { dom.window.close() }
+})
+
+test('text selection rejects a target detached while selecting and a page that changes its selection', () => {
+  for (const change of ['detach', 'collapse']) {
+    const { dom, window, run } = fixture()
+    try {
+      const input = window.document.querySelector('#text')
+      const select = input.select.bind(input)
+      input.select = () => {
+        select()
+        if (change === 'detach') input.replaceWith(input.cloneNode())
+        else input.setSelectionRange(0, 0)
+      }
+      assert.equal(run({ method: 'select_text', target: '#text' }).success, false)
+    } finally { dom.window.close() }
+  }
+})
+
+test('text selection excludes a field that becomes sensitive while focusing or selecting', () => {
+  for (const phase of ['focus', 'select']) {
+    const { dom, window, run } = fixture()
+    try {
+      const input = window.document.querySelector('#text')
+      if (phase === 'focus') input.onfocus = () => { input.type = 'password' }
+      else {
+        const select = input.select.bind(input)
+        input.select = () => { select(); input.type = 'password' }
+      }
+      const result = run({ method: 'select_text', target: '#text' })
+      assert.equal(result.success, false)
+      assert.equal(result.selectedText, undefined)
+    } finally { dom.window.close() }
+  }
 })

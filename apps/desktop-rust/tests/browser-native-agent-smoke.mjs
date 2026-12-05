@@ -30,7 +30,7 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : 0)
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0)
 const calls = []
 const pageReceipts = new Set()
 let failure
@@ -62,6 +62,8 @@ const server = createServer(async (request, response) => {
         + '<input id="disabled-check" type="checkbox" disabled></form>'
         + '<output id="resolved">Replacement pending</output><output id="focus-result">Focus pending</output>'
         : pageActions ? '<form id="form"><input id="value" aria-label="Value"></form>'
+        + '<input id="readonly-text" value="Readonly selection fixture" readonly aria-label="Readonly text">'
+        + '<input id="selection-replace" value="Old selection fixture" aria-label="Replaced selection">'
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
         + '<output id="keyboard">Keyboard pending</output><output id="hover">Hover pending</output><output id="selected">Selection pending</output>'
         : '<input id="value" aria-label="Value">'
@@ -74,7 +76,11 @@ const server = createServer(async (request, response) => {
         + (pageActions ? 'const record=(id,text)=>{document.getElementById(id).textContent=text;void fetch("/page-receipt",{method:"POST",body:text})};'
           + 'document.getElementById("form").onsubmit=e=>{e.preventDefault();record("keyboard","Keyboard "+document.getElementById("value").value)};'
           + 'document.getElementById("apply").onmouseover=()=>record("hover","Native hover received");'
-          + 'document.getElementById("choice").onchange=()=>record("selected","Selected "+document.getElementById("choice").value);' : '')
+          + 'document.getElementById("choice").onchange=()=>record("selected","Selected "+document.getElementById("choice").value);'
+          + 'const selectionReceipt=text=>void fetch("/page-receipt",{method:"POST",body:text});'
+          + 'document.addEventListener("selectionchange",()=>{const text=getSelection().toString();if(text===' + JSON.stringify('Keyboard ' + pageText) + ')selectionReceipt("Selected document "+text)});'
+          + 'for(const id of ["value","readonly-text"])document.getElementById(id).onselect=e=>selectionReceipt("Selected "+id+" "+e.target.value.slice(e.target.selectionStart,e.target.selectionEnd));'
+          + 'document.getElementById("selection-replace").onfocus=e=>{const replacement=e.target.cloneNode();replacement.value="Replacement selection fixture";e.target.replaceWith(replacement);replacement.focus();selectionReceipt("Selection target replaced")};' : '')
         + (formFill ? 'const record=text=>void fetch("/page-receipt",{method:"POST",body:text});'
           + 'document.getElementById("value").oninput=e=>record("value:"+e.target.value);'
           + 'for(const id of ["check","radio"])document.getElementById(id).onchange=e=>record(id+":"+e.target.checked+":"+e.isTrusted);'
@@ -139,6 +145,9 @@ const server = createServer(async (request, response) => {
       ['browser_select_option', { target: '#choice', text: 'Second' }],
       ['browser_scroll_horizontally', { right: true, pixels: 100 }],
       ['browser_select_text', { target: '#keyboard' }],
+      ['browser_select_text', { target: '#value' }],
+      ['browser_select_text', { target: '#readonly-text' }],
+      ['browser_select_text', { target: '#selection-replace' }],
       ['browser_wait_for', { text: 'Selected Second', text_gone: 'Selection pending', time: 2 }],
     ] : [
       ['browser_navigate', { url }],
@@ -168,9 +177,14 @@ const server = createServer(async (request, response) => {
         if (seq === 7) assert.match(JSON.stringify(result), /Dismissed dialog[\s\S]*Alert answered/)
         if (seq === 12) assert.match(JSON.stringify(result), /Confirm dismissed/)
       }
-      if (pageActions && seq >= 2 && seq <= 8) {
-        const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Wait completed'][seq - 2]
+      if (pageActions && seq >= 2 && seq <= 11) {
+        const expected = ['Entered text', 'Pressed key', 'Hovered element', 'Selected option', 'Scrolled', 'Selected text', 'Selected text', 'Selected text', 'text selection target changed', 'Wait completed'][seq - 2]
         assert.match(JSON.stringify(result), new RegExp(expected))
+        if (seq >= 7 && seq <= 9) {
+          const selectedText = ['Keyboard ' + pageText, pageText, 'Readonly selection fixture'][seq - 7]
+          assert.ok(JSON.stringify(result).includes(JSON.stringify('Selected text: "' + selectedText + '".').slice(1, -1)), JSON.stringify(result))
+        }
+        if (seq === 10) assert.match(JSON.stringify(result), /Action failed/u)
       }
       if (formFill) {
         const text = JSON.stringify(result)
@@ -322,14 +336,16 @@ try {
   if (failure !== undefined) throw failure
   const pageCalls = dialogs ? ['browser_navigate','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click','browser_handle_dialog','browser_click'] : formFill
     ? ['browser_navigate', 'browser_snapshot', 'browser_fill_form', 'browser_fill_form', 'browser_fill', 'browser_fill_form', 'browser_fill_form', 'browser_fill_form', 'browser_wait_for', 'browser_type'] : pageActions
-    ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_wait_for']
+    ? ['browser_navigate', 'browser_type', 'browser_press', 'browser_hover', 'browser_select_option', 'browser_scroll_horizontally', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_select_text', 'browser_wait_for']
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
   assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? ['browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
   if (pageActions) {
-    assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second'])
+    assert.deepEqual([...pageReceipts].sort(), [`Keyboard ${pageText}`, 'Native hover received', 'Selected Second',
+      `Selected document Keyboard ${pageText}`, `Selected value ${pageText}`, 'Selected readonly-text Readonly selection fixture', 'Selection target replaced',
+    ].sort())
   }
   if (formFill) {
     assert.equal(pageReceipts.has('second:wrong'), false)

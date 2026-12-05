@@ -208,30 +208,55 @@
     const coordinates = [command.startX, command.startY, command.endX, command.endY]
     const selection = window.getSelection()
     if (!selection) return fail('Page text selection is unavailable.')
+    const readable = element => element?.isConnected && visible(element)
+      && !element.matches(':disabled') && element.getAttribute('aria-disabled') !== 'true'
+    let selectedText
     if (coordinates.some(value => value !== undefined)) {
       if (!coordinates.every((value, index) => Number.isFinite(value) && value >= 0
         && value < (index % 2 ? innerHeight : innerWidth))) return fail('Choose text inside the page viewport.')
       const start = document.caretRangeFromPoint(command.startX, command.startY)
       const end = document.caretRangeFromPoint(command.endX, command.endY)
-      if (!start || !end) return fail('Choose text inside the page viewport.')
+      if (!start || !end || !start.startContainer.isConnected || !end.startContainer.isConnected) return fail('Choose text inside the page viewport.')
       selection.setBaseAndExtent(start.startContainer, start.startOffset, end.startContainer, end.startOffset)
+      if (selection.anchorNode !== start.startContainer || selection.anchorOffset !== start.startOffset
+        || selection.focusNode !== end.startContainer || selection.focusOffset !== end.startOffset) {
+        return fail('The text selection changed. Observe the page again.')
+      }
+      selectedText = selection.toString()
     } else {
       const element = target(command)
-      if (!usable(element) || fileInput(element) || element.type === 'password') return fail('Choose visible page text.')
+      if (!readable(element) || fileInput(element) || element.type === 'password') return fail('Choose visible page text.')
       if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) {
-        if (element instanceof HTMLInputElement && !['text', 'search', 'url', 'tel', 'email'].includes(element.type)) return fail('Choose visible page text.')
+        const readableInput = () => readable(element) && !fileInput(element) && element.type !== 'password'
+          && element.selectionStart !== null && element.selectionEnd !== null
+        if (!readableInput()) return fail('Choose visible page text.')
+        const value = element.value
         element.focus({ preventScroll: true })
+        if (!readableInput() || document.activeElement !== element || element.value !== value) {
+          return fail('The text selection target changed. Observe the page again.')
+        }
         element.select()
+        if (!readableInput() || document.activeElement !== element || element.value !== value
+          || element.selectionStart !== 0 || element.selectionEnd !== value.length) {
+          return fail('The text selection could not be confirmed. Observe the page again.')
+        }
+        selectedText = element.value.slice(element.selectionStart, element.selectionEnd)
       } else {
         const range = document.createRange()
         range.selectNodeContents(element)
         selection.removeAllRanges()
         selection.addRange(range)
+        if (!readable(element) || selection.rangeCount !== 1
+          || selection.getRangeAt(0).compareBoundaryPoints(Range.START_TO_START, range) !== 0
+          || selection.getRangeAt(0).compareBoundaryPoints(Range.END_TO_END, range) !== 0) {
+          return fail('The text selection could not be confirmed. Observe the page again.')
+        }
+        selectedText = selection.toString()
       }
     }
     feedback('select', coordinates.every(Number.isFinite) ? undefined : target(command),
       coordinates.every(Number.isFinite) ? [command.endX, command.endY] : undefined)
-    return ok('Selected text')
+    return { success: selectedText.length > 0, message: `Selected text: "${selectedText}".`, selectedText }
   }
   if (command.method === 'drop_element') {
     const element = observed(command.index)

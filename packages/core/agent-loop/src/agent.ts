@@ -311,7 +311,11 @@ export class ReactLoopAgent implements Agent {
       }
     } catch (error: unknown) {
       if (signal.aborted) {
-        turnEnds = { kind: 'aborted', reason: signal.reason as AgentCancelCause }
+        const cause = signal.reason as AgentCancelCause
+        // Transports can attach non-JSON properties to the shared AbortSignal reason.
+        turnEnds = { kind: 'aborted', reason: cause.kind === 'hook'
+          ? { kind: 'hook', reason: cause.reason }
+          : { kind: cause.kind } }
         throw error
       }
       // Every failure is structured: an `LlmError` keeps its facts, anything

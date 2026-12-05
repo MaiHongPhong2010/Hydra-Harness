@@ -55,6 +55,31 @@ function userTexts(agent: Agent): string[] {
 }
 
 describe('Agent.cancel()', () => {
+  it('records the hook cause when an adapter adds a hidden stack to the aborted signal reason', async () => {
+    const adapter = new MockAdapter(['hang'])
+    const ctx = await harness(adapter)
+    const agent = ctx.agentLoop.create(SessionId('abort-reason-stack'), { provider: 'mock', model: 'mock' })
+    const cause = { kind: 'hook', reason: 'Policy hook: stop this turn.\nKeep the exact reason.' } as const
+
+    send(agent, 'active')
+    await expect.poll(() => adapter.requests.length).toBe(1)
+    const signal = adapter.requests[0]?.signal
+    if (signal === undefined) throw new Error('model request omitted its turn signal')
+    signal.addEventListener('abort', () => {
+      Object.defineProperty(signal.reason, 'stack', { value: 'transport stack', enumerable: false })
+    }, { once: true })
+    agent.cancel(cause)
+    await agent.whenIdle()
+
+    expect(signal.reason).toBe(cause)
+    expect(Object.getOwnPropertyNames(cause)).toContain('stack')
+    const endings = agent.session.events.filter(event => event.type === 'turn/end')
+    expect(endings).toHaveLength(1)
+    expect(endings[0]?.data.reason).toEqual({ kind: 'aborted', reason: {
+      kind: 'hook', reason: 'Policy hook: stop this turn.\nKeep the exact reason.',
+    } })
+  })
+
   it('cancel() on an idle agent with nothing queued is a no-op; the next prompt runs (F2 leak guard)', async () => {
     const adapter = new MockAdapter([textResponse('reply')])
     const ctx = await harness(adapter)

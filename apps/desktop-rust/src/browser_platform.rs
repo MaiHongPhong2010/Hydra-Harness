@@ -1471,6 +1471,8 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
                 let ids=tabs.pages.iter().filter(|page|tabs.is_visible(page)).map(|page|page.id).collect::<Vec<_>>();
                 shortcut::cycle(&ids,active,backwards).map(|tab|Request::Select {tab})
             }
+            Action::SelectIndex(index) => tabs.pages.iter().filter(|page| tabs.is_visible(page))
+                .nth(index).map(|page| Request::Select { tab: page.id }),
             Action::Bookmark => {
                 let url=page.view.url().map_err(|error|error.to_string())?;
                 let saved=browser.bookmarks.list().map_err(|error|error.to_string())?.as_array()
@@ -1497,7 +1499,7 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
         if action==Action::New || (action==Action::Close && tabs.active.is_none()) {
             window.with_webview(|shell| unsafe {let _=shell.controller().MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);}).map_err(|error|error.to_string())?;
             if action==Action::New {window.eval("window.dispatchEvent(new Event('hydra:focus-browser-address'))").map_err(|error|error.to_string())?;}
-        } else if matches!(action,Action::Close|Action::Cycle {..}) {
+        } else if matches!(action,Action::Close|Action::Cycle {..}|Action::SelectIndex(_)) {
             if let Some(tab)=tabs.active {tabs.view(tab)?.focus().map_err(|error|error.to_string())?;}
         }
         let event=if tabs.pages.iter().any(|page|tabs.is_visible(page)) {"hydra:browser-tab-state-changed"} else {"hydra:browser-tabs-empty"};

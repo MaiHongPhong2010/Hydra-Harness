@@ -477,7 +477,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     onKeyDownCapture={(event) => {
       if (!active || !api.keyboardShortcuts || !event.ctrlKey || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
       const key = event.key.toLowerCase()
-      if (key !== 'tab' && (event.shiftKey || !['t', 'w', 'l', 'd'].includes(key))) return
+      const numberedTab = /^[1-9]$/u.test(key)
+      if (key !== 'tab' && (event.shiftKey || (!numberedTab && !['t', 'w', 'l', 'd'].includes(key)))) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
@@ -487,7 +488,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       if (key === 'w') { editing.current = false; void act({ kind: 'close', tab: tab.id }); return }
       if (key === 'd') { if (manualPage) bookmarkRequest(!bookmarked); return }
       const index = state.tabs.findIndex(entry => entry.id === tab.id)
-      const next = state.tabs[(index + state.tabs.length + (event.shiftKey ? -1 : 1)) % state.tabs.length]
+      const next = numberedTab ? state.tabs[Number(key) - 1]
+        : state.tabs[(index + state.tabs.length + (event.shiftKey ? -1 : 1)) % state.tabs.length]
       if (next !== undefined) { editing.current = false; void act({ kind: 'select', tab: next.id }) }
     }}
     onFocus={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) reportFocus(true) }}

@@ -5,6 +5,7 @@ pub(crate) enum Action {
     Close,
     Address,
     Cycle { backwards: bool },
+    SelectIndex(usize),
     Bookmark,
     Find,
     DeveloperTools,
@@ -36,6 +37,8 @@ pub(crate) fn action(
         0xbb | 0x6b => Action::ZoomIn,
         0xbd | 0x6d if !shift => Action::ZoomOut,
         0x30 | 0x60 if !shift => Action::ZoomReset,
+        0x31..=0x39 if !shift => Action::SelectIndex((key - 0x31) as usize),
+        0x61..=0x69 if !shift => Action::SelectIndex((key - 0x61) as usize),
         _ => return None,
     })
 }
@@ -85,6 +88,10 @@ mod tests {
             (0x44, false, Action::Bookmark),
             (0x09, false, Action::Cycle { backwards: false }),
             (0x09, true, Action::Cycle { backwards: true }),
+            (0x31, false, Action::SelectIndex(0)),
+            (0x39, false, Action::SelectIndex(8)),
+            (0x61, false, Action::SelectIndex(0)),
+            (0x69, false, Action::SelectIndex(8)),
             (0x46, false, Action::Find),
             (0xbb, true, Action::ZoomIn),
             (0x6b, false, Action::ZoomIn),
@@ -105,7 +112,7 @@ mod tests {
                 )
             );
         }
-        for key in [0x54, 0x57, 0x4c, 0x44, 0x46, 0xbd, 0x30] {
+        for key in [0x54, 0x57, 0x4c, 0x44, 0x46, 0xbd, 0x30, 0x31, 0x69] {
             assert_eq!(action(key, true, true, false, false), None);
         }
         assert_eq!(action(0x41, true, false, false, false), None);

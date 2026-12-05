@@ -860,7 +860,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   register(defineTool({
     name: 'browser_network_request',
     description: ctx.browsers.supportedTools?.has('browser_network_request') === true
-      ? 'Read sanitized request or response headers for an observed request in this tab’s current main document. Omission returns metadata and both header sets. Body inspection is unavailable.'
+      ? 'Read sanitized headers for an observed request in this tab’s current main document. Select a text or JSON body only when needed; each body read requires separate one-use approval. Omission returns metadata and both header sets.'
       : 'Read headers or body for a retained network request from browser_network_requests. Bodies may expire from Chromium storage.',
     parameters: {
       filename: FILENAME_PARAMETER,

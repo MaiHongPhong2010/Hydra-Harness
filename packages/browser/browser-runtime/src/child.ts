@@ -36,6 +36,8 @@ export interface BrowserChild {
   readonly agentViewportResize?: boolean | undefined
   /** First-ready support for sanitized, document-scoped network metadata and headers. */
   readonly agentNetworkObservation?: boolean | undefined
+  /** Whether fixed Network body reads require a one-use native target permit. */
+  readonly agentNetworkBodyReads?: boolean | undefined
   /**
    * Send one request and await its reply.
    * @param method - protocol method the Electron main process understands.
@@ -257,6 +259,7 @@ export async function launchManagedBrowser(
   let agentCoordinateClicks = false
   let agentViewportResize = false
   let agentNetworkObservation = false
+  let agentNetworkBodyReads = false
   const exited = Promise.withResolvers<void>()
   let nextId = 0
   let started = false
@@ -302,6 +305,8 @@ export async function launchManagedBrowser(
           && (capabilities as Record<string, unknown>).agentViewportResize === true
         agentNetworkObservation = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
           && (capabilities as Record<string, unknown>).agentNetworkObservation === true
+        agentNetworkBodyReads = typeof capabilities === 'object' && capabilities !== null && !Array.isArray(capabilities)
+          && (capabilities as Record<string, unknown>).agentNetworkBodyReads === true
       }
       started = true
       ready.resolve()
@@ -428,6 +433,7 @@ export async function launchManagedBrowser(
     agentCoordinateClicks,
     agentViewportResize,
     agentNetworkObservation,
+    agentNetworkBodyReads,
 
     call: (method, args, signal) => new Promise<unknown>((resolve, reject) => {
       signal?.throwIfAborted()

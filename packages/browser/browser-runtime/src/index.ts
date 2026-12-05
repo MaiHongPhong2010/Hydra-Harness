@@ -516,6 +516,7 @@ export class BrowserSessionService extends Service implements BrowserService {
   private lastFullCdpAccess = false
   private lastCdpDiagnosticsEnabled = false
   private nativeCdpAuthorization = {}
+  private nativeBodyAuthorization = { controlEnabled: false, browsing: 'block' as BrowserDecision }
   private disposing = false
 
   /** The Rust launcher owns the tab and exposes its control through the process pipe. */
@@ -581,6 +582,9 @@ export class BrowserSessionService extends Service implements BrowserService {
         this.browserSettings = source() === settingsEntry ? () => DISABLED_BROWSER_SETTINGS : source
       },
       onChange: () => {
+        const bodyPermission = { controlEnabled: this.browserSettings().controlEnabled, browsing: this.permissions().browsing }
+        if (bodyPermission.controlEnabled !== this.nativeBodyAuthorization.controlEnabled
+          || bodyPermission.browsing !== this.nativeBodyAuthorization.browsing) this.nativeBodyAuthorization = bodyPermission
         if (!this.usesCoreBrowser
           && (!this.browserSettings().controlEnabled || this.permissions().browsing !== 'allow')) this.stopPageAgents()
         this.configureChildren()
@@ -636,9 +640,8 @@ export class BrowserSessionService extends Service implements BrowserService {
       const uploads = action.method === 'upload_file' || (action.method === 'drop' && action.filePaths.length > 0)
       const nativeDrop = this.rustDesktop && action.method === 'drop'
       const nativeNetwork = this.rustDesktop && (action.method === 'network_requests' || action.method === 'network_request')
-      if (nativeNetwork && action.method === 'network_request' && (action.part === 'request-body' || action.part === 'response-body')) {
-        throw new BrowserError('Network body inspection is unavailable. Only sanitized request and response headers are supported.', 'BROWSER_POLICY_DENIED')
-      }
+      const nativeBody = nativeNetwork && action.method === 'network_request' && (action.part === 'request-body' || action.part === 'response-body')
+      const bodyAuthorization = this.nativeBodyAuthorization
       if (nativeDrop) checkNativeDrop(action)
       const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
       if (uploads) this.checkPermission('uploads')
@@ -666,10 +669,51 @@ export class BrowserSessionService extends Service implements BrowserService {
       if (nativeNetwork && child.agentNetworkObservation !== true) {
         throw new BrowserError('This Browser connection does not support network observation.', 'BROWSER_POLICY_DENIED')
       }
+      if (nativeBody && child.agentNetworkBodyReads !== true) {
+        throw new BrowserError('Network body inspection is unavailable. Only sanitized request and response headers are supported.', 'BROWSER_POLICY_DENIED')
+      }
       const { method, ...args } = prepared
+      let networkBodyTabId: number | undefined
+      let bodyStateTarget: Record<string, unknown> | undefined
       let historyTabId: number | undefined
       let dropTabId: number | undefined
       let unavailableHistory: ActionResult | undefined
+      if (nativeBody && prepared.method === 'network_request') {
+        const resolved = await child.call('get_network_body_target', {
+          index: prepared.index, part: prepared.part, ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId },
+        }, execution.signal)
+        if (typeof resolved !== 'object' || resolved === null || Array.isArray(resolved)) {
+          throw new BrowserError('The network body target is unavailable', 'BROWSER_POLICY_DENIED')
+        }
+        const target = resolved as Record<string, unknown>
+        const native = nativeDocumentTarget(target, prepared.tabId, 'The network body target is unavailable')
+        const url = typeof target.url === 'string' && URL.canParse(target.url) ? new URL(target.url) : undefined
+        if (Object.keys(target).length !== 8 || native.controlRevision === 0xffff_ffff
+          || target.index !== prepared.index || target.part !== prepared.part
+          || typeof target.permit !== 'string' || !/^[a-f0-9]{32}$/.test(target.permit)
+          || url?.origin !== native.origin || url.username || url.password || url.search || url.hash
+          || typeof target.url !== 'string' || target.url.length > 2048) {
+          throw new BrowserError('The network body target is unavailable', 'BROWSER_POLICY_DENIED')
+        }
+        this.checkNativeBodyAccess(bodyAuthorization)
+        const approval = this.ctx.get('approval')
+        if (approval === undefined) throw new BrowserError('Reading a network body requires one-use approval', 'BROWSER_POLICY_DENIED')
+        const outcome = await approval.request({
+          agent: owner, toolName: 'browser_network_request',
+          reason: `Read ${prepared.part} for ${target.url} in tab [${native.tabId}], request [${prepared.index}]. The body may contain private page data.`,
+          ...execution.callId === undefined ? {} : { callId: execution.callId },
+          ...execution.signal === undefined ? {} : { signal: execution.signal },
+        })
+        execution.signal?.throwIfAborted()
+        this.checkNativeBodyAccess(bodyAuthorization)
+        if (outcome !== 'allowed-once') throw new BrowserError(`Network body read was not approved (${outcome})`, 'BROWSER_POLICY_DENIED')
+        networkBodyTabId = native.tabId
+        Object.assign(args, { tabId: native.tabId, expectedOrigin: native.origin, expectedDocument: native.document,
+          expectedControlRevision: native.controlRevision, bodyPermit: target.permit })
+        bodyStateTarget = { expectedOrigin: native.origin, expectedDocument: native.document,
+          expectedControlRevision: native.controlRevision, bodyPermit: target.permit,
+          networkBodyIndex: prepared.index, networkBodyPart: prepared.part }
+      }
       if (desktopHistory) {
         const resolved = await child.call('get_history_target', { direction: method, ...args }, execution.signal)
         if (typeof resolved !== 'object' || resolved === null || Array.isArray(resolved)) {
@@ -762,6 +806,15 @@ export class BrowserSessionService extends Service implements BrowserService {
       const result = unavailableHistory ?? desktopWait?.action ?? (method === 'get_browser_state'
         ? undefined
         : await child.call(method, args, execution.signal) as ActionResult)
+      if (nativeBody) {
+        execution.signal?.throwIfAborted()
+        this.checkNativeBodyAccess(bodyAuthorization)
+        if (typeof result !== 'object' || result === null || Object.keys(result).length !== 2
+          || typeof result.success !== 'boolean' || typeof result.message !== 'string'
+          || Buffer.byteLength(JSON.stringify(result), 'utf8') > 16 * 1024) {
+          throw new Error('The native network body result is invalid or exceeds its bounded read limit')
+        }
+      }
       const waitForReady = prepared.method === 'get_browser_state'
         || prepared.method === 'navigate'
         || prepared.method === 'back'
@@ -776,18 +829,19 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = historyTabId ?? dropTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
+      const tabId = networkBodyTabId ?? historyTabId ?? dropTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
         state = await child.call('get_browser_state', {
-          ...execution.captureState === false ? { metadataOnly: true } : {},
+          ...execution.captureState === false || nativeBody ? { metadataOnly: true } : {},
           ...prepared.method === 'get_browser_state' && prepared.snapshot !== undefined ? { snapshot: prepared.snapshot } : {},
           waitForReady,
           ...tabId === undefined ? {} : { tabId },
+          ...bodyStateTarget,
         }, execution.signal) as BrowserState
       } catch (error) {
         execution.signal?.throwIfAborted()
-        if (result === undefined || execution.captureState === false) throw error
+        if (nativeBody || result === undefined || execution.captureState === false) throw error
         // Native metadata does not require the preload and cannot verify page content.
         state = await child.call('get_browser_state', {
           metadataOnly: true,
@@ -799,6 +853,7 @@ export class BrowserSessionService extends Service implements BrowserService {
           observationError: String(error),
         }
       }
+      if (nativeBody) { execution.signal?.throwIfAborted(); this.checkNativeBodyAccess(bodyAuthorization) }
       return result === undefined ? { state } : { action: result, state }
     })
   }
@@ -1123,6 +1178,13 @@ export class BrowserSessionService extends Service implements BrowserService {
     }
     if (diagnostics && authorization !== undefined && authorization !== this.nativeCdpAuthorization) {
       throw new BrowserError('native Browser CDP permission changed; request approval again', 'BROWSER_POLICY_DENIED')
+    }
+  }
+
+  private checkNativeBodyAccess(authorization: object): void {
+    this.checkPermission('browsing')
+    if (authorization !== this.nativeBodyAuthorization) {
+      throw new BrowserError('Browser permission changed; request network body approval again', 'BROWSER_POLICY_DENIED')
     }
   }
 

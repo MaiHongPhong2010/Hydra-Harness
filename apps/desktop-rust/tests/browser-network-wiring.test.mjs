@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
-test('Agent network subscription precedes load and owned reads expose no body command', async () => {
+test('Agent network subscription precedes load and body reads consume and revalidate a scoped permit', async () => {
   const source = await readFile(new URL('../src/browser_platform.rs', import.meta.url), 'utf8')
   const add = source.slice(source.indexOf('let agent_network = if agent'))
   assert.ok(add.indexOf('attach_agent_network(') < add.indexOf('view.load_url('))
@@ -13,13 +13,22 @@ test('Agent network subscription precedes load and owned reads expose no body co
   assert.match(native, /control_revision\.get\(\) != revision/u)
   assert.match(native, /remove_DevToolsProtocolEventReceived/u)
   assert.match(native, /state\.borrow\(\)\.epoch != epoch/u)
-  assert.doesNotMatch(native, /Network\.getResponseBody|Network\.getRequestPostData|Runtime\.evaluate/u)
   assert.match(native, /bind_connection\(connection\)/u)
   assert.match(native, /read_fixture::wait\(page, browser, &core, &tree\)\?;\s*check\(\)\?/u)
   const fixture = await readFile(new URL('../src/browser_network_read_fixture.rs', import.meta.url), 'utf8')
   assert.match(fixture, /HYDRA_DESKTOP_BROWSER_NETWORK_LIFECYCLE/u)
   assert.match(fixture, /browser\s*\.fixture\s*\.as_ref\(\)/u)
   assert.match(fixture, /current\.origin\(\) != fixture\.origin\(\)/u)
-  assert.match(fixture, /COOKIE_PHASE.*agent-network/u)
+  assert.match(fixture, /COOKIE_PHASE.*phase/u)
   assert.doesNotMatch(fixture, /args\[|Network\.getResponseBody|Network\.getRequestPostData/u)
+  assert.match(fixture, /body-receipt/u)
+  const dispatch = await readFile(new URL('../src/browser_desktop_control.rs', import.meta.url), 'utf8')
+  assert.match(dispatch, /wait_body\(page,browser\)\?;\s*super::inflight::check/u)
+  assert.match(native, /consume_body/u)
+  assert.match(native, /validate_body/u)
+  assert.doesNotMatch(native, /Runtime\.evaluate/u)
+  const state = await readFile(new URL('../src/browser_network_state.rs', import.meta.url), 'utf8')
+  assert.match(state, /Network\.getResponseBody/u)
+  assert.match(state, /Network\.getRequestPostData/u)
+  assert.match(state, /body_permit\s*\.take\(\)/u)
 })

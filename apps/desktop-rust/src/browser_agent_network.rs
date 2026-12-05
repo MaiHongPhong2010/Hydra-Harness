@@ -1,6 +1,8 @@
 //! Fixed event subscriptions and revocable reads for sanitized Agent network metadata.
 #[path = "browser_network_read_fixture.rs"]
-mod read_fixture;
+pub(super) mod read_fixture;
+#[path = "browser_network_body.rs"]
+mod body;
 #[path = "browser_network_state.rs"]
 mod state;
 use super::{agent, inflight, Browser, Page, Signals};
@@ -62,8 +64,10 @@ pub(in crate::browser_platform) fn attach(
     for event in [
         "Page.frameNavigated",
         "Network.requestWillBeSent",
+        "Network.requestWillBeSentExtraInfo",
         "Network.responseReceived",
         "Network.loadingFailed",
+        "Network.loadingFinished",
     ] {
         let receiver = unsafe { browser.GetDevToolsProtocolEventReceiver(&HSTRING::from(event)) }
             .map_err(|error| error.to_string())?;
@@ -201,7 +205,43 @@ pub(in crate::browser_platform) fn read(
         }
         page.signals.network.borrow_mut().resume(&proof);
     }
-    let result = page.signals.network.borrow().read(&proof, method, args)?;
+    let result = if method == "get_network_body_target" {
+        page.signals.network.borrow_mut().prepare_body(
+            &proof,
+            connection,
+            page.id,
+            document,
+            revision,
+            args,
+            uuid::Uuid::new_v4().simple().to_string(),
+        )?
+    } else if method == "network_request"
+        && matches!(
+            args["part"].as_str(),
+            Some("request-body" | "response-body")
+        )
+    {
+        let permit = page
+            .signals
+            .network
+            .borrow_mut()
+            .consume_body(&proof, connection, page.id, document, revision, args)?;
+        let (protocol, request) = permit.protocol();
+        let value = call(protocol, json!({"requestId":request}))?;
+        page.signals
+            .network
+            .borrow()
+            .validate_body(&proof, &permit)?;
+        let result = body::result(
+            &value,
+            args["part"].as_str().unwrap_or_default(),
+            args["index"].as_u64().unwrap_or_default(),
+        )?;
+        page.signals.network.borrow_mut().complete_body(permit)?;
+        result
+    } else {
+        page.signals.network.borrow().read(&proof, method, args)?
+    };
     check()?;
     Ok(result)
 }

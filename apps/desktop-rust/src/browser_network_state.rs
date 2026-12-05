@@ -64,6 +64,86 @@ fn safe_headers(value: &Value, response: bool) -> Map<String, Value> {
     headers
 }
 
+fn private_headers(value: &Value) -> bool {
+    value.as_object().is_some_and(|headers| {
+        headers.keys().any(|name| {
+            matches!(
+                name.to_ascii_lowercase().as_str(),
+                "authorization"
+                    | "proxy-authorization"
+                    | "cookie"
+                    | "set-cookie"
+                    | "x-api-key"
+                    | "x-auth-token"
+                    | "x-csrf-token"
+                    | "x-xsrf-token"
+            )
+        })
+    })
+}
+
+fn text_content_type(headers: &Map<String, Value>) -> bool {
+    headers
+        .get("content-type")
+        .and_then(Value::as_str)
+        .is_some_and(|value| {
+            let kind = value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            kind == "text/plain"
+                || kind == "application/json"
+                || kind.starts_with("application/") && kind.ends_with("+json")
+        })
+}
+
+fn post_data_length(headers: &Value) -> Option<u64> {
+    let mut values = headers
+        .as_object()?
+        .iter()
+        .filter(|(name, _)| name.eq_ignore_ascii_case("content-length"));
+    let length = values
+        .next()?
+        .1
+        .as_str()?
+        .parse::<u64>()
+        .ok()
+        .filter(|length| *length <= MAX_READ as u64)?;
+    values
+        .all(|(_, value)| {
+            value.as_str().and_then(|value| value.parse::<u64>().ok()) == Some(length)
+        })
+        .then_some(length)
+}
+
+#[derive(Clone)]
+pub(super) struct BodyPermit {
+    token: String,
+    connection: String,
+    epoch: u64,
+    index: u64,
+    request: String,
+    identity: Identity,
+    part: String,
+    document: u32,
+    revision: u32,
+}
+
+impl BodyPermit {
+    pub(super) fn protocol(&self) -> (&'static str, &str) {
+        (
+            if self.part == "request-body" {
+                "Network.getRequestPostData"
+            } else {
+                "Network.getResponseBody"
+            },
+            &self.request,
+        )
+    }
+}
+
 #[derive(Clone)]
 struct Entry {
     index: u64,
@@ -74,6 +154,11 @@ struct Entry {
     kind: String,
     status: Option<u16>,
     failed: bool,
+    has_post_data: bool,
+    post_data_length: Option<u64>,
+    wire_headers_seen: bool,
+    body_blocked: bool,
+    finished: bool,
     request_headers: Map<String, Value>,
     response_headers: Map<String, Value>,
 }
@@ -108,6 +193,8 @@ pub(crate) struct State {
     pub(super) failed: bool,
     pub(super) active: bool,
     entries: VecDeque<Entry>,
+    body_permit: Option<BodyPermit>,
+    body_receipt: Option<BodyPermit>,
 }
 impl State {
     pub(super) fn bind_connection(&mut self, connection: &str) {
@@ -125,6 +212,8 @@ impl State {
     }
     pub(crate) fn clear(&mut self) {
         self.entries.clear();
+        self.body_permit = None;
+        self.body_receipt = None;
     }
     pub(crate) fn suspend(&mut self) {
         self.clear();
@@ -207,7 +296,8 @@ impl State {
             return;
         };
         if method == "Network.requestWillBeSent" {
-            // A redirect reuses its CDP request id but receives a new observed index.
+            // Redirect request ids cannot identify a late size event's original hop.
+            let redirected = value.get("redirectResponse").is_some() || self.entries.iter().any(|entry|entry.request == request);
             self.entries.retain(|entry| entry.request != request);
             let (Some(frame), Some(loader), Some(url), Some(verb)) = (
                 id(&value["frameId"]),
@@ -247,9 +337,29 @@ impl State {
                     .into(),
                 status: None,
                 failed: false,
+                has_post_data: value["request"]["hasPostData"] == true
+                    || value["request"]["postData"].is_string(),
+                post_data_length: None,
+                wire_headers_seen: false,
+                body_blocked: redirected || private_headers(&value["request"]["headers"]),
+                finished: false,
                 request_headers: safe_headers(&value["request"]["headers"], false),
                 response_headers: Map::new(),
             });
+        } else if method == "Network.requestWillBeSentExtraInfo" {
+            // Early or foreign events have no verified request to receive their metadata.
+            let Some(entry) = self.entries.iter_mut().find(|entry| entry.request == request
+                && entry.identity.frame == self.frame && Some(entry.identity.origin.as_str()) == origin) else {return;};
+            let invalid_headers = value["headers"].as_object().is_none_or(|headers|
+                headers.is_empty() || headers.values().any(|value| !value.is_string()));
+            let contradictory_method = value["headers"].get(":method")
+                .is_some_and(|method| method.as_str() != Some(entry.method.as_str()));
+            entry.body_blocked |= entry.wire_headers_seen || invalid_headers || contradictory_method
+                || private_headers(&value["headers"]);
+            entry.wire_headers_seen = true;
+            entry.post_data_length = if entry.method == "POST" && entry.has_post_data {
+                post_data_length(&value["headers"])
+            } else {None};
         } else if method == "Network.responseReceived" {
             let Some(index) = self
                 .entries
@@ -278,17 +388,186 @@ impl State {
                 .filter(|status| status.fract() == 0.0 && (100.0..=599.0).contains(status))
                 .map(|status| status as u16);
             entry.response_headers = safe_headers(&value["response"]["headers"], true);
-        } else if method == "Network.loadingFailed" {
+            entry.body_blocked |= private_headers(&value["response"]["headers"]);
+        } else if method == "Network.loadingFailed" || method == "Network.loadingFinished" {
             if let Some(entry) = self
                 .entries
                 .iter_mut()
                 .find(|entry| entry.request == request)
             {
-                entry.failed = true;
+                entry.failed |= method == "Network.loadingFailed";
+                entry.finished = method == "Network.loadingFinished";
             }
         }
         self.bound();
     }
+
+    fn body_entry(&self, proof: &Identity, index: u64, part: &str) -> Result<&Entry, String> {
+        self.ready()?;
+        let entry = self
+            .entries
+            .iter()
+            .find(|entry| entry.index == index && entry.identity == *proof)
+            .filter(|entry| self.active && entry.wire_headers_seen && !entry.failed && !entry.body_blocked)
+            .ok_or("Network body inspection is unavailable for this private or expired request")?;
+        let eligible = match part {
+            "request-body" => {
+                entry.method == "POST"
+                    && entry.has_post_data
+                    && entry.post_data_length.is_some()
+                    && text_content_type(&entry.request_headers)
+            }
+            "response-body" => {
+                entry.finished
+                    && entry.status.is_some()
+                    && text_content_type(&entry.response_headers)
+            }
+            _ => false,
+        };
+        if !eligible {
+            return Err("Only an available text or JSON body can be approved".into());
+        }
+        Ok(entry)
+    }
+
+    pub(super) fn prepare_body(
+        &mut self,
+        proof: &Identity,
+        connection: &str,
+        tab: u32,
+        document: u32,
+        revision: u32,
+        args: &Value,
+        token: String,
+    ) -> Result<Value, String> {
+        self.body_permit = None;
+        self.body_receipt = None;
+        if revision == u32::MAX {
+            return Err("Browser control has expired".into());
+        }
+        let index = args["index"]
+            .as_u64()
+            .filter(|index| *index > 0 && *index <= MAX_INDEX)
+            .ok_or("Choose an observed request index")?;
+        let part = args["part"]
+            .as_str()
+            .ok_or("Choose a request or response body")?;
+        let entry = self.body_entry(proof, index, part)?;
+        let result = json!({"tabId":tab,"origin":proof.origin,"document":document,"controlRevision":revision,
+            "index":index,"part":part,"url":entry.url,"permit":token});
+        self.body_permit = Some(BodyPermit {
+            token,
+            connection: connection.into(),
+            epoch: self.epoch,
+            index,
+            request: entry.request.clone(),
+            identity: proof.clone(),
+            part: part.into(),
+            document,
+            revision,
+        });
+        Ok(result)
+    }
+
+    pub(super) fn consume_body(
+        &mut self,
+        proof: &Identity,
+        connection: &str,
+        tab: u32,
+        document: u32,
+        revision: u32,
+        args: &Value,
+    ) -> Result<BodyPermit, String> {
+        let permit = self
+            .body_permit
+            .take()
+            .ok_or("Body approval is unavailable or already consumed")?;
+        if permit.connection != connection
+            || permit.document != document
+            || permit.revision != revision
+            || revision == u32::MAX
+            || args["bodyPermit"] != permit.token
+            || args["tabId"] != tab
+            || args["index"] != permit.index
+            || args["part"] != permit.part
+            || args["expectedOrigin"] != proof.origin
+            || args["expectedDocument"] != document
+            || args["expectedControlRevision"] != revision
+            || args.as_object().is_none_or(|args| args.len() != 7)
+        {
+            return Err("The approved network body target changed".into());
+        }
+        self.validate_body(proof, &permit)?;
+        Ok(permit)
+    }
+
+    pub(super) fn validate_body(
+        &self,
+        proof: &Identity,
+        permit: &BodyPermit,
+    ) -> Result<(), String> {
+        if permit.epoch != self.epoch
+            || permit.identity != *proof
+            || self.body_entry(proof, permit.index, &permit.part)?.request != permit.request
+        {
+            return Err("The approved network request expired".into());
+        }
+        Ok(())
+    }
+    pub(super) fn complete_body(&mut self, permit: BodyPermit) -> Result<(), String> {
+        self.validate_body(&permit.identity, &permit)?;
+        self.body_receipt = Some(permit);
+        Ok(())
+    }
+
+    pub(crate) fn check_body_receipt(
+        &self,
+        connection: &str,
+        tab: u32,
+        document: u32,
+        revision: u32,
+        origin: &str,
+        args: &Value,
+    ) -> Result<(), String> {
+        let receipt = self
+            .body_receipt
+            .as_ref()
+            .ok_or("The network body receipt expired")?;
+        if receipt.connection != connection
+            || receipt.document != document
+            || receipt.revision != revision
+            || receipt.identity.origin != origin
+            || revision == u32::MAX
+            || args["metadataOnly"] != true
+            || args["bodyPermit"] != receipt.token
+            || args["tabId"] != tab
+            || args["networkBodyIndex"] != receipt.index
+            || args["networkBodyPart"] != receipt.part
+            || args["expectedOrigin"] != origin
+            || args["expectedDocument"] != document
+            || args["expectedControlRevision"] != revision
+        {
+            return Err(
+                "The network body source changed before its result could be released".into(),
+            );
+        }
+        self.validate_body(&receipt.identity, &receipt)
+    }
+
+    pub(crate) fn confirm_body(
+        &mut self,
+        connection: &str,
+        tab: u32,
+        document: u32,
+        revision: u32,
+        origin: &str,
+        args: &Value,
+    ) -> Result<(), String> {
+        let result = self.check_body_receipt(connection, tab, document, revision, origin, args);
+        self.body_receipt = None;
+        result
+    }
+
     pub(super) fn read(
         &self,
         identity: &Identity,
@@ -445,6 +724,390 @@ mod tests {
             .as_str()
             .unwrap()
             .into()
+    }
+
+    fn body_setup() -> (State, u64, Identity) {
+        let (mut state, epoch, proof) = setup();
+        let mut value = request("body");
+        value["request"]["method"] = json!("POST");
+        value["request"]["headers"] = json!({"Content-Type":"text/plain","Content-Length":"12"});
+        value["request"]["hasPostData"] = json!(true);
+        send(&mut state, epoch, "Network.requestWillBeSent", &value);
+        send(&mut state, epoch, "Network.requestWillBeSentExtraInfo", &json!({"requestId":"body","headers":{"Content-Length":"12"}}));
+        send(
+            &mut state,
+            epoch,
+            "Network.responseReceived",
+            &json!({"requestId":"body","frameId":"top","loaderId":"current",
+            "response":{"url":"https://fixture.test/api?q=fixture-private#private","status":200,"headers":{"Content-Type":"application/json"}}}),
+        );
+        send(
+            &mut state,
+            epoch,
+            "Network.loadingFinished",
+            &json!({"requestId":"body"}),
+        );
+        (state, epoch, proof)
+    }
+
+    fn body_args(target: &Value) -> Value {
+        json!({"index":target["index"],"part":target["part"],"tabId":target["tabId"],
+            "expectedOrigin":target["origin"],"expectedDocument":target["document"],
+            "expectedControlRevision":target["controlRevision"],"bodyPermit":target["permit"]})
+    }
+
+    #[test]
+    fn body_permits_select_fixed_methods_and_are_consumed_once() {
+        let (mut state, _, proof) = body_setup();
+        for (part, method) in [
+            ("request-body", "Network.getRequestPostData"),
+            ("response-body", "Network.getResponseBody"),
+        ] {
+            let target = state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":part}),
+                    "a".repeat(32),
+                )
+                .unwrap();
+            assert_eq!(target["url"], "https://fixture.test/api");
+            assert!(!target.to_string().contains("requestId"));
+            let args = body_args(&target);
+            let permit = state
+                .consume_body(&proof, "connection", 4, 7, 0, &args)
+                .unwrap();
+            assert_eq!(permit.protocol(), (method, "body"));
+            assert!(
+                state
+                    .consume_body(&proof, "connection", 4, 7, 0, &args)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn final_body_metadata_consumes_only_the_current_completed_read_identity() {
+        for change in [
+            "none",
+            "document",
+            "revision",
+            "connection",
+            "origin",
+            "epoch",
+            "redirect",
+            "index",
+            "snapshot",
+        ] {
+            let (mut state, epoch, proof) = body_setup();
+            let target = state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":"response-body"}),
+                    "a".repeat(32),
+                )
+                .unwrap();
+            let permit = state
+                .consume_body(&proof, "connection", 4, 7, 0, &body_args(&target))
+                .unwrap();
+            state.complete_body(permit).unwrap();
+            let mut args = json!({"metadataOnly":true,"tabId":4,"expectedOrigin":proof.origin,"expectedDocument":7,
+                "expectedControlRevision":0,"bodyPermit":target["permit"],"networkBodyIndex":1,"networkBodyPart":"response-body"});
+            if change == "epoch" {
+                state.epoch += 1;
+            }
+            if change == "redirect" {
+                send(
+                    &mut state,
+                    epoch,
+                    "Network.requestWillBeSent",
+                    &request("body"),
+                );
+            }
+            if change == "index" {
+                args["networkBodyIndex"] = json!(2);
+            }
+            if change == "snapshot" {
+                args["metadataOnly"] = json!(false);
+            }
+            let connection = if change == "connection" {
+                "other"
+            } else {
+                "connection"
+            };
+            let document = if change == "document" { 8 } else { 7 };
+            let revision = if change == "revision" { 1 } else { 0 };
+            let origin = if change == "origin" {
+                "https://foreign.test"
+            } else {
+                "https://fixture.test"
+            };
+            let checked =
+                state.check_body_receipt(connection, 4, document, revision, origin, &args);
+            assert_eq!(checked.is_ok(), change == "none", "{change}");
+            let confirmed = state.confirm_body(connection, 4, document, revision, origin, &args);
+            assert_eq!(confirmed.is_ok(), change == "none", "{change}");
+            assert!(state.body_receipt.is_none());
+            assert!(
+                state
+                    .confirm_body(connection, 4, document, revision, origin, &args)
+                    .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn body_permits_reject_changed_authority_request_and_connection() {
+        for change in [
+            "connection",
+            "document",
+            "revision",
+            "origin",
+            "index",
+            "part",
+            "permit",
+            "extra",
+        ] {
+            let (mut state, _, proof) = body_setup();
+            let target = state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":"response-body"}),
+                    "a".repeat(32),
+                )
+                .unwrap();
+            let mut args = body_args(&target);
+            match change {
+                "document" => args["expectedDocument"] = json!(8),
+                "revision" => args["expectedControlRevision"] = json!(1),
+                "origin" => args["expectedOrigin"] = json!("https://foreign.test"),
+                "index" => args["index"] = json!(2),
+                "part" => args["part"] = json!("request-body"),
+                "permit" => args["bodyPermit"] = json!("b".repeat(32)),
+                "extra" => args["requestId"] = json!("foreign"),
+                _ => {}
+            }
+            let connection = if change == "connection" {
+                "other"
+            } else {
+                "connection"
+            };
+            assert!(
+                state
+                    .consume_body(&proof, connection, 4, 7, 0, &args)
+                    .is_err(),
+                "{change}"
+            );
+            assert!(state.body_permit.is_none());
+        }
+    }
+
+    #[test]
+    fn private_headers_binary_types_and_unfinished_responses_cannot_receive_permits() {
+        for change in ["private", "binary", "unfinished", "failed"] {
+            let (mut state, _, proof) = body_setup();
+            let entry = &mut state.entries[0];
+            match change {
+                "private" => entry.body_blocked = true,
+                "binary" => {
+                    entry
+                        .response_headers
+                        .insert("content-type".into(), json!("application/octet-stream"));
+                }
+                "unfinished" => entry.finished = false,
+                "failed" => entry.failed = true,
+                _ => unreachable!(),
+            }
+            assert!(
+                state
+                    .prepare_body(
+                        &proof,
+                        "connection",
+                        4,
+                        7,
+                        0,
+                        &json!({"index":1,"part":"response-body"}),
+                        "a".repeat(32)
+                    )
+                    .is_err(),
+                "{change}"
+            );
+        }
+        let (mut state, epoch, proof) = setup();
+        send(
+            &mut state,
+            epoch,
+            "Network.requestWillBeSent",
+            &request("private"),
+        );
+        assert!(
+            state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":"request-body"}),
+                    "a".repeat(32)
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn post_size_extra_info_requires_an_already_owned_nonredirected_request() {
+        for change in ["valid","missing","early","foreign","frame","method","duplicate","oversize","invalid","private","redirect","reused","epoch"] {
+            let (mut state,epoch,proof) = setup();
+            let mut row = request("body");
+            row["request"]["method"] = json!(if change == "method" {"PUT"} else {"POST"});
+            row["request"]["headers"] = json!({"Content-Type":"text/plain","Content-Length":"12"});
+            row["request"]["hasPostData"] = json!(true);
+            let mut extra = json!({"requestId":"body","headers":{"Content-Length":"12"}});
+            if change == "early" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            if change == "frame" {row["frameId"] = json!("child");}
+            if change == "redirect" {row["redirectResponse"] = json!({"status":307});}
+            if change == "reused" {send(&mut state,epoch,"Network.requestWillBeSent",&row);}
+            send(&mut state,epoch,"Network.requestWillBeSent",&row);
+            if change == "foreign" {extra["requestId"] = json!("foreign");}
+            if change == "oversize" {extra["headers"]["Content-Length"] = json!("16385");}
+            if change == "invalid" {extra["headers"]["Content-Length"] = json!("unknown");}
+            if change == "private" {extra["headers"]["Cookie"] = json!("not-retained");}
+            if !matches!(change,"missing"|"early") {send(&mut state,if change=="epoch" {epoch+1}else{epoch},"Network.requestWillBeSentExtraInfo",&extra);}
+            if change == "duplicate" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            let approved = state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"request-body"}),"a".repeat(32)).is_ok();
+            assert_eq!(approved,change=="valid","{change}");
+            assert!(!list(&state,&proof).contains("not-retained"));
+        }
+    }
+
+    #[test]
+    fn contradictory_wire_headers_revoke_a_pending_or_completed_body_read() {
+        for headers in [json!({"Content-Length":"12"}),json!({"Cookie":"not-retained"}),json!({}),Value::Null] {
+            let (mut state,epoch,proof) = body_setup();
+            let target=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":"response-body"}),"a".repeat(32)).unwrap();
+            let permit=state.consume_body(&proof,"connection",4,7,0,&body_args(&target)).unwrap();
+            send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&json!({"requestId":"body","headers":headers}));
+            assert!(state.validate_body(&proof,&permit).is_err());
+            assert!(state.complete_body(permit).is_err());
+            assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
+        }
+    }
+
+    #[test]
+    fn every_body_requires_positive_current_wire_credential_clearance() {
+        for change in ["valid","missing","early","foreign","wrong-origin","private","empty","missing-headers","invalid-value","method"] {
+            let (mut state,epoch,proof)=setup();
+            let mut request=request("cleared");
+            request["request"]["method"]=json!("POST");
+            request["request"]["hasPostData"]=json!(true);
+            request["request"]["headers"]=json!({"Content-Type":"text/plain","Content-Length":"12"});
+            let mut extra=json!({"requestId":"cleared","headers":{"Content-Length":"12"}});
+            if change=="early" {send(&mut state,epoch,"Network.requestWillBeSentExtraInfo",&extra);}
+            send(&mut state,epoch,"Network.requestWillBeSent",&request);
+            send(&mut state,epoch,"Network.responseReceived",&json!({"requestId":"cleared","frameId":"top","loaderId":"current",
+                "response":{"url":"https://fixture.test/api?q=fixture-private#private","status":200,"headers":{"Content-Type":"application/json"}}}));
+            send(&mut state,epoch,"Network.loadingFinished",&json!({"requestId":"cleared"}));
+            match change {
+                "foreign"=>extra["requestId"]=json!("other"),
+                "private"=>extra["headers"]["Authorization"]=json!("not-retained"),
+                "empty"=>extra["headers"]=json!({}),
+                "missing-headers"=>{extra.as_object_mut().unwrap().remove("headers");},
+                "invalid-value"=>extra["headers"]["Content-Length"]=json!(12),
+                "method"=>extra["headers"][":method"]=json!("GET"),
+                _=>{}
+            }
+            if !matches!(change,"missing"|"early") {state.event(epoch,"Network.requestWillBeSentExtraInfo",&extra,false,
+                Some(if change=="wrong-origin" {"https://other.test"}else{"https://fixture.test"}));}
+            for part in ["request-body","response-body"] {
+                let approved=state.prepare_body(&proof,"connection",4,7,0,&json!({"index":1,"part":part}),"a".repeat(32)).is_ok();
+                assert_eq!(approved,change=="valid","{change} {part}");
+            }
+            assert!(!state.entries[0].details(None).to_string().contains("not-retained"));
+        }
+    }
+
+    #[test]
+    fn post_body_reads_require_a_small_known_length_without_retaining_the_payload() {
+        assert_eq!(post_data_length(&json!({"Content-Length":"12"})), Some(12));
+        for value in [
+            json!({}),
+            json!({"Content-Length":"-1"}),
+            json!({"Content-Length":"999999999"}),
+            json!({"Content-Length":"12","content-length":"13"}),
+        ] {
+            assert_eq!(post_data_length(&value), None);
+        }
+        let (mut state, _, proof) = body_setup();
+        state.entries[0].post_data_length = None;
+        assert!(
+            state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":"request-body"}),
+                    "a".repeat(32)
+                )
+                .is_err()
+        );
+        assert!(
+            !state.entries[0]
+                .details(None)
+                .to_string()
+                .contains("postData")
+        );
+    }
+
+    #[test]
+    fn body_results_are_revoked_by_redirect_retention_clear_and_new_epoch() {
+        for change in ["redirect", "eviction", "clear", "epoch"] {
+            let (mut state, epoch, proof) = body_setup();
+            let target = state
+                .prepare_body(
+                    &proof,
+                    "connection",
+                    4,
+                    7,
+                    0,
+                    &json!({"index":1,"part":"response-body"}),
+                    "a".repeat(32),
+                )
+                .unwrap();
+            let permit = state
+                .consume_body(&proof, "connection", 4, 7, 0, &body_args(&target))
+                .unwrap();
+            match change {
+                "redirect" => send(
+                    &mut state,
+                    epoch,
+                    "Network.requestWillBeSent",
+                    &request("body"),
+                ),
+                "eviction" => {
+                    state.entries.pop_front();
+                }
+                "clear" => state.suspend(),
+                "epoch" => {
+                    state.begin("top").unwrap();
+                }
+                _ => unreachable!(),
+            }
+            assert!(state.validate_body(&proof, &permit).is_err(), "{change}");
+        }
     }
 
     #[test]

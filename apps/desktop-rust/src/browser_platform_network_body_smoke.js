@@ -80,6 +80,14 @@
     await run('refresh')
     await run('takeover', { before: takeover })
     await run('refreshagain')
+    await site('arm')
+    await run('delivery', { after: async () => {
+      await until('Body final receipt delivery barrier', async () => (await site('status')).readPending)
+      await api.request({ kind: 'agentPaused', tab, paused: true })
+    } })
+    await site('release')
+    await api.request({ kind: 'agentPaused', tab, paused: false })
+    await run('refreshdelivery')
     await run('changed', { before: async () => {
       const previous = (await api.request({ kind: 'state' })).tabs.find(item => item.id === tab).document
       await site('advance')

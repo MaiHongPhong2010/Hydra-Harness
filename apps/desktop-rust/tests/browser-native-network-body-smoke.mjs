@@ -36,7 +36,7 @@ async function main() {
       env: { ...environment, HYDRA_DESKTOP_RUST_BIN: native, HYDRA_HOME: home, HYDRA_AGENTS_HOME: join(home, '.agents'),
         TEMP: home, TMP: home, TMPDIR: home, HYDRA_TELEMETRY_DISABLED: '1', WEBVIEW2_USER_DATA_FOLDER: join(home, 'sdk-profile'),
         DEEPSEEK_API_KEY: 'network-loopback-fixture', DEEPSEEK_BASE_URL: base,
-        HYDRA_DESKTOP_BROWSER_FIXTURE: base + '/', HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent-network-body' },
+        HYDRA_DESKTOP_BROWSER_FIXTURE: base + '/', HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent-network-body', HYDRA_DESKTOP_BROWSER_NETWORK_LIFECYCLE: 'body-receipt' },
     })
     process.stdout.write(stdout); process.stderr.write(stderr)
     assert.match(stdout, /hidden WebView2 Browser agent smoke passed/u)

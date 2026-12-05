@@ -1,6 +1,6 @@
 //! Fixed event subscriptions and revocable reads for sanitized Agent network metadata.
 #[path = "browser_network_read_fixture.rs"]
-mod read_fixture;
+pub(super) mod read_fixture;
 #[path = "browser_network_body.rs"]
 mod body;
 #[path = "browser_network_state.rs"]

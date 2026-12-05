@@ -24,11 +24,13 @@ test('body pages and hidden shell parse with no browser or model',async t=>{
 
 test('body oracle requires successful and refused text plus exact approval inventory',async t=>{
   const {base,post,model,fixture}=await start(t)
+  let held
   for(const phase of BODY_PHASES){
-    const collect=['collect','refresh','refreshagain'].includes(phase)
+    if(phase==='delivery') { await post('/body/arm',{}); held=fetch(base+'/body/read-barrier'); for(let i=0;i<100;i++){if((await(await post('/body/status',{})).json()).readPending)break; await new Promise(resolve=>setTimeout(resolve,1))} }
+    const collect=['collect','refresh','refreshagain','refreshdelivery'].includes(phase)
     if(phase==='collect')assert.equal((await post('/body/bind',{tab:9,personal:10})).status,200)
     if(collect)assert.equal((await fetch(base+'/body/text',{method:'POST',headers:{'content-type':'text/plain'},body:POST_TEXT})).status,200)
-    if(['response','request','binary','oversize','reject','policy','takeover','changed'].includes(phase))assert.equal((await post('/body/approval',{phase,tab:9,rejected:phase==='reject'})).status,200)
+    if(['response','request','binary','oversize','reject','policy','takeover','delivery','changed'].includes(phase))assert.equal((await post('/body/approval',{phase,tab:9,rejected:phase==='reject'})).status,200)
     const list='[42] POST '+base+'/body/text 200\n[43] GET '+base+'/body/binary 200\n[44] GET '+base+'/body/oversize 200'
     const texts=phase==='setup'?['Navigated','Wait completed']:collect?['[4]<button> Collect bodies','Clicked element','Wait completed',list]
       :phase==='response'?['Response body [42]\n'+BODY_TEXT]:phase==='request'?['Request body [42]\n'+POST_TEXT]
@@ -36,9 +38,10 @@ test('body oracle requires successful and refused text plus exact approval inven
       :phase==='reject'?['Network body read was not approved']:phase==='policy'?['Browser permission changed']:['The approved network request expired']
     assert.equal((await model(phase,0)).status,200)
     for(const [seq,text]of texts.entries())assert.equal((await model(phase,seq+1,text)).status,200)
+    if(phase==='delivery'){await post('/body/release',{});assert.equal((await held).status,200)}
   }
   assert.equal((await post('/body/verified',{tab:9,personal:10})).status,200)
-  assert.equal(fixture.check().modelResults,23)
+  assert.equal(fixture.check().modelResults,28)
 })
 
 for(const hidden of ['body-private-personal','body-private-binary','body-private-oversize'])test('body oracle rejects private field: '+hidden,async t=>{

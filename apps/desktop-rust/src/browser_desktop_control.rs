@@ -375,6 +375,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                 "capturedAt": agent::timestamp(),
             });
             if args.get("bodyPermit").is_some() {
+                super::agent_network::read_fixture::wait_body(page,browser)?;
                 super::inflight::check(&page.signals)?;
                 if page.signals.loading.get() || page.signals.dialog.is_pending() {return Err("The network body document is unsettled".into());}
                 let live = Url::parse(&page.view.url().map_err(|error|error.to_string())?).map_err(|error|error.to_string())?;

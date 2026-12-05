@@ -1,16 +1,16 @@
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
 
-export const BODY_PHASES = ['setup', 'collect', 'response', 'request', 'binary', 'oversize', 'reject', 'policy', 'refresh', 'takeover', 'refreshagain', 'changed', 'stale']
-const COLLECT = new Set(['collect', 'refresh', 'refreshagain'])
-const DENIED = new Set(['binary', 'oversize', 'reject', 'policy', 'takeover', 'changed', 'stale'])
+export const BODY_PHASES = ['setup', 'collect', 'response', 'request', 'binary', 'oversize', 'reject', 'policy', 'refresh', 'takeover', 'refreshagain', 'delivery', 'refreshdelivery', 'changed', 'stale']
+const COLLECT = new Set(['collect', 'refresh', 'refreshagain', 'refreshdelivery'])
+const DENIED = new Set(['binary', 'oversize', 'reject', 'policy', 'takeover', 'changed', 'stale', 'delivery'])
 export const BODY_TEXT = '{"approved":"synthetic response"}'
 export const POST_TEXT = 'synthetic request body'
 const HIDDEN = ['body-private-personal', 'body-private-binary', 'body-private-oversize']
 
 export function networkBodyFixture() {
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), approvals = []
-  let binding, failure, verified = false, advance, requests = 0
+  let binding, failure, verified = false, advance, requests = 0, held, heldTimer, deliveryArmed = false, deliveryWitness = false
   const origin = () => 'http://127.0.0.1:' + server.address().port
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const server = createServer(async (request, response) => {
@@ -20,6 +20,12 @@ export function networkBodyFixture() {
       if (request.method === 'OPTIONS') {
         response.setHeader('access-control-allow-headers', 'content-type'); response.setHeader('access-control-allow-methods', 'GET, POST')
         response.writeHead(204).end(); return
+      }
+      if (path === '/body/read-barrier') {
+        if (!deliveryArmed) { response.writeHead(200).end(); return }
+        assert.equal(held,undefined); held=response; deliveryWitness=true
+        heldTimer=setTimeout(()=>{failure ??= new Error('Body delivery barrier expired');held?.writeHead(504).end();held=undefined},10000)
+        return
       }
       if (path === '/body/page') {
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end('<!doctype html><title>Body fixture</title><h1>Body ready</h1><button id="fetch">Collect bodies</button><output>Waiting</output><script>'
@@ -37,13 +43,16 @@ export function networkBodyFixture() {
         requests++; response.writeHead(200, { 'content-type': 'application/json' }).end(BODY_TEXT); return
       }
       const data = raw ? JSON.parse(raw) : {}
+      if (path === '/body/arm') { deliveryArmed=true; json(response,{}); return }
+      if (path === '/body/status') { json(response,{readPending:!!held}); return }
+      if (path === '/body/release') { assert.ok(held);clearTimeout(heldTimer);held.writeHead(200).end();held=undefined;deliveryArmed=false;json(response,{});return }
       if (path === '/body/bind') { assert.equal(binding, undefined); assert.notEqual(data.tab, data.personal); binding = data; json(response, {}); return }
       if (path === '/body/advance') { assert.ok(advance); advance(); advance=undefined; json(response, {}); return }
       if (path === '/body/approval') { assert.equal(data.tab, binding.tab); assert.ok(!approvals.some(a=>a.phase===data.phase)); approvals.push(data); json(response, {}); return }
       if (path === '/body/verified') {
         assert.deepEqual(data,binding); assert.deepEqual([...turns.keys()],BODY_PHASES)
-        assert.deepEqual(approvals.map(a=>a.phase), ['response','request','binary','oversize','reject','policy','takeover','changed'])
-        assert.equal(requests,3); verified=true; json(response, {}); return
+        assert.deepEqual(approvals.map(a=>a.phase), ['response','request','binary','oversize','reject','policy','takeover','delivery','changed'])
+        assert.equal(requests,4); assert.equal(deliveryWitness,true); verified=true; json(response, {}); return
       }
       if (request.method !== 'POST' || !path.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
       const toolTurn = data.tools?.some(tool=>tool.function?.name==='browser_navigate') === true
@@ -53,7 +62,7 @@ export function networkBodyFixture() {
       let actions
       if (phase==='setup') actions=[['browser_navigate',{url:origin()+'/body/page'}],['browser_wait_for',{text:'Body ready',time:8}]]
       else if (COLLECT.has(phase)) actions=[['browser_snapshot',target],['browser_click',{index:indexes.get('button'),...target}],
-        ['browser_wait_for',{text:'Bodies collected '+({collect:1,refresh:2,refreshagain:3}[phase]),time:8,...target}],['browser_network_requests',{static:true,...target}]]
+        ['browser_wait_for',{text:'Bodies collected '+({collect:1,refresh:2,refreshagain:3,refreshdelivery:4}[phase]),time:8,...target}],['browser_network_requests',{static:true,...target}]]
       else actions=[['browser_network_request',{index:indexes.get(phase==='binary'?'binary':phase==='oversize'?'oversize':'text'),part:phase==='request'?'request-body':'response-body',...target}]]
       if (toolTurn && seq>0) {
         const previous=data.messages.findLast(message=>message.role==='tool'), call=issued.get(previous?.tool_call_id)
@@ -88,6 +97,6 @@ export function networkBodyFixture() {
   return {server,toolResults,get failure(){return failure},diagnostic(){return {turns:Object.fromEntries(turns),approvals,requests}},check(){
     if(failure) throw failure
     assert.equal(verified,true);assert.equal(toolResults.size,issued.size)
-    return {assignedTab:binding.tab,approvedBodies:2,refusedBodies:7,oneUseApprovals:approvals.length,modelResults:toolResults.size,personalSelectionPreserved:true}
-  },async close(){server.closeAllConnections();if(server.listening)await new Promise(resolve=>server.close(resolve))}}
+    return {assignedTab:binding.tab,approvedBodies:2,refusedBodies:8,oneUseApprovals:approvals.length,modelResults:toolResults.size,personalSelectionPreserved:true,finalReceiptTakeoverWitness:deliveryWitness}
+  },async close(){clearTimeout(heldTimer);server.closeAllConnections();if(server.listening)await new Promise(resolve=>server.close(resolve))}}
 }

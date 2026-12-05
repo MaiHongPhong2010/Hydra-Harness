@@ -23,9 +23,9 @@ export function observeProductSpool(home) {
   return { productSpoolEmptyBeforeProfileRemoval: true }
 }
 
-export function observeDropSession(home, dropResults) {
+/** Read durable tool results from a completed disposable Browser test session. */
+export function* browserToolResultEvents(home) {
   const sessions = join(home, 'sessions')
-  const matched = new Set()
   for (const file of readdirSync(sessions, { recursive: true })) {
     if (!/\.jsonl(?:\.zstd)?$/u.test(file)) continue
     const bytes = readFileSync(join(sessions, file))
@@ -33,18 +33,24 @@ export function observeDropSession(home, dropResults) {
     for (const line of jsonl.split('\n')) {
       if (!line.trim()) continue
       const event = JSON.parse(line)
-      if (event.type !== 'tool/result') continue
-      const { source, content } = event.data.message
-      const callId = source.callId
-      const observed = dropResults.get(callId)
-      if (!observed) continue
-      assert.equal(matched.has(callId), false, 'The durable log repeated a drop result')
-      assert.deepEqual(content, [{
-        type: 'tool-result', toolCallId: callId, isError: observed.isError,
-        content: [{ type: 'text', text: observed.text }],
-      }], 'The durable drop result differs from the model input')
-      matched.add(callId)
+      if (event.type === 'tool/result') yield event
     }
+  }
+}
+
+export function observeDropSession(home, dropResults) {
+  const matched = new Set()
+  for (const event of browserToolResultEvents(home)) {
+    const { source, content } = event.data.message
+    const callId = source.callId
+    const observed = dropResults.get(callId)
+    if (!observed) continue
+    assert.equal(matched.has(callId), false, 'The durable log repeated a drop result')
+    assert.deepEqual(content, [{
+      type: 'tool-result', toolCallId: callId, isError: observed.isError,
+      content: [{ type: 'text', text: observed.text }],
+    }], 'The durable drop result differs from the model input')
+    matched.add(callId)
   }
   assert.equal(matched.size, dropResults.size, 'A model-visible drop result is missing from the durable log')
   return { dropResultsReplayed: matched.size }

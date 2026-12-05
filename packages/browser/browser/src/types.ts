@@ -114,6 +114,8 @@ export interface BrowserScreenshot {
   coordinates?: {
     viewport: { width: number; height: number }
     region: BrowserScreenshotClip
+    /** Capture-time mapping requires a fresh viewport image before coordinate input. */
+    requiresFreshViewport?: true
   }
   /** HTTP(S) page address when captured. */
   url: string

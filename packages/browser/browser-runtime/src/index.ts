@@ -214,7 +214,10 @@ function browserScreenshotOf(value: unknown): BrowserScreenshot {
     if (!record(coordinates) || !record(coordinates.viewport) || !record(coordinates.region)) {
       throw new Error('embedded browser returned invalid screenshot CSS coordinates')
     }
-    const { viewport, region } = coordinates
+    const { viewport, region, requiresFreshViewport } = coordinates
+    if (requiresFreshViewport !== undefined && (screenshot.mode !== 'full-page' || requiresFreshViewport !== true)) {
+      throw new Error('embedded browser returned invalid screenshot CSS coordinates')
+    }
     const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && Math.abs(value) <= 100_000
     const positive = (value: unknown) => finite(value) && value > 0
     if (!['width', 'height'].every(key => positive(viewport[key]))

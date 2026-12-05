@@ -381,34 +381,34 @@ pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab:
     check_page()?;
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let owner = window.hwnd().map_err(|error| error.to_string())?.0;
-    let (mode, clip, metrics, data) = capture::with_rendering(view, owner, || {
+    let (mode, clip, metrics, data, needs_fresh_viewport) = capture::with_rendering(view, owner, || {
         check_page()?;
+        let bounds = view.bounds().map_err(|error| error.to_string())?;
         let metrics = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
         check_page()?;
         let (mode, clip) = screenshot_region(&metrics, args)?;
         let data = cdp_with_dialog(&browser, "Page.captureScreenshot", json!({
             "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
         }), &page.signals)?;
-        // Chromium can complete a full-page capture before its temporary viewport resize settles.
-        let until = std::time::Instant::now() + std::time::Duration::from_millis(250);
-        loop {
-            check_page()?;
-            let current = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
-            check_page()?;
-            if ["pageX", "pageY", "clientWidth", "clientHeight", "scale"].iter().all(|key|
-                current["cssVisualViewport"][*key] == metrics["cssVisualViewport"][*key]) {
-                return Ok((mode, clip, metrics, data));
-            }
-            if mode != "full-page" || std::time::Instant::now() >= until {
-                if std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-coordinate") {
-                    for key in ["cssVisualViewport", "cssLayoutViewport", "cssContentSize"] {
-                        eprintln!("hydra fixture capture {mode} {key} before={} after={}", metrics[key], current[key]);
-                    }
-                    eprintln!("hydra fixture capture {mode} native bounds {:?}", view.bounds());
-                }
-                return Err("Browser viewport changed during capture; take another screenshot".into());
-            }
+        check_page()?;
+        let current = cdp_with_dialog(&browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+        check_page()?;
+        let before = &metrics["cssVisualViewport"];
+        let after = &current["cssVisualViewport"];
+        let unchanged = |key: &str| before[key].as_f64() == after[key].as_f64();
+        let stable = ["pageX", "pageY", "clientHeight", "scale", "zoom"].into_iter().all(unchanged)
+            && view.bounds().map_err(|error| error.to_string())? == bounds;
+        let width_changed = !unchanged("clientWidth");
+        // Full-document CDP mode can temporarily remove the vertical scrollbar.
+        let scrollbar_hidden = mode == "full-page" && width_changed
+            && before["clientWidth"].as_f64().zip(after["clientWidth"].as_f64())
+                .is_some_and(|(before, after)| after > before)
+            && metrics["cssContentSize"]["height"].as_f64().zip(before["clientHeight"].as_f64())
+                .is_some_and(|(content, viewport)| content > viewport);
+        if !stable || (width_changed && !scrollbar_hidden) {
+            return Err("Browser viewport changed during capture; take another screenshot".into());
         }
+        Ok((mode, clip, metrics, data, scrollbar_hidden))
     })?;
     check_page()?;
     let encoded = data["data"].as_str().filter(|data| data.len() <= 4_666_668)
@@ -437,6 +437,9 @@ pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab:
                 "width":clip["width"],"height":clip["height"]}
         }
     });
+    if needs_fresh_viewport {
+        screenshot["coordinates"]["requiresFreshViewport"] = json!(true);
+    }
     if mode == "clip" {
         screenshot["clip"] = args["clip"].clone();
     }

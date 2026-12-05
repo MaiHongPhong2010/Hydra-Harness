@@ -1351,7 +1351,11 @@ describe('selective browser output', () => {
         expect(text(result.content)).toContain('CSS viewport: 1600x900')
         expect(text(result.content)).toContain('10 + u × 800/1, 20 + v × 400/1')
       }
-      const fullPageCoordinates = { viewport: { width: 1600, height: 900 }, region: { x: -10, y: -400, width: 1600, height: 2400 } }
+      const fullPageCoordinates = {
+        viewport: { width: 1600, height: 900 },
+        region: { x: -10, y: -400, width: 1600, height: 2400 },
+        requiresFreshViewport: true,
+      }
       children[0]?.responses.set('browser_screenshot', {
         mediaType: 'image/png', data: PNG_1X1.toString('base64'), bytes: PNG_1X1.length, width: 1, height: 1,
         tabId: 1, mode: 'full-page', url: 'https://shop.test/order', title: 'Order', capturedAt: '2026-08-27T00:00:00.000Z', coordinates: fullPageCoordinates,
@@ -1359,6 +1363,7 @@ describe('selective browser output', () => {
       const fullPage = await call('browser_screenshot', { filename: 'full.png' })
       expect(fullPage.value).toHaveProperty('coordinates', fullPageCoordinates)
       expect(text(fullPage.content)).toContain('-10 + u × 1600/1, -400 + v × 2400/1')
+      expect(text(fullPage.content)).toContain('Take a new viewport screenshot before using coordinate input')
       expect((await call('browser_click_at', { x: -10, y: -400 })).isError).toBe(true)
       children[0]?.responses.set('browser_screenshot', {
         mediaType: 'image/png', data: PNG_1X1.toString('base64'), bytes: PNG_1X1.length, width: 1, height: 1,

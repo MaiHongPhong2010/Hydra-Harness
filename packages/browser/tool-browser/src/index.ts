@@ -238,7 +238,7 @@ function screenshotContent(value: BrowserScreenshotValue): ContentBlock[] {
   return [
     {
       type: 'text',
-      text: `${value.filename === undefined ? '' : `Saved screenshot: ${value.filename}\n`}Browser screenshot of tab [${value.tabId}] — ${value.title || value.url}\n${value.url}\nMode: ${value.mode}, ${value.image.width}x${value.image.height} px, ${value.image.bytes} bytes${value.coordinates === undefined ? '' : `\nCSS viewport: ${value.coordinates.viewport.width}x${value.coordinates.viewport.height}. PNG pixel (u,v) maps to viewport CSS (${value.coordinates.region.x} + u × ${value.coordinates.region.width}/${value.image.width}, ${value.coordinates.region.y} + v × ${value.coordinates.region.height}/${value.image.height}). browser_click_at uses viewport CSS coordinates.`}`,
+      text: `${value.filename === undefined ? '' : `Saved screenshot: ${value.filename}\n`}Browser screenshot of tab [${value.tabId}] — ${value.title || value.url}\n${value.url}\nMode: ${value.mode}, ${value.image.width}x${value.image.height} px, ${value.image.bytes} bytes${value.coordinates === undefined ? '' : `\nCSS viewport: ${value.coordinates.viewport.width}x${value.coordinates.viewport.height}. PNG pixel (u,v) maps to viewport CSS (${value.coordinates.region.x} + u × ${value.coordinates.region.width}/${value.image.width}, ${value.coordinates.region.y} + v × ${value.coordinates.region.height}/${value.image.height}). browser_click_at uses viewport CSS coordinates.`}${value.coordinates?.requiresFreshViewport === true ? '\nThe CSS viewport width changed during the full-page capture. Take a new viewport screenshot before using coordinate input.' : ''}`,
     },
     ...value.image.attachmentId === undefined || value.omitImage === true ? [] : [{ type: 'image' as const, attachment: { ...value.image, attachmentId: AttachmentId(value.image.attachmentId) } }],
   ]
@@ -266,6 +266,7 @@ const SCREENSHOT_OUTPUT = {
             x: { type: 'number', required: true }, y: { type: 'number', required: true },
             width: { type: 'number', required: true }, height: { type: 'number', required: true },
           } },
+          requiresFreshViewport: { type: 'boolean', enum: [true] },
         },
       },
       image: {

@@ -418,7 +418,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         }
         _ => return Err("This operation is unavailable in the desktop Browser".into()),
     };
-    Ok(status)
+    super::popup::drain_agent(tabs, window, browser, session, target, status)
 }
 
 fn success(message: &str) -> Value {

@@ -297,7 +297,7 @@ fn open_window(
             ), success)
         }
         #[cfg(any(windows, target_os = "macos"))]
-        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
+        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {});",
              if site_migration_fixture {
                 include_str!("browser_platform_site_migration_smoke.js")
              } else if browser_fixture_phase == "agent-downloads" {
@@ -333,6 +333,9 @@ fn open_window(
              } else if hidden_browser_fixture && !hidden_page_controls_fixture && !hidden_annotation_ask_fixture && !hidden_upload_fixture && !hidden_drop_fixture {
                  "agent".to_owned()
              } else { browser_fixture_phase.clone() })?,
+             if hidden_browser_fixture && env::var("HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE").as_deref() == Ok("1") {
+                 include_str!("browser_platform_popup_smoke.js")
+             } else { "null" },
          ), if site_migration_fixture { "hidden WebView2 Site settings migration passed" }
              else if hidden_page_controls_fixture { "hidden WebView2 Browser page controls passed" }
              else if hidden_annotation_ask_fixture { "hidden WebView2 annotation Ask injected decisions passed" }

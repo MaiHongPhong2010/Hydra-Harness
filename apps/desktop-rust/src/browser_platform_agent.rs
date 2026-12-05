@@ -223,7 +223,10 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
         });
     }
     if method == "press" {
-        let value = input::with_focus_emulation(page, &browser, || input::press(&browser, args, &page.signals))?;
+        let value = input::with_focus_emulation(page, &browser, || {
+            let _popup_input = super::popup::input(page);
+            input::press(&browser, args, &page.signals)
+        })?;
         if page.signals.document.get() == document && !page.signals.paused.get() {
             show_feedback(&browser, &page.signals, context, json!({"kind":"key"}));
         }
@@ -348,6 +351,46 @@ pub(super) fn clear_feedback(page: &super::Page) {
             "contextId":context,"returnByValue":true,
         }));
     }
+}
+
+pub(super) fn popup_smoke_input(page: &super::Page, window: &tauri::WebviewWindow) -> Result<(), String> {
+    let browser = unsafe {page.view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
+    let owner = window.hwnd().map_err(|error|error.to_string())?.0;
+    let document = page.signals.document.get();
+    let revision = page.signals.control_revision.get();
+    let check = || {
+        if !page.signals.paused.get() || page.signals.document.get() != document
+            || page.signals.control_revision.get() != revision {
+            return Err("The taken-over popup fixture page changed".to_string());
+        }
+        Ok(())
+    };
+    capture::with_rendering(&page.view,owner,|hidden| {
+        cdp(&browser,"Emulation.setFocusEmulationEnabled",json!({"enabled":true}))?;
+        let result = (|| {
+            if hidden {
+                let frame = cdp(&browser,"Runtime.evaluate",json!({"awaitPromise":true,"returnByValue":true,
+                    "expression":"new Promise(r=>{const t=setTimeout(()=>r(false),2000);requestAnimationFrame(()=>{clearTimeout(t);r(true)})})"}))?;
+                if frame.pointer("/result/value") != Some(&Value::Bool(true)) { return Err("The popup fixture did not render a frame".into()); }
+            }
+            check()?;
+            let point = cdp(&browser,"Runtime.evaluate",json!({"returnByValue":true,
+                "expression":"(()=>{const e=document.getElementById('manual-popup');if(!e)return null;e.scrollIntoView({block:'center',inline:'center'});const r=e.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;return document.elementFromPoint(x,y)===e?{x,y}:null})()"}))?;
+            let point = &point["result"]["value"];
+            let x = point["x"].as_f64().filter(|value|value.is_finite()&&*value>=0.0).ok_or("Popup fixture link is unavailable")?;
+            let y = point["y"].as_f64().filter(|value|value.is_finite()&&*value>=0.0).ok_or("Popup fixture link is unavailable")?;
+            for (kind,buttons) in [("mouseMoved",0),("mousePressed",1),("mouseReleased",0)] {
+                check()?;
+                cdp(&browser,"Input.dispatchMouseEvent",json!({"type":kind,"x":x,"y":y,"button":"left","buttons":buttons,"clickCount":1}))?;
+            }
+            check()
+        })();
+        if result.is_err() {
+            let _ = cdp(&browser,"Input.dispatchMouseEvent",json!({"type":"mouseReleased","x":-1,"y":-1,"button":"left","buttons":0,"clickCount":1}));
+        }
+        let cleanup=cdp(&browser,"Emulation.setFocusEmulationEnabled",json!({"enabled":false}));
+        result.and_then(|()|cleanup.map(|_|()))
+    })
 }
 
 fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Value), String> {

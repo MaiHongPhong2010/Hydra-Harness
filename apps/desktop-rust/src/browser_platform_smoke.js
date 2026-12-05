@@ -1,4 +1,4 @@
-(async (fixture, cookiePhase) => {
+(async (fixture, cookiePhase, popupFixture) => {
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
@@ -390,11 +390,13 @@
       const personal = new URL('history-personal', fixture).href
       await enter(personal)
       await active(personal, 'Personal history fixture')
+      const popup = typeof popupFixture === 'function' ? popupFixture(fixture, api, (await snapshot()).active) : undefined
       await until('persisted personal visit', async () => (await api.history.list()).some(row => row.url === personal))
       await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       const prompt = text => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text }] })
       const historyApprovals = new Set()
-      const completed = text => until(text, () => {
+      const completed = text => until(text, async () => {
+        await popup?.tick()
         const cards = [...document.querySelectorAll('[data-approval-key]')]
         const sensitive = cards.find(card => card.textContent.includes('Search sensitive Browser history for'))
         if (sensitive) historyApprovals.add(sensitive.getAttribute('data-approval-key'))
@@ -405,6 +407,7 @@
       })
       await prompt('Test the integrated Browser.')
       await completed('Hydra agent fixture finished')
+      await popup?.prepareTakeover()
       await until('Agent tab inside Hydra', async () => {
         return (await snapshot()).tabs.some(tab => tab.agent && tab.title === 'Agent fixture')
       })
@@ -420,6 +423,7 @@
       takeover.button.click()
       await until('Selected Agent tab paused', async () => (await snapshot()).tabs
         .some(tab => tab.id === takeover.tabId && tab.agentPaused))
+      await popup?.manual(takeover.tabId)
       await prompt('Test the Browser while I have control.')
       await completed('Hydra agent paused')
       const returned = await until('Return control', () => [...document.querySelectorAll('button')]
@@ -442,6 +446,7 @@
       if (historyApprovals.size !== 1 || !(await api.history.list()).some(row => row.url === personal)) {
         throw new Error('The model history policy changed the personal manager or requested another approval')
       }
+      await popup?.finish()
       finish('ok')
       return
     }

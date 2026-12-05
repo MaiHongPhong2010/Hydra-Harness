@@ -32,6 +32,7 @@ pub(super) fn perform(page: &super::super::Page, browser: &ICoreWebView2, contex
         super::cdp_with_dialog(browser,"Input.dispatchMouseEvent",json!({"type":"mouseMoved","x":point["x"],"y":point["y"]}),&page.signals)?;
         if page.signals.dialog.is_pending() { return Ok(json!({"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."})); }
         check()?;
+        let _popup_input = super::super::popup::input(page);
         pressed = true;
         super::cdp_with_dialog(browser,"Input.dispatchMouseEvent",json!({"type":"mousePressed","x":point["x"],"y":point["y"],"button":button,"buttons":buttons,"clickCount":count}),&page.signals)?;
         if page.signals.dialog.is_pending() { return Ok(json!({"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."})); }

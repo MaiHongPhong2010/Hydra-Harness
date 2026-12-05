@@ -69,6 +69,9 @@ mod downloads;
 #[path = "browser_platform_page_menu.rs"]
 mod page_menu;
 #[cfg(windows)]
+#[path = "browser_platform_popup.rs"]
+mod popup;
+#[cfg(windows)]
 #[path = "browser_platform_permissions.rs"]
 mod permissions;
 #[cfg(windows)]
@@ -344,6 +347,8 @@ pub enum Request {
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
     #[cfg(windows)]
+    SmokePopup { tab: u32 },
+    #[cfg(windows)]
     HandleUserDialog { tab:u32, document:u32, id:String, accept:bool, #[serde(rename="promptText")] prompt_text:Option<String> },
     #[cfg(windows)]
     Sites,
@@ -446,6 +451,8 @@ struct Signals {
     agent_origin: RefCell<Option<String>>,
     #[cfg(windows)]
     page_command: RefCell<Option<page_menu::Pending>>,
+    #[cfg(windows)]
+    popup: RefCell<popup::State>,
     #[cfg(windows)]
     page_menu_fixture: Cell<Option<page_menu::FixtureMenu>>,
     #[cfg(windows)]
@@ -591,6 +598,18 @@ impl Tabs {
         url: Option<Url>,
         session: Option<&str>,
     ) -> Result<u32, String> {
+        self.add_page(window, browser, url, session, true, false)
+    }
+
+    fn add_page(
+        &mut self,
+        window: &WebviewWindow,
+        browser: &Browser,
+        url: Option<Url>,
+        session: Option<&str>,
+        select: bool,
+        _paused: bool,
+    ) -> Result<u32, String> {
         let mut agent_context = session.map(|session| {
             let profile = self.agent_profiles.entry(session.into()).or_insert_with(||
                 browser.profile.join("agent").join(uuid::Uuid::new_v4().simple().to_string()));
@@ -599,6 +618,8 @@ impl Tabs {
         let context = agent_context.as_mut().unwrap_or_else(|| self.context
             .get_or_insert_with(|| WebContext::new(Some(browser.profile.clone()))));
         let signals = Rc::new(Signals::default());
+        #[cfg(windows)]
+        signals.paused.set(_paused);
         signals.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
         if session.is_some() {
             *signals.agent_origin.borrow_mut() = url.as_ref().map(|url| url.origin().ascii_serialization());
@@ -731,8 +752,10 @@ impl Tabs {
         autofill::install_menu(&page, window).map_err(|error| error.to_string())?;
         #[cfg(windows)]
         page_menu::install(&page, window).map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        popup::install(&page, window).map_err(|error| error.to_string())?;
         self.pages.push(page);
-        self.active = Some(id);
+        if select { self.active = Some(id); }
         Ok(id)
     }
 
@@ -896,11 +919,15 @@ impl Tabs {
             }
             Request::State => {
                 #[cfg(windows)]
+                popup::drain_manual(self, window, browser)?;
+                #[cfg(windows)]
                 page_menu::drain(self, window, browser)?;
                 #[cfg(windows)]
                 self.cancel_stale_annotation();
                 return self.snapshot(window);
             }
+            #[cfg(windows)]
+            Request::SmokePopup { tab } => return popup::smoke(self, window, browser, tab).map_err(Into::into),
             #[cfg(windows)]
             Request::Find { tab, query } => {
                 self.require_manual(tab)?;

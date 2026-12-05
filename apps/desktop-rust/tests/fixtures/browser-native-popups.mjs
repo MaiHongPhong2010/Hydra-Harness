@@ -1,0 +1,134 @@
+// Owned loopback evidence for background and taken-over incognito popup tabs.
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
+
+export function popupFixture() {
+  let source, clickChild, keyChild, clickMessage, keyboardMessage, selected = false, manual = false, personalChecked = false
+  const visits = [], childInputs = [], sourceInputs = [], rendered = new Set()
+  let foreignRequests = 0
+  const foreign = createServer((request, response) => { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') })
+  const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+  const cookie = request => request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('popup-scope='))
+  return {
+    async start() { foreign.listen(0, '127.0.0.1'); await once(foreign, 'listening') },
+    async close() { foreign.closeAllConnections(); if (foreign.listening) await new Promise(resolve => foreign.close(resolve)) },
+    headers(request, personal) {
+      if (personal && request.url.includes('popup-check')) {
+        assert.equal(cookie(request), 'popup-scope=personal', 'An Agent popup changed the personal profile cookie')
+        personalChecked = true
+      }
+      if (!personal) assert.notEqual(cookie(request), 'popup-scope=personal', 'Agent navigation entered the personal profile')
+      return { 'set-cookie': `popup-scope=${personal ? 'personal' : 'agent'}; Path=/; HttpOnly; SameSite=Lax` }
+    },
+    controls(base) {
+      const foreignUrl = 'http://127.0.0.1:' + foreign.address().port + '/popup-foreign'
+      return '<a id="popup-link" target="_blank" href="/popup-child-click">Click popup</a>'
+        + '<a id="key-popup" target="_blank" href="/popup-child-key">Keyboard popup</a>'
+        + '<button id="prepare-key-popup" onclick="document.getElementById(\'key-popup\').focus()">Focus popup link</button>'
+        + '<a id="blocked-popup" target="_blank" href="' + foreignUrl + '">Foreign popup</a>'
+        + '<a id="manual-popup" target="_blank" href="/popup-user-child">User popup</a>'
+    },
+    script: 'for(const [id,kind,event] of [["popup-link","click","click"],["key-popup","key","keydown"],["manual-popup","user","click"],["blocked-popup","foreign","click"]])'
+      + 'document.getElementById(id).addEventListener(event,e=>{if(event!=="keydown"||e.key==="Enter")void fetch("/popup/trusted",{method:"POST",body:JSON.stringify({kind,trusted:e.isTrusted})})});window.open("/popup-auto");',
+    async handle(request, response) {
+      const path = new URL(request.url, 'http://127.0.0.1').pathname
+      if (!path.startsWith('/popup')) return false
+      if (path === '/popup/stage') { json(response, { source, selectPersonal: source !== undefined && !selected,
+        child: keyChild ?? clickChild, personalChecked }); return true }
+      if (path === '/popup/selected') {
+        const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.equal(value.source, source)
+        assert.ok(Number.isInteger(value.personal) && value.personal !== source)
+        assert.equal(value.active, value.personal)
+        assert.equal(value.renderedSelected, value.personal)
+        selected = true; json(response, {}); return true
+      }
+      if (path === '/popup/rendered') {
+        const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.ok([clickChild, keyChild].includes(value.child))
+        assert.equal(value.personalSelected, true)
+        assert.equal(value.childRenderedUnselected, true)
+        rendered.add(value.child); json(response, {}); return true
+      }
+      if (path === '/popup/manual-proof') {
+        const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.equal(value.source, source)
+        assert.ok(Number.isInteger(value.child) && value.child !== source)
+        assert.deepEqual(value.states, { childInitiallyPaused: true, sourceInitiallyPaused: true,
+          childExplicitlyReturned: true, sourceStillPaused: true, sourceSelected: true })
+        manual = true; json(response, {}); return true
+      }
+      if (path === '/popup/trusted') {
+        const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.ok(['click', 'key', 'user', 'foreign'].includes(value.kind))
+        assert.equal(value.trusted, true)
+        sourceInputs.push(value.kind); json(response, {}); return true
+      }
+      if (path === '/popup-child-receipt') {
+        const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.equal(cookie(request), 'popup-scope=agent')
+        assert.equal(value.trusted, true)
+        childInputs.push(value); json(response, {}); return true
+      }
+      visits.push(path)
+      assert.ok(['/popup-child-click', '/popup-child-key', '/popup-user-child'].includes(path), 'A refused popup reached HTTP: ' + path)
+      assert.equal(cookie(request), 'popup-scope=agent', 'Popup lost its isolated source profile')
+      response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Isolated popup</title><p>Popup child ready</p>'
+        + '<button id="child-apply">Child receipt</button><script>document.getElementById("child-apply").onclick=e=>void fetch("/popup-child-receipt",{method:"POST",body:JSON.stringify({trusted:e.isTrusted})})</script>')
+      return true
+    },
+    actions() {
+      return [
+        ['browser_tabs', { action: 'list' }], ['browser_click', { target: '#popup-link' }],
+        ['browser_tabs', { action: 'list' }], ['browser_wait_for', { text: 'Popup child ready', time: 3, tab_id: clickChild }],
+        ['browser_click', { target: '#child-apply', tab_id: clickChild }], ['browser_close_tab', { tab_id: clickChild }],
+        ['browser_click', { target: '#prepare-key-popup' }], ['browser_press', { key: 'Enter' }],
+        ['browser_tabs', { action: 'list' }], ['browser_close_tab', { tab_id: keyChild }],
+        ['browser_click', { target: '#blocked-popup' }], ['browser_tabs', { action: 'list' }],
+      ]
+    },
+    async before(step) {
+      if (step === 1) for (let count = 0; count < 40 && !selected; count++) await delay(50)
+      if (step === 5 || step === 9) {
+        const child = step === 5 ? clickChild : keyChild
+        for (let count = 0; count < 40 && !rendered.has(child); count++) await delay(50)
+        assert.equal(rendered.has(child), true, 'The background popup was not rendered as an unselected tab')
+      }
+    },
+    observe(step, result) {
+      if (step === 0) {
+        const tabs = JSON.parse(result.content)
+        assert.equal(tabs.length, 1)
+        assert.equal(tabs[0].active, true); source = tabs[0].id
+      }
+      if (step === 1) clickMessage = result.content
+      if (step === 7) keyboardMessage = result.content
+      if (step === 2 || step === 8) {
+        const tabs = JSON.parse(result.content)
+        assert.equal(tabs.length, 2, 'Expected a same-origin popup after the trusted Agent input')
+        assert.equal(tabs.find(tab => tab.id === source)?.active, true, 'Popup changed the Agent assignment')
+        const child = tabs.find(tab => tab.id !== source)
+        assert.equal(child.active, false)
+        assert.match(step === 2 ? clickMessage : keyboardMessage, new RegExp('Opened background popup tab ' + child.id))
+        assert.equal(selected, true, 'The selected personal tab was not established before the popup')
+        if (step === 2) clickChild = child.id
+        else keyChild = child.id
+      }
+      if (step === 10) assert.match(result.content, /Popup stayed blocked.*browser_open_tab/u)
+      if (step === 11) assert.deepEqual(JSON.parse(result.content).map(tab => [tab.id, tab.active]), [[source, true]])
+    },
+    verify() {
+      assert.deepEqual(visits, ['/popup-child-click', '/popup-child-key', '/popup-user-child'])
+      assert.equal(childInputs.length, 1)
+      assert.deepEqual([...sourceInputs].sort(), ['click', 'foreign', 'key', 'user'])
+      assert.equal(rendered.size, 2)
+      assert.equal(foreignRequests, 0)
+      assert.equal(selected && manual && personalChecked, true)
+      return { agentBackgroundPopups: 2, manualPausedPopups: 1, explicitChildInputs: 1,
+        sourceAssignmentPreserved: true, personalSelectionPreserved: true, isolatedProfilePreserved: true,
+        personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size, trustedSourceInputs: sourceInputs.length }
+    },
+  }
+}

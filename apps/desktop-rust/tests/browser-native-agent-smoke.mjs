@@ -11,16 +11,20 @@ import { promisify } from 'node:util'
 import { setTimeout as delay } from 'node:timers/promises'
 import { observeDropSession as observeSessionResults } from './browser-native-drop-smoke.mjs'
 import { keyActions, keyControls, keyScript, verifyKeyReceipts } from './fixtures/browser-native-keys.mjs'
+import { popupFixture } from './fixtures/browser-native-popups.mjs'
 
 const surface = process.argv[2] ?? 'desktop'
 const pageActions = process.argv.includes('--page-actions')
 const pageKeys = process.argv.includes('--page-keys')
+const pagePopups = process.argv.includes('--page-popups')
+const popups = pagePopups ? popupFixture() : undefined
 const formFill = process.argv.includes('--form-fill')
 const dialogs = process.argv.includes('--dialogs')
 const hidden = process.argv.includes('--hidden')
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
 if (pageKeys) { assert.equal(pageActions, true); assert.equal(hidden, true) }
+if (pagePopups) { assert.equal(pageActions, true); assert.equal(hidden, true); assert.equal(pageKeys, false) }
 if (formFill) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false); assert.equal(dialogs, false) }
 if (dialogs) { assert.equal(surface, 'desktop'); assert.equal(pageActions, false) }
 if (hidden) { assert.equal(surface, 'desktop'); assert.equal(dialogs, false) }
@@ -34,13 +38,16 @@ const screenshotActions = surface === 'desktop' && !pageActions && !dialogs && !
   ['browser_screenshot', { clip: { x: 8, y: 12, width: 80, height: 40 }, filename: 'native-agent-clip.png' }],
   ['browser_screenshot', { clip: { x: 100_000, y: 12, width: 80, height: 40 }, filename: 'native-agent-invalid.png' }],
 ] : []
-const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0) + (pageKeys ? keyActions.length : 0)
+const afterCaptures = step => step + screenshotActions.length + (formFill ? 2 : pageActions ? 3 : 0)
+  + (pageKeys ? keyActions.length : 0) + (popups ? popups.actions().length : 0)
 const calls = []
 const pageReceipts = new Set()
 const keyReceipts = []
 const personalKeyReceipts = []
 const keyResults = new Map()
 let keyProof
+const popupResults = new Map()
+let popupProof
 let failure
 let primaryFailure
 let oldIndex
@@ -48,6 +55,7 @@ let formIndex
 let hydraHost
 const server = createServer(async (request, response) => {
   try {
+    if (popups && await popups.handle(request, response)) return
     if (pageKeys && request.method === 'POST' && ['/key-receipt', '/personal-key-receipt'].includes(request.url)) {
       const receipt = JSON.parse((await Array.fromAsync(request)).map(chunk => chunk.toString()).join(''))
       ;(request.url === '/key-receipt' ? keyReceipts : personalKeyReceipts).push(receipt)
@@ -59,8 +67,8 @@ const server = createServer(async (request, response) => {
       response.writeHead(204).end()
       return
     }
-    if (request.method === 'GET' && request.url === '/history-personal') {
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+    if (request.method === 'GET' && (request.url === '/history-personal' || pagePopups && request.url.startsWith('/history-personal?'))) {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...popups?.headers(request, true) }).end(
         '<!doctype html><title>Personal history fixture</title><p>Personal visit</p>'
           + (pageKeys ? '<script>document.onkeydown=e=>void fetch("/personal-key-receipt",{method:"POST",body:JSON.stringify({key:e.key})})</script>' : ''),
       )
@@ -82,10 +90,11 @@ const server = createServer(async (request, response) => {
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
         + '<output id="keyboard">Keyboard pending</output><output id="hover">Hover pending</output><output id="selected">Selection pending</output>'
         : '<input id="value" aria-label="Value">'
-      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', ...popups?.headers(request, false) }).end(
         '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px' + (pageActions ? ';min-width:1600px' : '') + '}</style>' + controls
         + '<button id="apply">Apply</button><output id="result">Pending</output>'
         + (pageKeys ? keyControls : '')
+        + (popups ? popups.controls('http://127.0.0.1:' + server.address().port) : '')
         + (dialogs ? '<button id="confirm">Confirm</button><button id="prompt">Prompt</button><button id="alert">Alert</button>' : '')
         + '<script>document.getElementById("apply").onclick = () => {'
         + ' document.getElementById("result").textContent = document.getElementById("value").value };'
@@ -109,7 +118,7 @@ const server = createServer(async (request, response) => {
           + 'document.getElementById("confirm").onclick=()=>r.textContent=confirm("Send fixture?")?"Confirm accepted":"Confirm dismissed";'
           + 'document.getElementById("prompt").onclick=()=>r.textContent="Prompt "+prompt("Fixture name?");'
           + 'document.getElementById("alert").onclick=()=>{alert("Fixture notice");r.textContent="Alert answered"};' : '')
-        + (pageKeys ? keyScript : '') + '</script>',
+        + (pageKeys ? keyScript : '') + (popups?.script ?? '') + '</script>',
       )
       return
     }
@@ -122,6 +131,14 @@ const server = createServer(async (request, response) => {
     const seq = calls.length
     const url = 'http://127.0.0.1:' + server.address().port + '/agent'
     const result = body.messages?.findLast(message => message.role === 'tool')
+    if (toolTurn && popups) {
+      if (seq >= 12 && seq <= 23) {
+        assert.equal(result.tool_call_id, 'agent-fixture-' + (seq - 1))
+        popups.observe(seq - 12, result)
+        popupResults.set(result.tool_call_id, { text: result.content, isError: false })
+      }
+      await popups.before(seq - 11)
+    }
     if (!pageActions && !dialogs && !formFill && toolTurn && seq === 4) {
       const snapshot = JSON.stringify(result)
       assert.ok(snapshot.includes(pageText), snapshot)
@@ -166,6 +183,7 @@ const server = createServer(async (request, response) => {
       ['browser_select_text', { target: '#selection-replace' }],
       ['browser_wait_for', { text: 'Selected Second', text_gone: 'Selection pending', time: 2 }],
       ...(pageKeys ? keyActions : []),
+      ...(popups ? popups.actions() : []),
     ] : [
       ['browser_navigate', { url }],
       ['browser_type', { target: '#value', text: pageText }],
@@ -326,6 +344,7 @@ async function runWeb(env) {
 }
 
 try {
+  await popups?.start()
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const base = 'http://127.0.0.1:' + server.address().port
@@ -341,6 +360,7 @@ try {
       DEEPSEEK_BASE_URL: base,
       HYDRA_DESKTOP_BROWSER_FIXTURE: base + '/',
       HYDRA_DESKTOP_BROWSER_COOKIE_PHASE: 'agent',
+      ...(pagePopups ? { HYDRA_DESKTOP_BROWSER_POPUP_FIXTURE: '1' } : {}),
   }
   if (surface !== 'desktop') {
     writeFileSync(join(home, 'settings.yaml'), 'browser-electron:\n  browserPermissions:\n    browsing: allow\n    downloads: block\n    uploads: block\n')
@@ -367,6 +387,7 @@ try {
     : ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_screenshot',
       ...screenshotActions.map(([name]) => name), 'browser_navigate', 'browser_snapshot', 'browser_click']
   if (pageKeys) pageCalls.push(...keyActions.map(([name]) => name))
+  if (popups) pageCalls.push(...popups.actions().map(([name]) => name))
   assert.deepEqual(calls, [...pageCalls, ...(surface === 'web' ? ['browser_navigate'] : []), 'done',
     ...(surface === 'desktop' ? [pageKeys ? 'browser_press' : 'browser_open_tab', 'done', 'browser_snapshot', 'done',
       'browser_history_search', 'done', 'browser_history_search', 'done'] : [])])
@@ -381,6 +402,11 @@ try {
     const { dropResultsReplayed: keyResultsReplayed } = observeSessionResults(home, keyResults)
     assert.equal(keyResultsReplayed, 9)
     keyProof = { ...observed, keyResultsReplayed, malformedChordsRefused: 2, takeoverKeyRefused: true }
+  }
+  if (popups) {
+    const { dropResultsReplayed: popupResultsReplayed } = observeSessionResults(home, popupResults)
+    assert.equal(popupResultsReplayed, 12)
+    popupProof = { ...popups.verify(), popupResultsReplayed }
   }
   if (formFill) {
     assert.equal(pageReceipts.has('second:wrong'), false)
@@ -417,6 +443,7 @@ try {
   if (error.stderr) process.stderr.write(error.stderr)
   throw primaryFailure
 } finally {
+  await popups?.close()
   server.close()
   server.closeAllConnections()
   try { rmSync(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }) }
@@ -429,4 +456,8 @@ if (pageKeys) {
   assert.equal(existsSync(home), false)
   console.log(JSON.stringify({ event: 'native-browser-page-keys-accepted', ...keyProof, privateProfileRemoved: true }))
   console.log('Windows Browser verified trusted punctuation keys, modifier chords, malformed-key refusal, takeover and exact session replay.')
+}
+if (pagePopups) {
+  assert.equal(existsSync(home), false)
+  console.log(JSON.stringify({ event: 'native-browser-popups-accepted', ...popupProof, privateProfileRemoved: true }))
 }

@@ -1,6 +1,6 @@
 //! Render a hidden Agent controller outside its owner's client area during capture.
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller;
-use windows::Win32::Foundation::BOOL;
+use windows::core::BOOL;
 use windows_sys::Win32::{
     Foundation::HWND,
     UI::WindowsAndMessaging::{

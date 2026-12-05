@@ -1,13 +1,17 @@
 //! Fixed keyboard and pointer input delivered to the owning WebView2 document.
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+use windows::core::BOOL;
+use wry::WebViewExtWindows;
 
 pub(super) fn with_focus_emulation<T>(
     page: &super::super::Page,
     browser: &ICoreWebView2,
     action: impl FnOnce() -> Result<T, String>,
 ) -> Result<T, String> {
-    if page.presented.get() {
+    let mut visible = BOOL::default();
+    unsafe { page.view.controller().IsVisible(&mut visible) }.map_err(|error| error.to_string())?;
+    if visible.as_bool() {
         return action();
     }
     let result = super::cdp_with_dialog(browser, "Emulation.setFocusEmulationEnabled", json!({"enabled": true}), &page.signals)

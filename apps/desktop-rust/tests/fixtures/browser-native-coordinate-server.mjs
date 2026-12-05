@@ -135,6 +135,9 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           assert.ok(text.includes('Browser screenshot of tab [' + binding.tabId + ']'))
           assert.ok(text.includes('/coordinate/agent'))
           assert.ok(text.includes('Mode: ' + modes[seq - 1]))
+          assert.match(text, /CSS viewport: [0-9.]+x[0-9.]+/u)
+          assert.ok(text.includes('PNG pixel (u,v) maps to viewport CSS'))
+          if (seq === 2) assert.match(text, /\(60 \+ u .*? 32\/\d+, 55 \+ v .*? 20\/\d+\)/u)
         }
         else if (refused) {
           assert.match(text, /Action failed:|The user took over|Browser document changed|Browser action cancelled|coordinate target|coordinates|No node found|File selection|main Browser document/iu)

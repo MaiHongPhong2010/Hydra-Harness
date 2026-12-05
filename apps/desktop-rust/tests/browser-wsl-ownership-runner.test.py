@@ -1,7 +1,8 @@
 """Protocol-only checks; native WSL/WebView2 acceptance uses the Windows orchestrator."""
 import importlib.util
+import hashlib
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import tempfile
 import unittest
 
@@ -45,6 +46,17 @@ class ProtocolChecks(unittest.TestCase):
                     "http://user:secret@127.0.0.1:43210", "http://127.0.0.1:43210/other", "http://127.0.0.1:43210?private=1"]:
             with self.assertRaises(ValueError):
                 runner.loopback_url(url)
+
+    def test_upload_proof_requires_three_exact_bodies_from_the_private_linux_root(self):
+        root = PurePosixPath("/tmp/private-run")
+        digest = hashlib.sha256(b"Approved WSL rootfs upload bytes.\n").hexdigest()
+        proof = {"approvedPath":str(root / "upload/approved fixture.txt"), "approvedSha256":digest,
+                 "receivedSha256":[digest] * 3, "uploads":3, "selections":3, "toolTurns":25, "deferredSourceReplacementVerified":True}
+        runner.validate_upload_proof(proof, root)
+        for key, value in [("approvedPath", "/home/user/approved fixture.txt"), ("approvedSha256", "0" * 64),
+                           ("receivedSha256", [digest] * 2), ("deferredSourceReplacementVerified", False), ("uploads", 2), ("selections", 4), ("toolTurns", 24)]:
+            with self.assertRaises(AssertionError, msg=key):
+                runner.validate_upload_proof({**proof, key:value}, root)
 
     def test_windows_scratch_cleanup_removes_only_its_owned_directory(self):
         with tempfile.TemporaryDirectory() as name:

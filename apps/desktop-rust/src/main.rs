@@ -658,6 +658,8 @@ fn open_window(
         }
     });
     #[cfg(windows)]
+    browser_platform::close_uploads();
+    #[cfg(windows)]
     if let Some(watch) = watch_wsl {
         watch.abort();
     }
@@ -707,9 +709,11 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
     #[cfg(all(feature = "desktop", windows))]
-    if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl-browser-ownership")) {
+    if matches!(mode.as_deref().and_then(|mode| mode.to_str()),
+        Some("--smoke-wsl-browser-ownership" | "--smoke-wsl-browser-upload")) {
+        let upload = mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl-browser-upload"));
         let invalid = || io::Error::new(io::ErrorKind::InvalidInput,
-            "expected --smoke-wsl-browser-ownership <distro> --cli-entry <absolute Linux path>");
+            "expected --smoke-wsl-browser-{ownership|upload} <distro> --cli-entry <absolute Linux path>");
         let distro = args.next().ok_or_else(invalid)?;
         if args.next().as_deref() != Some(std::ffi::OsStr::new("--cli-entry")) {
             return Err(invalid().into());
@@ -721,7 +725,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         let (mut host, address, environment, browser, profile) =
             wsl_host::launch_browser_ownership(&distro, &entry, &fixture)?;
         let profile_share = environment.home.clone();
-        env::set_var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE", "agent-ownership");
+        env::set_var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE", if upload { "uploads" } else { "agent-ownership" });
         let window = open_window(address, Some(WindowSmoke::HiddenBrowser), node_executable(), cli,
             Some(environment), None, Some(browser));
         let stopped = host.stop();
@@ -742,7 +746,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             Err(error) => failures.push(format!("Cannot verify disposable WSL Browser profile cleanup: {error}")),
         }
         if !failures.is_empty() { return Err(io::Error::other(failures.join("; ")).into()); }
-        println!("hydra desktop rust: WSL hidden WebView2 Browser ownership smoke passed");
+        println!("hydra desktop rust: WSL hidden WebView2 Browser {} smoke passed", if upload { "upload" } else { "ownership" });
         return Ok(());
     }
     #[cfg(all(feature = "terminal", windows))]

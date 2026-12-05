@@ -223,6 +223,7 @@
       if ((await snapshot()).tabs.length !== before.tabs.length) throw new Error('The local route retained its test tab')
     }
     if (cookiePhase === 'uploads') {
+      const manifest = await (await fetch(new URL('upload-manifest', fixture))).json()
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)
       await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
@@ -254,6 +255,10 @@
           if (button) {
             const key = button.closest('[data-approval-key]').getAttribute('data-approval-key')
             if (!approvals.has(key)) {
+              const approvedPath = beforeApproval ? manifest.stalePath : manifest.path
+              if (!button.closest('[data-approval-key]').innerText.includes(approvedPath)) {
+                throw new Error('The upload approval did not identify the exact Host file path')
+              }
               approvals.add(key)
               await beforeApproval?.()
               button.click()

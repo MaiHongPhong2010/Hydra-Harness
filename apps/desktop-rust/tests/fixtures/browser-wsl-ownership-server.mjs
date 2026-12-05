@@ -1,13 +1,34 @@
-// Linux sidecar: own the exact shared ownership fixture and expose nonce-pinned forwarding proof.
+// Linux sidecar owns a shared Browser fixture and nonce-pinned forwarding proof.
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { mkdtempSync, writeFileSync, realpathSync, rmSync, renameSync, unlinkSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createServer } from 'node:http'
 import { createInterface } from 'node:readline'
 import { ownershipFixture } from './browser-native-ownership-server.mjs'
+import { uploadFixture } from './browser-native-upload-server.mjs'
 
 const nonce = process.argv[2]
 assert.match(nonce ?? '', /^[a-f0-9]{64}$/u)
-const fixture = ownershipFixture()
+const suite = process.argv[3] ?? 'ownership'
+assert.ok(['ownership', 'upload'].includes(suite))
+const uploadRoot = suite === 'upload' ? mkdtempSync(join(tmpdir(), 'hydra WSL upload ')) : undefined
+let fixture
+if (uploadRoot) {
+  const path = join(uploadRoot, 'approved fixture.txt')
+  const stalePath = join(uploadRoot, 'revoked fixture.txt')
+  const contents = Buffer.from('Approved WSL rootfs upload bytes.\n')
+  writeFileSync(path, contents, { mode: 0o600, flag: 'wx' })
+  writeFileSync(stalePath, 'The interrupted approval must not select this file.\n', { mode: 0o600, flag: 'wx' })
+  fixture = uploadFixture({ path: realpathSync(path), stalePath: realpathSync(stalePath), contents,
+    afterFirstSelection() {
+      renameSync(path, path + '.original')
+      writeFileSync(path, 'The original Linux path was replaced after selection.\n', { mode: 0o600, flag: 'wx' })
+    },
+    afterFirstDelivery() { unlinkSync(path); renameSync(path + '.original', path) },
+  })
+} else { fixture = ownershipFixture() }
 let verified = false
 let failed = false
 const report = value => process.stdout.write(JSON.stringify({ ...value, nonce }) + '\n')
@@ -26,15 +47,15 @@ try {
   await once(health, 'listening')
   report({ event: 'fixture-ready', fixture: 'http://127.0.0.1:' + fixture.server.address().port,
     health: 'http://127.0.0.1:' + health.address().port + '/ownership-health/' + nonce,
-    node: process.version, platform: process.platform, bind: fixture.server.address().address })
+    node: process.version, platform: process.platform, bind: fixture.server.address().address, suite })
   for await (const line of input) {
     const command = JSON.parse(line)
     if (command.command === 'stop') break
     assert.equal(command.command, 'verify')
     assert.equal(verified, false)
-    fixture.check()
+    const proof = fixture.check()
     verified = true
-    report({ event: 'fixture-verified', verified: true })
+    report({ event: 'fixture-verified', verified: true, ...(proof ? { upload: proof } : {}) })
   }
 } catch (error) {
   failed = true
@@ -44,6 +65,7 @@ try {
   await fixture.close()
   health.closeAllConnections()
   await new Promise(resolve => health.close(resolve))
-  report({ event: 'fixture-stopped', verified })
+  if (uploadRoot) rmSync(uploadRoot, { recursive: true })
+  report({ event: 'fixture-stopped', verified, uploadFilesRemoved: uploadRoot ? true : undefined })
   process.exitCode = failed ? 1 : 0
 }

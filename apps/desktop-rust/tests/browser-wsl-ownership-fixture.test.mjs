@@ -3,14 +3,18 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { mkdtempSync, rmSync, readdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 
-async function start(t) {
+async function start(t, suite = 'ownership', home) {
   const nonce = randomBytes(32).toString('hex')
-  const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/browser-wsl-ownership-server.mjs', import.meta.url)), nonce],
-    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [fileURLToPath(new URL('./fixtures/browser-wsl-ownership-server.mjs', import.meta.url)), nonce, suite],
+    { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+      env: home ? { ...process.env, TMPDIR: home, TEMP: home, TMP: home } : process.env })
   const output = []
   let errors = ''
   child.stderr.setEncoding('utf8').on('data', text => { errors += text })
@@ -47,4 +51,21 @@ test('sidecar withholds verified evidence when the Browser never completed its r
   assert.ok(output.some(item => item.event === 'fixture-error'))
   assert.ok(output.every(item => item.event !== 'fixture-verified'))
   assert.ok(output.some(item => item.event === 'fixture-stopped' && item.verified === false))
+})
+
+
+test('upload sidecar requires completed byte receipts and removes its private source files', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hydra-upload-sidecar-test '))
+  t.after(() => rmSync(home, { recursive: true }))
+  const { child, value, output, exited } = await start(t, 'upload', home)
+  assert.equal(value.suite, 'upload')
+  const manifest = await (await fetch(value.fixture + '/upload-manifest')).json()
+  assert.equal(manifest.path.endsWith('approved fixture.txt'), true)
+  assert.equal(readdirSync(home).length, 1)
+  child.stdin.write(JSON.stringify({ command: 'verify' }) + '\n')
+  assert.deepEqual(await exited, [1, null])
+  assert.ok(output.some(item => item.event === 'fixture-error'))
+  assert.ok(output.every(item => item.event !== 'fixture-verified'))
+  assert.ok(output.some(item => item.event === 'fixture-stopped' && item.uploadFilesRemoved === true))
+  assert.deepEqual(readdirSync(home), [])
 })

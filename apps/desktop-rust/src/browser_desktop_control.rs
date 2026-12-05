@@ -319,7 +319,8 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             if !uploads.get() {
                 return Err("Uploads are unavailable or blocked in Browser settings".into());
             }
-            super::upload::perform(page, target, uploads, args)?
+            let wsl = window.try_state::<crate::wsl_host::Environment>();
+            super::upload::perform(page, target, uploads, args, wsl.as_deref(), &browser.profile)?
         }
         "switch_to_tab" => {
             let visible = selection::visible_after_select(tabs.active,true,personal_selected(tabs),target);

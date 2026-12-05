@@ -238,6 +238,9 @@ pub(crate) fn forget_window(label: &str) {
     drop(removed);
 }
 
+#[cfg(windows)]
+pub(crate) fn close_uploads() { upload::shutdown(); }
+
 pub(crate) fn close_all() {
     #[cfg(windows)]
     {

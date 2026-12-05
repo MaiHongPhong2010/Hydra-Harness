@@ -1,4 +1,4 @@
-"""Hold a private Linux CLI prefix and the real ownership fixture until Windows verification ends."""
+"""Hold a private Linux CLI prefix and Browser fixture until Windows verification ends."""
 import argparse
 import hashlib
 import json
@@ -45,6 +45,7 @@ def main():
     parser.add_argument("--hold-entry", action="store_true", required=True)
     parser.add_argument("--fixture-root", type=Path, default=Path("/tmp"))
     parser.add_argument("--nonce", required=True)
+    parser.add_argument("--suite", choices=["ownership", "upload"], default="ownership")
     args = parser.parse_args()
     if sys.platform != "linux":
         raise RuntimeError("Run this helper inside the selected WSL distro")
@@ -86,12 +87,12 @@ def main():
                 raise RuntimeError(install.stderr[-4000:] + install.stdout[-4000:])
             entry = prefix / "node_modules/@hydraharness/harness/lib/bin.js"
             assert entry.is_file(), "Installed CLI entry is missing"
-            sidecar = subprocess.Popen(["node", str(Path(__file__).with_name("browser-wsl-ownership-server.mjs")), args.nonce],
+            sidecar = subprocess.Popen(["node", str(Path(__file__).with_name("browser-wsl-ownership-server.mjs")), args.nonce, args.suite],
                                        cwd=root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                        stderr=sys.stderr, text=True, encoding="utf-8", bufsize=1)
             try:
                 ready = read_line(sidecar, 20)
-                assert ready["event"] == "fixture-ready" and ready["nonce"] == args.nonce
+                assert ready["event"] == "fixture-ready" and ready["nonce"] == args.nonce and ready["suite"] == args.suite
                 assert ready["platform"] == "linux" and ready["bind"] == "127.0.0.1" and ready["node"] == version
                 print(json.dumps({**ready, "event":"ready", "entry":str(entry), "root":str(root), "cliSha256":digest}), flush=True)
                 for line in sys.stdin:
@@ -111,7 +112,8 @@ def main():
                     assert entry.is_file(), "Native launch modified the private installed CLI"
                     verified = True
                     print(json.dumps({"event":"verified", "nonce":args.nonce, "fixtureVerified":True,
-                                      "profile":str(profile), "profileRemoved":True}), flush=True)
+                                      "profile":str(profile), "profileRemoved":True,
+                                      **({"upload":receipt["upload"]} if args.suite == "upload" else {})}), flush=True)
             finally:
                 if sidecar.poll() is None:
                     sidecar.stdin.close()

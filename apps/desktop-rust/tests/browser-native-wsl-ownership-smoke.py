@@ -1,4 +1,4 @@
-"""Run the real Windows hidden Browser ownership suite with its Host/model/site in one WSL distro."""
+"""Run a real Windows hidden Browser suite with its Host/model/site in one WSL distro."""
 import argparse
 from collections import deque
 import hashlib
@@ -20,6 +20,7 @@ import urllib.request
 
 CLEANUP_PREFIX = "hydra-wsl-browser-ownership-cleanup: "
 SUCCESS = "hydra desktop rust: WSL hidden WebView2 Browser ownership smoke passed"
+UPLOAD_SUCCESS = "hydra desktop rust: WSL hidden WebView2 Browser upload smoke passed"
 
 
 def digest(path):
@@ -40,6 +41,15 @@ def parse_cleanup(stdout):
     import uuid
     uuid.UUID(path.removeprefix("/tmp/hydra-wsl-browser-ownership-"))
     return receipts[0]
+
+
+def validate_upload_proof(proof, root):
+    approved = PurePosixPath(proof["approvedPath"])
+    assert approved.is_absolute() and root in approved.parents and approved.name == "approved fixture.txt"
+    expected_hash = hashlib.sha256(b"Approved WSL rootfs upload bytes.\n").hexdigest()
+    assert proof["approvedSha256"] == expected_hash and proof["receivedSha256"] == [expected_hash] * 3
+    assert proof["uploads"] == 3 and proof["selections"] == 3 and proof["toolTurns"] == 25
+    assert proof["deferredSourceReplacementVerified"] is True
 
 
 def loopback_url(value, path=""):
@@ -64,7 +74,7 @@ def forwarding(ready):
                 proof = json.load(response)
             if proof != {"nonce":nonce, "fixture":base, "platform":"linux", "bind":"127.0.0.1"}:
                 raise ValueError("Windows forwarding reached another fixture")
-            with opener.open(base + "/ownership/hold-state", timeout=2) as response:
+            with opener.open(base + ("/upload/idle" if ready.get("suite") == "upload" else "/ownership/hold-state"), timeout=2) as response:
                 if json.load(response) != {"pending":False}:
                     raise ValueError("Ownership fixture is not idle")
             return
@@ -130,7 +140,12 @@ def main():
     parser.add_argument("--distro", required=True)
     parser.add_argument("--fixture-root", type=Path, required=True, help="Disposable Windows scratch root, preferably D:")
     parser.add_argument("--linux-fixture-root", default="/tmp")
+    parser.add_argument("--suite", choices=["ownership", "upload"], default="ownership")
     args = parser.parse_args()
+    sources = [Path(__file__), Path(__file__).with_name("fixtures") / "browser-wsl-ownership-host.py",
+               Path(__file__).with_name("fixtures") / "browser-wsl-ownership-server.mjs",
+               Path(__file__).with_name("fixtures") / ("browser-native-upload-server.mjs" if args.suite == "upload" else "browser-native-ownership-server.mjs")]
+    source_hashes = {path.name:digest(path) for path in sources}
     if sys.platform != "win32":
         raise RuntimeError("Run the orchestrator on Windows")
     for value in [args.native_sha256, args.cli_sha256]:
@@ -174,13 +189,13 @@ def main():
     try:
         command = [str(executable), "--distribution", args.distro, "--cd", "~", "--exec", "/bin/sh", "-lc",
                    'exec python3 "$@"', "hydra-wsl-ownership-fixture", helper, archive, args.cli_sha256,
-                   "--hold-entry", "--fixture-root", str(linux_root), "--nonce", nonce]
+                   "--hold-entry", "--fixture-root", str(linux_root), "--nonce", nonce, "--suite", args.suite]
         setup = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  text=True, encoding="utf-8", errors="replace", env=environment, creationflags=creation)
         channel = Protocol(setup)
         ready = channel.receive("ready", 160)
         assert ready["nonce"] == nonce and ready["cliSha256"] == args.cli_sha256
-        assert ready["platform"] == "linux" and ready["bind"] == "127.0.0.1"
+        assert ready["platform"] == "linux" and ready["bind"] == "127.0.0.1" and ready["suite"] == args.suite
         root = PurePosixPath(ready["root"])
         assert root.parent == linux_root and root.name.startswith("hydra WSL ownership ")
         assert ready["entry"] == str(root / "isolated npm/node_modules/@hydraharness/harness/lib/bin.js")
@@ -189,19 +204,26 @@ def main():
         env = {**environment, "HYDRA_HOME":str(home), "HYDRA_AGENTS_HOME":str(home / ".agents"),
                "TEMP":str(home), "TMP":str(home), "TMPDIR":str(home), "HYDRA_TELEMETRY_DISABLED":"1",
                "HYDRA_DESKTOP_CLI_ENTRY":str(args.windows_cli.resolve()), "HYDRA_DESKTOP_BROWSER_FIXTURE":ready["fixture"] + "/"}
-        launch = subprocess.run([str(args.native.resolve()), "--smoke-wsl-browser-ownership", args.distro,
+        launch = subprocess.run([str(args.native.resolve()), "--smoke-wsl-browser-" + args.suite, args.distro,
                                  "--cli-entry", ready["entry"]], env=env, cwd=home, capture_output=True,
                                 text=True, encoding="utf-8", errors="replace", creationflags=creation, timeout=150)
         print(launch.stdout, end="", flush=True)
         print(launch.stderr, end="", file=sys.stderr, flush=True)
         assert launch.returncode == 0, "Native WSL Browser ownership command failed"
-        assert SUCCESS in launch.stdout and "hidden WebView2 Browser agent smoke passed" in launch.stdout
+        expected = UPLOAD_SUCCESS if args.suite == "upload" else SUCCESS
+        browser_marker = "hidden WebView2 Agent upload approval passed" if args.suite == "upload" else "hidden WebView2 Browser agent smoke passed"
+        assert expected in launch.stdout and browser_marker in launch.stdout
         native_cleanup = parse_cleanup(launch.stdout)
         setup.stdin.write(json.dumps({"command":"verify", "profile":native_cleanup["profile"]}) + "\n")
         setup.stdin.flush()
         checked = channel.receive("verified", 25)
         assert checked["nonce"] == nonce and checked["fixtureVerified"] is True and checked["profileRemoved"] is True
         assert checked["profile"] == native_cleanup["profile"]
+        if args.suite == "upload":
+            validate_upload_proof(checked["upload"], root)
+            spool = home / "browser-fixture" / "upload-spool"
+            assert spool.is_dir() and not (spool.lstat().st_file_attributes & 0x400), "Missing private native upload spool"
+            assert not list(spool.iterdir()), "The native upload spool retained files after Desktop exit"
     finally:
         try:
             if setup is not None:
@@ -227,9 +249,11 @@ def main():
         finally:
             remove_windows_profile(home, parent)
     assert native_cleanup is not None and cleanup is not None
+    assert source_hashes == {path.name:digest(path) for path in sources}, "Fixture sources changed during the run"
     print(json.dumps({"distro":args.distro, "node":ready["node"], "cliSha256":args.cli_sha256,
                       "nativeSha256":args.native_sha256, "windowsLocalhostForwarding":True,
-                      "nativeOwnershipVerified":True, "fixtureReceiptsVerified":True,
+                      "fixtureSourceSha256":source_hashes, "suite":args.suite, "nativeOwnershipVerified":args.suite == "ownership", "nativeUploadVerified":args.suite == "upload",
+                      **({"upload":checked["upload"],"productSpoolEmptyBeforeProfileRemoval":True} if args.suite == "upload" else {}), "fixtureReceiptsVerified":True,
                       "linuxProfileRemoved":True, "privatePrefixRemoved":True, "windowsProfileRemoved":True}), flush=True)
 
 

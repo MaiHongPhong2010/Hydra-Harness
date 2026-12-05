@@ -66,7 +66,7 @@ const server = createServer(async (request, response) => {
         + '<output id="keyboard">Keyboard pending</output><output id="hover">Hover pending</output><output id="selected">Selection pending</output>'
         : '<input id="value" aria-label="Value">'
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
-        '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px}</style>' + controls
+        '<!doctype html><title>Agent fixture</title><style>body{min-height:2600px' + (pageActions ? ';min-width:1600px' : '') + '}</style>' + controls
         + '<button id="apply">Apply</button><output id="result">Pending</output>'
         + (dialogs ? '<button id="confirm">Confirm</button><button id="prompt">Prompt</button><button id="alert">Alert</button>' : '')
         + '<script>document.getElementById("apply").onclick = () => {'

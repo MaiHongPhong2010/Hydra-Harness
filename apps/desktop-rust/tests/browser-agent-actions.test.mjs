@@ -37,14 +37,19 @@ test('horizontal and element scrolling reject stale refs and invalid distances',
     run({ method: 'snapshot', document: 1 })
     const calls = []
     const input = window.document.querySelector('#text')
-    input.scrollBy = (...args) => calls.push(args)
+    const pane = window.document.body
+    pane.style.overflowX = 'auto'
+    Object.defineProperties(pane, { clientWidth: { value: 100 }, scrollWidth: { value: 1000 } })
+    pane.scrollLeft = 100
+    pane.scrollBy = args => { calls.push({ ...args }); pane.scrollLeft += args.left }
     assert.equal(run({ method: 'scroll_horizontally', document: 1, index: 160, right: false, pixels: 50 }).success, true)
-    assert.deepEqual(calls, [[-50, 0]])
+    assert.deepEqual(calls, [{ left: -50, top: 0, behavior: 'instant' }])
+    assert.equal(pane.scrollLeft, 50)
     assert.equal(run({ method: 'scroll', document: 1, index: 160, down: true, pixels: -1 }).success, false)
     assert.equal(run({ method: 'scroll', document: 2, index: 160, down: true, pixels: 50 }).success, false)
     input.remove()
     assert.equal(run({ method: 'scroll', document: 1, index: 160, down: true, pixels: 50 }).success, false)
-    assert.deepEqual(calls, [[-50, 0]])
+    assert.deepEqual(calls, [{ left: -50, top: 0, behavior: 'instant' }])
   } finally { dom.window.close() }
 })
 

@@ -120,14 +120,75 @@
     const horizontal = command.method === 'scroll_horizontally'
     const element = command.index === undefined ? undefined : observed(command.index)
     if (command.index !== undefined && !usable(element)) return fail('Observe the page again and select a visible element.')
-    const pixels = command.pixels ?? (element?.clientHeight || innerHeight) * (command.numPages ?? 1)
-    if (!Number.isFinite(pixels) || pixels <= 0 || pixels > 8000) return fail('Scroll distance must be greater than zero and at most 8000 pixels.')
     const direction = horizontal ? command.right : command.down
     if (typeof direction !== 'boolean') return fail('Choose a scroll direction.')
+    const offset = horizontal ? 'scrollLeft' : 'scrollTop'
+    const size = horizontal ? 'clientWidth' : 'clientHeight'
+    const extent = horizontal ? 'scrollWidth' : 'scrollHeight'
+    const overflow = horizontal ? 'overflowX' : 'overflowY'
+    const root = document.scrollingElement || document.documentElement
+    let pageOverflow = getComputedStyle(root)[overflow]
+    if (pageOverflow === 'visible' && root === document.documentElement && document.body) pageOverflow = getComputedStyle(document.body)[overflow]
+    const viewportSize = document.compatMode === 'CSS1Compat' ? root[size] : horizontal ? innerWidth : innerHeight
+    const pageScrollable = root[extent] > viewportSize && !['hidden', 'clip'].includes(pageOverflow)
+    const parent = node => node.assignedSlot ?? node.parentElement ?? node.getRootNode().host
+    const scrollable = node => node instanceof HTMLElement && node[extent] > node[size]
+      && ['auto', 'scroll', 'overlay'].includes(getComputedStyle(node)[overflow])
+    const visiblePane = node => {
+      for (let current = node; current; current = parent(current)) {
+        const style = getComputedStyle(current)
+        if (current.hidden || current.getAttribute('aria-hidden') === 'true'
+          || style.visibility !== 'visible' || style.display === 'none' || style.opacity === '0') return false
+      }
+      const rect = node.getBoundingClientRect()
+      return rect.right > 0 && rect.bottom > 0 && rect.left < innerWidth && rect.top < innerHeight
+    }
+    const ancestor = start => {
+      let count = 0
+      for (let node = start; node && node !== root && count++ < 128; node = parent(node)) {
+        if (scrollable(node) && visiblePane(node)) return node
+      }
+    }
+    let scroller
+    if (element) {
+      scroller = ancestor(element)
+      if (!scroller && element.getRootNode({ composed: true }) === document && pageScrollable) scroller = root
+    } else {
+      if (pageScrollable) scroller = root
+      if (!scroller) {
+        let focused = document.activeElement
+        while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement
+        scroller = ancestor(focused)
+      }
+      if (!scroller) {
+        const minimum = (horizontal ? innerWidth : innerHeight) / 2
+        const roots = [document]
+        let scanned = 0
+        for (let tree = 0; tree < roots.length && !scroller && scanned < 5000; tree++) {
+          const nodes = document.createTreeWalker(roots[tree], NodeFilter.SHOW_ELEMENT)
+          for (let node = nodes.nextNode(); node && scanned++ < 5000; node = nodes.nextNode()) {
+            if (node.shadowRoot) roots.push(node.shadowRoot)
+            if (node !== root && node !== document.body && node[size] >= minimum
+              && scrollable(node) && visiblePane(node)) { scroller = node; break }
+          }
+        }
+      }
+    }
+    const pixels = command.pixels ?? (scroller === root ? horizontal ? innerWidth : innerHeight
+      : scroller?.[size] || (horizontal ? innerWidth : innerHeight)) * (command.numPages ?? 1)
+    if (!Number.isFinite(pixels) || pixels <= 0 || pixels > 8000) return fail('Scroll distance must be greater than zero and at most 8000 pixels.')
+    if (!scroller) return fail('No visible scrollable page or container was found on this axis.')
     const distance = (direction ? 1 : -1) * pixels
-    ;(element || window).scrollBy(horizontal ? distance : 0, horizontal ? 0 : distance)
-    feedback(horizontal ? direction ? 'right' : 'left' : direction ? 'down' : 'up', element)
-    return ok('Scrolled')
+    const page = scroller === root
+    const currentOffset = () => page ? horizontal ? scrollX : scrollY : scroller[offset]
+    const before = currentOffset()
+    ;(page ? window : scroller).scrollBy({ left: horizontal ? distance : 0, top: horizontal ? 0 : distance, behavior: 'instant' })
+    const moved = currentOffset() - before
+    if (!Number.isFinite(moved)) return fail('The scroll result could not be confirmed. Observe the page again.')
+    const location = page ? 'page' : 'container'
+    if (moved === 0) return fail(`Already at the ${horizontal ? direction ? 'right' : 'left' : direction ? 'bottom' : 'top'} edge of this ${location}.`)
+    feedback(horizontal ? direction ? 'right' : 'left' : direction ? 'down' : 'up', scroller)
+    return ok(`Scrolled ${location} by ${Math.round(moved * 100) / 100} CSS pixels ${horizontal ? 'horizontally' : 'vertically'}.`)
   }
   if (command.method === 'hover_element' || command.method === 'click_element') {
     if (command.method === 'click_element') delete globalThis.__hydraBrowserClick

@@ -1,0 +1,12 @@
+{
+  "setup": { "layout": "panes", "first": { "x": 0, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" },
+  "fallback": { "layout": "panes", "first": { "x": 0, "y": 40 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" },
+  "scoped": { "layout": "panes", "first": { "x": 70, "y": 130 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" },
+  "focused": { "layout": "panes", "first": { "x": 70, "y": 130 }, "second": { "x": 60, "y": 80 }, "page": { "x": 0, "y": 0 }, "focus": "second-control" },
+  "edges": { "layout": "panes", "first": { "bottom": true, "right": true }, "second": { "x": 60, "y": 80 }, "page": { "x": 0, "y": 0 }, "focus": "second-control" },
+  "page": { "layout": "page", "first": { "x": 0, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 70, "y": 90 }, "focus": "first-control" },
+  "page-edge": { "layout": "page", "first": { "x": 0, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 70, "bottom": true }, "focus": "first-control" },
+  "rtl": { "layout": "rtl", "first": { "x": -45, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" },
+  "stale": { "layout": "rtl", "first": { "x": 0, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" },
+  "paused": { "layout": "rtl", "first": { "x": 0, "y": 0 }, "second": { "x": 0, "y": 0 }, "page": { "x": 0, "y": 0 }, "focus": "" }
+}

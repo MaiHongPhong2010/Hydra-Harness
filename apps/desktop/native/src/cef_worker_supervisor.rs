@@ -25,7 +25,7 @@ use windows::{
     Win32::{
         Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE},
         System::JobObjects::{
-            CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            CreateJobObjectW, IsProcessInJob, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
             JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
             JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
             QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
@@ -139,6 +139,19 @@ impl Job {
     fn terminate(&self) -> io::Result<()> {
         unsafe { TerminateJobObject(self.handle(), 1) }.map_err(io::Error::other)
     }
+
+    fn require_member(&self, process: HANDLE) -> io::Result<()> {
+        let mut member = Default::default();
+        unsafe { IsProcessInJob(process, Some(self.handle()), &raw mut member) }.map_err(
+            |error| io::Error::other(format!("Cannot verify CEF worker Job membership: {error}")),
+        )?;
+        if !member.as_bool() {
+            return Err(io::Error::other(
+                "The CEF worker did not join its supervisor Job",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -208,6 +221,8 @@ pub(crate) fn run(args: &[OsString]) -> io::Result<i32> {
             }
             thread::sleep(Duration::from_millis(10));
         }
+        job.require_member(HANDLE(child.as_raw_handle())).map_err(|admission| io::Error::other(
+            format!("CEF supervisor output failed: {error}; {admission}; temporary directory retained at {}", temporary.path().display())))?;
         temporary.cleanup_when_idle(|| job.active(), deadline)?;
         return Err(error);
     }
@@ -335,6 +350,13 @@ pub(crate) fn run(args: &[OsString]) -> io::Result<i32> {
         }
         thread::sleep(Duration::from_millis(10));
     };
+    job.require_member(HANDLE(child.as_raw_handle()))
+        .map_err(|error| {
+            io::Error::other(format!(
+                "{error}; temporary directory retained at {}",
+                temporary.path().display()
+            ))
+        })?;
     let finish = Instant::now() + REAP;
     match temporary.cleanup_when_idle(|| job.active(), Instant::now() + Duration::from_millis(250))
     {
@@ -372,7 +394,31 @@ pub(crate) fn run(args: &[OsString]) -> io::Result<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::{InputQueue, MAX_INPUT_BYTES};
+    use super::{InputQueue, Job, MAX_INPUT_BYTES};
+
+    #[test]
+    fn an_empty_job_does_not_admit_an_unjoined_process() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let job = Job::create(&format!("Local\\HydraCEF-{nonce:032x}")).unwrap();
+        assert_eq!(job.active().unwrap(), 0);
+        let process = unsafe { windows::Win32::System::Threading::GetCurrentProcess() };
+        assert!(
+            job.require_member(process)
+                .unwrap_err()
+                .to_string()
+                .contains("did not join")
+        );
+        assert!(
+            job.require_member(Default::default())
+                .unwrap_err()
+                .to_string()
+                .contains("Cannot verify")
+        );
+        assert_eq!(job.active().unwrap(), 0);
+    }
 
     #[test]
     fn accepts_a_burst_and_releases_the_byte_budget_after_writes() {

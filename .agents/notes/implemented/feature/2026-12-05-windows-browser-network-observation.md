@@ -10,7 +10,7 @@ The Electron Browser exposes typed request diagnostics. Windows Agent tabs need 
 
 ## Decision
 
-The Windows provider registers the two typed Network tools when the controller advertises `agentNetworkObservation` at first ready. A bounded per-controller state retains sanitized metadata and allowlisted request and response headers. A fixed frame-tree read verifies the current main frame and loader under the action guard. Browsing permission applies. Host and native execution reject unapproved body selections. The [body-read proposal](../../proposed/feature/2026-12-05-windows-browser-network-body-approval.md) defines the separately approved candidate.
+The Windows provider registers the two typed Network tools when the controller advertises `agentNetworkObservation` at first ready. A bounded per-controller state retains sanitized metadata and allowlisted request and response headers. A fixed frame-tree read verifies the current main frame and loader under the action guard. Browsing permission applies. Host and native execution reject unapproved body selections. The [body-read decision](2026-12-05-windows-browser-network-body-approval.md) owns the separately approved text operation and its packaged verification.
 
 The controller retains up to 100 entries and 32 KiB of encoded metadata, accepts events up to 64 KiB and caps each complete result at 16 KiB. The shared result-only Browser path records the model-visible result in the session log. Raw events live only within the native callback.
 
@@ -24,13 +24,13 @@ Issued observations are bound to the trusted Host connection as well as the dedi
 
 **Raw Electron event retention.** It includes headers and body fields that the scoped metadata operation does not need. Native projection keeps an explicit header allowlist and removes user information, query and fragment from URLs before retention.
 
-**Generic Full CDP.** It requires separate permissions and exposes a broader operation set. The two typed commands use fixed Network enables and frame-tree reads, with no body command or script execution.
+**Generic Full CDP.** It requires separate permissions and exposes a broader operation set. Metadata reads use fixed Network enables and frame-tree reads without arbitrary protocol methods or script execution.
 
 **JavaScript regex filtering.** The existing filter accepts regex syntax. A bounded compilation with the already locked Rust regex crate provides predictable matching time and accepts common `i`, `m`, `s` and `u` flags. Unsupported constructs fail explicitly.
 
 ## Verification
 
-Source tests establish safe headers and URL projection, main-frame and loader attribution, origin isolation, redirect and navigation expiry, suspension, bounded retention and explicit body refusal. Host tests establish first-ready negotiation, requested-tab dispatch, normal permission denial and unchanged legacy tools. The paired hidden WebView2 fixture checks event delivery, personal-tab isolation, takeover and exact replay from the session log.
+Source tests establish safe headers and URL projection, main-frame and loader attribution, origin isolation, redirect and navigation expiry, suspension, bounded retention and unapproved body refusal. Host tests establish first-ready negotiation, requested-tab dispatch, normal permission denial and unchanged legacy tools. The paired hidden WebView2 fixture checks event delivery, personal-tab isolation, takeover and exact replay from the session log.
 
 The dedicated `browser-native-network-smoke.mjs` driver binds explicit CLI and native paths to a fresh profile and two owned loopback servers. Its synthetic request data distinguishes safe headers from omitted credential, query and body values. Independent main-document, child-frame, foreign-origin and personal-tab receipts verify the source of each request. Seventeen model phases require expired indexes after navigation and takeover and exact replay of all 25 tool results. Protocol tests execute the scripted model exchanges. The paired fixture uses the matching native executable and Host.
 
@@ -44,4 +44,4 @@ The separate `--session-cancel` fixture targets the ordinary Host/session route.
 
 ## Consequences
 
-The shipped scope covers metadata and safe headers. Native body reads remain open. Packaged acceptance of the session-cancellation fixture remains required. Query matching uses sanitized URLs. Retention is limited to main-frame requests with a known loader. Navigation-start invalidation can discard the initial document request when its event arrives first. Same-document Fetch and XHR remain observable.
+This decision owns metadata and safe headers; the [Body decision](2026-12-05-windows-browser-network-body-approval.md#verification) records the extracted-package lifecycle and session-cancellation acceptance alongside the separately approved body operation. Query matching uses sanitized URLs. Retention is limited to main-frame requests with a known loader. Navigation-start invalidation can discard the initial document request when its event arrives first. Same-document Fetch and XHR remain observable.

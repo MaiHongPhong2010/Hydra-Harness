@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -56,5 +57,6 @@ try {
 } finally {
   server.close()
   server.closeAllConnections()
-  rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  // WebView2 can still write its profile after the native shell exits.
+  await rm(home, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
 }

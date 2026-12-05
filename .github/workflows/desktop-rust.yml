@@ -148,6 +148,11 @@ jobs:
         env:
           HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}node apps/desktop-rust/tests/release-smoke.mjs
+      - name: Verify Windows x64 Browser page controls without a visible window
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        env:
+          HYDRA_DESKTOP_RUST_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: node apps/desktop-rust/tests/browser-platform-smoke.mjs --hidden --page-controls-only
       - name: Verify Linux desktop integrations
         if: matrix.target == 'x86_64-unknown-linux-gnu'
         shell: bash

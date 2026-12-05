@@ -22,6 +22,8 @@ export function popupFixture() {
   const visits = [], childInputs = [], sourceInputs = [], rendered = new Set()
   let foreignRequests = 0
   const foreign = createServer((request, response) => { foreignRequests++; response.writeHead(200).end('Foreign popup fixture') })
+  const cors = { shellOrigin: undefined, requests: [] }
+  const shellRoutes = new Set(['/popup/stage', '/popup/selected', '/popup/rendered', '/popup/manual-proof'])
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const cookie = request => request.headers.cookie?.split(';').map(value => value.trim()).find(value => value.startsWith('popup-scope='))
   return {
@@ -48,9 +50,36 @@ export function popupFixture() {
     async handle(request, response) {
       const path = new URL(request.url, 'http://127.0.0.1').pathname
       if (!path.startsWith('/popup')) return false
+      if (shellRoutes.has(path)) {
+        const origin = request.headers.origin
+        const requestedMethod = request.headers['access-control-request-method']
+        const requestedHeaders = request.headers['access-control-request-headers']?.toLowerCase().split(',').map(value => value.trim()) ?? []
+        const credentialsAbsent = request.headers.authorization === undefined && request.headers.cookie === undefined
+        let url
+        try { url = new URL(origin) } catch { /* URL parsing rejects an absent or malformed Origin with TypeError. */ }
+        const canonical = url !== undefined && url.origin === origin && url.protocol === 'http:' && url.hostname === '127.0.0.1'
+          && url.port !== '' && origin !== 'http://' + request.headers.host
+        if (cors.shellOrigin === undefined && path === '/popup/stage' && request.method === 'GET' && canonical && credentialsAbsent) cors.shellOrigin = origin
+        const preflight = request.method === 'OPTIONS'
+        const allowed = canonical && credentialsAbsent && origin === cors.shellOrigin && (path === '/popup/stage'
+          ? request.method === 'GET'
+          : request.method === 'POST' && request.headers['content-type'] === 'application/json' || preflight && requestedMethod === 'POST'
+            && requestedHeaders.length === 1 && requestedHeaders[0] === 'content-type')
+        cors.requests.push({ path, method: request.method, origin, requestedMethod, requestedHeaders, allowed })
+        if (!allowed) { response.writeHead(403).end(); return true }
+        response.setHeader('Access-Control-Allow-Origin', cors.shellOrigin)
+        response.setHeader('Vary', 'Origin')
+        response.setHeader('Cache-Control', 'no-store')
+        if (preflight) {
+          response.setHeader('Access-Control-Allow-Methods', 'POST')
+          response.setHeader('Access-Control-Allow-Headers', 'content-type')
+          response.writeHead(204).end(); return true
+        }
+      }
       if (path === '/popup/stage') { json(response, { source, selectPersonal: source !== undefined && !selected,
         child: keyChild ?? clickChild, personalChecked }); return true }
       if (path === '/popup/selected') {
+        assert.ok(Number.isInteger(source))
         const value = JSON.parse((await Array.fromAsync(request)).join(''))
         assert.equal(value.source, source)
         assert.ok(Number.isInteger(value.personal) && value.personal !== source)
@@ -60,6 +89,7 @@ export function popupFixture() {
       }
       if (path === '/popup/rendered') {
         const value = JSON.parse((await Array.fromAsync(request)).join(''))
+        assert.ok(Number.isInteger(value.child))
         assert.ok([clickChild, keyChild].includes(value.child))
         assert.equal(value.personalSelected, true)
         assert.equal(value.childRenderedUnselected, true)
@@ -140,11 +170,17 @@ export function popupFixture() {
       assert.equal(rendered.size, 2)
       assert.equal(foreignRequests, 0)
       assert.equal(selected && manual && personalChecked, true)
+      assert.ok(cors.shellOrigin)
+      assert.ok(cors.requests.some(request => request.method === 'GET' && request.path === '/popup/stage' && request.allowed))
+      assert.ok(cors.requests.some(request => request.method === 'OPTIONS' && request.requestedMethod === 'POST'
+        && request.requestedHeaders.join() === 'content-type' && request.origin === cors.shellOrigin && request.allowed))
+      assert.ok(cors.requests.every(request => request.allowed && request.origin === cors.shellOrigin))
       return { agentBackgroundPopups: 2, manualPausedPopups: 1, explicitChildInputs: 1,
         sourceAssignmentPreserved: true, personalSelectionPreserved: true, isolatedProfilePreserved: true,
-        personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size, trustedSourceInputs: sourceInputs.length }
+        personalProfileUnchanged: true, refusedPopupRequests: 0, renderedBackgroundTabs: rendered.size,
+        trustedSourceInputs: sourceInputs.length, fixtureShellOrigin: cors.shellOrigin, observedShellCorsRequests: cors.requests }
     },
     diagnostics() { return { source, clickMessage: clickMessage?.split('\n')[0], lastTabs,
-      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, selected } },
+      trustedSourceInputs: [...sourceInputs], visits: [...visits], foreignRequests, selected, cors } },
   }
 }

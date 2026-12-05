@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { parsePopupTabs, popupFixture } from './fixtures/browser-native-popups.mjs'
 
 const tabs = value => ({ content: value.map(tab => `[${tab.id}] ${tab.active ? '(active) ' : ''}Agent fixture — http://127.0.0.1:5000/agent (complete)`).join('\n') })
@@ -30,4 +32,47 @@ test('Popup fixture rejects changed assignment and profile transfer', () => {
   assert.throws(() => fixture.headers({ url: '/history-personal?popup-check=1', headers: { cookie: 'popup-scope=agent' } }, true), /personal profile cookie/u)
   assert.deepEqual(fixture.actions().filter(([name]) => name === 'browser_click').map(([, args]) => args.target),
     ['#popup-link', '#child-apply', '#prepare-key-popup', '#blocked-popup'])
+})
+
+test('Popup fixture CORS binds one loopback shell origin and fixed JSON preflights', async () => {
+  const fixture = popupFixture()
+  const server = createServer((request, response) => { void fixture.handle(request, response).catch(error => { response.writeHead(500).end(String(error)) }) })
+  server.listen(0, '127.0.0.1'); await once(server, 'listening')
+  const base = 'http://127.0.0.1:' + server.address().port
+  const origin = base === 'http://127.0.0.1:5000' ? 'http://127.0.0.1:5001' : 'http://127.0.0.1:5000'
+  try {
+    assert.equal((await fetch(base + '/popup/stage')).status, 403)
+    const observed = await fetch(base + '/popup/stage', { headers: { Origin: origin } })
+    assert.equal(observed.status, 200)
+    assert.equal(observed.headers.get('access-control-allow-origin'), origin)
+    const options = await fetch(base + '/popup/selected', { method: 'OPTIONS', headers: {
+      Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type',
+    } })
+    assert.equal(options.status, 204)
+    assert.equal(options.headers.get('access-control-allow-origin'), origin)
+    assert.equal(options.headers.get('access-control-allow-methods'), 'POST')
+    assert.equal(options.headers.get('access-control-allow-headers'), 'content-type')
+    assert.equal(options.headers.get('access-control-allow-credentials'), null)
+    for (const headers of [
+      { Origin: 'http://localhost:5000' }, { Origin: base }, { Origin: origin + '/' },
+      { Origin: 'http://127.0.0.1:5002' },
+      { Origin: origin, Authorization: 'fixture-only' }, { Origin: origin, Cookie: 'fixture-only' },
+    ]) {
+      const denied = await fetch(base + '/popup/stage', { headers })
+      assert.equal(denied.status, 403)
+      assert.equal(denied.headers.get('access-control-allow-origin'), null)
+    }
+    const extra = await fetch(base + '/popup/rendered', { method: 'OPTIONS', headers: {
+      Origin: origin, 'Access-Control-Request-Method': 'POST', 'Access-Control-Request-Headers': 'content-type,authorization',
+    } })
+    assert.equal(extra.status, 403)
+    const deletion = await fetch(base + '/popup/rendered', { method: 'OPTIONS', headers: {
+      Origin: origin, 'Access-Control-Request-Method': 'DELETE', 'Access-Control-Request-Headers': 'content-type',
+    } })
+    assert.equal(deletion.status, 403)
+    const nonJson = await fetch(base + '/popup/selected', { method: 'POST', headers: { Origin: origin }, body: '{}' })
+    assert.equal(nonJson.status, 403)
+  } finally {
+    server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); await fixture.close()
+  }
 })

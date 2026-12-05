@@ -178,7 +178,7 @@ interface Props {
 export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const pageControls = !api.basicNavigation || api.pageControls === true
   const [state, setState] = useState<BrowserState>({ active: null, tabs: [] })
-  const [address, setAddress] = useState('')
+  const [addressDraft, setAddressDraft] = useState<{ tabId: number; value: string }>()
   const [bookmarks, setBookmarks] = useState<Bookmark[]>([])
   const [findOpen, setFindOpen] = useState(false)
   const [findText, setFindText] = useState('')
@@ -195,6 +195,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     void api.setControlsFocus(focused).catch((reason: unknown) => { setError(String(reason)) })
   }, [api])
   const tab = state.tabs.find(entry => entry.id === state.active)
+  const address = addressDraft !== undefined && addressDraft.tabId === tab?.id
+    ? addressDraft.value : tab?.url ?? ''
   const annotations = api.annotations
   const menuTab = active ? state.tabs.find(entry => entry.id === tabMenu?.tab) : undefined
   const bookmarked = bookmarks.some(entry => entry.url === tab?.url)
@@ -261,7 +263,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   }, [active, api])
 
   useEffect(() => {
-    if (!editing.current) setAddress(tab?.url ?? '')
+    setAddressDraft(draft => editing.current && draft?.tabId === tab?.id ? draft : undefined)
   }, [tab?.id, tab?.url])
 
   useEffect(() => {
@@ -555,7 +557,11 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
         placeholder="Search Google or enter an address"
         spellCheck={false} value={address} disabled={tab === undefined}
         onFocus={() => { editing.current = true }} onBlur={() => { editing.current = false }}
-        onChange={(event) => { editing.current = true; setAddress(event.currentTarget.value) }} />
+        onChange={(event) => {
+          if (tab === undefined) return
+          editing.current = true
+          setAddressDraft({ tabId: tab.id, value: event.currentTarget.value })
+        }} />
       <button className={css.iconButton} type="submit" aria-label="Open browser address" title="Open address"
         disabled={tab === undefined || address.trim() === ''}><IconChevronRightOutline14 size={14} /></button>
       {tab?.agent && <button type="button" data-hydra-control="action"

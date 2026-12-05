@@ -117,6 +117,18 @@ describe('DesktopBrowserPanel', () => {
     await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'close', tab: 13 }) })
     await waitFor(() => { expect(view.getAllByRole('button', { name: /^Close browser tab / })).toHaveLength(2) })
     expect(view.getByRole('textbox', { name: 'Browser address' })).toBe(address)
+    await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
+
+    address.blur()
+    selected = 14
+    tabs.push({ ...makeTab(selected), url: '', title: '' })
+    act(() => {
+      window.dispatchEvent(new Event('hydra:focus-browser-address'))
+      window.dispatchEvent(new Event('hydra:browser-tab-state-changed'))
+    })
+    await waitFor(() => { expect(view.getByRole('button', { name: 'New tab' }).getAttribute('aria-pressed')).toBe('true') })
+    expect(document.activeElement).toBe(address)
+    expect(address.value).toBe('')
   })
 
   it('offers native Find, zoom and mute independently of profile management', async () => {

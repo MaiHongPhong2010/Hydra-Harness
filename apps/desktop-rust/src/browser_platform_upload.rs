@@ -142,6 +142,60 @@ fn current(page: &Page, request: &Upload, uploads: &Cell<bool>, wsl: Option<&cra
                 && url.origin().ascii_serialization() == request.expected_origin)
 }
 
+fn prepare_snapshot(
+    page: &Page, profile: &Path, name: &str,
+    open: impl FnOnce(&spool::Cancellation) -> std::io::Result<File> + Send + 'static,
+) -> Result<spool::Snapshot, String> {
+    let (send, receive) = std::sync::mpsc::sync_channel(1);
+    let cancellation = spool::start(profile, open, name, send.clone())?;
+    let revoke = std::sync::Arc::clone(&cancellation);
+    super::inflight::wake_on_revoke(&page.signals, Some(Box::new(move |error| {
+        revoke.cancel();
+        let _ = send.try_send(Err(error));
+    })));
+    let prepared = webview2_com::wait_with_pump(receive).map_err(|error| error.to_string()).and_then(|result| result);
+    super::inflight::wake_on_revoke(&page.signals, None);
+    if let Err(error) = super::inflight::check(&page.signals) {
+        cancellation.cancel();
+        return Err(error);
+    }
+    prepared.inspect_err(|_| cancellation.cancel())
+}
+
+/// Each file stays private until the complete set is ready to dispatch.
+pub(super) struct DropFiles(Vec<spool::Snapshot>);
+
+impl DropFiles {
+    pub(super) fn retain(self) -> Result<Vec<PathBuf>, String> {
+        self.0.into_iter().map(spool::retain).collect()
+    }
+}
+
+pub(super) fn prepare_drop_files(
+    page: &Page, profile: &Path, paths: &[String],
+    wsl: Option<&crate::wsl_host::Environment>, check: impl Fn() -> Result<(), String>,
+) -> Result<DropFiles, String> {
+    let mut snapshots = Vec::with_capacity(paths.len());
+    for path in paths {
+        check()?;
+        let name = Path::new(path).file_name().and_then(|name| name.to_str())
+            .ok_or("Invalid drop filename")?;
+        let snapshot = if let Some(environment) = wsl {
+            let source = source::Source::new(path, environment)?;
+            prepare_snapshot(page, profile, name, move |cancel| source.open(cancel))?
+        } else {
+            let path = path.clone();
+            prepare_snapshot(page, profile, name, move |cancel| {
+                cancel.check()?;
+                approved_file(&path).map_err(std::io::Error::other)
+            })?
+        };
+        snapshots.push(snapshot);
+    }
+    check()?;
+    Ok(DropFiles(snapshots))
+}
+
 pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value, wsl: Option<&crate::wsl_host::Environment>, profile: &Path) -> Result<Value, String> {
     let request = serde_json::from_value::<Upload>(args.clone()).map_err(|_| "The Host upload target is incomplete")?;
     if request.tab_id != tab || !current(page, &request, uploads, wsl) {
@@ -151,16 +205,7 @@ pub(super) fn perform(page: &Page, tab: u32, uploads: &Cell<bool>, args: &Value,
     let (_native_file, mut snapshot) = if let Some(environment) = wsl {
         let source = source::Source::new(&request.file_path, environment)?;
         let name = Path::new(&request.file_path).file_name().and_then(|name| name.to_str()).ok_or("Invalid upload filename")?;
-        let (send, receive) = std::sync::mpsc::sync_channel(1);
-        let cancellation = spool::start(profile, move |cancel| source.open(cancel), name, send.clone())?;
-        let revoke = std::sync::Arc::clone(&cancellation);
-        super::inflight::wake_on_revoke(&page.signals, Some(Box::new(move |error| {
-            revoke.cancel(); let _ = send.try_send(Err(error));
-        })));
-        let prepared = webview2_com::wait_with_pump(receive).map_err(|error| error.to_string()).and_then(|result| result);
-        super::inflight::wake_on_revoke(&page.signals, None);
-        if let Err(error) = super::inflight::check(&page.signals) { cancellation.cancel(); return Err(error); }
-        let snapshot = prepared.map_err(|error| { cancellation.cancel(); error })?;
+        let snapshot = prepare_snapshot(page, profile, name, move |cancel| source.open(cancel))?;
         if !current(page, &request, uploads, wsl) {
             return Err("The upload target or tab control changed. Observe the page and request approval again.".into());
         }

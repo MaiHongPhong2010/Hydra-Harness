@@ -126,7 +126,7 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 diagnostics: Rc::new(agent::diagnostics::Policy::new(&frame["settings"])),
                 downloads: super::download_permissions::State::new(replies.clone(), id, window.label(), session, &frame["settings"]),
             }));
-            send(replies, id, json!({"event":"ready"}));
+            send(replies, id, json!({"event":"ready","capabilities":{"agentDrops":true}}));
         }
         Some("hydra-browser-disconnect") => {
             let connection = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id));
@@ -314,6 +314,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                 return Err("Open a new Agent tab before uploading a file".into());
             }
             json!({"origin":url.origin().ascii_serialization(),"tabId":target,"document":page.signals.document.get(),"controlRevision":revision})
+        }
+        "get_drop_target" => agent::drop_action::target(page, browser, uploads, args)?,
+        "drop" => {
+            let wsl = window.try_state::<crate::wsl_host::Environment>();
+            agent::drop_action::perform(page, browser, uploads, args, wsl.as_deref())?
         }
         "upload_file" => {
             if !uploads.get() {

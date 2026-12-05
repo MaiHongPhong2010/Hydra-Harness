@@ -13,6 +13,8 @@ use wry::WebViewExtWindows;
 mod input;
 #[path = "browser_agent_drag.rs"]
 mod drag;
+#[path = "browser_agent_drop.rs"]
+pub(super) mod drop_action;
 #[path = "browser_agent_click.rs"]
 mod click;
 #[path = "browser_agent_ax.rs"]

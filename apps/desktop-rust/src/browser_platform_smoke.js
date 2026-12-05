@@ -222,6 +222,91 @@
       await api.request({ kind: 'close', tab: routed.active })
       if ((await snapshot()).tabs.length !== before.tabs.length) throw new Error('The local route retained its test tab')
     }
+    if (cookiePhase === 'agent-drop') {
+      if (api.agentDrops !== true) throw new Error('The native Browser drop capability is unavailable')
+      const server = async (path, value) => {
+        const response = await fetch(new URL(path, fixture), value === undefined ? {} : {
+          method: 'POST', body: JSON.stringify(value),
+        })
+        if (!response.ok) throw new Error(path + ' returned ' + response.status + ' ' + await response.text())
+        return response.json()
+      }
+      const manifest = await server('drop/manifest')
+      const sessionId = owner.searchParams.get('session')
+      await api.bindSession(sessionId)
+      await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      const state = () => api.request({ kind: 'state' })
+      const policy = async uploads => {
+        await rpc('settings.update', { ns: 'browser-electron', patch: {
+          controlEnabled: true, browserPermissions: { browsing: 'allow', downloads: 'block', uploads },
+        } })
+        await until('saved drop policy', async () => {
+          const { namespaces } = await rpc('settings.describe', {})
+          const selected = namespaces.find(entry => entry.ns === 'browser-electron')?.value?.browserPermissions
+          return selected?.uploads === uploads && selected.browsing === 'allow'
+        })
+      }
+      const prompt = text => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text }] })
+      await policy('ask')
+      await prompt('Drop fixture open')
+      await until('Drop tab ready', () => document.body.innerText.includes('Drop tab ready'), 20_000)
+      const [agent] = (await state()).tabs.filter(tab => tab.agent)
+      if (!agent) throw new Error('No owned Agent drop tab')
+      const personal = (await api.request({ kind: 'new' })).active
+      const personalUrl = new URL('drop/personal', fixture).href
+      await api.request({ kind: 'navigate', tab: personal, url: personalUrl })
+      const keptPersonal = async () => {
+        const current = await state()
+        return current.active === personal && current.tabs.some(tab => tab.id === personal && tab.url === personalUrl && !tab.agent)
+      }
+      await until('personal foreground before Agent drops', keptPersonal)
+      await server('drop/register', { tabId: agent.id })
+
+      const handled = new Set()
+      const run = async (goal, permission, paths = [], { reject = false, revoke = false } = {}) => {
+        await policy(permission)
+        await prompt(goal)
+        const seen = []
+        await until(goal, async () => {
+          const buttons = [...document.querySelectorAll('[data-approval-key] button')]
+          const button = buttons.find(candidate => candidate.textContent.trim() === (reject ? 'Reject' : 'Allow once'))
+          const card = button?.closest('[data-approval-key]')
+          const key = card?.getAttribute('data-approval-key')
+          if (key && !handled.has(key)) {
+            const next = paths[seen.length]
+            if (!next || !card.innerText.includes(next) || !card.innerText.includes(String(agent.id))) {
+              throw new Error('The drop approval does not identify the exact file and assigned tab')
+            }
+            handled.add(key)
+            seen.push(next)
+            if (revoke) {
+              const before = (await state()).tabs.find(tab => tab.id === agent.id)
+              await api.request({ kind: 'agentPaused', tab: agent.id, paused: true })
+              if (!(await state()).tabs.some(tab => tab.id === agent.id && tab.agentPaused)) throw new Error('Drop takeover did not pause control')
+              await api.request({ kind: 'agentPaused', tab: agent.id, paused: false })
+              if (!(await state()).tabs.some(tab => tab.id === agent.id && tab.document === before.document
+                && tab.url === before.url && !tab.agentPaused)) throw new Error('Drop takeover changed the document')
+            }
+            button.click()
+          }
+          return document.body.innerText.includes(goal + ' finished')
+        }, 20_000)
+        if (seen.length !== paths.length || !await keptPersonal()) {
+          throw new Error(goal + ' changed approvals or personal foreground')
+        }
+      }
+      await run('Drop approved files', 'ask', manifest.approvedPaths)
+      await run('Drop plain text', 'block')
+      await run('Drop blocked files', 'block')
+      await run('Drop rejected files', 'ask', [manifest.revokedPath], { reject: true })
+      await run('Drop stale element', 'allow')
+      await run('Drop stale document', 'allow')
+      await run('Drop revoked files', 'ask', [manifest.revokedPath], { revoke: true })
+      await run('Drop fresh files', 'ask', [manifest.approvedPaths[0]])
+      await server('drop/verified', { tabId: agent.id, personalPreserved: true, textWhileUploadsBlocked: true })
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'uploads') {
       const manifest = await (await fetch(new URL('upload-manifest', fixture))).json()
       const sessionId = owner.searchParams.get('session')

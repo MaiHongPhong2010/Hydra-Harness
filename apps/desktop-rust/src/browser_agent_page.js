@@ -233,6 +233,10 @@
       coordinates.every(Number.isFinite) ? [command.endX, command.endY] : undefined)
     return ok('Selected text')
   }
+  if (command.method === 'drop_element') {
+    const element = observed(command.index)
+    return usable(element) && !element.matches('iframe,frame,object,embed') ? element : null
+  }
   if (command.method === 'upload_input') {
     const element = observed(command.index)
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null

@@ -18,6 +18,7 @@
         remove: origin => invoke({ kind: 'removeSite', origin }),
       }),
     } : {}),
+    ...(typeof browserAgentDrops !== 'undefined' && browserAgentDrops ? { agentDrops: true } : {}),
     ...(typeof browserAgentUploads !== 'undefined' && browserAgentUploads ? { agentUploads: true } : {}),
     ...(typeof browserCdpDiagnostics !== 'undefined' && browserCdpDiagnostics ? { agentCdpDiagnostics: true } : {}),
     ...(typeof browserPageControls !== 'undefined' && browserPageControls ? { pageControls: true } : {}),

@@ -309,6 +309,7 @@ fn open_window(
              else if hidden_page_controls_fixture { "hidden WebView2 Browser page controls passed" }
              else if hidden_annotation_ask_fixture { "hidden WebView2 annotation Ask injected decisions passed" }
              else if hidden_upload_fixture { "hidden WebView2 Agent upload approval passed" }
+             else if hidden_browser_fixture && browser_fixture_phase == "agent-drop" { "hidden WebView2 Agent drop approvals passed" }
              else if hidden_download_fixture { "hidden WebView2 Agent download approvals passed" }
              else if hidden_shortcut_fixture { "hidden WebView2 queued Browser shortcut guards passed" }
              else if hidden_browser_fixture { "hidden WebView2 Browser agent smoke passed" }

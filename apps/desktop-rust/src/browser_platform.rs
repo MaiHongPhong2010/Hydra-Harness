@@ -217,7 +217,7 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserKeyboardShortcuts = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserCdpDiagnostics = {windows}; const browserBookmarks = {windows}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserPageControls = {windows}; const browserKeyboardShortcuts = {windows}; const browserSession = {windows}; const browserAnnotation = {windows}; const browserHistory = {windows}; const browserData = {windows}; const browserSiteSettings = {windows}; const browserAutofill = {windows}; const browserDownloads = {windows}; const browserAgentUploads = {windows}; const browserAgentDrops = {windows}; const browserCdpDiagnostics = {windows}; const browserBookmarks = {windows}; {} }}",
         include_str!("browser_bridge.js"),
         windows = cfg!(windows),
     )

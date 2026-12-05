@@ -24,7 +24,7 @@ PAGE = b'''<!doctype html><title>Private CEF permission policy fixture</title>
 <script>
 const NativeNotification = window.Notification;
 const counters = {toastAttempts:0, unsafeLocationAttempts:0, locationRequests:0, locationSuccesses:0, notificationRequests:0};
-const results = {}; const changes = [];
+const results = {locationCompletions:0,notificationCompletions:0}; const changes = [];
 window.Notification = new Proxy(NativeNotification, {
   construct() { counters.toastAttempts++; throw Error('Notification display is forbidden in this fixture'); },
   get(target, key) { return key === 'requestPermission' ? target.requestPermission.bind(target) : Reflect.get(target,key,target); }
@@ -44,12 +44,13 @@ window.requestLocation = async () => {
     counters.unsafeLocationAttempts++; throw Error('Location acquisition is forbidden while permission is granted');
   }
   counters.locationRequests++;
-  navigator.geolocation.getCurrentPosition(() => {counters.locationSuccesses++; results.location='unexpected-success';},
-    error => {results.location=error.code;}, {timeout:3000,maximumAge:0});
+  navigator.geolocation.getCurrentPosition(() => {counters.locationSuccesses++; results.location='unexpected-success'; results.locationCompletions++;},
+    error => {results.location=error.code; results.locationCompletions++;}, {timeout:3000,maximumAge:0});
 };
 window.requestNotifications = async () => {
   counters.notificationRequests++;
   results.notifications = await Notification.requestPermission();
+  results.notificationCompletions++;
 };
 </script>'''
 
@@ -179,28 +180,28 @@ def exercise(executable, temporary_root, windows, origin, report):
         protocol.configure()
         protocol.expect('reset-defaults', 'prompt', 'prompt')
         protocol.decide('notifications', 'always')
-        protocol.expect('notification-allow-acknowledged', 'prompt', 'granted', {'notifications': 'granted'})
+        protocol.expect('notification-allow-acknowledged', 'prompt', 'granted', {'notifications': 'granted', 'notificationCompletions': 1})
         protocol.configure()
         protocol.expect('notification-reset', 'prompt', 'prompt')
         protocol.decide('notifications', 'block')
-        protocol.expect('notification-block-acknowledged', 'prompt', 'denied', {'notifications': 'denied'})
+        protocol.expect('notification-block-acknowledged', 'prompt', 'denied', {'notifications': 'denied', 'notificationCompletions': 2})
         protocol.configure()
         protocol.expect('notification-block-reset', 'prompt', 'prompt')
         prompts = sum(event['frame'].get('message', {}).get('event') == 'browser:permission' for event in worker.frames)
         protocol.call('click_element', {'name': 'Request fixture notifications'}, agent=True)
-        protocol.expect('notification-denial-cooldown', 'prompt', 'prompt', {'notifications': 'default'})
+        protocol.expect('notification-denial-cooldown', 'prompt', 'prompt', {'notifications': 'default', 'notificationCompletions': 3})
         if sum(event['frame'].get('message', {}).get('event') == 'browser:permission' for event in worker.frames) != prompts:
             raise RuntimeError('Chromium repeated a notification question during its denial cooldown')
         protocol.call('navigate', {'url': origin + '/permissions', 'navigationApproved': True}, agent=True)
         protocol.expect('new-document-after-notification-denial', 'prompt', 'prompt')
         protocol.decide('notifications', 'dismiss')
-        protocol.expect('notification-dismiss', 'prompt', 'prompt', {'notifications': 'default'})
+        protocol.expect('notification-dismiss', 'prompt', 'prompt', {'notifications': 'default', 'notificationCompletions': 1})
         protocol.decide('geolocation', 'block')
-        protocol.expect('location-denied-without-acquisition', 'denied', 'prompt', {'location': 1})
+        protocol.expect('location-denied-without-acquisition', 'denied', 'prompt', {'location': 1, 'locationCompletions': 1})
         protocol.configure()
         protocol.expect('location-reset', 'prompt', 'prompt')
         protocol.decide('geolocation', 'dismiss')
-        protocol.expect('location-dismiss', 'prompt', 'prompt', {'location': 1})
+        protocol.expect('location-dismiss', 'prompt', 'prompt', {'location': 1, 'locationCompletions': 2})
         prompt, clicked = protocol.prompt('notifications')
         worker.send({'type': 'cancel', 'id': 10000})
         cancellation = worker.receive(lambda frame: frame.get('type') == 'agent'
@@ -216,7 +217,7 @@ def exercise(executable, temporary_root, windows, origin, report):
         if tabs['agentTabId'] is not None:
             raise RuntimeError('Late permission reply reclaimed the user tab')
         report['takeover'] = {'cancelledId': cancellation['id'], 'agentTabId': tabs['agentTabId']}
-        protocol.expect('takeover-rejects-late-grant', 'prompt', 'prompt', {'notifications': 'default'})
+        protocol.expect('takeover-rejects-late-grant', 'prompt', 'prompt', {'notifications': 'default', 'notificationCompletions': 2})
         protocol.call('lab_claim_tab', agent=True)
         pending, _clicked = protocol.prompt('notifications')
         report['shutdownPendingNotification'] = pending['id']

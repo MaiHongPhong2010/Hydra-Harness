@@ -111,7 +111,7 @@ On Windows, Take over reaches Rust even while a Browser state read is waiting fo
 
 Windows download decisions wait for a running native Browser call to restore its tab inventory before checking ownership. They retain their pending WebView2 deferral during that wait and recheck the captured connection, document, origin, policy and revocation revision before requesting approval or publishing a file.
 
-The Agent download smoke cancels only after the click has returned and the next model request is held open. It checks that cancellation closes that request before the scenario completes; a failure prints the transport state and durable turn and approval events from its disposable session log.
+The Agent download smoke cancels only after the click has returned and the next model request is held open. It checks that cancellation closes that request before the scenario completes. A failure prints the transport state and durable turn and approval events from its disposable session log.
 
 Closing an old Browser connection retains session-owned Agent tabs when another connection still owns that chat in the same window. Deferred cleanup rechecks live ownership when it runs. The last connection's cleanup removes the session's tabs and selected-tab and profile mappings; connections in another window or another chat remain independent.
 

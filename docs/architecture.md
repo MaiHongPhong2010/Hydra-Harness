@@ -81,7 +81,7 @@ turn/end
 
 `turn/*`, `step/*`, `user/message`, `assistant/*`, and `tool/*` are durable session events; the rest are live extension points across three domains. `agent/pre-step`, `agent/request`, `llm/stream`, and the three `tools/*` events are waterfalls, whose listeners must call `next()` to delegate; `agent/turn-stopping` is serial and has no `next()`.
 
-An aborted turn records only the cancellation cause's documented fields, including the exact hook reason. Transport-owned properties on the shared signal reason stay outside the durable log; Session still rejects non-JSON event data.
+An aborted turn records the cancellation cause's documented fields, including the exact hook reason. The loop detaches these fields from the shared signal reason before Session applies strict JSON validation.
 
 Input reaches the driver through one inbox. Some messages wake it immediately; injected context waits in the inbox until another message does.
 

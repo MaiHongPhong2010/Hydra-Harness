@@ -69,7 +69,7 @@ Plugin failure ends the current turn, not the loop. Final adapter selection, dis
 
 Within a step, exclusive calls form barriers; parallel-safe calls use a bounded rolling pool and are reclassified before start. Only dispatch/body overlaps. Policy, durable results, and result context remain model-ordered. Abort stops new calls, drains started results, and retains their finalized result context without distinguishing the cancellation cause. An internal scheduler failure stops new dispatches, waits for already-started dispatches, and reaches the turn error boundary without fabricating tool results.
 
-Before recording an aborted `turn/end`, the loop copies only the cancellation cause's documented fields: `kind` and the exact `reason` for a hook cancellation. A transport may add properties to the same object carried by `AbortSignal.reason`; those properties are excluded without relaxing Session's strict JSON validation. The [cancellation projection decision](../../../.agents/notes/implemented/bug-fix/2026-12-05-abort-reason-durable-projection.md) explains the durable-event requirement.
+Before recording an aborted `turn/end`, the loop constructs a plain object containing `kind` and the exact `reason` for a hook cancellation. A transport may add properties to the shared object carried by `AbortSignal.reason`. Session applies strict JSON validation to the projected data. The [cancellation projection decision](../../../.agents/notes/implemented/bug-fix/2026-12-05-abort-reason-durable-projection.md) explains the durable-event requirement.
 
 ### What belongs to plugins
 

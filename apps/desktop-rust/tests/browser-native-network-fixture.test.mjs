@@ -56,7 +56,16 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
     let held
     const operation = phase.startsWith('pending') ? phase.slice(7) : undefined
     if (operation) {
-      assert.equal((await post('/network/lifecycle', { action: 'arm', operation })).status, 200)
+      const armed = post('/network/lifecycle', { action: 'arm', operation })
+      if (operation === 'replace') {
+        for (let attempt = 0; attempt < 100; attempt++) {
+          const command = await (await transport([])).json()
+          if (command.operation) { assert.equal(command.operation, 'prepare'); break }
+          await new Promise(resolve => setTimeout(resolve, 1))
+        }
+        assert.equal((await transport([{ kind: 'replacement-ready' }])).status, 200)
+      }
+      assert.equal((await armed).status, 200)
       held = fetch(base + '/network/read-barrier')
       for (let attempt = 0; attempt < 100 && !(await (await fetch(base + '/network/status')).json()).readPending; attempt++) await new Promise(resolve => setTimeout(resolve, 1))
       assert.equal((await (await fetch(base + '/network/status')).json()).readPending, true)
@@ -85,7 +94,7 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
       document: NETWORK_LIFECYCLE_PHASES.includes(phase) || NETWORK_PHASES.indexOf(phase) >= NETWORK_PHASES.indexOf('navigate') ? 8 : 7 })).status, 200)
     if (operation) {
       if (operation !== 'takeover') assert.equal((await transport(operation === 'cancel' ? [{ kind: 'revoked-read', error: 'Browser action cancelled' }]
-        : [{ kind: 'replacement-ready' }, { kind: 'old-connection-closed' }, { kind: 'revoked-read', error: 'The Agent Browser connection has closed' }])).status, 200)
+        : [{ kind: 'old-connection-closed' }, { kind: 'revoked-read', error: 'The Agent Browser connection has closed' }])).status, 200)
       assert.equal((await post('/network/lifecycle', { action: 'release', operation })).status, 200)
       assert.equal((await held).status, 200)
     }
@@ -155,12 +164,14 @@ test('trusted transport preserves the fixed cancel id and fences old completion 
   transport.intervene('cancel')
   assert.deepEqual(JSON.parse(sent.at(-1).line), { method: 'cancel_browser_call', args: { id: 7 } })
   transport.incoming(line('old', { id: 7, ok: false, error: 'Browser action cancelled' }))
-  transport.outgoing(line('old', { id: 8, method: 'network_request', args: { index: 4, tabId: 3 } }))
-  transport.intervene('replace')
+  transport.intervene('prepare')
   const replacement = sent.at(-1)
   assert.equal(replacement.type, 'hydra-browser-connect'); assert.equal(replacement.settings, settings)
   assert.notEqual(replacement.connectionId, 'old')
   transport.incoming(line(replacement.connectionId, { event: 'ready' }))
+  assert.equal(sent.at(-1), replacement)
+  transport.outgoing(line('old', { id: 8, method: 'network_request', args: { index: 4, tabId: 3 } }))
+  transport.intervene('replace')
   assert.deepEqual(sent.at(-1), { type: 'hydra-browser-disconnect', connectionId: 'old' })
   const before = delivered.length
   transport.incoming({ type: 'hydra-browser-close', connectionId: 'old' })

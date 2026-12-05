@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
 export function networkTransport(send, deliver, report) {
-  let original, current, settings, replacement, pending, busy = false
+  let original, current, settings, replacement, prepared, pending, busy = false
   return {
     outgoing(message) {
       if (message.type === 'hydra-browser-connect') {
@@ -25,10 +25,8 @@ export function networkTransport(send, deliver, report) {
       if (message.connectionId === replacement && message.type === 'hydra-browser-line') {
         const line = JSON.parse(message.line)
         if (line.event === 'ready') {
-          const prior = current
-          current = replacement; replacement = undefined
+          prepared = replacement; replacement = undefined
           report({ kind: 'replacement-ready' })
-          send({ type: 'hydra-browser-disconnect', connectionId: prior })
           return
         }
       }
@@ -45,6 +43,12 @@ export function networkTransport(send, deliver, report) {
       } else deliver(message.connectionId === current ? { ...message, connectionId: original } : message)
     },
     intervene(operation) {
+      if (operation === 'prepare') {
+        assert.ok(original && current === original && settings && !pending && !busy && !replacement && !prepared)
+        replacement = randomUUID()
+        send({ type: 'hydra-browser-connect', connectionId: replacement, settings })
+        return
+      }
       assert.ok(original && current && settings && Number.isSafeInteger(pending) && !busy)
       assert.ok(['cancel', 'replace'].includes(operation))
       busy = true
@@ -52,9 +56,10 @@ export function networkTransport(send, deliver, report) {
         send({ type: 'hydra-browser-line', connectionId: current,
           line: JSON.stringify({ method: 'cancel_browser_call', args: { id: pending } }) })
       } else {
-        assert.equal(current, original)
-        replacement = randomUUID()
-        send({ type: 'hydra-browser-connect', connectionId: replacement, settings })
+        assert.ok(current === original && prepared)
+        const prior = current
+        current = prepared; prepared = undefined
+        send({ type: 'hydra-browser-disconnect', connectionId: prior })
       }
     },
   }

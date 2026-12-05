@@ -16,7 +16,7 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
   const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
   const pageSteps = [], pageInput = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
   let binding, failure, finished = false
-  let barrier, held, holdTimer, transportCommand
+  let barrier, held, holdTimer, transportCommand, armedReply, armTimer
   const interventions = [], transportReports = []
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const address = server => 'http://127.0.0.1:' + server.address().port
@@ -92,6 +92,15 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         if (data.action === 'arm') {
           assert.equal(barrier, undefined); assert.equal(held, undefined)
           barrier = data.operation
+          if (data.operation === 'replace') {
+            assert.equal(transportCommand, undefined)
+            transportCommand = { operation: 'prepare' }; armedReply = response
+            armTimer = setTimeout(() => {
+              failure ??= new Error('Replacement connection did not become ready before the held read')
+              armedReply?.writeHead(504).end(); armedReply = undefined
+            }, 10_000)
+            return
+          }
         } else if (data.action === 'intervene') {
           assert.equal(data.operation, barrier); assert.ok(held && !held.writableEnded)
           assert.ok(['cancel', 'replace'].includes(data.operation)); assert.equal(transportCommand, undefined)
@@ -111,6 +120,12 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         for (const report of data.reports) {
           assert.ok(['replacement-ready', 'old-connection-closed', 'revoked-read'].includes(report.kind))
           if (report.kind === 'revoked-read') assert.match(report.error, /Browser action cancelled|The Agent Browser connection has closed/u)
+          if (report.kind === 'replacement-ready') {
+            assert.equal(barrier, 'replace'); assert.equal(held, undefined)
+            assert.ok(armedReply && !armedReply.writableEnded)
+            assert.equal(turns.has('pendingreplace'), false, 'Replacement readiness must precede the old-connection read')
+            clearTimeout(armTimer); json(armedReply, {}); armedReply = undefined
+          }
           transportReports.push(report); assert.ok(transportReports.length <= 8)
         }
         json(response, transportCommand ?? {}); transportCommand = undefined; return
@@ -261,7 +276,7 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         pendingDisconnectRefusedBeforeRelease: true, replacementExpiredPriorIndex: true, replacementCaptureRecovered: true } : {},
       modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
   }, async close() {
-    clearTimeout(holdTimer); held?.destroy(); held = undefined
+    clearTimeout(holdTimer); clearTimeout(armTimer); held?.destroy(); armedReply?.destroy(); held = undefined; armedReply = undefined
     for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) }
   } }
 }

@@ -47,7 +47,8 @@ interface Bookmark {
 }
 
 type Request = { kind: 'state' | 'new' }
-  | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward' | 'reload'; tab: number }
+  | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward'; tab: number }
+  | { kind: 'reload'; tab: number; bypassCache?: true }
   | { kind: 'navigate'; tab: number; url: string; activeOnly?: true }
   | { kind: 'agentPaused'; tab: number; paused: boolean }
   | { kind: 'handleUserDialog'; tab: number; document: number; id: string; accept: boolean; promptText?: string }
@@ -504,11 +505,14 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
     onKeyDownCapture={(event) => {
       if (!active || !api.keyboardShortcuts || event.altKey || event.metaKey || event.nativeEvent.isComposing) return
       const key = event.key.toLowerCase()
-      const reload = !event.shiftKey && (event.ctrlKey ? key === 'r' : key === 'f5')
+      const reload = key === 'f5' || (event.ctrlKey && key === 'r')
       if (reload) {
         event.preventDefault()
         event.stopPropagation()
-        if (!event.repeat && tab?.url && manualPage) void act({ kind: 'reload', tab: tab.id })
+        const bypassCache = event.shiftKey || (key === 'f5' && event.ctrlKey)
+        if (!event.repeat && tab?.url && manualPage) {
+          void act({ kind: 'reload', tab: tab.id, ...(bypassCache && { bypassCache: true }) })
+        }
         return
       }
       if (!event.ctrlKey) return

@@ -18,6 +18,8 @@ Windows Ctrl+T delivers the new tab snapshot with its address focus request. Con
 
 Windows leaves the Reload menu shortcut with WebView2 so the focused Browser controls can consume Ctrl+R and F5 before the shell reloads. Both keys use the existing tab reload command, which checks manual control and the destination. Focus in the website or elsewhere in the shell uses the focused WebView2 controller's default reload behavior.
 
+Ctrl+Shift+R, Ctrl+F5 and Shift+F5 from Browser controls set `bypassCache` on the same command. WebView2 dispatches the fixed `Page.reload` method with `ignoreCache` and the observed top-level loader ID. The browser's existing resource request handler records bounded, in-memory address hashes for document requests that can have side effects. Both reload modes ask before reloading a matching address because WebView2's programmatic reload can repeat a form submission without the native browser dialog. The confirmation is valid only while the window, tab document, site rule and manual control still match. [Chromium reload parameters](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-reload) · [Chromium form repost behavior](https://github.com/chromium/chromium/commit/0df9dbc6bf4b265f6df3f0070d8696d409825c6f)
+
 Find generations discard completion from earlier queries or documents. Website favicons use the WebView2 PNG renderer and a 64 KiB bound. The shell receives a data URL, never an external favicon URL. Document and favicon generations reject late image callbacks.
 
 ## Alternatives considered

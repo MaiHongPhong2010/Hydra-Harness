@@ -337,7 +337,12 @@ pub enum Request {
     CloseRight { tab: u32 },
     Back { tab: u32 },
     Forward { tab: u32 },
-    Reload { tab: u32 },
+    Reload {
+        tab: u32,
+        #[cfg(windows)]
+        #[serde(default, rename = "bypassCache")]
+        bypass_cache: bool,
+    },
     #[cfg(windows)]
     Find { tab: u32, query: String },
     #[cfg(windows)]
@@ -463,6 +468,8 @@ struct Signals {
     page_menu_fixture: Cell<Option<page_menu::FixtureMenu>>,
     #[cfg(windows)]
     source: RefCell<Option<page_menu::Source>>,
+    #[cfg(windows)]
+    form_requests: page_controls::FormRequests,
     permission_used: Cell<bool>,
     permission_reset: Cell<bool>,
     permission_frames_ok: Cell<bool>,
@@ -533,7 +540,8 @@ fn allowed(url: &Url, host: &Url, fixture: Option<&Url>) -> bool {
 fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> windows::core::Result<()> {
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{
-            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+            COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
+            COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
             ICoreWebView2_22,
         },
         WebResourceRequestedEventHandler, take_pwstr,
@@ -553,13 +561,25 @@ fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> win
             &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()); };
                 let mut address = PWSTR::null();
-                args.Request()?.Uri(&mut address)?;
-                if Url::parse(&take_pwstr(address)).is_ok_and(|url| host_destination(&url, &host)) {
+                let request = args.Request()?;
+                request.Uri(&mut address)?;
+                let Ok(url) = Url::parse(&take_pwstr(address)) else { return Ok(()); };
+                if host_destination(&url, &host) {
                     let response = environment.CreateWebResourceResponse(
                         None, 403, w!("Forbidden"), w!("Cache-Control: no-store"),
                     )?;
                     args.SetResponse(&response)?;
                     signals.blocked_host_request.set(true);
+                    return Ok(());
+                }
+                let mut context = Default::default();
+                args.ResourceContext(&mut context)?;
+                if context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
+                    let mut method = PWSTR::null();
+                    request.Method(&mut method)?;
+                    if !matches!(take_pwstr(method).as_str(), "GET" | "HEAD") {
+                        signals.form_requests.record(&url);
+                    }
                 }
                 Ok(())
             })),
@@ -1087,15 +1107,21 @@ impl Tabs {
             }
             Request::Back { tab } => { self.require_manual(tab)?; self.view(tab)?.go_back()?; }
             Request::Forward { tab } => { self.require_manual(tab)?; self.view(tab)?.go_forward()?; }
-            Request::Reload { tab } => {
+            Request::Reload { tab, #[cfg(windows)] bypass_cache } => {
                 self.require_manual(tab)?;
+                let page = &self.pages[self.index(tab)?];
                 #[cfg(windows)]
-                if let Some(source) = self.pages[self.index(tab)?].signals.source.borrow().as_ref() {
-                    self.view(tab)?.load_html(&source.html)?;
+                if let Some(source) = page.signals.source.borrow().as_ref() {
+                    page.view.load_html(&source.html)?;
                     return self.snapshot(window);
                 }
-                browser.address(&self.view(tab)?.url()?)?;
-                self.view(tab)?.reload()?;
+                #[cfg(windows)]
+                page_controls::reload(window, browser, page, bypass_cache)?;
+                #[cfg(not(windows))]
+                {
+                    browser.address(&page.view.url()?)?;
+                    page.view.reload()?;
+                }
             }
             #[cfg(windows)]
             Request::BindSession { session } => {

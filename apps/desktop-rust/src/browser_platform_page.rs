@@ -1,17 +1,19 @@
 //! Native per-tab page controls and bounded Chromium-rendered favicon images.
-use super::Signals;
+use super::{Browser, Page, Signals};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::rc::Rc;
+use std::{cell::{Cell, RefCell}, collections::HashSet, hash::BuildHasher, rc::Rc};
+use tauri::Url;
 use webview2_com::{
-    FaviconChangedEventHandler, FindStartCompletedHandler, GetFaviconCompletedHandler,
+    CallDevToolsProtocolMethodCompletedHandler, FaviconChangedEventHandler, FindStartCompletedHandler,
+    GetFaviconCompletedHandler,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Environment15, ICoreWebView2_15, ICoreWebView2_28, ICoreWebView2_8,
         COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,
     },
 };
-use windows::core::{Interface, PCWSTR, BOOL};
+use windows::core::{w, HSTRING, Interface, PCWSTR, BOOL};
 use wry::{WebView, WebViewExtWindows};
 use tauri::Manager;
 
@@ -36,6 +38,80 @@ pub(super) fn zoom(view: &WebView, action: Zoom) -> windows::core::Result<()> {
 
 pub(super) fn mute(view: &WebView, muted: bool) -> windows::core::Result<()> {
     unsafe { view.controller().CoreWebView2()?.cast::<ICoreWebView2_8>()?.SetIsMuted(muted) }
+}
+
+fn document_address(url: &Url) -> &str {
+    url.as_str().split_once('#').map_or(url.as_str(), |(address, _)| address)
+}
+
+#[derive(Default)]
+pub(super) struct FormRequests {
+    addresses: RefCell<HashSet<u64>>,
+    has_unrecorded_request: Cell<bool>,
+}
+
+impl FormRequests {
+    pub(super) fn record(&self, url: &Url) {
+        const MAX_ENTRIES: usize = 128;
+        let mut addresses = self.addresses.borrow_mut();
+        let address = addresses.hasher().hash_one(document_address(url));
+        if addresses.len() < MAX_ENTRIES {
+            addresses.insert(address);
+        } else if !addresses.contains(&address) {
+            self.has_unrecorded_request.set(true);
+        }
+    }
+
+    fn may_repeat_submission(&self, url: &Url) -> bool {
+        let addresses = self.addresses.borrow();
+        self.has_unrecorded_request.get() || addresses.contains(&addresses.hasher().hash_one(document_address(url)))
+    }
+}
+
+pub(super) fn reload(window: &tauri::WebviewWindow, browser: &Browser, page: &Page, bypass_cache: bool) -> Result<(), Box<dyn std::error::Error>> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, IDOK, MB_DEFBUTTON2, MB_ICONQUESTION, MB_OKCANCEL};
+    let url = browser.address(&page.view.url()?)?;
+    let document = page.signals.document.get();
+    let control = page.signals.control_revision.get();
+    let hard_reload = if bypass_cache {
+        let core = unsafe { page.view.controller().CoreWebView2()? };
+        let tree = super::agent::cdp_wait(&core, "Page.getFrameTree", json!({}), None, Some(1024 * 1024))?;
+        let frame = &tree["frameTree"]["frame"];
+        let current = Url::parse(frame["url"].as_str().ok_or("The Browser document is unavailable")?)?;
+        let loader = frame["loaderId"].as_str().filter(|id| !id.is_empty()).ok_or("The Browser document is unavailable")?;
+        if document_address(&current) != document_address(&url) { return Err("The Browser document changed".into()); }
+        Some((core, HSTRING::from(json!({"ignoreCache":true,"loaderId":loader}).to_string())))
+    } else {
+        None
+    };
+    let check = || {
+        if page.signals.document.get() != document || page.signals.control_revision.get() != control
+            || page.view.url().ok().as_deref() != Some(url.as_str()) || !browser.destination_allowed(&url)
+            || window.get_webview_window(window.label()).is_none() {
+            return Err("The Browser reload target changed");
+        }
+        Ok(())
+    };
+    check()?;
+    // WebView2's programmatic Reload and older CDP runtimes skip the browser's form warning.
+    if page.signals.form_requests.may_repeat_submission(&url) {
+        let answer = unsafe {
+            MessageBoxW(window.hwnd()?.0 as _, w!("Reloading may submit this form again. Continue?").as_ptr(),
+                w!("Resubmit the form?").as_ptr(), MB_OKCANCEL | MB_ICONQUESTION | MB_DEFBUTTON2)
+        };
+        if answer != IDOK { return Ok(()); }
+        check()?;
+    }
+    if let Some((core, params)) = hard_reload {
+        let complete = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|status, _| {
+            if let Err(error) = status { eprintln!("hydra desktop: Browser cache-bypassing reload failed: {error}"); }
+            Ok(())
+        }));
+        unsafe { core.CallDevToolsProtocolMethod(w!("Page.reload"), &params, &complete)?; }
+    } else {
+        page.view.reload()?;
+    }
+    Ok(())
 }
 
 pub(super) fn state(view: &WebView, signals: &Signals) -> windows::core::Result<Value> {

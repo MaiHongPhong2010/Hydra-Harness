@@ -112,6 +112,12 @@ describe('DesktopBrowserPanel', () => {
     await waitFor(() => { expect(address.value).toBe('https://example.test/11') })
     expect(key('F5', { ctrlKey: false })).toBe(false)
     await waitFor(() => { expect(request).toHaveBeenCalledWith({ kind: 'reload', tab: 11 }) })
+    for (const [name, modifiers] of [['r', { shiftKey: true }], ['F5', {}], ['F5', { ctrlKey: false, shiftKey: true }]] as const) {
+      expect(key(name, modifiers)).toBe(false)
+    }
+    expect(request.mock.calls.filter(([action]) => action.kind === 'reload' && action.bypassCache)).toEqual(
+      Array.from({ length: 3 }, () => [{ kind: 'reload', tab: 11, bypassCache: true }]),
+    )
     key('Tab')
     await waitFor(() => { expect(address.value).toBe('https://example.test/9') })
     key('2')

@@ -57,19 +57,11 @@ impl ScreenshotPolicy {
         })
     }
 
-    fn include(self, owner: &tauri::WebviewWindow) -> bool {
+    fn include(self, confirm: impl FnOnce() -> rfd::MessageDialogResult) -> bool {
         match self {
             Self::Include => true,
             Self::Never => false,
-            Self::Ask => {
-                rfd::MessageDialog::new()
-                    .set_title("Browser annotation")
-                    .set_description("Attach a screenshot of the selected part of this page?")
-                    .set_buttons(rfd::MessageButtons::YesNo)
-                    .set_parent(owner)
-                    .show()
-                    == rfd::MessageDialogResult::Yes
-            }
+            Self::Ask => confirm() == rfd::MessageDialogResult::Yes,
         }
     }
 }
@@ -463,6 +455,21 @@ impl Pending {
     }
 
     pub(super) fn poll(&self, page: &Page, owner: &tauri::WebviewWindow) -> Result<Value, String> {
+        self.poll_with_confirmation(page, || {
+            rfd::MessageDialog::new()
+                .set_title("Browser annotation")
+                .set_description("Attach a screenshot of the selected part of this page?")
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .set_parent(owner)
+                .show()
+        })
+    }
+
+    fn poll_with_confirmation(
+        &self,
+        page: &Page,
+        confirm: impl FnOnce() -> rfd::MessageDialogResult,
+    ) -> Result<Value, String> {
         if !self.current(page) {
             return Ok(json!({"pending":false}));
         }
@@ -499,8 +506,10 @@ impl Pending {
         let rectangle = serde_json::from_value::<Rect>(selection["rect"].clone()).ok();
         let screenshot = rectangle
             .zip(viewport)
-            .filter(|_| self.policy.include(owner) && self.current(page))
-            .and_then(|(rect, viewport)| capture(&browser, rect, &viewport).ok().flatten());
+            .and_then(|(rect, viewport)| {
+                capture(&browser, rect, &viewport, || self.current(page) && self.policy.include(confirm))
+                    .ok().flatten()
+            });
         if let Some(screenshot) = screenshot {
             selection["screenshot"] = screenshot;
         }
@@ -515,6 +524,7 @@ fn capture(
     browser: &ICoreWebView2,
     rect: Rect,
     selected: &Viewport,
+    include: impl FnOnce() -> bool,
 ) -> Result<Option<Value>, String> {
     let layout = cdp(browser, "Page.getLayoutMetrics", json!({}))?;
     let viewport = &layout["cssVisualViewport"];
@@ -532,6 +542,9 @@ fn capture(
         || f64::from(rect.x) + width > viewport["clientWidth"].as_f64().unwrap_or(0.0).ceil()
         || f64::from(rect.y) + height > viewport["clientHeight"].as_f64().unwrap_or(0.0).ceil()
     {
+        return Ok(None);
+    }
+    if !include() {
         return Ok(None);
     }
     let screenshot = cdp(
@@ -570,4 +583,24 @@ pub(super) fn fixture_gesture(page: &Page, region: bool) -> Result<(), String> {
         cdp(&browser, "Input.dispatchMouseEvent", args)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod ask_tests {
+    use super::ScreenshotPolicy;
+    use rfd::MessageDialogResult;
+
+    #[test]
+    fn annotation_ask_only_includes_an_explicit_yes() {
+        assert!(ScreenshotPolicy::Ask.include(|| MessageDialogResult::Yes));
+        for decision in [MessageDialogResult::No, MessageDialogResult::Cancel] {
+            assert!(!ScreenshotPolicy::Ask.include(|| decision));
+        }
+    }
+
+    #[test]
+    fn annotation_fixed_preferences_do_not_request_confirmation() {
+        assert!(ScreenshotPolicy::Include.include(|| panic!("Include must not prompt")));
+        assert!(!ScreenshotPolicy::Never.include(|| panic!("Never must not prompt")));
+    }
 }

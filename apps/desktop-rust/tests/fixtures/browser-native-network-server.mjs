@@ -1,0 +1,171 @@
+import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+
+export const NETWORK_PHASES = ['setup', 'collect', 'list', 'filtered', 'headers', 'request', 'response',
+  'bodyrequest', 'bodyresponse', 'navigate', 'stale', 'collectnew', 'listnew', 'paused', 'resumed', 'collectreturned', 'listreturned']
+const COUNTS = Object.fromEntries(NETWORK_PHASES.map(phase => [phase, ['setup', 'navigate'].includes(phase) ? 3
+  : ['collect', 'collectnew', 'collectreturned'].includes(phase) ? 4 : 2]))
+const PRIVATE = ['fixture-private-authorization', 'fixture-private-query', 'fixture-private-request-body', 'fixture-private-response-header']
+const FORBIDDEN = [...PRIVATE, 'frame-api', 'foreign-api', 'personal-api', 'set-cookie', 'authorization', 'www-authenticate', 'x-fixture-private']
+
+export function networkFixture() {
+  const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), verified = []
+  const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
+  let binding, failure, finished = false
+  const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
+  const address = server => 'http://127.0.0.1:' + server.address().port
+  const clean = text => { for (const value of FORBIDDEN) assert.equal(text.toLowerCase().includes(value), false, 'A private or foreign field reached the model: ' + value) }
+  const foreign = createServer((request, response) => {
+    try {
+      assert.equal(new URL(request.url, address(foreign)).pathname, '/network/foreign-api')
+      receipts.foreign++
+      response.writeHead(200, { 'content-type': 'text/plain', 'access-control-allow-origin': '*' }).end('Foreign fixture response')
+    } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
+  })
+  const server = createServer(async (request, response) => {
+    try {
+      const base = address(server), url = new URL(request.url, base), path = url.pathname
+      response.setHeader('access-control-allow-origin', '*')
+      if (request.method === 'OPTIONS') {
+        response.setHeader('access-control-allow-headers', 'content-type')
+        response.setHeader('access-control-allow-methods', 'GET, POST')
+        response.writeHead(204).end(); return
+      }
+      if (request.method === 'GET' && path === '/network/personal') {
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><title>Personal network fixture</title><p>Personal network page</p><script>fetch("/network/personal-api").then(r=>r.text()).then(()=>document.body.dataset.ready="true")</script>')
+        return
+      }
+      if (request.method === 'GET' && path === '/network/agent') {
+        response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
+          '<!doctype html><title>Agent network fixture</title><h1>Network ready</h1><button id="fetch">Fetch network fixture</button><output id="state">Waiting for fetch</output><iframe title="Network child frame"></iframe><script>'
+          + 'let run=0;document.getElementById("fetch").onclick=async()=>{const n=++run,frame=document.querySelector("iframe");document.getElementById("state").textContent="Network fetching";'
+          + 'const child=new Promise(resolve=>{const receive=e=>{if(e.source===frame.contentWindow&&e.origin===location.origin&&e.data?.networkFixtureFrame===n){removeEventListener("message",receive);resolve()}};addEventListener("message",receive)});'
+          + 'frame.src="/network/frame?run="+n;await Promise.all([child,fetch("/network/api?private=' + PRIVATE[1] + '",{method:"POST",headers:{Accept:"application/json","Content-Type":"text/plain",Authorization:"' + PRIVATE[0] + '","X-Fixture-Private":"' + PRIVATE[0] + '"},body:"' + PRIVATE[2] + '"}).then(r=>r.text()),'
+          + 'fetch(' + JSON.stringify(address(foreign) + '/network/foreign-api') + ').then(r=>r.text())]);document.getElementById("state").textContent="Network settled "+n};</script>')
+        return
+      }
+      if (request.method === 'GET' && path === '/network/frame') {
+        const run = Number(url.searchParams.get('run'))
+        assert.ok(Number.isSafeInteger(run) && run > 0)
+        response.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><p>Child network page</p><script>fetch("/network/frame-api").then(r=>r.text()).then(()=>parent.postMessage({networkFixtureFrame:' + run + '},location.origin))</script>')
+        return
+      }
+      if (request.method === 'GET' && ['/network/frame-api', '/network/personal-api'].includes(path)) {
+        receipts[path === '/network/frame-api' ? 'frame' : 'personal']++
+        json(response, { fixture: true }); return
+      }
+      let raw = ''
+      for await (const chunk of request) { raw += chunk.toString(); assert.ok(raw.length <= 1024 * 1024) }
+      if (path === '/network/api') {
+        assert.equal(request.method, 'POST')
+        assert.equal(request.headers.authorization, PRIVATE[0]); assert.equal(request.headers['x-fixture-private'], PRIVATE[0])
+        assert.equal(url.searchParams.get('private'), PRIVATE[1]); assert.equal(raw, PRIVATE[2])
+        receipts.main++
+        response.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store',
+          'set-cookie': 'fixture-network=' + PRIVATE[3] + '; Max-Age=0; SameSite=Strict', 'www-authenticate': PRIVATE[3], 'x-fixture-private': PRIVATE[3] }).end('{"public":true}')
+        return
+      }
+      const data = raw ? JSON.parse(raw) : undefined
+      if (path === '/network/status') { json(response, { ...receipts }); return }
+      if (path === '/network/bind') {
+        assert.equal(binding, undefined)
+        assert.ok(Number.isSafeInteger(data.tabId) && Number.isSafeInteger(data.document) && data.tabId !== data.personal)
+        binding = data; json(response, {}); return
+      }
+      if (path === '/network/verify') {
+        assert.equal(data.tabId, binding.tabId); assert.equal(data.personal, binding.personal)
+        assert.ok(NETWORK_PHASES.includes(data.phase) && data.phase !== 'setup')
+        assert.equal(turns.get(data.phase), COUNTS[data.phase])
+        if (NETWORK_PHASES.indexOf(data.phase) >= NETWORK_PHASES.indexOf('navigate')) assert.notEqual(data.document, binding.document)
+        else assert.equal(data.document, binding.document)
+        if (data.phase === 'collectreturned') assert.equal(receipts.main, 3)
+        verified.push(data.phase); json(response, {}); return
+      }
+      if (path === '/network/finished') {
+        assert.equal(data.tabId, binding.tabId); assert.equal(data.personal, binding.personal)
+        assert.deepEqual(receipts, { main: 3, frame: 3, foreign: 3, personal: 1 })
+        assert.deepEqual(verified, NETWORK_PHASES.slice(1))
+        finished = true; json(response, {}); return
+      }
+      if (request.method !== 'POST' || !path.endsWith('/chat/completions')) { response.writeHead(404).end(); return }
+      const toolTurn = data.tools?.some(tool => tool.function?.name === 'browser_navigate') === true
+      const goal = data.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content)).findLast(text => /NETWORK [a-z]+/u.test(text))
+      const phase = /NETWORK ([a-z]+)/u.exec(goal ?? '')?.[1], seq = turns.get(phase) ?? 0
+      if (toolTurn) assert.ok(NETWORK_PHASES.includes(phase))
+      const target = { tab_id: binding?.tabId }
+      let actions
+      if (phase === 'setup' || phase === 'navigate') actions = [['browser_navigate', { url: base + '/network/agent' + (phase === 'navigate' ? '?document=2' : ''), ...target }], ['browser_wait_for', { text: 'Network ready', time: 8, ...target }]]
+      else if (['collect', 'collectnew', 'collectreturned'].includes(phase)) actions = [['browser_snapshot', target], ['browser_click', { index: indexes.get('button'), ...target }], ['browser_wait_for', { text: 'Network settled ' + (phase === 'collectreturned' ? 2 : 1), time: 8, ...target }]]
+      else if (['list', 'listnew', 'listreturned', 'filtered'].includes(phase)) actions = [['browser_network_requests', { static: phase !== 'filtered', ...phase === 'filtered' ? { filter: '/API/i' } : {}, ...target }]]
+      else actions = [['browser_network_request', { index: indexes.get(['stale'].includes(phase) ? 'initial' : ['paused', 'resumed'].includes(phase) ? 'new' : 'initial'),
+        ...phase === 'request' ? { part: 'request-headers' } : phase === 'response' ? { part: 'response-headers' }
+          : phase === 'bodyrequest' ? { part: 'request-body' } : phase === 'bodyresponse' ? { part: 'response-body' } : {}, ...target }]]
+      if (toolTurn && seq > 0) {
+        const previous = data.messages.findLast(message => message.role === 'tool')
+        const call = issued.get(previous?.tool_call_id)
+        assert.ok(call, 'A model result must refer to its issued fixture call')
+        assert.equal(call.phase, phase)
+        assert.equal(previous.tool_call_id, 'network-' + phase + '-' + (seq - 1))
+        assert.equal(typeof previous.content, 'string')
+        const text = previous.content
+        clean(text)
+        toolResults.set(previous.tool_call_id, { text, isError: ['bodyrequest', 'bodyresponse', 'paused'].includes(phase) })
+        if (call.name === 'browser_snapshot') {
+          const observed = /\[(\d+)\]<button[^>]*>\s*Fetch network fixture/u.exec(text)
+          assert.ok(observed, text); indexes.set('button', Number(observed[1]))
+          actions[1][1].index = indexes.get('button')
+        } else if (call.name === 'browser_navigate') assert.match(text, /Navigated/u)
+        else if (call.name === 'browser_wait_for') assert.match(text, /Wait completed/u)
+        else if (call.name === 'browser_click') assert.match(text, /Clicked element/u)
+        else if (call.name === 'browser_network_requests') {
+          const observed = /\[(\d+)\] POST http:\/\/127\.0\.0\.1:\d+\/network\/api 200/u.exec(text)
+          assert.ok(observed, text)
+          const index = Number(observed[1])
+          if (phase === 'listnew') assert.ok(index > indexes.get('initial'), 'A new document must not reuse an observed index')
+          if (phase === 'listreturned') assert.ok(index > indexes.get('new'), 'Return after takeover must not reuse an observed index')
+          indexes.set(phase === 'list' ? 'initial' : phase === 'listnew' ? 'new' : phase, index)
+        } else if (['bodyrequest', 'bodyresponse'].includes(phase)) assert.match(text, /Network body inspection is unavailable/u)
+        else if (phase === 'paused') assert.match(text, /The user took over/u)
+        else if (['stale', 'resumed'].includes(phase)) assert.match(text, /Action failed: Request is unavailable or expired/u)
+        else {
+          const start = text.indexOf('{'), end = text.lastIndexOf('}')
+          const detail = JSON.parse(text.slice(start, end + 1))
+          if (phase === 'headers') {
+            assert.equal(detail.method, 'POST'); assert.equal(detail.url, base + '/network/api'); assert.equal(detail.status, 200)
+            assert.deepEqual(detail.requestHeaders, { accept: 'application/json', 'content-type': 'text/plain' })
+            assert.equal(detail.responseHeaders['content-type'], 'application/json'); assert.equal(detail.responseHeaders['cache-control'], 'no-store')
+            assert.ok(Object.keys(detail.responseHeaders).every(name => ['content-type', 'content-length', 'cache-control'].includes(name)))
+          } else if (phase === 'request') assert.deepEqual(detail, { accept: 'application/json', 'content-type': 'text/plain' })
+          else { assert.equal(detail['content-type'], 'application/json'); assert.equal(detail['cache-control'], 'no-store') }
+        }
+      }
+      const action = toolTurn ? actions[seq] : undefined
+      if (toolTurn) {
+        assert.ok(seq <= actions.length)
+        if (action) assert.ok(data.tools.some(tool => tool.function?.name === action[0]), action[0])
+        turns.set(phase, seq + 1)
+      }
+      response.writeHead(200, { 'content-type': 'text/event-stream' })
+      const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({ id: 'network-fixture', model: data.model,
+        object: 'chat.completion.chunk', created: 0, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
+      if (action) {
+        const id = 'network-' + phase + '-' + seq
+        issued.set(id, { name: action[0], phase })
+        send({ role: 'assistant', tool_calls: [{ index: 0, id, type: 'function', function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
+        send({}, 'tool_calls')
+      } else { send({ role: 'assistant', content: toolTurn ? 'Network ' + phase + ' complete' : 'Network fixture' }, null); send({}, 'stop') }
+      response.end('data: [DONE]\n\n')
+    } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
+  })
+  return { server, foreign, toolResults, get failure() { return failure }, check() {
+    if (failure) throw failure
+    assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), COUNTS)
+    assert.equal(issued.size, 25); assert.equal(toolResults.size, issued.size)
+    for (const { text } of toolResults.values()) clean(text)
+    return { assignedTab: binding.tabId, mainRequests: receipts.main, childFrameRequests: receipts.frame,
+      foreignOriginRequests: receipts.foreign, personalTabRequests: receipts.personal, headersSanitized: true,
+      requestIndexesExpired: true, bodyPartsRefused: true, modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
+  }, async close() {
+    for (const current of [server, foreign]) { current.closeAllConnections(); if (current.listening) await new Promise(resolve => current.close(resolve)) }
+  } }
+}

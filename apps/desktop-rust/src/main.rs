@@ -200,7 +200,7 @@ fn open_window(
     let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
         || matches!(smoke, Some(WindowSmoke::Files | WindowSmoke::General | WindowSmoke::Appearance | WindowSmoke::Notifications
             | WindowSmoke::Zoom | WindowSmoke::NativePicker | WindowSmoke::Browser));
-    let smoke_timeout = if hidden_browser_fixture && browser_fixture_phase == "agent-coordinate" {
+    let smoke_timeout = if hidden_browser_fixture && matches!(browser_fixture_phase.as_str(), "agent-coordinate" | "agent-network") {
         120
     } else if visible_fixture { 60 } else { 30 };
     let window_parity = if cfg!(target_os = "linux") {
@@ -310,6 +310,8 @@ fn open_window(
                 include_str!("browser_platform_coordinate_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-resize" {
                 include_str!("browser_platform_resize_smoke.js")
+            } else if hidden_browser_fixture && browser_fixture_phase == "agent-network" {
+                include_str!("browser_platform_network_smoke.js")
             } else if hidden_browser_fixture && browser_fixture_phase == "agent-scroll" {
                 include_str!("browser_platform_agent_scroll_smoke.js")
              } else if hidden_browser_fixture && browser_fixture_phase == "agent-cdp" {

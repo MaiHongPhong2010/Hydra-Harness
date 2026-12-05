@@ -35,10 +35,11 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           '<!doctype html><title>Coordinate Agent page</title><style>body{margin:0;min-height:2400px}canvas{position:absolute;left:40px;top:40px;width:140px;height:80px;background:#2165cf}input{position:absolute;left:220px;top:150px;width:160px;height:32px}label{position:absolute;left:220px;top:200px}iframe{position:absolute;left:220px;top:260px;width:160px;height:60px}</style>'
           + '<h1>Coordinates ready</h1><canvas id="canvas"></canvas><input id="file" type="file"><label for="file">Choose fixture file</label><iframe src="/coordinate/frame"></iframe><script>'
           + 'const path=location.pathname;const record=data=>fetch("/coordinate/receipt",{method:"POST",keepalive:true,body:JSON.stringify({path,...data})});'
+          // A synchronous network request pumps renderer work. Keep the input handler active while the owner revokes its lease.
           + 'const wire=target=>{target.onpointerdown=e=>{const mode=new XMLHttpRequest();mode.open("GET","/coordinate/input-mode",false);mode.send();const value=JSON.parse(mode.responseText).value;'
           + 'if(value==="replace"){const next=e.currentTarget.cloneNode();wire(next);e.currentTarget.replaceWith(next);void record({event:"replace",trusted:e.isTrusted})}'
           + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}'
-          + 'if(value==="hold"){const wait=new XMLHttpRequest();wait.open("GET","/coordinate/hold",false);wait.send();}};'
+          + 'if(value==="hold"){navigator.sendBeacon("/coordinate/hold");const until=performance.now()+5000;while(performance.now()<until){}}};'
           + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
           + 'if(path==="/coordinate/new")document.addEventListener("pointerup",e=>{if(e.target.closest("#canvas"))void record({event:"new-pointer-up",trusted:e.isTrusted})});'
           + '</script>')

@@ -11,7 +11,7 @@ const FORBIDDEN = [...PRIVATE, 'frame-api', 'foreign-api', 'personal-api', 'set-
 export function networkFixture() {
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), verified = []
   const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
-  const pageSteps = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
+  const pageSteps = [], pageInput = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
   let binding, failure, finished = false
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const address = server => 'http://127.0.0.1:' + server.address().port
@@ -39,6 +39,9 @@ export function networkFixture() {
       if (request.method === 'GET' && path === '/network/agent') {
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
           '<!doctype html><title>Agent network fixture</title><h1>Network ready</h1><button id="fetch">Fetch network fixture</button><output id="state">Waiting for fetch</output><iframe title="Network child frame"></iframe><script>'
+          + 'const reportInput=(event,target,trusted,x,y)=>{const b=document.getElementById("fetch").getBoundingClientRect();void fetch("/network/page-input",{method:"POST",body:JSON.stringify({document:location.search,event,target,trusted,x,y,focus:document.hasFocus(),visibility:document.visibilityState,ready:document.readyState,rect:{x:b.x,y:b.y,width:b.width,height:b.height}})})};'
+          + 'for(const name of ["pointermove","pointerdown","mousedown","pointerup","mouseup","click"])document.addEventListener(name,e=>reportInput(name,e.target.id||e.target.nodeName,e.isTrusted,e.clientX,e.clientY),true);'
+          + 'for(const name of ["DOMContentLoaded","load","pageshow"])addEventListener(name,()=>reportInput(name,"lifecycle",false,null,null));'
           + 'let run=0;document.getElementById("fetch").onclick=async()=>{const n=++run,frame=document.querySelector("iframe");const mark=step=>void fetch("/network/page-step",{method:"POST",body:JSON.stringify({document:location.search,run:n,step})});mark("start");document.getElementById("state").textContent="Network fetching";'
           + 'const child=new Promise(resolve=>{const receive=e=>{if(e.source===frame.contentWindow&&e.origin===location.origin&&e.data?.networkFixtureFrame===n){removeEventListener("message",receive);mark("frame");resolve()}};addEventListener("message",receive)});'
           + 'frame.src="/network/frame?run="+n;try{await Promise.all([child,fetch("/network/api?private=' + PRIVATE[1] + '",{method:"POST",headers:{Accept:"application/json","Content-Type":"text/plain",Authorization:"' + PRIVATE[0] + '","X-Fixture-Private":"' + PRIVATE[0] + '"},body:"' + PRIVATE[2] + '"}).then(r=>r.text()).then(()=>mark("main")),'
@@ -67,6 +70,17 @@ export function networkFixture() {
         return
       }
       const data = raw ? JSON.parse(raw) : undefined
+      if (path === '/network/page-input') {
+        assert.ok(['', '?document=2'].includes(data.document))
+        assert.ok(['pointermove', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'DOMContentLoaded', 'load', 'pageshow'].includes(data.event))
+        assert.equal(typeof data.trusted, 'boolean'); assert.equal(typeof data.focus, 'boolean')
+        assert.ok(['visible', 'hidden'].includes(data.visibility) && ['loading', 'interactive', 'complete'].includes(data.ready))
+        assert.equal(typeof data.target, 'string'); assert.ok(data.target.length <= 32)
+        assert.ok([data.x, data.y].every(value => value === null || Number.isFinite(value)))
+        assert.ok(['x', 'y', 'width', 'height'].every(key => Number.isFinite(data.rect[key])))
+        assert.ok(pageInput.length < 128)
+        pageInput.push(data); json(response, {}); return
+      }
       if (path === '/network/page-step') {
         assert.ok(['', '?document=2'].includes(data.document) && Number.isSafeInteger(data.run) && data.run > 0)
         assert.ok(['start', 'main', 'foreign', 'frame', 'done', 'error'].includes(data.step))
@@ -171,7 +185,7 @@ export function networkFixture() {
     } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
   })
   return { server, foreign, toolResults, get failure() { return failure },
-    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, states: Object.fromEntries(diagnosticStates) } }, check() {
+    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, pageInput, states: Object.fromEntries(diagnosticStates) } }, check() {
     if (failure) throw failure
     assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), COUNTS)
     assert.equal(issued.size, 25); assert.equal(toolResults.size, issued.size)

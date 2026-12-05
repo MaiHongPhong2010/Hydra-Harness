@@ -400,6 +400,12 @@ pub(super) fn screenshot(page: &super::Page, window: &tauri::WebviewWindow, tab:
                 return Ok((mode, clip, metrics, data));
             }
             if mode != "full-page" || std::time::Instant::now() >= until {
+                if std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-coordinate") {
+                    for key in ["cssVisualViewport", "cssLayoutViewport", "cssContentSize"] {
+                        eprintln!("hydra fixture capture {mode} {key} before={} after={}", metrics[key], current[key]);
+                    }
+                    eprintln!("hydra fixture capture {mode} native bounds {:?}", view.bounds());
+                }
                 return Err("Browser viewport changed during capture; take another screenshot".into());
             }
         }

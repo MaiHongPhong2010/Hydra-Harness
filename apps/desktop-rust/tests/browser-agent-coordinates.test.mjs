@@ -32,6 +32,10 @@ test('coordinate validation retains viewport, node, disabled and upload restrict
     hit = window.document.querySelector('canvas')
     window.document.elementFromPoint = () => window.document.body
     assert.equal(check(), false)
+    const child = window.document.createElement('span')
+    hit.append(child)
+    window.document.elementFromPoint = () => child
+    assert.equal(check(), false)
   } finally { dom.window.close() }
 })
 
@@ -52,7 +56,7 @@ test('headless Chromium sends trusted coordinate clicks to one background docume
     const cdp = await page.context().newCDPSession(page)
     const frame = (await cdp.send('Page.getFrameTree')).frameTree.frame.id
     const { executionContextId: contextId } = await cdp.send('Page.createIsolatedWorld', { frameId: frame, worldName: 'Hydra Agent' })
-    const hit = point => cdp.send('DOM.getNodeForLocation', { x: Math.floor(point.x), y: Math.floor(point.y), includeUserAgentShadowDOM: false })
+    const hit = ({ x, y }) => cdp.send('DOM.getNodeForLocation', { x, y, includeUserAgentShadowDOM: false })
     const validate = async point => {
       const current = await hit(point)
       assert.equal(current.frameId, frame)
@@ -64,7 +68,8 @@ test('headless Chromium sends trusted coordinate clicks to one background docume
       assert.equal(result.result.value.success, true, JSON.stringify(result))
     }
     const prepare = async (x, y) => {
-      const point = { x, y, ...await hit({ x, y }) }
+      const position = { x: Math.floor(x), y: Math.floor(y) }
+      const point = { ...position, ...await hit(position) }
       assert.equal(point.frameId, frame)
       const { object } = await cdp.send('DOM.resolveNode', { backendNodeId: point.backendNodeId, executionContextId: contextId })
       point.objectId = object.objectId

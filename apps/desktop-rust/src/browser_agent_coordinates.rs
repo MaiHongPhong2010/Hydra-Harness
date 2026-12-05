@@ -9,8 +9,8 @@ fn node(page: &Page, browser: &ICoreWebView2, point: &Value) -> Result<Value, St
         browser,
         "DOM.getNodeForLocation",
         json!({
-            "x": point["x"].as_f64().unwrap().floor() as i64,
-            "y": point["y"].as_f64().unwrap().floor() as i64,
+            "x": point["x"],
+            "y": point["y"],
             "includeUserAgentShadowDOM": false,
         }),
         &page.signals,
@@ -70,6 +70,8 @@ pub(super) fn prepare(
     if !fits("clientWidth", x) || !fits("clientHeight", y) {
         return Err("Choose coordinates inside the current Browser viewport.".into());
     }
+    // CDP node lookup requires whole CSS pixels. Validate and dispatch at the same point.
+    let (x, y) = (x.floor() as i64, y.floor() as i64);
     let mut point = json!({"success":true,"x":x,"y":y,"button":button,"clickCount":count,"coordinateFrame":frame});
     let target = node(page, browser, &point)?;
     if target["frameId"] != frame

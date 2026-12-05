@@ -52,7 +52,7 @@ test('coordinate model calls pin one tab and preserve screenshot parameters and 
   assert.equal((await model('visual', visualText('full-page'), 'coordinate-visual-2')).status, 200)
   for (const [phase, button, count] of [['left', 'left', 1], ['double', 'left', 2], ['triple', 'left', 3], ['middle', 'middle', 1], ['right', 'right', 1]]) {
     assert.deepEqual(await action(await model(phase)), {
-      name: 'browser_click_at', args: { x: 80, y: 80, button, click_count: count, tab_id: 91 },
+      name: 'browser_click_at', args: { x: phase === 'left' ? 80.5 : 80, y: phase === 'left' ? 80.75 : 80, button, click_count: count, tab_id: 91 },
     })
   }
 })

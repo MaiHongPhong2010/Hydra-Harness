@@ -39,7 +39,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           + 'if(value==="replace"){const next=e.currentTarget.cloneNode();wire(next);e.currentTarget.replaceWith(next);void record({event:"replace",trusted:e.isTrusted})}'
           + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}'
           + 'if(value==="hold"){const wait=new XMLHttpRequest();wait.open("GET","/coordinate/hold",false);wait.send();}};'
-          + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
+          + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
           + '</script>')
         return
       }
@@ -118,8 +118,8 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         ['browser_screenshot', { filename: 'coordinate-canvas.png', clip: { x: 60, y: 55, width: 32, height: 20 } }],
         ['browser_screenshot', { filename: 'coordinate-document.png', full_page: true }],
       ] : [
-        ['browser_click_at', { x: current === 'outside' ? 100_000 : ['file', 'label', 'frame'].includes(current) ? 250 : 80,
-          y: current === 'file' ? 165 : current === 'label' ? 210 : current === 'frame' ? 280 : 80,
+        ['browser_click_at', { x: current === 'outside' ? 100_000 : ['file', 'label', 'frame'].includes(current) ? 250 : current === 'left' ? 80.5 : 80,
+          y: current === 'file' ? 165 : current === 'label' ? 210 : current === 'frame' ? 280 : current === 'left' ? 80.75 : 80,
           button: ['middle', 'right'].includes(current) ? current : 'left', click_count: current === 'double' ? 2 : current === 'triple' ? 3 : 1,
           tab_id: binding?.tabId }],
       ]
@@ -175,7 +175,9 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       assert.equal(held, undefined)
       assert.deepEqual(verified, golden.verifiedPhases)
       assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(phases.map(phase => [phase, phase === 'setup' ? 3 : phase === 'visual' ? 4 : 2])))
-      assert.deepEqual(receipts.filter(row => row.event === 'canvas').map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
+      const canvas = receipts.filter(row => row.event === 'canvas')
+      assert.deepEqual(canvas.map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
+      assert.ok(canvas.every(row => row.x === 80 && row.y === 80), 'Each trusted event must hit the validated whole CSS pixel')
       assert.deepEqual(receipts.filter(row => row.event !== 'canvas').map(row => row.event), ['replace', 'document'])
       return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, takeoverReturned: true }
     },

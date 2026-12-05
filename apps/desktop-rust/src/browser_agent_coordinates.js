@@ -21,7 +21,7 @@
     const root = target.getRootNode()
     const hit = root.elementFromPoint?.(point.x, point.y)
     if (rect.width <= 0 || rect.height <= 0 || style.visibility !== 'visible' || style.display === 'none'
-      || !hit || !(hit === target || target.contains(hit))) return fail('The coordinate target moved or is covered. Observe the page again.')
+      || hit !== target) return fail('The coordinate target moved or is covered. Observe the page again.')
     if (root === document) return { success: true }
     if (!(root instanceof ShadowRoot)) return fail('The coordinate target changed. Observe the page again.')
     target = root.host

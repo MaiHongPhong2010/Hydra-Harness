@@ -5,7 +5,7 @@ import { EventEmitter } from 'node:events'
 import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
-export function networkTransport(send, deliver, report) {
+export function networkTransport(send, deliver, report, { passive = false } = {}) {
   let original, current, settings, replacement, prepared, pending, busy = false, ready = false
   return {
     get ready() { return ready },
@@ -18,6 +18,11 @@ export function networkTransport(send, deliver, report) {
         if (message.type === 'hydra-browser-line') {
           const call = JSON.parse(message.line)
           if (['network_request', 'network_requests'].includes(call.method)) pending = call.id
+          if (passive && call.method === 'cancel_browser_call' && Number.isSafeInteger(call.args?.id)) {
+            assert.equal(call.args.id, pending, 'Normal Host cancellation must name its pending Network read')
+            assert.equal(busy, false)
+            busy = true; report({ kind: 'session-cancel-requested', callId: pending })
+          }
         }
         send({ ...message, connectionId: current })
       } else send(message)
@@ -38,13 +43,14 @@ export function networkTransport(send, deliver, report) {
         const line = JSON.parse(message.line)
         if (message.connectionId === original && line.event === 'ready') ready = true
         if (line.id === pending) {
-          if (busy) { assert.equal(line.ok, false, 'The revoked native read returned evidence'); report({ kind: 'revoked-read', error: line.error }); busy = false }
+          if (busy) { assert.equal(line.ok, false, 'The revoked native read returned evidence'); report({ kind: passive ? 'session-cancel-refused' : 'revoked-read', error: line.error, ...passive ? { callId: line.id } : {} }); busy = false }
           pending = undefined
         }
         deliver({ ...message, connectionId: original })
       } else deliver(message.connectionId === current ? { ...message, connectionId: original } : message)
     },
     intervene(operation) {
+      assert.equal(passive, false, 'The session cancellation observer cannot inject native interventions')
       if (operation === 'prepare') {
         assert.ok(original && current === original && settings && !pending && !busy && !replacement && !prepared)
         replacement = randomUUID()
@@ -77,7 +83,8 @@ async function main() {
   assert.ok(cli && /^[A-Za-z]:[\\/]/u.test(cli))
   const bus = new EventEmitter(), reports = []
   const transport = networkTransport(message => process.stdout.write('HYDRA_DESKTOP_BRIDGE:' + JSON.stringify({ token, message }) + '\n'),
-    message => bus.emit('message', message), report => reports.push(report))
+    message => bus.emit('message', message), report => reports.push(report),
+    { passive: process.env.HYDRA_DESKTOP_BROWSER_NETWORK_SESSION_CANCEL === '1' })
   const lines = createInterface({ input: process.stdin })
   lines.on('line', line => {
     if (Buffer.byteLength(line) > 8 * 1024 * 1024) return

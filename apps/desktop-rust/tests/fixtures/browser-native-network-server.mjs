@@ -5,18 +5,22 @@ export const NETWORK_PHASES = ['setup', 'collect', 'list', 'filtered', 'headers'
   'bodyrequest', 'bodyresponse', 'navigate', 'stale', 'collectnew', 'listnew', 'paused', 'resumed', 'collectreturned', 'listreturned']
 export const NETWORK_LIFECYCLE_PHASES = ['pendingcancel', 'aftercancel', 'pendingtakeover', 'aftertakeover',
   'collectafterhold', 'listafterhold', 'pendingreplace', 'afterreplace', 'collectafterreplace', 'listafterreplace', 'headersafterreplace']
+export const NETWORK_SESSION_PHASES = ['pendingsession', 'aftersession']
 const PRIVATE = ['fixture-private-authorization', 'fixture-private-query', 'fixture-private-request-body', 'fixture-private-response-header']
 const FORBIDDEN = [...PRIVATE, 'frame-api', 'foreign-api', 'personal-api', 'set-cookie', 'authorization', 'www-authenticate', 'x-fixture-private']
 
-export function networkFixture({ lifecycle = false, transportSecret } = {}) {
-  if (lifecycle) assert.match(transportSecret, /^[a-f0-9]{64}$/u)
-  const phases = [...NETWORK_PHASES, ...lifecycle ? NETWORK_LIFECYCLE_PHASES : []]
-  const counts = Object.fromEntries(phases.map(phase => [phase, ['setup', 'navigate'].includes(phase) ? 3 : phase.startsWith('collect') ? 4 : 2]))
+export function networkFixture({ lifecycle = false, sessionCancel = false, transportSecret, observeAbort } = {}) {
+  assert.equal(lifecycle && sessionCancel, false)
+  if (lifecycle || sessionCancel) assert.match(transportSecret, /^[a-f0-9]{64}$/u)
+  if (sessionCancel) assert.equal(typeof observeAbort, 'function')
+  const phases = [...NETWORK_PHASES, ...lifecycle ? NETWORK_LIFECYCLE_PHASES : sessionCancel ? NETWORK_SESSION_PHASES : []]
+  const counts = Object.fromEntries(phases.map(phase => [phase, phase === 'pendingsession' ? 1 : ['setup', 'navigate'].includes(phase) ? 3 : phase.startsWith('collect') ? 4 : 2]))
   const turns = new Map(), toolResults = new Map(), issued = new Map(), indexes = new Map(), verified = []
   const receipts = { main: 0, frame: 0, foreign: 0, personal: 0 }
   const pageSteps = [], pageInput = [], diagnosticStates = new Map(), diagnosticPhases = new Set()
   let binding, failure, finished = false
   let barrier, held, holdTimer, transportCommand, armedReply, armTimer
+  let sessionProof, sessionCancelAccepted = false
   const interventions = [], transportReports = []
   const json = (response, value) => response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(value))
   const address = server => 'http://127.0.0.1:' + server.address().port
@@ -38,7 +42,7 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         response.writeHead(204).end(); return
       }
       if (request.method === 'GET' && path === '/network/read-barrier') {
-        assert.equal(lifecycle, true)
+        assert.equal(lifecycle || sessionCancel, true)
         if (!barrier) { response.writeHead(200).end(); return }
         assert.equal(held, undefined, 'Only one native Network read may be held')
         held = response
@@ -87,8 +91,8 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
       }
       const data = raw ? JSON.parse(raw) : undefined
       if (path === '/network/lifecycle') {
-        assert.equal(lifecycle, true)
-        assert.ok(['cancel', 'takeover', 'replace'].includes(data.operation))
+        assert.equal(lifecycle || sessionCancel, true)
+        assert.ok((sessionCancel ? ['session'] : ['cancel', 'takeover', 'replace']).includes(data.operation))
         if (data.action === 'arm') {
           assert.equal(barrier, undefined); assert.equal(held, undefined)
           barrier = data.operation
@@ -108,17 +112,30 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         } else {
           assert.equal(data.action, 'release'); assert.equal(data.operation, barrier)
           assert.ok(held && !held.writableEnded, 'The native read must be refused before its callback is released')
-          assert.equal(turns.get('pending' + data.operation), 2, 'The model must receive the refusal while the native callback is held')
+          if (data.operation === 'session') {
+            assert.equal(turns.get('pendingsession'), 1)
+            assert.equal(sessionCancelAccepted, true); assert.ok(sessionProof?.userAbortedTurn)
+            assert.deepEqual(transportReports.map(report => report.kind), ['session-cancel-requested', 'session-cancel-refused'])
+          } else assert.equal(turns.get('pending' + data.operation), 2, 'The model must receive the refusal while the native callback is held')
           interventions.push({ operation: barrier, refusedBeforeRelease: true })
           clearTimeout(holdTimer); held.writeHead(200).end(); held = undefined; barrier = undefined
         }
         json(response, {}); return
       }
       if (path === '/network/transport') {
-        assert.equal(lifecycle, true); assert.equal(request.headers.authorization, 'Bearer ' + transportSecret)
+        assert.equal(lifecycle || sessionCancel, true); assert.equal(request.headers.authorization, 'Bearer ' + transportSecret)
         assert.ok(Array.isArray(data.reports) && data.reports.length <= 8)
         for (const report of data.reports) {
-          assert.ok(['replacement-ready', 'old-connection-closed', 'revoked-read'].includes(report.kind))
+          assert.ok((sessionCancel ? ['session-cancel-requested', 'session-cancel-refused'] : ['replacement-ready', 'old-connection-closed', 'revoked-read']).includes(report.kind))
+          if (sessionCancel) {
+            assert.equal(barrier, 'session'); assert.ok(held && !held.writableEnded)
+            assert.ok(Number.isSafeInteger(report.callId) && report.callId > 0)
+            if (report.kind === 'session-cancel-refused') {
+              assert.equal(transportReports.at(-1)?.kind, 'session-cancel-requested')
+              assert.equal(report.callId, transportReports.at(-1).callId)
+              assert.match(report.error, /Browser action cancelled/u)
+            }
+          }
           if (report.kind === 'revoked-read') assert.match(report.error, /Browser action cancelled|The Agent Browser connection has closed/u)
           if (report.kind === 'replacement-ready') {
             assert.equal(barrier, 'replace'); assert.equal(held, undefined)
@@ -147,11 +164,21 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         assert.ok(pageSteps.length < 64)
         pageSteps.push(data); json(response, {}); return
       }
-      if (path === '/network/status') { json(response, { ...receipts, lifecycle, barrier,
-        readPending: Boolean(held && !held.writableEnded), transportReports }); return }
+      if (path === '/network/status') {
+        if (barrier === 'session') sessionProof ??= observeAbort({ sessionId: binding.sessionId, tabId: binding.tabId, index: indexes.get('listreturned') })
+        json(response, { ...receipts, lifecycle, sessionCancel, barrier,
+          readPending: Boolean(held && !held.writableEnded), transportReports, sessionProof }); return
+      }
+      if (path === '/network/session-cancelled') {
+        assert.equal(sessionCancel, true); assert.equal(data.accepted, true)
+        assert.equal(data.sessionId, binding.sessionId); assert.equal(barrier, 'session')
+        assert.ok(held && !held.writableEnded); sessionCancelAccepted = true
+        json(response, {}); return
+      }
       if (path === '/network/bind') {
         assert.equal(binding, undefined)
         assert.ok(Number.isSafeInteger(data.tabId) && Number.isSafeInteger(data.document) && data.tabId !== data.personal)
+        if (sessionCancel) assert.equal(typeof data.sessionId, 'string')
         binding = data; json(response, {}); return
       }
       if (path === '/network/verify') {
@@ -174,12 +201,18 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
       const goal = data.messages.filter(message => message.role === 'user').map(message => JSON.stringify(message.content)).findLast(text => /NETWORK [a-z]+/u.test(text))
       const phase = /NETWORK ([a-z]+)/u.exec(goal ?? '')?.[1], seq = turns.get(phase) ?? 0
       if (toolTurn) assert.ok(phases.includes(phase))
+      if (phase === 'aftersession' && seq === 0) {
+        const cancelled = data.messages.find(message => message.role === 'tool' && message.tool_call_id === 'network-pendingsession-0')
+        assert.ok(cancelled, 'The next model context must retain its cancelled tool result')
+        assert.equal(cancelled.content, 'Error: tool call aborted')
+        toolResults.set(cancelled.tool_call_id, { text: cancelled.content, isError: true })
+      }
       const target = { tab_id: binding?.tabId }
       let actions
       if (phase === 'setup' || phase === 'navigate') actions = [['browser_navigate', { url: base + '/network/agent' + (phase === 'navigate' ? '?document=2' : ''), ...target }], ['browser_wait_for', { text: 'Network ready', time: 8, ...target }]]
       else if (phase?.startsWith('collect')) actions = [['browser_snapshot', target], ['browser_click', { index: indexes.get('button'), ...target }], ['browser_wait_for', { text: 'Network settled ' + (phase === 'collectafterreplace' ? 4 : phase === 'collectafterhold' ? 3 : phase === 'collectreturned' ? 2 : 1), time: 8, ...target }]]
       else if (phase?.startsWith('list') || phase === 'filtered') actions = [['browser_network_requests', { static: phase !== 'filtered', ...phase === 'filtered' ? { filter: '/API/i' } : {}, ...target }]]
-      else actions = [['browser_network_request', { index: indexes.get(['pendingcancel', 'aftercancel', 'pendingtakeover', 'aftertakeover'].includes(phase) ? 'listreturned'
+      else actions = [['browser_network_request', { index: indexes.get(['pendingcancel', 'aftercancel', 'pendingtakeover', 'aftertakeover', 'pendingsession', 'aftersession'].includes(phase) ? 'listreturned'
         : ['pendingreplace', 'afterreplace'].includes(phase) ? 'listafterhold' : phase === 'headersafterreplace' ? 'listafterreplace'
           : ['stale'].includes(phase) ? 'initial' : ['paused', 'resumed'].includes(phase) ? 'new' : 'initial'),
         ...phase === 'request' ? { part: 'request-headers' } : phase === 'response' ? { part: 'response-headers' }
@@ -225,7 +258,7 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
         else {
           const start = text.indexOf('{'), end = text.lastIndexOf('}')
           const detail = JSON.parse(text.slice(start, end + 1))
-          if (['headers', 'aftercancel', 'headersafterreplace'].includes(phase)) {
+          if (['headers', 'aftercancel', 'headersafterreplace', 'aftersession'].includes(phase)) {
             assert.equal(detail.method, 'POST'); assert.equal(detail.url, base + '/network/api'); assert.equal(detail.status, 200)
             assert.deepEqual(detail.requestHeaders, { accept: 'application/json', 'content-type': 'text/plain' })
             assert.equal(detail.responseHeaders['content-type'], 'application/json'); assert.equal(detail.responseHeaders['cache-control'], 'no-store')
@@ -253,10 +286,16 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
     } catch (error) { failure ??= error; response.writeHead(500).end(String(error)) }
   })
   return { server, foreign, toolResults, get failure() { return failure },
-    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, pageInput, states: Object.fromEntries(diagnosticStates), interventions, transportReports, readPending: Boolean(held) } }, check() {
+    diagnostic() { return { turns: Object.fromEntries(turns), receipts, verified, pageSteps, pageInput, states: Object.fromEntries(diagnosticStates), interventions, transportReports, readPending: Boolean(held), sessionProof, sessionCancelAccepted } }, check() {
     if (failure) throw failure
     assert.equal(finished, true); assert.deepEqual(Object.fromEntries(turns), counts)
-    assert.equal(issued.size, lifecycle ? 40 : 25); assert.equal(toolResults.size, issued.size)
+    assert.equal(issued.size, lifecycle ? 40 : sessionCancel ? 27 : 25); assert.equal(toolResults.size, issued.size)
+    if (sessionCancel) {
+      assert.equal(sessionCancelAccepted, true); assert.ok(sessionProof?.userAbortedTurn)
+      assert.deepEqual(interventions, [{ operation: 'session', refusedBeforeRelease: true }])
+      assert.deepEqual(transportReports.map(report => report.kind), ['session-cancel-requested', 'session-cancel-refused'])
+      assert.equal(held, undefined); assert.equal(barrier, undefined)
+    }
     if (lifecycle) {
       assert.deepEqual(interventions, ['cancel', 'takeover', 'replace'].map(operation => ({ operation, refusedBeforeRelease: true })))
       assert.equal(held, undefined); assert.equal(barrier, undefined)
@@ -274,6 +313,8 @@ export function networkFixture({ lifecycle = false, transportSecret } = {}) {
       trustedSourceClicks: lifecycle ? 5 : 3, requestIndexesExpired: true, bodyPartsRefused: true,
       ...lifecycle ? { pendingCancelRefusedBeforeRelease: true, pendingTakeoverRefusedBeforeRelease: true,
         pendingDisconnectRefusedBeforeRelease: true, replacementExpiredPriorIndex: true, replacementCaptureRecovered: true } : {},
+      ...sessionCancel ? { sessionCancelAccepted: true, sessionCancelReachedNative: true, sessionCancelRefusedBeforeRelease: true,
+        sessionUserAbortLogged: true, sessionCancelledResultReplayed: true, sessionRecoveredSameTab: true, sessionCancellation: sessionProof } : {},
       modelRequests: [...turns.values()].reduce((a, b) => a + b, 0) }
   }, async close() {
     clearTimeout(holdTimer); clearTimeout(armTimer); held?.destroy(); armedReply?.destroy(); held = undefined; armedReply = undefined

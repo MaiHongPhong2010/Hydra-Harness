@@ -52,7 +52,7 @@
     const initial = (await api.request({ kind: 'state' })).tabs.find(tab => tab.agent)
     if (!initial) throw new Error('Network Agent tab missing')
     await until('Personal network receipt', async () => (await site('status')).personal === 1)
-    await site('bind', { tabId: initial.id, document: initial.document, personal })
+    await site('bind', { tabId: initial.id, document: initial.document, personal, sessionId })
     await api.request({ kind: 'select', tab: personal })
     const verify = async phase => {
       const state = await api.request({ kind: 'state' }), current = state.tabs.find(tab => tab.agent)
@@ -71,7 +71,8 @@
     await run('paused'); await verify('paused')
     await api.request({ kind: 'agentPaused', tab: initial.id, paused: false })
     for (const phase of ['resumed', 'collectreturned', 'listreturned']) { await run(phase); await verify(phase) }
-    if ((await site('status')).lifecycle) {
+    const config = await site('status')
+    if (config.lifecycle) {
       const intervene = async operation => {
         const phase = 'pending' + operation
         await site('lifecycle', { action: 'arm', operation })
@@ -94,6 +95,22 @@
       for (const phase of ['aftertakeover', 'collectafterhold', 'listafterhold']) { await run(phase); await verify(phase) }
       await intervene('replace')
       for (const phase of ['afterreplace', 'collectafterreplace', 'listafterreplace', 'headersafterreplace']) { await run(phase); await verify(phase) }
+    }
+    if (config.sessionCancel) {
+      await site('lifecycle', { action: 'arm', operation: 'session' })
+      await prompt('pendingsession')
+      await until('Network session read pending', async () => (await site('status')).readPending)
+      const cancelled = await rpc('session.cancel', { sessionId })
+      if (cancelled.accepted !== true) throw new Error('Network session cancellation was not accepted')
+      await site('session-cancelled', { sessionId, accepted: cancelled.accepted })
+      await until('Network user abort persisted before callback release', async () => {
+        const state = await site('status')
+        return state.readPending && state.sessionProof?.userAbortedTurn
+          && state.transportReports.some(report => report.kind === 'session-cancel-refused')
+      })
+      await verify('pendingsession')
+      await site('lifecycle', { action: 'release', operation: 'session' })
+      await run('aftersession'); await verify('aftersession')
     }
     await site('finished', { tabId: initial.id, personal })
     location.replace('/?' + new URLSearchParams({ [marker]: 'ok' }))

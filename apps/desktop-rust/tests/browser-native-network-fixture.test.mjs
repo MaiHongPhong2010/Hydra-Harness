@@ -4,12 +4,15 @@ import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 import vm from 'node:vm'
-import { NETWORK_PHASES, NETWORK_LIFECYCLE_PHASES, networkFixture } from './fixtures/browser-native-network-server.mjs'
+import { NETWORK_PHASES, NETWORK_LIFECYCLE_PHASES, NETWORK_SESSION_PHASES, networkFixture } from './fixtures/browser-native-network-server.mjs'
 import { networkTransport } from './fixtures/browser-native-network-transport.mjs'
+import { sessionAbortProof } from './fixtures/browser-native-network-session-log.mjs'
 
-async function start(t, lifecycle = false) {
+async function start(t, lifecycle = false, sessionCancel = false) {
   const transportSecret = '8'.repeat(64)
-  const fixture = networkFixture({ lifecycle, transportSecret })
+  let abortedEvents
+  const fixture = networkFixture({ lifecycle, sessionCancel, transportSecret,
+    observeAbort: target => abortedEvents && sessionAbortProof(abortedEvents, target) })
   for (const server of [fixture.server, fixture.foreign]) { server.listen(0, '127.0.0.1'); await once(server, 'listening') }
   t.after(() => fixture.close())
   const base = 'http://127.0.0.1:' + fixture.server.address().port
@@ -20,11 +23,12 @@ async function start(t, lifecycle = false) {
   const tools = ['browser_navigate', 'browser_wait_for', 'browser_snapshot', 'browser_state', 'browser_click', 'browser_network_requests', 'browser_network_request'].map(name => ({ function: { name } }))
   const model = (phase, seq, text) => post('/v1/chat/completions', { model: 'fixture', tools, messages: [
     { role: 'user', content: 'NETWORK ' + phase },
+    ...phase === 'aftersession' && seq === 0 ? [{ role: 'tool', tool_call_id: 'network-pendingsession-0', content: 'Error: tool call aborted' }] : [],
     ...text === undefined ? [] : [{ role: 'tool', tool_call_id: 'network-' + phase + '-' + (seq - 1), content: text }],
   ] })
   const setup = async () => {
     for (const [seq, text] of [[0, undefined], [1, 'Navigated'], [2, 'Wait completed']]) assert.equal((await model('setup', seq, text)).status, 200)
-    assert.equal((await post('/network/bind', { tabId: 9, personal: 10, document: 7 })).status, 200)
+    assert.equal((await post('/network/bind', { tabId: 9, personal: 10, document: 7, sessionId: 'fixture-session' })).status, 200)
   }
   const observe = async (phase, trusted = true) => {
     for (const event of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) {
@@ -36,7 +40,14 @@ async function start(t, lifecycle = false) {
     assert.equal((await fetch(base + '/network/frame-api')).status, 200)
     assert.equal((await fetch(foreign + '/network/foreign-api')).status, 200)
   }
-  return { fixture, base, post, model, setup, observe, transport }
+  return { fixture, base, post, model, setup, observe, transport, abort() { abortedEvents = abortEvents() } }
+}
+
+function abortEvents() {
+  return [{ type: 'session', id: 'fixture-session' },
+    { type: 'tool/call', seq: 21, data: { turn: 4, name: 'browser_network_request', callId: 'network-pendingsession-0', arguments: { tab_id: 9, index: 44 } } },
+    { type: 'tool/result', seq: 22, data: { turn: 4, message: { source: { callId: 'network-pendingsession-0' }, content: [{ type: 'tool-result', toolCallId: 'network-pendingsession-0', isError: true, content: [{ type: 'text', text: 'Error: tool call aborted' }] }] } } },
+    { type: 'turn/end', seq: 23, data: { turn: 4, reason: { kind: 'aborted', reason: { kind: 'user' } } } }]
 }
 
 test('network fixture pages and shell script parse without opening a browser', async t => {
@@ -48,11 +59,11 @@ test('network fixture pages and shell script parse without opening a browser', a
   new vm.Script(await readFile(new URL('../src/browser_platform_network_smoke.js', import.meta.url), 'utf8'))
 })
 
-for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]) test('network protocol replay, trusted=' + trusted + ', lifecycle=' + lifecycle, async t => {
-  const { fixture, base, post, model, setup, observe, transport } = await start(t, lifecycle)
+for (const [trusted, lifecycle, sessionCancel] of [[true, false, false], [false, false, false], [true, true, false], [true, false, true]]) test('network protocol replay, trusted=' + trusted + ', lifecycle=' + lifecycle + ', session=' + sessionCancel, async t => {
+  const { fixture, base, post, model, setup, observe, transport, abort } = await start(t, lifecycle, sessionCancel)
   await setup()
   await fetch(base + '/network/personal-api')
-  for (const phase of [...NETWORK_PHASES.slice(1), ...lifecycle ? NETWORK_LIFECYCLE_PHASES : []]) {
+  for (const phase of [...NETWORK_PHASES.slice(1), ...lifecycle ? NETWORK_LIFECYCLE_PHASES : sessionCancel ? NETWORK_SESSION_PHASES : []]) {
     let held
     const operation = phase.startsWith('pending') ? phase.slice(7) : undefined
     if (operation) {
@@ -69,7 +80,7 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
       held = fetch(base + '/network/read-barrier')
       for (let attempt = 0; attempt < 100 && !(await (await fetch(base + '/network/status')).json()).readPending; attempt++) await new Promise(resolve => setTimeout(resolve, 1))
       assert.equal((await (await fetch(base + '/network/status')).json()).readPending, true)
-      if (operation !== 'takeover') {
+      if (!['takeover', 'session'].includes(operation)) {
         assert.equal((await post('/network/lifecycle', { action: 'intervene', operation })).status, 200)
         assert.deepEqual(await (await transport([])).json(), { operation })
       }
@@ -78,7 +89,7 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
     if (phase.startsWith('collect')) { await observe(phase, trusted); texts = ['[4]<button> Fetch network fixture', 'Clicked element', 'Wait completed'] }
     else if (phase === 'navigate') texts = ['Navigated', 'Wait completed']
     else if (phase.startsWith('list') || phase === 'filtered') texts = ['[' + (phase === 'listafterreplace' ? 46 : phase === 'listafterhold' ? 45 : phase === 'listnew' ? 43 : phase === 'listreturned' ? 44 : 42) + '] POST ' + base + '/network/api 200']
-    else if (['headers', 'aftercancel', 'headersafterreplace'].includes(phase)) texts = [JSON.stringify({ index: 42, method: 'POST', url: base + '/network/api', status: 200,
+    else if (['headers', 'aftercancel', 'headersafterreplace', 'aftersession'].includes(phase)) texts = [JSON.stringify({ index: 42, method: 'POST', url: base + '/network/api', status: 200,
       requestHeaders: { accept: 'application/json', 'content-type': 'text/plain' }, responseHeaders: { 'content-type': 'application/json', 'cache-control': 'no-store' } })]
     else if (phase === 'request') texts = ['{"accept":"application/json","content-type":"text/plain"}']
     else if (phase === 'response') texts = ['{"content-type":"application/json","cache-control":"no-store"}']
@@ -87,13 +98,20 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
     else if (phase === 'pendingcancel') texts = ['Browser action cancelled']
     else if (phase === 'pendingtakeover') texts = ['The user took over this Browser.']
     else if (phase === 'pendingreplace') texts = ['The Agent Browser connection has closed']
+    else if (phase === 'pendingsession') texts = []
     else texts = ['Action failed: Request is unavailable or expired.']
     assert.equal((await model(phase, 0)).status, 200)
     for (const [seq, text] of texts.entries()) assert.equal((await model(phase, seq + 1, text)).status, 200)
+    if (operation === 'session') {
+      assert.equal((await post('/network/session-cancelled', { sessionId: 'fixture-session', accepted: true })).status, 200)
+      assert.equal((await transport([{ kind: 'session-cancel-requested', callId: 7 }, { kind: 'session-cancel-refused', callId: 7, error: 'Browser action cancelled' }])).status, 200)
+      abort()
+      assert.equal((await (await fetch(base + '/network/status')).json()).sessionProof.userAbortedTurn, true)
+    }
     assert.equal((await post('/network/verify', { phase, tabId: 9, personal: 10,
-      document: NETWORK_LIFECYCLE_PHASES.includes(phase) || NETWORK_PHASES.indexOf(phase) >= NETWORK_PHASES.indexOf('navigate') ? 8 : 7 })).status, 200)
+      document: [...NETWORK_LIFECYCLE_PHASES, ...NETWORK_SESSION_PHASES].includes(phase) || NETWORK_PHASES.indexOf(phase) >= NETWORK_PHASES.indexOf('navigate') ? 8 : 7 })).status, 200)
     if (operation) {
-      if (operation !== 'takeover') assert.equal((await transport(operation === 'cancel' ? [{ kind: 'revoked-read', error: 'Browser action cancelled' }]
+      if (!['takeover', 'session'].includes(operation)) assert.equal((await transport(operation === 'cancel' ? [{ kind: 'revoked-read', error: 'Browser action cancelled' }]
         : [{ kind: 'old-connection-closed' }, { kind: 'revoked-read', error: 'The Agent Browser connection has closed' }])).status, 200)
       assert.equal((await post('/network/lifecycle', { action: 'release', operation })).status, 200)
       assert.equal((await held).status, 200)
@@ -102,9 +120,9 @@ for (const [trusted, lifecycle] of [[true, false], [false, false], [true, true]]
   assert.equal((await post('/network/finished', { tabId: 9, personal: 10 })).status, 200)
   if (!trusted) { assert.throws(() => fixture.check(), /trusted events/u); return }
   const proof = fixture.check()
-  assert.equal(proof.modelRequests, lifecycle ? 68 : 42); assert.equal(proof.mainRequests, lifecycle ? 5 : 3)
+  assert.equal(proof.modelRequests, lifecycle ? 68 : sessionCancel ? 45 : 42); assert.equal(proof.mainRequests, lifecycle ? 5 : 3)
   assert.equal(proof.childFrameRequests, lifecycle ? 5 : 3); assert.equal(proof.foreignOriginRequests, lifecycle ? 5 : 3)
-  assert.equal(fixture.toolResults.size, lifecycle ? 40 : 25)
+  assert.equal(fixture.toolResults.size, lifecycle ? 40 : sessionCancel ? 27 : 25)
 })
 
 for (const value of ['fixture-private-query', 'fixture-private-authorization', 'frame-api', 'foreign-api', 'personal-api']) {
@@ -196,4 +214,21 @@ test('trusted transport rejects successful evidence from a cancelled native read
   transport.intervene('cancel')
   assert.throws(() => transport.incoming({ type: 'hydra-browser-line', connectionId: 'old',
     line: JSON.stringify({ id: 7, ok: true, result: { message: 'Retired evidence' } }) }), /revoked native read returned evidence/u)
+})
+
+test('session mode only observes the normal Host cancel and never injects a native command', () => {
+  const sent = [], reports = []
+  const transport = networkTransport(message => sent.push(message), () => {}, report => reports.push(report), { passive: true })
+  const frame = value => ({ type: 'hydra-browser-line', connectionId: 'original', line: JSON.stringify(value) })
+  transport.outgoing({ type: 'hydra-browser-connect', connectionId: 'original', settings: {} })
+  transport.outgoing(frame({ id: 7, method: 'network_request' }))
+  for (const operation of ['prepare', 'cancel', 'replace']) assert.throws(() => transport.intervene(operation), /cannot inject/u)
+  assert.equal(sent.length, 2)
+  const cancel = frame({ method: 'cancel_browser_call', args: { id: 7 } })
+  transport.outgoing(cancel)
+  assert.deepEqual(sent.at(-1), cancel)
+  transport.incoming(frame({ id: 7, ok: false, error: 'Browser action cancelled' }))
+  assert.deepEqual(reports, [{ kind: 'session-cancel-requested', callId: 7 }, { kind: 'session-cancel-refused', callId: 7, error: 'Browser action cancelled' }])
+  transport.outgoing(frame({ method: 'cancel_browser_call', args: {} }))
+  assert.equal(reports.length, 2)
 })

@@ -323,6 +323,10 @@ fn screenshot_region(metrics: &Value, args: &Value) -> Result<(&'static str, Val
         area[key].as_f64().filter(|value| value.is_finite())
             .ok_or("Browser screenshot position is unavailable")
     };
+    dimension(viewport,"clientWidth")?;
+    dimension(viewport,"clientHeight")?;
+    position(viewport,"pageX")?;
+    position(viewport,"pageY")?;
     let clip = &args["clip"];
     let (mode, x, y, width, height) = if full && clip.is_null() {
         ("full-page", position(content, "x")?, position(content, "y")?,
@@ -382,6 +386,12 @@ pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<V
         "format": "png", "captureBeyondViewport": mode == "full-page", "clip": clip,
     }), &page.signals)?;
     check_page()?;
+    let current = cdp_with_dialog(&browser,"Page.getLayoutMetrics",json!({}),&page.signals)?;
+    check_page()?;
+    if ["pageX","pageY","clientWidth","clientHeight","scale"].iter().any(|key|
+        current["cssVisualViewport"][*key] != metrics["cssVisualViewport"][*key]) {
+        return Err("Browser viewport changed during capture; take another screenshot".into());
+    }
     let encoded = data["data"].as_str().filter(|data| data.len() <= 4_666_668)
         .ok_or("Browser screenshot is too large")?;
     let png = STANDARD.decode(encoded).map_err(|error| error.to_string())?;
@@ -400,7 +410,13 @@ pub(super) fn screenshot(page: &super::Page, tab: u32, args: &Value) -> Result<V
         "mediaType": "image/png", "data": encoded, "bytes": png.len(),
         "width": width, "height": height,
         "tabId": tab, "mode": mode, "url": url,
-        "title": webview2_com::take_pwstr(title), "capturedAt": timestamp()
+        "title": webview2_com::take_pwstr(title), "capturedAt": timestamp(),
+        "coordinates": {
+            "viewport":{"width":metrics["cssVisualViewport"]["clientWidth"],"height":metrics["cssVisualViewport"]["clientHeight"]},
+            "region":{"x":clip["x"].as_f64().unwrap()-metrics["cssVisualViewport"]["pageX"].as_f64().unwrap(),
+                "y":clip["y"].as_f64().unwrap()-metrics["cssVisualViewport"]["pageY"].as_f64().unwrap(),
+                "width":clip["width"],"height":clip["height"]}
+        }
     });
     if mode == "clip" {
         screenshot["clip"] = args["clip"].clone();

@@ -18,6 +18,8 @@ On Windows Rust Desktop, Find returns visible DOM text and label snippets from t
 
 Windows native state and snapshot output combines indexed DOM controls with bounded, read-only accessibility context. AX headings, text and states carry no action indexes and omit values and child frames. Use the observed DOM index or Find ref for actions; names alone do not establish a link between the two regions.
 
+When a screenshot includes CSS capture coordinates, its durable result and model-visible text retain the viewport dimensions and the mapping from PNG pixels to viewport CSS pixels. The mapping accounts for bounded images, crops and full-page captures after scrolling. A point outside the current viewport requires scrolling and another observation before `browser_click_at` can use it.
+
 ```
 did navigate
 

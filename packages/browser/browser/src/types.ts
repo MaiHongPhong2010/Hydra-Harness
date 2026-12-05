@@ -110,6 +110,11 @@ export interface BrowserScreenshot {
   tabId: number
   mode: 'viewport' | 'full-page' | 'clip'
   clip?: BrowserScreenshotClip
+  /** CSS viewport and captured rectangle, relative to that viewport before PNG scaling. */
+  coordinates?: {
+    viewport: { width: number; height: number }
+    region: BrowserScreenshotClip
+  }
   /** HTTP(S) page address when captured. */
   url: string
   /** Document title at capture completion. */

@@ -74,6 +74,15 @@ test('native refusal and replacement documents must be observed explicitly', asy
   assert.equal(response.status, 500)
 })
 
+test('a document replacement cannot receive old-document pointer input', async t => {
+  const { post, model, setup } = await start(t)
+  await setup()
+  await model('document')
+  const receipt = await post('/coordinate/receipt', { path: '/coordinate/new', event: 'new-pointer-up', trusted: true })
+  assert.equal(receipt.status, 500)
+  assert.match(await receipt.text(), /previous document reached the replacement/u)
+})
+
 test('takeover cannot release the held native pointer before the assigned tab acknowledgement', async t => {
   const { post, base, setup } = await start(t)
   await setup()

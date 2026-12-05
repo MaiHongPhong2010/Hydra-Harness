@@ -40,6 +40,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           + 'if(value==="document"){void record({event:"document",trusted:e.isTrusted});location.replace("/coordinate/new")}'
           + 'if(value==="hold"){const wait=new XMLHttpRequest();wait.open("GET","/coordinate/hold",false);wait.send();}};'
           + 'for(const type of ["click","auxclick","contextmenu"])target.addEventListener(type,e=>{if(type!=="contextmenu")e.preventDefault();if((type==="click"&&e.button===0)||(type==="auxclick"&&e.button===1)||(type==="contextmenu"&&e.button===2))void record({event:"canvas",button:e.button,detail:e.detail,x:e.clientX,y:e.clientY,trusted:e.isTrusted})});};wire(document.getElementById("canvas"));'
+          + 'if(path==="/coordinate/new")document.addEventListener("pointerup",e=>{if(e.target.closest("#canvas"))void record({event:"new-pointer-up",trusted:e.isTrusted})});'
           + '</script>')
         return
       }
@@ -83,7 +84,15 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       if (url.pathname === '/coordinate/receipt') {
         assert.ok(['/coordinate/agent', '/coordinate/new'].includes(data.path))
         assert.equal(data.trusted, true)
+        if (data.event === 'new-pointer-up') {
+          assert.notEqual(phase, 'document', 'Input from the previous document reached the replacement')
+          json(response, {})
+          return
+        }
         assert.ok(['canvas', 'replace', 'document'].includes(data.event))
+        if (phase === 'document' || data.event === 'document') {
+          assert.equal(data.path, '/coordinate/agent', 'Input from the previous document reached the replacement')
+        }
         receipts.push({ ...data, phase })
         json(response, {})
         return
@@ -127,7 +136,9 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         const result = data.messages.findLast(message => message.role === 'tool')
         const text = typeof result?.content === 'string' ? result.content : JSON.stringify(result?.content)
         assert.ok(text)
-        const refused = ['outside', 'file', 'label', 'frame', 'replace', 'document', 'pending', 'paused'].includes(current)
+        const clicked = /^(?:Clicked element|Clicked browser viewport)/u.test(text)
+        const refused = ['outside', 'file', 'label', 'frame', 'replace', 'pending', 'paused'].includes(current)
+          || (current === 'document' && !clicked)
         if (current !== 'setup') toolResults.set(result.tool_call_id, { text, isError: refused })
         if (current === 'setup') assert.match(text, seq === 1 ? /Navigated/u : /Wait completed/u)
         else if (current === 'visual') {
@@ -140,7 +151,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
           if (seq === 2) assert.match(text, /\(60 \+ u .*? 32\/\d+, 55 \+ v .*? 20\/\d+\)/u)
         }
         else if (refused) {
-          assert.match(text, /Action failed:|The user took over|Browser document changed|Browser action cancelled|coordinate target|coordinates|No node found|File selection|main Browser document/iu)
+          assert.match(text, /Action failed:|The user took over|Browser document changed|Browser action cancelled|coordinate target|coordinates|No node found|File selection|main Browser document/iu, current + ': ' + text)
           if (current === 'paused') assert.match(text, /The user took over/u)
         } else assert.match(text, /Clicked element|Clicked browser viewport/u)
       }
@@ -176,10 +187,12 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       assert.deepEqual(verified, golden.verifiedPhases)
       assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(phases.map(phase => [phase, phase === 'setup' ? 3 : phase === 'visual' ? 4 : 2])))
       const canvas = receipts.filter(row => row.event === 'canvas')
-      assert.deepEqual(canvas.map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
+      const regularCanvas = canvas.filter(row => row.phase !== 'document')
+      assert.deepEqual(regularCanvas.map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
+      assert.ok(canvas.length <= regularCanvas.length + 1)
       assert.ok(canvas.every(row => row.x === 80 && row.y === 80), 'Each trusted event must hit the validated whole CSS pixel')
       assert.deepEqual(receipts.filter(row => row.event !== 'canvas').map(row => row.event), ['replace', 'document'])
-      return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, takeoverReturned: true }
+      return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, documentInputStayedOnOriginalPage: true, takeoverReturned: true }
     },
     close() {
       clearTimeout(holdTimer)

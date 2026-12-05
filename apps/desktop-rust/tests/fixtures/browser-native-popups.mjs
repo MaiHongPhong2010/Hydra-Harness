@@ -65,7 +65,8 @@ export function popupFixture() {
           ? request.method === 'GET'
           : request.method === 'POST' && request.headers['content-type'] === 'application/json' || preflight && requestedMethod === 'POST'
             && requestedHeaders.length === 1 && requestedHeaders[0] === 'content-type')
-        cors.requests.push({ path, method: request.method, origin, requestedMethod, requestedHeaders, allowed })
+        cors.requests.push({ path, method: request.method, origin, requestedMethod, requestedHeaders,
+          contentType: request.headers['content-type'], credentialsAbsent, allowed })
         if (!allowed) { response.writeHead(403).end(); return true }
         response.setHeader('Access-Control-Allow-Origin', cors.shellOrigin)
         response.setHeader('Vary', 'Origin')

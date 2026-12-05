@@ -445,6 +445,7 @@ try {
     (surface === 'desktop' ? ' and blocked tool calls during takeover' : ''))
 } catch (error) {
   primaryFailure = failure ?? error
+  if (popups && failure === undefined) process.stderr.write(JSON.stringify({ event: 'native-popup-fixture-failure', ...popups.diagnostics() }) + '\n')
   if (error.stdout) process.stdout.write(error.stdout)
   if (error.stderr) process.stderr.write(error.stderr)
   throw primaryFailure

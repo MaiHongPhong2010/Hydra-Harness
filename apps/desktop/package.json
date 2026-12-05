@@ -19,6 +19,7 @@
     "native-launcher.cjs",
     "native-host.cjs",
     "native-browser.cjs",
+    "native-browser-supervisor.cjs",
     "native-bookmarks.cjs",
     "native-profile-import.cjs",
     "native-browser-worker.cjs",

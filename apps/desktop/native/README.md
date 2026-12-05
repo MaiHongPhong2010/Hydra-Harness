@@ -15,6 +15,12 @@ Run the smoke commands with a temporary `HYDRA_HOME`. `native:smoke` verifies re
 
 Run `pnpm --filter @hydraharness/harness-desktop run native:smoke:browser --smoke-browser-keyboard` from an interactive Windows desktop to verify keyboard focus. The smoke opens a foreground window and sends a mouse click, three letters, and Backspace to its own Browser fixture.
 
+## CEF worker temporary files
+
+The Windows CEF Host uses the matching native Desktop executable as a hidden supervisor. Each worker receives a private `hct-` child of the effective Windows TEMP directory; the Host environment, persistent Browser profile and spill-file storage keep their own locations. Explicit TEMP/TMP selection and the disposable-profile path-length check remain in effect. The supervisor waits for the worker handle and its outer Job's complete process count to reach zero before removing only that private child. It keeps a directory handle without delete sharing until cleanup and does not follow links within that child.
+
+The four-second worker grace, ten-second CEF-shutdown grace and one-second forced-exit wait remain unchanged. Forced termination, failed Job accounting or failed temporary-file removal fail shutdown. A hard-killed supervisor can retain its private directory for diagnosis; it never scans or cleans the surrounding TEMP directory. Standalone worker fixtures keep their direct-launch lifecycle unless launched by the supervisor.
+
 ## Verify CEF permission policy on a private desktop
 
 On Windows x64 with Python 3.11 or newer, Node.js 24, WebView2 and a normally built sandboxed CEF worker, run the policy fixture from the repository root. Set the five executable/module variables to absolute paths for one compatible installed Desktop and CLI, its Host script, Node.js and the CEF worker. The Host must include `HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY`; an older installation requires a separate test Host overlay with its installed dependencies.

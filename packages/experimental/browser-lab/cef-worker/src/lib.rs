@@ -17,11 +17,20 @@ unsafe extern "C" fn RunWinMain(
     _command_show: i32,
     sandbox_info: *mut u8,
 ) -> i32 {
+    let supervised = match process_tree::bind_parent() {
+        Ok(supervised) => supervised,
+        Err(error) => { eprintln!("CEF supervisor containment: {error}"); return 1; }
+    };
     let _ = api_hash(sys::CEF_API_VERSION_LAST, 0);
     let args = MainArgs { instance };
     let child_exit = execute_process(Some(&args), None, sandbox_info);
     if child_exit >= 0 {
         return child_exit;
+    }
+    if supervised {
+        use std::io::Write;
+        let mut output = std::io::stdout().lock();
+        if writeln!(output, "{{\"type\":\"cef-supervised\",\"pid\":{}}}", std::process::id()).and_then(|()| output.flush()).is_err() { return 1; }
     }
     if sandbox_info.is_null() {
         eprintln!("CEF lab requires the Windows sandbox bootstrap");

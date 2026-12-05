@@ -10,6 +10,7 @@ const { setTimeout: delay } = require('node:timers/promises')
 const { Worker } = require('node:worker_threads')
 const { promisify } = require('node:util')
 const { createBookmarkStore } = require('./native-bookmarks.cjs')
+const { createCefIdentity } = require('./native-browser-supervisor.cjs')
 
 const WORKER_CLOSE_TIMEOUT_MS = 4_000
 // The Desktop gives the Host 12 seconds to prepare, including the forced-exit wait.
@@ -535,8 +536,12 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   async function start() {
     if (stopped) throw new Error('The controlled browser is shutting down')
     if (worker !== undefined) return await worker.ready
-    const executable = labExecutable ?? require('electron')
-    const args = labExecutable === undefined ? [join(__dirname, 'native-browser-worker.cjs'), profile] : [profile]
+    const executable = labExecutable === undefined ? require('electron') : process.env.HYDRA_DESKTOP_CEF_SUPERVISOR
+    if (labExecutable !== undefined && (typeof executable !== 'string' || !isAbsolute(executable))) {
+      throw new Error('The CEF Browser requires its matching native Desktop supervisor')
+    }
+    const args = labExecutable === undefined ? [join(__dirname, 'native-browser-worker.cjs'), profile]
+      : ['--cef-worker-supervisor', labExecutable, profile]
     const env = childEnv()
     delete env.ELECTRON_RUN_AS_NODE
     delete env.HYDRA_DESKTOP_BROWSER_BRIDGE
@@ -544,6 +549,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     delete env.HYDRA_CEF_LAB_TEST_MEDIA_DEVICES
     delete env.HYDRA_CEF_LAB_TEST_LOCATION
     delete env.HYDRA_CEF_LAB_TEST_USER_INPUT
+    delete env.HYDRA_CEF_SUPERVISOR_JOB
     const mediaFixture = process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1'
       || (fixtureOrigin !== undefined && process.env.HYDRA_CEF_LAB_LIFECYCLE_SMOKE === '1')
     if (labExecutable !== undefined && mediaFixture && process.env.HYDRA_CEF_LAB_SMOKE_MEDIA === '1') {
@@ -559,9 +565,11 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     if (fixtureOrigin !== undefined) env.HYDRA_CEF_LAB_FIXTURE_ORIGIN = fixtureOrigin
     if (fixtureRedirectOrigin !== undefined) env.HYDRA_CEF_LAB_FIXTURE_REDIRECT_ORIGIN = fixtureRedirectOrigin
     const subprocess = spawn(executable, args, { env, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true })
+    const identity = labExecutable === undefined ? undefined : createCefIdentity(subprocess.pid)
     const ready = Promise.withResolvers()
     const exited = Promise.withResolvers()
-    const child = { process: subprocess, ready: ready.promise, exited: exited.promise, downloadIds: new Map(), regexJobs: new Map(), cefShuttingDown: false }
+    const child = { process: subprocess, pid: identity === undefined ? subprocess.pid : undefined,
+      ready: ready.promise, exited: exited.promise, downloadIds: new Map(), regexJobs: new Map(), cefShuttingDown: false }
     worker = child
     const startup = setTimeout(() => {
       ready.reject(new Error('The controlled browser did not attach within 20 seconds'))
@@ -580,7 +588,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       interruptLabDownloads(child.downloadIds)
       if (labExecutable !== undefined) post({ type: 'desktop-native-event', event: 'hydra-desktop:browser-lab-tabs', value: labTabs })
       setLabRunning(false)
-      post({ type: 'desktop-native-browser-detached', pid: subprocess.pid })
+      post({ type: 'desktop-native-browser-detached', pid: child.pid })
       if (owner !== undefined) toAgent(owner, 'hydra-browser-close')
       owner = undefined
       for (const request of pending.values()) request.reject(new Error('The controlled browser has exited'))
@@ -590,7 +598,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     subprocess.once('close', close)
     subprocess.once('error', ready.reject)
     attachment = message => {
-      if (message.pid !== subprocess.pid) return
+      if (child.pid === undefined || message.pid !== child.pid) return
       if (message.ok !== true) {
         clearTimeout(startup)
         ready.reject(new Error(message.error ?? 'The native window rejected the browser surface'))
@@ -614,7 +622,15 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       if (worker !== child || Buffer.byteLength(line) > 8 * 1024 * 1024) return
       let frame
       try { frame = JSON.parse(line) } catch { return }
-      if (frame.type === 'ready') post({ type: 'desktop-native-browser-window', pid: subprocess.pid, handle: frame.handle })
+      if (identity !== undefined) {
+        try { identity.accept(frame); child.pid = identity.pid } catch (error) {
+          ready.reject(error)
+          if (subprocess.stdin.writable) write(subprocess, { type: 'cef-terminate' })
+          subprocess.stdin.end()
+          return
+        }
+      }
+      if (frame.type === 'ready') post({ type: 'desktop-native-browser-window', pid: child.pid, handle: frame.handle })
       else if (frame.type === 'cef-shutdown' && labExecutable !== undefined) child.cefShuttingDown = true
       else if (frame.type === 'regex-evaluate' && labExecutable !== undefined) evaluateRegex(child, frame)
       else if (frame.type === 'regex-cancel' && labExecutable !== undefined) child.regexJobs.get(frame.id)?.controller.abort()
@@ -1058,15 +1074,19 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     void stopRegexJobs(child)
     const cefDeadline = performance.now() + CEF_SHUTDOWN_TIMEOUT_MS
     if (labExecutable !== undefined && child.process.stdin.writable) write(child.process, { type: 'shutdown' })
-    child.process.stdin.end()
+    if (labExecutable === undefined) child.process.stdin.end()
     let exit = await Promise.race([child.exited, delay(WORKER_CLOSE_TIMEOUT_MS, undefined, { ref: false })])
     if (exit === undefined && child.cefShuttingDown) {
       exit = await Promise.race([child.exited, delay(Math.max(0, cefDeadline - performance.now()), undefined, { ref: false })])
     }
     if (exit === 0) { await profileWrite; return }
     if (exit !== undefined) throw new Error(`The controlled browser exited with code ${exit}`)
-    child.process.kill()
-    await Promise.race([child.exited, delay(1_000, undefined, { ref: false })])
+    if (labExecutable !== undefined && child.process.stdin.writable) {
+      write(child.process, { type: 'cef-terminate' })
+      child.process.stdin.end()
+    } else child.process.kill()
+    const forcedExit = await Promise.race([child.exited, delay(1_000, undefined, { ref: false })])
+    if (forcedExit === undefined) child.process.kill()
     const phase = labExecutable === undefined ? '' : child.cefShuttingDown ? ' during CEF shutdown' : ' before CEF shutdown'
     throw new Error(`The controlled browser required forced termination${phase}`)
   }
@@ -1077,12 +1097,12 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     if (method === 'crash') {
       if (labExecutable === undefined || worker === undefined) throw new Error('No CEF lab worker is running')
       const crashed = worker
-      crashed.process.kill()
+      write(crashed.process, { type: 'cef-terminate' })
       const exit = await Promise.race([crashed.exited, delay(4_000, undefined, { ref: false })])
       if (exit === undefined) throw new Error('The crashed CEF lab worker did not exit')
-      return crashed.process.pid
+      return crashed.pid
     }
-    if (method === 'worker-pid') return worker?.process.pid
+    if (method === 'worker-pid') return worker?.pid
     if (method === 'viewport') {
       if (labExecutable === undefined) throw new Error('Only the CEF fixture viewport can be adjusted')
       return await request({ type: 'command', method: 'lab_fixture_viewport', args: payload })
@@ -1097,7 +1117,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
 
   return { fromAgent, fromRenderer, present, releaseWindow: windowKey => setAnnotationSession(windowKey, undefined),
     attached: message => attachment?.(message), stop, benchmark,
-    workerPid: () => worker?.process.pid }
+    workerPid: () => worker?.pid }
 }
 
 module.exports = { createNativeBrowser }

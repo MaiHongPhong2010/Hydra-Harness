@@ -4,6 +4,10 @@ mod browser_surface;
 #[cfg(windows)]
 mod browser_consent;
 mod cef_lab;
+#[cfg(windows)]
+mod cef_worker_supervisor;
+#[cfg(any(windows, test))]
+mod cef_worker_temp;
 mod host;
 mod native_actions;
 #[cfg(windows)]
@@ -86,6 +90,12 @@ fn main() -> ExitCode {
 
 fn run() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = env::args_os().skip(1).collect();
+    #[cfg(windows)]
+    if args.first().is_some_and(|argument| argument == "--cef-worker-supervisor") {
+        let code = cef_worker_supervisor::run(&args)?;
+        if code != 0 { return Err(io::Error::other(format!("CEF worker supervisor exited with code {code}")).into()); }
+        return Ok(());
+    }
     let files_smoke = args.iter().any(|argument| argument == "--smoke-files");
     let browser_smoke = args.iter().any(|argument| argument == "--smoke-browser");
     let keyboard_smoke = browser_smoke && args.iter().any(|argument| argument == "--smoke-browser-keyboard");

@@ -30,6 +30,8 @@ The portable PowerShell launcher connects the GUI executable to Out-Host before 
 
 Disposable storage tests use a path independent of installation depth. The Windows guard depends on the pinned CEF CacheStorage layout and must be revisited when that layout changes. A caller with an unusually long TEMP receives a startup error before the fixture mutates browser storage. Temporary profiles retain the existing diagnostic lifetime and can be inspected after the owned worker exits.
 
+The separate [worker TEMP ownership decision](2026-12-05-cef-worker-temp-ownership.md) governs updater scratch files and descendant quiescence without changing disposable-home retention or this path preflight.
+
 ## Verification
 
 The exact installed preview.8 worker passes the same IndexedDB, OPFS, CacheStorage and service-worker fixture under a short D home. A long D home returns CacheStorage UnknownError with the other stores intact. Both compiled Rust path tests pass, and the rebuilt launcher rejects an overlong TEMP before Host startup. The full profile-data fixture completes cache deletion, site-data deletion, persisted-history clearing, Background Fetch cancellation and graceful worker shutdown with the rebuilt launcher and a 30-second diagnostic seed-stream wait. The six-second fixture wait intermittently expires before the first stream request. The site-permissions fixture passes through normal lab startup.

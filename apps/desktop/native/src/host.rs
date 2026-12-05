@@ -67,6 +67,9 @@ impl Host {
             use std::os::windows::process::CommandExt;
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             command.creation_flags(CREATE_NO_WINDOW);
+            if cef {
+                command.env("HYDRA_DESKTOP_CEF_SUPERVISOR", std::env::current_exe()?);
+            }
         }
         let mut process = command.spawn()?;
         let input = process.stdin.take().expect("piped Host stdin");

@@ -32,7 +32,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       }
       if (request.method === 'GET' && ['/coordinate/agent', '/coordinate/new'].includes(url.pathname)) {
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
-          '<!doctype html><title>Coordinate Agent page</title><style>body{margin:0}canvas{position:absolute;left:40px;top:40px;width:140px;height:80px;background:#2165cf}input{position:absolute;left:220px;top:150px;width:160px;height:32px}label{position:absolute;left:220px;top:200px}iframe{position:absolute;left:220px;top:260px;width:160px;height:60px}</style>'
+          '<!doctype html><title>Coordinate Agent page</title><style>body{margin:0;min-height:2400px}canvas{position:absolute;left:40px;top:40px;width:140px;height:80px;background:#2165cf}input{position:absolute;left:220px;top:150px;width:160px;height:32px}label{position:absolute;left:220px;top:200px}iframe{position:absolute;left:220px;top:260px;width:160px;height:60px}</style>'
           + '<h1>Coordinates ready</h1><canvas id="canvas"></canvas><input id="file" type="file"><label for="file">Choose fixture file</label><iframe src="/coordinate/frame"></iframe><script>'
           + 'const path=location.pathname;const record=data=>fetch("/coordinate/receipt",{method:"POST",keepalive:true,body:JSON.stringify({path,...data})});'
           + 'const wire=target=>{target.onpointerdown=e=>{const mode=new XMLHttpRequest();mode.open("GET","/coordinate/input-mode",false);mode.send();const value=JSON.parse(mode.responseText).value;'
@@ -113,7 +113,11 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       const seq = turns.get(current) ?? 0
       const actions = current === 'setup' ? [
         ['browser_navigate', { url: base + '/coordinate/agent' }], ['browser_wait_for', { text: 'Coordinates ready', time: 8 }],
-      ] : current === 'visual' ? [['browser_screenshot', { filename: 'coordinate-reference.png' }]] : [
+      ] : current === 'visual' ? [
+        ['browser_screenshot', { filename: 'coordinate-reference.png' }],
+        ['browser_screenshot', { filename: 'coordinate-canvas.png', clip: { x: 60, y: 55, width: 32, height: 20 } }],
+        ['browser_screenshot', { filename: 'coordinate-document.png', full_page: true }],
+      ] : [
         ['browser_click_at', { x: current === 'outside' ? 100_000 : ['file', 'label', 'frame'].includes(current) ? 250 : 80,
           y: current === 'file' ? 165 : current === 'label' ? 210 : current === 'frame' ? 280 : 80,
           button: ['middle', 'right'].includes(current) ? current : 'left', click_count: current === 'double' ? 2 : current === 'triple' ? 3 : 1,
@@ -126,7 +130,12 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
         const refused = ['outside', 'file', 'label', 'frame', 'replace', 'document', 'pending', 'paused'].includes(current)
         if (current !== 'setup') toolResults.set(result.tool_call_id, { text, isError: refused })
         if (current === 'setup') assert.match(text, seq === 1 ? /Navigated/u : /Wait completed/u)
-        else if (current === 'visual') assert.match(text, /Browser screenshot/u)
+        else if (current === 'visual') {
+          const modes = ['viewport', 'clip', 'full-page']
+          assert.ok(text.includes('Browser screenshot of tab [' + binding.tabId + ']'))
+          assert.ok(text.includes('/coordinate/agent'))
+          assert.ok(text.includes('Mode: ' + modes[seq - 1]))
+        }
         else if (refused) {
           assert.match(text, /Action failed:|The user took over|Browser document changed|Browser action cancelled|coordinate target|coordinates|No node found|File selection|main Browser document/iu)
           if (current === 'paused') assert.match(text, /The user took over/u)
@@ -162,7 +171,7 @@ export function coordinateFixture({ onVerify = async () => {} } = {}) {
       assert.equal(finished, true)
       assert.equal(held, undefined)
       assert.deepEqual(verified, golden.verifiedPhases)
-      assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(phases.map(phase => [phase, phase === 'setup' ? 3 : 2])))
+      assert.deepEqual(Object.fromEntries(turns), Object.fromEntries(phases.map(phase => [phase, phase === 'setup' ? 3 : phase === 'visual' ? 4 : 2])))
       assert.deepEqual(receipts.filter(row => row.event === 'canvas').map(({ phase, button, detail }) => ({ phase, button, detail })), golden.canvasEvents)
       assert.deepEqual(receipts.filter(row => row.event !== 'canvas').map(row => row.event), ['replace', 'document'])
       return { assignedTab: binding.tabId, personalTabPreserved: true, trustedCanvasEvents: golden.canvasEvents.length, replacedTargetsRejected: true, takeoverReturned: true }

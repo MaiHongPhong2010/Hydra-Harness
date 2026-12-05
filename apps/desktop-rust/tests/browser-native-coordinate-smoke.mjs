@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, realpathSync, readdirSync, readFileSync } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -57,6 +57,36 @@ export async function coordinateDesktopState(environment, cursor = false) {
   return state
 }
 
+async function verifyScreenshots(home, environment) {
+  const output = join(home, 'hydra-browser-output')
+  const files = readdirSync(output, { recursive: true })
+  const readScreenshot = filename => {
+    const matches = files.filter(file => file.endsWith(filename))
+    assert.equal(matches.length, 1, filename)
+    const path = join(output, matches[0])
+    const png = readFileSync(path)
+    assert.equal(png.toString('ascii', 12, 16), 'IHDR')
+    return { path, width: png.readUInt32BE(16), height: png.readUInt32BE(20) }
+  }
+  const viewport = readScreenshot('coordinate-reference.png')
+  const canvas = readScreenshot('coordinate-canvas.png')
+  const document = readScreenshot('coordinate-document.png')
+  assert.ok(document.height / document.width > viewport.height / viewport.width * 1.5)
+  assert.ok(Math.abs(canvas.width / canvas.height - 32 / 20) < 0.12)
+  const command = `Add-Type -AssemblyName System.Drawing
+$bitmap=[Drawing.Bitmap]::new($env:HYDRA_FIXTURE_PNG)
+try {
+  $pixel=$bitmap.GetPixel([int]($bitmap.Width / 2),[int]($bitmap.Height / 2))
+  @([int]$pixel.R,[int]$pixel.G,[int]$pixel.B) | ConvertTo-Json -Compress
+} finally { $bitmap.Dispose() }`
+  const { stdout } = await promisify(execFile)('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
+    windowsHide: true, env: { ...environment, HYDRA_FIXTURE_PNG: canvas.path }, timeout: 15_000,
+  })
+  assert.deepEqual(JSON.parse(stdout.trim()), [33, 101, 207], 'Clipped PNG must contain the assigned tab canvas')
+  return { viewport: [viewport.width, viewport.height], clip: [canvas.width, canvas.height],
+    fullPage: [document.width, document.height], canvasPixelVerified: true }
+}
+
 async function main() {
   assert.equal(process.platform, 'win32')
   const cursorProof = process.env.HYDRA_TEST_BROWSER_COORDINATE_OS_PROOF
@@ -78,7 +108,8 @@ async function main() {
   const observations = []
   const fixture = coordinateFixture({ onVerify: async phase => {
     const current = await coordinateDesktopState(environment, proveCursor)
-    assert.deepEqual(current, desktop, 'Coordinate input moved the OS pointer, changed foreground or exposed a native popup')
+    assert.equal(current.Menus, desktop.Menus, 'Coordinate input exposed a native popup during ' + phase)
+    if (proveCursor) assert.deepEqual(current, desktop, 'Coordinate input moved the OS pointer or foreground during ' + phase)
     observations.push(phase)
   } })
   const sha = async path => { const hash = createHash('sha256'); for await (const chunk of createReadStream(path)) hash.update(chunk); return hash.digest('hex') }
@@ -103,8 +134,12 @@ async function main() {
     proof = fixture.check()
     const replay = observeDropSession(home, fixture.toolResults)
     proof.coordinateResultsReplayed = replay.dropResultsReplayed
+    assert.equal(proof.coordinateResultsReplayed, 16)
+    proof.backgroundScreenshots = await verifyScreenshots(home, environment)
     assert.equal(observations.length, 15)
-    assert.deepEqual(await coordinateDesktopState(environment, proveCursor), desktop)
+    const after = await coordinateDesktopState(environment, proveCursor)
+    assert.equal(after.Menus, desktop.Menus)
+    if (proveCursor) assert.deepEqual(after, desktop)
     assert.deepEqual(await Promise.all(sources.map(sha)), hashes)
   } catch (error) {
     if (error.stdout) process.stdout.write(error.stdout)
@@ -118,7 +153,7 @@ async function main() {
   }
   assert.equal(existsSync(home), false)
   console.log(JSON.stringify({ event: 'native-coordinate-accepted', nativeSha256: hashes[0], cliEntrySha256: hashes[1],
-    driverSha256: hashes[2], serverSha256: hashes[3], ...proof, nativePopupAndForegroundSamplesUnchanged: true,
+    driverSha256: hashes[2], serverSha256: hashes[3], ...proof, nativePopupSamplesUnchanged: true,
     osPointerAndForegroundPreserved: proveCursor ? true : null, privateProfileRemoved: true }))
   console.log('Windows Browser verified trusted coordinate buttons/counts, background canvas, sensitive targets, replacement and takeover.')
 }

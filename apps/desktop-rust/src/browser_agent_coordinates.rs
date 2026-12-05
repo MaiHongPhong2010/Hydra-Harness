@@ -61,6 +61,15 @@ pub(super) fn prepare(
         .map_or(Some(1), Value::as_u64)
         .filter(|value| (1..=3).contains(value))
         .ok_or("Choose a Browser click count from one to three")?;
+    let metrics = cdp_with_dialog(browser, "Page.getLayoutMetrics", json!({}), &page.signals)?;
+    let fits = |axis: &str, position| {
+        metrics["cssVisualViewport"][axis]
+            .as_f64()
+            .is_some_and(|size| position < size)
+    };
+    if !fits("clientWidth", x) || !fits("clientHeight", y) {
+        return Err("Choose coordinates inside the current Browser viewport.".into());
+    }
     let mut point = json!({"success":true,"x":x,"y":y,"button":button,"clickCount":count,"coordinateFrame":frame});
     let target = node(page, browser, &point)?;
     if target["frameId"] != frame

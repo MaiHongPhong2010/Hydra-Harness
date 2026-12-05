@@ -43,6 +43,12 @@ test('coordinate model calls pin one tab and preserve screenshot parameters and 
   const { model, setup, action } = await start(t)
   await setup()
   assert.deepEqual(await action(await model('visual')), { name: 'browser_screenshot', args: { filename: 'coordinate-reference.png' } })
+  const visualText = mode => 'Browser screenshot of tab [91] at /coordinate/agent. Mode: ' + mode
+  assert.deepEqual(await action(await model('visual', visualText('viewport'), 'coordinate-visual-0')),
+    { name: 'browser_screenshot', args: { filename: 'coordinate-canvas.png', clip: { x: 60, y: 55, width: 32, height: 20 } } })
+  assert.deepEqual(await action(await model('visual', visualText('clip'), 'coordinate-visual-1')),
+    { name: 'browser_screenshot', args: { filename: 'coordinate-document.png', full_page: true } })
+  assert.equal((await model('visual', visualText('full-page'), 'coordinate-visual-2')).status, 200)
   for (const [phase, button, count] of [['left', 'left', 1], ['double', 'left', 2], ['triple', 'left', 3], ['middle', 'middle', 1], ['right', 'right', 1]]) {
     assert.deepEqual(await action(await model(phase)), {
       name: 'browser_click_at', args: { x: 80, y: 80, button, click_count: count, tab_id: 91 },

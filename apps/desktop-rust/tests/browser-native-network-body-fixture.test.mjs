@@ -36,12 +36,13 @@ for(const responseOnly of [false,true])test('body oracle requires exact approval
       :phase==='response'?['Response body [42]\n'+BODY_TEXT]:phase==='request'?['Request body [42]\n'+POST_TEXT]
       :phase==='binary'?['Binary response bodies are unavailable']:phase==='oversize'?['The approved text body is unavailable or exceeds the bounded read limit']
       :phase==='reject'?['Network body read was not approved']:phase==='policy'?['Browser permission changed']:['The approved network request expired']
+    if(phase==='refreshdelivery')texts.unshift('No retained network requests.')
     assert.equal((await model(phase,0)).status,200)
     for(const [seq,text]of texts.entries())assert.equal((await model(phase,seq+1,text)).status,200)
     if(phase==='delivery'){await post('/body/takeover',{tab:9});await post('/body/release',{});assert.equal((await held).status,200)}
   }
   assert.equal((await post('/body/verified',{tab:9,personal:10})).status,200)
-  assert.equal(fixture.check().modelResults,responseOnly?27:28)
+  assert.equal(fixture.check().modelResults,responseOnly?28:29)
 })
 
 for(const hidden of ['body-private-personal','body-private-binary','body-private-oversize'])test('body oracle rejects private field: '+hidden,async t=>{

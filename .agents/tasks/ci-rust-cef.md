@@ -20,7 +20,9 @@ Validate the Windows x64 CEF preview and repair integration CI without weakening
 - Applied the integration's lint fixes without disabling rules.
 
 ## Current State
-Preparing the verified CI changes for publication. The exhaustive Windows coverage run is still in progress; its result and the new remote Linux/macOS matrix are not certified. The previous remote coverage report had 17 failed tests and uncovered code in 92 files.
+Commit 0b9b895a13 is published on PR #1; GitHub static checks, Issue policy, Node compatibility and Wine checks pass on that head. The coverage partitions report 16,717 passed and 32 skipped, but 89 source files remain below the per-file 100% threshold. Native Electron correctness is still running. The Linux/macOS release matrix is not certified.
+
+GitHub rejected the first CEF workflow before job allocation because runner.temp was referenced at job-level env. The correction resolves it in the allocated step and publishes it through GITHUB_ENV. Pinned Actionlint now validates the four maintained CI/Desktop/Browser/policy definitions; it accepts the corrected files and rejects the old declaration. The Desktop matrix also cancels superseded runs.
 
 ## Verification
 - node 24.22.3, pnpm 11.7.0.
@@ -31,6 +33,7 @@ Preparing the verified CI changes for publication. The exhaustive Windows covera
 - Actual WebView2 Browser navigation/isolation/cookie restart and native session-window smokes passed.
 - Host/UI build, runtime closure, package invariants, module graph, Knip, full contracts-ready lint, diff whitespace and 27 documentation checks passed.
 - Receipts and command logs: E:/Hydra-Build-Test/current/ci.
+- Actionlint 1.7.12 validates the corrected workflow definitions; the original job-level runner expression is a rejected negative control.
 
 ## Next Actions
-Commit and push normally, inspect the new remote CI and finish the exhaustive coverage audit before merging. Retest the macOS Browser readiness fix on its native runner. The separate legacy WebView2 window.open route failed with a missing system-link bridge; the native-API smoke does not certify that related-window route. BrowserGym stays paused and CEF stays opt-in.
+Publish the workflow-context correction normally, inspect the native CEF job and Linux/macOS matrix, and retain the failing coverage requirement before merging. The 89 uncovered source files need separate behavior coverage. The separate legacy WebView2 window.open route failed with a missing system-link bridge; the native-API smoke does not certify that related-window route. BrowserGym stays paused and CEF stays opt-in.

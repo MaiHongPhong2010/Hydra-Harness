@@ -48,7 +48,6 @@ jobs:
     env:
       HYDRA_TELEMETRY_DISABLED: '1'
       ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-      CARGO_TARGET_DIR: ${{ runner.temp }}/hydra-cef-ci/worker
     steps:
       - uses: actions/checkout@v6
         with:
@@ -78,6 +77,8 @@ jobs:
           Import-Module "$installation/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
           Enter-VsDevShell -VsInstallPath $installation -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
+          $env:CARGO_TARGET_DIR = Join-Path $scratch 'worker'
+          "CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Path "$scratch/receipts", "$scratch/profiles" -Force | Out-Null
           cargo test --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

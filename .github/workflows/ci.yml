@@ -55,6 +55,18 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26.1'
+          cache: false
+
+      - name: Validate Desktop and Browser workflow definitions
+        run: >-
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          -shellcheck= -pyflakes=
+          .github/workflows/ci.yml .github/workflows/browser-cef.yml
+          .github/workflows/desktop-rust.yml .github/workflows/issue-policy.yml
+
       - uses: pnpm/action-setup@v4
         with:
           dest: ${{ runner.temp }}/setup-pnpm

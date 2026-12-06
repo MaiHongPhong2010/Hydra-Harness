@@ -10,6 +10,8 @@ The regular Rust Desktop matrix builds the Tauri launcher. It cannot establish t
 
 A separate Windows job builds the Host, renderer, preview shell and locked sandboxed CEF worker. It runs the startup callback regression and the existing private-desktop fixtures for shutdown, assigned-tab input and site permissions. Every native command propagates its failure, and fixture receipts are retained on failure. Profiles and build outputs live in the job's temporary directory. The [hidden worker decision](2026-12-05-hidden-cef-worker-shutdown.md) continues to own fixture isolation and acceptance limits.
 
+The static job validates the maintained CI, Desktop, CEF and issue-policy workflow definitions with pinned Actionlint. Optional embedded shell/Python linting stays with the owning checks. Runner-dependent Cargo paths are resolved after runner allocation and published through `GITHUB_ENV`; the job-level environment cannot use the `runner` expression context.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered

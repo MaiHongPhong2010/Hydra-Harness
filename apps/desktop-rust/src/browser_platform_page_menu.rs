@@ -25,7 +25,25 @@ mod source_text;
 #[derive(Clone)]
 pub(super) struct Source {
     pub(super) url: String,
-    pub(super) html: String,
+    html: Rc<str>,
+}
+
+impl Source {
+    pub(super) fn render(&self, page: &Page) -> Result<(), String> {
+        let core = unsafe { page.view.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+        let tree = cdp(&core, "Page.getFrameTree", json!({}))?;
+        let frame = &tree["frameTree"]["frame"];
+        let id = frame["id"]
+            .as_str()
+            .filter(|_| frame["url"] == "about:blank")
+            .ok_or("The Browser source tab has navigated")?;
+        cdp(
+            &core,
+            "Page.setDocumentContent",
+            json!({"frameId": id, "html": self.html.as_ref()}),
+        )?;
+        Ok(())
+    }
 }
 
 pub(super) struct Pending {
@@ -467,6 +485,7 @@ pub(super) fn drain(
             resource.set_fragment(None);
             let core =
                 unsafe { page.view.controller().CoreWebView2() }.map_err(|e| e.to_string())?;
+            cdp(&core, "Page.enable", json!({}))?;
             let tree = cdp(&core, "Page.getFrameTree", json!({}))?;
             let frame = tree
                 .pointer("/frameTree/frame/id")
@@ -501,7 +520,7 @@ pub(super) fn drain(
             }
             let source = Source {
                 url: format!("view-source:{url}"),
-                html: source_text::html(&url, &content),
+                html: source_text::html(&url, &content).into(),
             };
             tabs.add_source(owner, browser, source)?;
         }
@@ -516,12 +535,14 @@ impl Tabs {
         browser: &Browser,
         source: Source,
     ) -> Result<u32, String> {
-        let id = self.add(owner, browser, None, None)?;
+        let id = self.add_page(owner, browser, None, None, false, false)?;
         let page = &self.pages[self.index(id)?];
-        *page.signals.source.borrow_mut() = Some(source.clone());
-        page.view
-            .load_html(&source.html)
-            .map_err(|e| e.to_string())?;
+        if let Err(error) = source.render(page) {
+            self.pages.retain(|page| page.id != id);
+            return Err(error);
+        }
+        *page.signals.source.borrow_mut() = Some(source);
+        self.active = Some(id);
         Ok(id)
     }
 }

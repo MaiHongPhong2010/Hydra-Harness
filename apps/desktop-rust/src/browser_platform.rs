@@ -682,8 +682,6 @@ impl Tabs {
             .with_devtools(false)
             .with_general_autofill_enabled(false)
             .with_navigation_handler(move |destination| {
-                #[cfg(windows)]
-                if destination == "about:blank" && blocked.source.borrow().is_some() { return true; }
                 if destination == "about:blank" && blocked.permission_reset.replace(false) { return true; }
                 let Ok(url) = Url::parse(&destination) else {
                     return false;
@@ -1082,8 +1080,7 @@ impl Tabs {
                 let source = self.pages[self.index(tab)?].signals.source.borrow().clone();
                 #[cfg(windows)]
                 if let Some(source) = source {
-                    let id = self.add_source(window, browser, source)?;
-                    self.active = Some(id);
+                    self.add_source(window, browser, source)?;
                     self.sync_visibility(window)?;
                     return self.snapshot(window);
                 }
@@ -1125,8 +1122,10 @@ impl Tabs {
                 self.require_manual(tab)?;
                 let page = &self.pages[self.index(tab)?];
                 #[cfg(windows)]
-                if let Some(source) = page.signals.source.borrow().as_ref() {
-                    page.view.load_html(&source.html)?;
+                let source = page.signals.source.borrow().clone();
+                #[cfg(windows)]
+                if let Some(source) = source {
+                    source.render(page)?;
                     return self.snapshot(window);
                 }
                 #[cfg(windows)]

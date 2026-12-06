@@ -149,22 +149,34 @@ class Protocol:
             time.sleep(.05)
         self.call('lab_configure_sites', {'access': {embedded: 'block'}, 'media': {}, 'geolocation': {}, 'notifications': {}})
 
-        def capture():
-            tab_id = self.call('lab_tabs')['agentTabId']
-            page = self.call('lab_observe', {'tabId': tab_id, 'metadataOnly': True}, agent=True)
-            return self.call('lab_screenshot', {'tabId': tab_id, 'document': page['document'],
+        tab_id = self.call('lab_tabs')['agentTabId']
+
+        def settled_document(previous=None):
+            deadline = time.monotonic() + 5
+            while True:
+                page = self.call('lab_observe', {'tabId': tab_id, 'metadataOnly': True}, agent=True)
+                if page['settled'] and page['document'] != previous:
+                    return page['document']
+                if time.monotonic() >= deadline:
+                    raise RuntimeError(f'The screenshot fixture document did not settle: {page}')
+                time.sleep(.05)
+
+        def capture(document):
+            return self.call('lab_screenshot', {'tabId': tab_id, 'document': document,
                              'clip': {'x': 0, 'y': 0, 'width': 256, 'height': 80}}, agent=True)
 
+        blocked_document = settled_document()
         try:
-            capture()
+            capture(blocked_document)
         except RuntimeError as error:
             if 'A loaded Browser frame is blocked by browsing permissions' not in str(error):
                 raise
         else:
             raise RuntimeError('A Browser screenshot included a tab with a blocked frame')
         self.call('navigate', {'url': url, 'navigationApproved': True}, agent=True)
+        control_document = settled_document(blocked_document)
         self.expect('capture-control-doc-ready', 'prompt', 'prompt')
-        image = capture()
+        image = capture(control_document)
         if image.get('mediaType') != 'image/png' or not image.get('data', '').startswith('iVBOR'):
             raise RuntimeError('Browser screenshot failed on a tab with no blocked frame')
         self.report['capturePolicy'] = {'loadedFrameBlocked': True, 'allowedCaptureBytes': image['bytes']}

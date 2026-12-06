@@ -32,7 +32,7 @@ Use the same Windows prerequisites and temporary-directory rules for the Site Pe
 python packages/experimental/browser-lab/tests/cef-site-permissions.py --worker .hydra-build/cef-lab/debug/build/hydra_cef_worker.exe --temporary-root D:/hcf9tmp
 ```
 
-The fixture records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup. It supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
+The fixture also checks that a loaded blocked iframe prevents screenshot capture and a fresh document permits it. It records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup, and supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
 
 The [private-desktop policy fixture](../../../apps/desktop/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes the assembled Desktop and actual Host settings persistence, same-tab approvals, origin isolation, takeover and graceful shutdown, then verifies restored decisions after restarting Desktop. It also avoids location and notification delivery.
 

@@ -7,15 +7,35 @@ use std::{
     collections::BTreeMap,
     ptr,
 };
+use windows_sys::Win32::{
+    Foundation::HWND,
+    System::LibraryLoader::GetModuleHandleW,
+    UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+    },
+};
 
 pub(super) const INSPECT: i32 = 27_304;
 type Handoff = Box<dyn FnOnce(Result<(), String>)>;
+const ZOOM_PAGE: &str = "chrome-extension://jmmiifbbegbchccifeaplfkemfphbhhe/devtools.html";
+const ZOOM_RESULT: &str = "chrome-extension://jmmiifbbegbchccifeaplfkemfphbhhe/clear.html?zoom=";
+
+struct Zoom {
+    ticket: u64,
+    page: UserPage,
+    sent: bool,
+    result: Option<Result<(), String>>,
+    done: Handoff,
+}
 
 struct Window {
     token: u64,
     popup: Option<Browser>,
     closing: bool,
     handoff: Option<Handoff>,
+    private_surface: Option<HWND>,
+    zoom_frame: Option<Frame>,
+    zoom: Option<Zoom>,
 }
 
 thread_local! {
@@ -33,9 +53,9 @@ pub(super) fn tracked(tab: i32) -> bool {
 
 pub(super) fn shown(tab: i32) -> bool {
     WINDOWS.with_borrow(|windows| {
-        windows
-            .get(&tab)
-            .is_some_and(|window| window.popup.is_some() && !window.closing)
+        windows.get(&tab).is_some_and(|window| {
+            window.popup.is_some() && !window.closing && window.private_surface.is_none()
+        })
     })
 }
 
@@ -44,6 +64,9 @@ pub(super) fn toggle(page: UserPage) -> Result<(), String> {
         return Err("The page changed before opening Developer Tools".into());
     }
     if tracked(page.tab) {
+        if WINDOWS.with_borrow(|windows| windows[&page.tab].private_surface.is_some()) {
+            return Err("Developer Tools are changing windows".into());
+        }
         close_tab(page.tab);
         Ok(())
     } else {
@@ -75,8 +98,22 @@ fn show(page: UserPage, point: Option<Point>) -> Result<(), String> {
         );
         return Ok(());
     }
-    let token = NEXT.get() + 1;
-    NEXT.set(token);
+    open_window(tab, &host, point, None)
+}
+
+fn next_ticket() -> u64 {
+    let ticket = NEXT.get() + 1;
+    NEXT.set(ticket);
+    ticket
+}
+
+fn open_window(
+    tab: i32,
+    host: &BrowserHost,
+    point: Option<Point>,
+    private_surface: Option<HWND>,
+) -> Result<(), String> {
+    let token = next_ticket();
     WINDOWS.with_borrow_mut(|windows| {
         windows.insert(
             tab,
@@ -85,21 +122,185 @@ fn show(page: UserPage, point: Option<Point>) -> Result<(), String> {
                 popup: None,
                 closing: false,
                 handoff: None,
+                private_surface,
+                zoom_frame: None,
+                zoom: None,
             },
         );
     });
-    let info = WindowInfo::default().set_as_popup(sys::HWND(ptr::null_mut()), "Developer Tools");
+    let info = if let Some(surface) = private_surface {
+        WindowInfo {
+            runtime_style: RuntimeStyle::CHROME,
+            ex_style: WS_EX_NOACTIVATE,
+            ..Default::default()
+        }
+        .set_as_child(
+            sys::HWND(surface.cast()),
+            &Rect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+        )
+    } else {
+        WindowInfo::default().set_as_popup(sys::HWND(ptr::null_mut()), "Developer Tools")
+    };
     host.show_dev_tools(
         Some(&info),
         Some(&mut ToolsClient::new(tab, token)),
         Some(&BrowserSettings::default()),
         point.as_ref(),
     );
-    if host.has_dev_tools() == 0 && !shown(tab) {
+    if host.has_dev_tools() == 0
+        && !WINDOWS.with_borrow(|windows| {
+            windows
+                .get(&tab)
+                .is_some_and(|window| window.popup.is_some())
+        })
+    {
         WINDOWS.with_borrow_mut(|windows| windows.remove(&tab));
+        if let Some(surface) = private_surface {
+            unsafe { DestroyWindow(surface) };
+        }
         return Err("CEF could not open Developer Tools".into());
     }
     Ok(())
+}
+
+fn private_zoom_surface() -> Result<HWND, String> {
+    // Chrome-style DevTools closes its root HWND when its last tab closes.
+    let surface = unsafe {
+        CreateWindowExW(
+            WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            [83, 116, 97, 116, 105, 99, 0_u16].as_ptr(),
+            ptr::null(),
+            WS_POPUP,
+            0,
+            0,
+            1,
+            1,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            GetModuleHandleW(ptr::null()),
+            ptr::null(),
+        )
+    };
+    (!surface.is_null())
+        .then_some(surface)
+        .ok_or_else(|| "Could not create the CEF tab zoom surface".into())
+}
+
+pub(super) fn isolate_zoom(page: UserPage, done: Handoff) {
+    let tab = page.tab;
+    let prepare = || -> Result<(), String> {
+        if !page.current() {
+            return Err("The visible page changed before zoom could be applied".into());
+        }
+        if !profile_data::extension_directory().is_some_and(|path| {
+            path.join("devtools.html").is_file() && path.join("devtools.js").is_file()
+        }) {
+            return Err("The CEF tab zoom component is missing".into());
+        }
+        if tracked(tab) {
+            if !shown(tab) || WINDOWS.with_borrow(|windows| windows[&tab].zoom.is_some()) {
+                return Err("Browser tab zoom is still changing".into());
+            }
+        } else {
+            let host = browser_for(tab)
+                .and_then(|browser| browser.host())
+                .ok_or("The Browser tab is unavailable")?;
+            let surface = private_zoom_surface()?;
+            open_window(tab, &host, None, Some(surface))?;
+        }
+        Ok(())
+    };
+    if let Err(error) = prepare() {
+        done(Err(error));
+        return;
+    }
+    let ticket = next_ticket();
+    let unavailable = WINDOWS.with_borrow_mut(|windows| {
+        let Some(window) = windows.get_mut(&tab).filter(|window| !window.closing) else {
+            return Some(done);
+        };
+        window.zoom = Some(Zoom {
+            ticket,
+            page,
+            sent: false,
+            result: None,
+            done,
+        });
+        None
+    });
+    if let Some(done) = unavailable {
+        done(Err(
+            "Developer Tools closed before zoom could be applied".into()
+        ));
+        return;
+    }
+    if post_delayed_task(
+        ThreadId::UI,
+        Some(&mut ZoomTimeout::new(tab, ticket)),
+        5_000,
+    ) == 0
+    {
+        settle_zoom(tab, ticket, Err("CEF could not schedule tab zoom".into()));
+        return;
+    }
+    request_zoom_mode(tab);
+}
+
+fn request_zoom_mode(tab: i32) {
+    let request = WINDOWS.with_borrow_mut(|windows| {
+        let window = windows.get_mut(&tab).filter(|window| !window.closing)?;
+        let zoom = window
+            .zoom
+            .as_mut()
+            .filter(|zoom| !zoom.sent && zoom.result.is_none())?;
+        let frame = window
+            .zoom_frame
+            .clone()
+            .filter(|frame| frame.is_valid() != 0)?;
+        zoom.sent = true;
+        Some((frame, zoom.page.clone(), zoom.ticket))
+    });
+    let Some((frame, page, ticket)) = request else {
+        return;
+    };
+    if !page.current() || CefString::from(&frame.url()).to_string() != ZOOM_PAGE {
+        settle_zoom(
+            tab,
+            ticket,
+            Err("The visible page changed before zoom could be applied".into()),
+        );
+        return;
+    }
+    let script = format!(
+        "if (location.href === {ZOOM_PAGE:?}) void globalThis.hydraIsolateZoom(\"{ticket}\");"
+    );
+    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 1);
+}
+
+fn settle_zoom(tab: i32, ticket: u64, result: Result<(), String>) {
+    let settled = WINDOWS.with_borrow_mut(|windows| {
+        let window = windows.get_mut(&tab)?;
+        let zoom = window
+            .zoom
+            .as_mut()
+            .filter(|zoom| zoom.ticket == ticket && zoom.result.is_none())?;
+        if window.private_surface.is_some() {
+            zoom.result = Some(result);
+            Some(None)
+        } else {
+            window.zoom.take().map(|zoom| Some((zoom.done, result)))
+        }
+    });
+    match settled {
+        Some(Some((done, result))) => done(result),
+        Some(None) => close_tab(tab),
+        None => (),
+    }
 }
 
 pub(super) fn menu_command(page: UserPage, point: Option<Point>) {
@@ -209,7 +410,17 @@ fn window_closed(tab: i32, token: u64) {
     let Some(window) = window else {
         return;
     };
+    if let Some(surface) = window.private_surface {
+        unsafe { DestroyWindow(surface) };
+    }
     publish_tabs();
+    if let Some(zoom) = window.zoom {
+        (zoom.done)(
+            zoom.result.unwrap_or_else(|| {
+                Err("Developer Tools closed before zoom could be applied".into())
+            }),
+        );
+    }
     if let Some(handoff) = window.handoff {
         handoff(Ok(()));
     }
@@ -225,6 +436,44 @@ wrap_client! {
     struct ToolsClient { tab: i32, token: u64 }
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ToolsWindow::new(self.tab, self.token)) }
+        fn load_handler(&self) -> Option<LoadHandler> { Some(ToolsLoads::new(self.tab, self.token)) }
+    }
+}
+
+wrap_load_handler! {
+    struct ToolsLoads { tab: i32, token: u64 }
+    impl LoadHandler {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+            let Some((browser, frame)) = browser.zip(frame.filter(|frame| frame.is_main() == 0)) else { return; };
+            let url = CefString::from(&frame.url()).to_string();
+            let window_matches = |window: &&mut Window| {
+                window.token == self.token && !window.closing
+                    && window.popup.as_ref().is_some_and(|popup| popup.identifier() == browser.identifier())
+            };
+            if url == ZOOM_PAGE {
+                WINDOWS.with_borrow_mut(|windows| {
+                    if let Some(window) = windows.get_mut(&self.tab).filter(window_matches) {
+                        window.zoom_frame = Some(frame.clone());
+                    }
+                });
+                request_zoom_mode(self.tab);
+                return;
+            }
+            let Some((ticket, status)) = url.strip_prefix(ZOOM_RESULT).and_then(|query| query.split_once('&')) else { return; };
+            let Ok(ticket) = ticket.parse::<u64>() else { return; };
+            let trusted_parent = WINDOWS.with_borrow_mut(|windows| {
+                windows.get_mut(&self.tab).filter(window_matches).and_then(|window| window.zoom_frame.clone())
+            });
+            if !frame.parent().zip(trusted_parent).is_some_and(|(parent, source)| {
+                CefString::from(&parent.identifier()).to_string() == CefString::from(&source.identifier()).to_string()
+            }) { return; }
+            let ok = match status {
+                "ok=1" => true,
+                "ok=0" => false,
+                _ => return,
+            };
+            let _ = post_task(ThreadId::UI, Some(&mut ZoomReady::new(self.tab, ticket, ok)));
+        }
     }
 }
 
@@ -259,4 +508,23 @@ wrap_task! {
 wrap_task! {
     struct HandoffTimeout { tab: i32, token: u64 }
     impl Task { fn execute(&self) { expire(self.tab, self.token); } }
+}
+
+wrap_task! {
+    struct ZoomReady { tab: i32, ticket: u64, ok: bool }
+    impl Task {
+        fn execute(&self) {
+            let result = self.ok.then_some(()).ok_or_else(|| "Chromium could not isolate zoom for this tab".into());
+            settle_zoom(self.tab, self.ticket, result);
+        }
+    }
+}
+
+wrap_task! {
+    struct ZoomTimeout { tab: i32, ticket: u64 }
+    impl Task {
+        fn execute(&self) {
+            settle_zoom(self.tab, self.ticket, Err("CEF tab zoom did not respond before the deadline".into()));
+        }
+    }
 }

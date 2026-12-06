@@ -86,6 +86,7 @@ struct Tab {
     origin: Option<String>,
     document: u64,
     document_instance: u64,
+    isolated_zoom_document: Option<u64>,
     last_observation: Option<(u64, Instant)>,
     last_visit: Option<String>,
     viewport_overridden: bool,
@@ -960,6 +961,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
                 origin: None,
                 document: 1,
                 document_instance: 1,
+                isolated_zoom_document: None,
                 last_observation: None,
                 last_visit: None,
                 viewport_overridden: false,
@@ -1271,7 +1273,7 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
             if method == "lab_page_find" {
                 page_controls::find(page, args, done);
             } else {
-                done(page_controls::zoom(&page, args["action"].as_str().unwrap_or_default()));
+                page_controls::zoom(page, args["action"].as_str().unwrap_or_default(), done);
             }
             return;
         }

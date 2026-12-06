@@ -3,5 +3,6 @@
   "name": "Hydra Browser Data",
   "version": "1.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3zisbcoRZe/WiWRAtPQrpC+acuVjnXSwljbIvdC49Q0c9uuMuScjV8mYFLqYvR1T9Yb2C+XQvl8USiBGydPcKdanLtymnmIJIW+nYBsxaK7HW0JHQedGC1wWHzmHMJ3Ed31NWBjmpHHDwtzx0hMp5bVSNauPqdYxeXu5ynkLiv6m9Shlmx3dKErQSYFeWN0mOR2A1+4JKPLGCtMcinNGQF3kKI/LPP6pN7hcem9djk2stjthQcSBgqoHnEwZBWhg4OnCEjoVXsrVm4tnHya4m+wbOWGZNxa5etODpfi3jDIcnC8OrfW9b6vwPH3fGBJxH1KgS/i2nbltDcKJ9LpdfwIDAQAB",
-  "permissions": ["browsingData"]
+  "permissions": ["browsingData"],
+  "devtools_page": "devtools.html"
 }

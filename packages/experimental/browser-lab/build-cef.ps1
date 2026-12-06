@@ -24,7 +24,7 @@ $runtimeDll = Join-Path $runtime 'hydra_cef_worker.dll'
 if ($dll -ne $runtimeDll) { Copy-Item -LiteralPath $dll -Destination $runtimeDll -Force }
 $profileData = Join-Path $runtime 'profile-data'
 New-Item -ItemType Directory -Path $profileData -Force | Out-Null
-foreach ($asset in 'manifest.json', 'clear.html') {
+foreach ($asset in 'manifest.json', 'clear.html', 'devtools.html', 'devtools.js') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "cef-worker/profile-data/$asset") -Destination $profileData -Force
 }
 Write-Output $worker

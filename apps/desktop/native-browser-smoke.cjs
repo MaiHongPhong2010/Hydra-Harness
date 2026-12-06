@@ -2087,7 +2087,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   let url
   let remoteOrigin
   let finalOrigin
-  let pageZoomProbe
+  const pageZoomProbes = new Map()
   let fixtureExecutions = 0
   let tabFixtureLoads = 0
   let contextFrameLoads = 0
@@ -2327,22 +2327,24 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       }
       if (pageControls) {
         const target = new URL(request.url, 'http://127.0.0.1')
+        const zoomProbe = `<script>
+          const probe = () => fetch('/zoom-probe?page=' + location.pathname + '&scale=' + devicePixelRatio, { method: 'POST' });
+          window.addEventListener('resize', probe);
+          probe();
+        </script>`
         if (target.pathname === '/zoom-probe') {
+          const page = target.searchParams.get('page') ?? '/fixture'
           if (request.method === 'POST') {
-            pageZoomProbe = Number(target.searchParams.get('scale'))
+            pageZoomProbes.set(page, Number(target.searchParams.get('scale')))
             response.writeHead(204).end()
-          } else response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(pageZoomProbe ?? null))
+          } else response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(pageZoomProbes.get(page) ?? null))
         } else if (target.pathname === '/find-frame') {
           response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><p>Hydra quartz in the embedded frame</p>')
         } else if (target.pathname === '/other') {
-          response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Other CEF tab</title><p>Other user tab</p>')
+          response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Other CEF tab</title><p>Other user tab</p>${zoomProbe}`)
         } else response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>CEF page controls fixture</title>
           <p>Hydra quartz first</p><p>HYDRA QUARTZ second</p><iframe src="/find-frame"></iframe>
-          <script>
-            const probe = () => fetch('/zoom-probe?scale=' + devicePixelRatio, { method: 'POST' });
-            window.addEventListener('resize', probe);
-            probe();
-          </script>`)
+          ${zoomProbe}`)
         return
       }
       if (annotation) {

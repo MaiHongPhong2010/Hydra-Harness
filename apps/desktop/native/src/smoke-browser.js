@@ -768,8 +768,11 @@ void (async () => {
         await waitFor(async () => searchInput() === null, 'Escape did not close the find bar')
         if (await browser.findLabPage(tabId, 'next') !== null) throw new Error('Closing find left its search active')
 
-        const probe = new URL('/zoom-probe', fixture).href
-        const readScale = async () => (await fetch(probe)).json()
+        const readScale = async (page = new URL(fixture).pathname) => {
+          const probe = new URL('/zoom-probe', fixture)
+          probe.searchParams.set('page', page)
+          return (await fetch(probe)).json()
+        }
         const scale = await waitFor(readScale, 'The fixture did not report its baseline scale')
         const waitForZoom = async (percent) => {
           await waitFor(async () => (await active())?.zoomPercent === percent && button(`Page zoom, ${percent}%`) !== null
@@ -802,11 +805,19 @@ void (async () => {
           await clickButton('Find in page')
           await typeSearch('Other user tab', '1 of 1')
           await typeSearch('hydra quartz', 'No matches')
-          const zoom = await browser.zoomLabPage(other.tabId, 'in').then(() => '', error => error.message)
-          if (!zoom.includes("agent's tab")) throw new Error('Page zoom was not blocked for a site shared with the agent')
+          const otherScale = await waitFor(() => readScale('/other'), 'The second tab did not report its baseline scale')
+          await browser.zoomLabPage(other.tabId, 'in')
+          await waitFor(async () => (await active())?.zoomPercent === 110
+            && Math.abs((await readScale('/other')) / otherScale - 1.1) < 0.025,
+          'The second tab did not zoom independently at the shared hostname')
           const find = await browser.findLabPage(tabId, 'search', 'Hydra').then(() => '', error => error.message)
           if (!find.includes('visible page')) throw new Error('Find sent a user query to the assigned agent tab')
           if ((await browser.labStatus()).tabId !== tabId || (await readScale()) !== scale) throw new Error('User page controls changed the assigned agent tab')
+          if (shown.keyboardSmoke) {
+            await invoke('hydra-desktop:smoke-browser-agent', { menu: 'Reset zoom shortcut' })
+            await waitFor(async () => (await active())?.zoomPercent === 100 && (await readScale('/other')) === otherScale,
+              'The reset shortcut did not restore the second tab zoom')
+          }
         } finally { await browser.stopLabTask() }
         if ((await agent).tabId !== tabId) throw new Error('The fixture agent lost its tab assignment')
         acted = { nativeFind: true, nativeFindShortcut: shown.keyboardSmoke, websiteZoom: true, pageControlIsolation: true }

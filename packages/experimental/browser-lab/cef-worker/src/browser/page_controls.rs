@@ -1,7 +1,7 @@
 //! Runs the Browser panel's find and zoom commands on the visible user document.
 
 use super::{
-    Json, Reply, STATE, annotation, browser_for, http_url, json, publish_tabs, send,
+    Json, Reply, STATE, annotation, browser_for, devtools, http_url, json, publish_tabs, send,
     tab_controls::{self, ShortcutAction},
     user_page::UserPage,
 };
@@ -30,28 +30,59 @@ pub(super) fn zoom_percent(browser: &Browser) -> u32 {
     (zoom_factor(browser) * 100.0).round() as u32
 }
 
-pub(super) fn zoom(page: &UserPage, action: &str) -> Result<Json, String> {
-    let other = STATE
-        .with_borrow(|state| state.agent_tab)
-        .and_then(browser_for)
-        .and_then(|browser| browser.main_frame())
-        .and_then(|frame| http_url(&CefString::from(&frame.url()).to_string()));
-    if other
-        .is_some_and(|url| http_url(&page.url).is_some_and(|current| current.host() == url.host()))
-    {
-        return Err("Page zoom on this site would also change the agent's tab".into());
-    }
-    let browser = browser_for(page.tab).ok_or("The Browser tab is unavailable")?;
-    let host = browser.host().ok_or("The Browser tab is unavailable")?;
+pub(super) fn zoom(page: UserPage, action: &str, done: Reply) {
+    let Some(browser) = browser_for(page.tab) else {
+        done(Err("The Browser tab is unavailable".into()));
+        return;
+    };
     let current = i32::try_from(zoom_percent(&browser)).unwrap_or(100);
     let percent = match action {
         "in" => (current + 10).clamp(30, 300),
         "out" => (current - 10).clamp(30, 300),
         "reset" => 100,
-        _ => return Err("Unknown page zoom command".into()),
+        _ => {
+            done(Err("Unknown page zoom command".into()));
+            return;
+        }
     };
+    let other = STATE
+        .with_borrow(|state| state.agent_tab)
+        .and_then(browser_for)
+        .and_then(|browser| browser.main_frame())
+        .and_then(|frame| http_url(&CefString::from(&frame.url()).to_string()));
+    let shared_host = other
+        .is_some_and(|url| http_url(&page.url).is_some_and(|current| current.host() == url.host()));
+    let isolated = STATE.with_borrow(|state| {
+        state
+            .tabs
+            .get(&page.tab)
+            .is_some_and(|tab| tab.isolated_zoom_document == Some(tab.document_instance))
+    });
+    if !shared_host || isolated {
+        done(apply_zoom(&page, percent, false));
+        return;
+    }
+    devtools::isolate_zoom(
+        page.clone(),
+        Box::new(move |result| {
+            done(result.and_then(|_| apply_zoom(&page, percent, true)));
+        }),
+    );
+}
+
+fn apply_zoom(page: &UserPage, percent: i32, just_isolated: bool) -> Result<Json, String> {
+    if !page.current() {
+        return Err("The visible page changed before zoom could be applied".into());
+    }
+    let browser = browser_for(page.tab).ok_or("The Browser tab is unavailable")?;
+    let host = browser.host().ok_or("The Browser tab is unavailable")?;
     host.set_zoom_level((f64::from(percent) / 100.0).log(1.2));
-    STATE.with_borrow_mut(|state| state.view_revision += 1);
+    STATE.with_borrow_mut(|state| {
+        if just_isolated && let Some(tab) = state.tabs.get_mut(&page.tab) {
+            tab.isolated_zoom_document = Some(tab.document_instance);
+        }
+        state.view_revision += 1;
+    });
     annotation::cancel_if_stale();
     cancel_if_stale();
     publish_tabs();
@@ -256,8 +287,14 @@ wrap_keyboard_handler! {
                 }
             } else if action == "find" {
                 send(json!({"type":"event","event":"hydra-desktop:cef-show-find","value":{"windowKey":page.window,"tabId":page.tab}}));
-            } else if let Err(message) = zoom(&page, action) {
-                send(json!({"type":"event","event":"hydra-desktop:cef-page-error","value":{"windowKey":page.window,"tabId":page.tab,"message":message}}));
+            } else {
+                let tab = page.tab;
+                let window = page.window;
+                zoom(page, action, Box::new(move |result| {
+                    if let Err(message) = result {
+                        send(json!({"type":"event","event":"hydra-desktop:cef-page-error","value":{"windowKey":window,"tabId":tab,"message":message}}));
+                    }
+                }));
             }
             1
         }

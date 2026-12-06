@@ -3870,7 +3870,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BrowserTabState',
-    declaration: 'export type BrowserTabState = {\n    id: number;\n    url: string;\n    title: string;\n    status: \'loading\' | \'complete\';\n    active: boolean;\n};',
+    declaration: 'export type BrowserTabState = {\n    id: number;\n    url: string;\n    title: string;\n    status: \'loading\' | \'complete\';\n    active: boolean;\n    panelSelected?: boolean;\n};',
   },
   {
     name: 'BrowserUiChanges',

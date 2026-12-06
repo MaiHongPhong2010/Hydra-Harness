@@ -10,8 +10,10 @@ export type BrowserTabState = {
   title: string
   /** Whether the tab's main frame is still loading. */
   status: 'loading' | 'complete'
-  /** Whether subsequent page actions target this tab. */
+  /** Whether this is the default target of page actions without an explicit tab id. */
   active: boolean
+  /** Whether this owned tab is selected in the desktop Browser panel, when reported by the provider. */
+  panelSelected?: boolean
 }
 
 /** Live identity of one controlled page without an accessibility snapshot. */
@@ -22,7 +24,7 @@ export interface BrowserPageIdentity {
   title: string
   /** Controlled tab that supplied the identity. */
   tabId: number
-  /** Tab selected in the visible browser chrome. */
+  /** Default controlled tab for actions without an explicit tab id. */
   activeTabId: number
   /** Whether the tab's main frame is no longer loading. */
   settled: boolean
@@ -60,7 +62,7 @@ export interface BrowserState {
   tabs: BrowserTabState[]
   /** Tab whose document supplied this snapshot and whose indices are valid. */
   tabId: number
-  /** Tab currently selected in the visible browser chrome. */
+  /** Default controlled tab for actions without an explicit tab id. */
   activeTabId: number
   /** Whether the readiness wait completed; metadata-only reads report native loading/dialog state. */
   settled: boolean

@@ -26,7 +26,7 @@ When a screenshot includes CSS capture coordinates, its durable result and model
 did navigate
 
 Open tabs:
-- [1] (active) Order — https://shop.test/order (complete)
+- [1] (agent default) Order — https://shop.test/order (complete)
 Snapshot tab: [1]
 Snapshot captured at: 2026-08-24T00:00:00.000Z
 
@@ -74,7 +74,7 @@ The model cap bounds snapshot content and action/diagnostic messages; truncation
 
 The same policy covers direct loads, links, cross-origin redirects, the omnibox, the configured home page, and `window.open()`. An allowed popup is adopted into a controlled tab; use `browser_switch_tab` with the returned id. Back, Forward, and Reload do not ask again for existing history entries, but a remembered exact-origin block still vetoes them. See [the seam's security section](../browser-electron/README.md#security) for the persistent-profile risk.
 
-Every page-local browser tool accepts optional `tab_id`. Omission uses the selected tab and stays exclusive; an explicit id keeps the action and trailing snapshot bound to that tab. The scheduler may overlap calls for different explicit tabs, while the seam preserves call order within each tab. `browser_open_tab`, `browser_switch_tab`, `browser_close_tab`, and `browser_screenshot` remain window-wide lifecycle barriers.
+Every page-local browser tool accepts optional `tab_id`. Omission uses the tab marked `(agent default)` and stays exclusive. An explicit id keeps the action and trailing snapshot bound to that tab. On Windows Desktop, tab lists and snapshots also show whether each owned tab is selected in the Browser panel or running in the background. The scheduler may overlap calls for different explicit tabs while preserving call order within each tab. `browser_open_tab`, `browser_switch_tab`, `browser_close_tab`, and `browser_screenshot` remain window-wide lifecycle barriers.
 
 ## Sensitive history and Full CDP
 

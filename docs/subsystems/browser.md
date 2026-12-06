@@ -29,7 +29,7 @@ interface BrowserPageIdentity {
   title: string
   /** Controlled tab that supplied the identity. */
   tabId: number
-  /** Tab selected in the visible browser chrome. */
+  /** Default controlled tab for actions without an explicit tab id. */
   activeTabId: number
   /** Whether the tab's main frame is no longer loading. */
   settled: boolean
@@ -71,7 +71,7 @@ interface BrowserState {
   tabs: BrowserTabState[]
   /** Tab whose document supplied this snapshot and whose indices are valid. */
   tabId: number
-  /** Tab currently selected in the visible browser chrome. */
+  /** Default controlled tab for actions without an explicit tab id. */
   activeTabId: number
   /** Whether the readiness wait completed; metadata-only reads report native loading/dialog state. */
   settled: boolean
@@ -82,7 +82,7 @@ interface BrowserState {
 }
 ```
 
-Each `BrowserTabState` in `tabs` has a stable `id`, `url`, `title`, `status` (`loading` or `complete`), and `active` flag.
+Each `BrowserTabState` in `tabs` has a stable `id`, `url`, `title`, `status` (`loading` or `complete`), and `active` flag for the agent's default action target. On Windows Desktop, `panelSelected` reports whether the Browser panel selects that owned tab. The result exposes no personal tab metadata.
 
 `header`, `content`, and `footer` arrive already formatted by the Hydra preload. `content` starts from roles, accessible names, and selected states, retains bounded `id`/`href` compatibility metadata, and includes plain page text not represented by an indexed control. The preload's `MutationObserver` waits for a short quiet period after semantic DOM mutations, then compares accessibility lines and reports bounded shown, hidden, expanded, collapsed, changed, and focused entries in `uiChanges`. `@hydraharness/harness-tool-browser` omits only explicitly ignored accessibility nodes, ranks again, then cuts only `content` to the full (`browser_state` / `browser_navigate`) or compact (~4k) budget. Indices stay PageController's because the model projection never renumbers the seam's selector map.
 

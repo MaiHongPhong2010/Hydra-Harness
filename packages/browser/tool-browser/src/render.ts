@@ -200,10 +200,22 @@ function shortenPageInfo(info: string): string {
 function formatTabs(tabs: readonly BrowserTabState[], compact: boolean): string {
   const tab = tabs.length === 1 ? tabs[0] : undefined
   if (compact && tab !== undefined) {
-    return `Tab [${tab.id}] ${tab.active ? '(active) ' : ''}${tab.title} — ${tab.url}`
+    return `Tab ${formatBrowserTab(tab, false)}`
   }
-  return `Open tabs:\n${tabs.map(entry =>
-    `- [${entry.id}] ${entry.active ? '(active) ' : ''}${entry.title} — ${entry.url} (${entry.status})`).join('\n')}`
+  return `Open tabs:\n${tabs.map(entry => `- ${formatBrowserTab(entry, true)}`).join('\n')}`
+}
+
+/** Display the default target and desktop selection for one owned browser tab.
+ * @param tab - current tab metadata.
+ * @param includeStatus - whether the row includes its loading status.
+ * @returns a model-facing tab row.
+ */
+export function formatBrowserTab(tab: BrowserTabState, includeStatus: boolean): string {
+  const target = tab.active ? '(agent default) ' : ''
+  const panel = tab.panelSelected === undefined ? ''
+    : tab.panelSelected ? '(selected in Browser panel) ' : '(background in Browser panel) '
+  const status = includeStatus ? ` (${tab.status})` : ''
+  return `[${tab.id}] ${target}${panel}${tab.title} — ${tab.url}${status}`
 }
 
 /**
@@ -353,7 +365,7 @@ export function formatBrowserOutput(value: BrowserToolValue): string {
     return `${readiness}${failure}${report}\nTab [${value.tabId}] ${value.url}\nMetadata captured at: ${value.capturedAt}${footer.length === 0 ? '' : `\n${footer}`}${notice}`
   }
   const tabs = formatTabs(value.tabs, value.compact)
-  const target = `Snapshot tab: [${value.tabId}]${value.tabId === value.activeTabId ? '' : ' (background)'}\n${value.observationError === undefined ? 'Snapshot' : 'Metadata'} captured at: ${value.capturedAt}`
+  const target = `Snapshot tab: [${value.tabId}]\n${value.observationError === undefined ? 'Snapshot' : 'Metadata'} captured at: ${value.capturedAt}`
   const changes = value.uiChanges === undefined ? '' : [
     'UI changes since the previous snapshot:',
     `Shown:\n${value.uiChanges.shown.join('\n')}`,

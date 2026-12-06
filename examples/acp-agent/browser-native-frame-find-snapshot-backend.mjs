@@ -29,7 +29,9 @@ class FrameFindChild extends ScriptedChild {
       this.filled = true
       return { success: true, message: 'Entered text' }
     }
-    return super.answer(method, args)
+    const result = super.answer(method, args)
+    if (method === 'get_browser_state') result.tabs[0].panelSelected = false
+    return result
   }
 }
 

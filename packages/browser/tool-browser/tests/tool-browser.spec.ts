@@ -484,11 +484,11 @@ describe('tool-browser registration', () => {
     await ctx.fiber.dispose()
   })
 
-  it('renders inactive tabs, untitled screenshots and legacy snapshot metadata', async () => {
+  it('renders panel selection independently of the agent default tab', async () => {
     const { call, ctx, children } = await harness()
     const state = { url: 'https://example.test', title: '', header: '', content: '[1]<button>Save</button>', footer: '',
-      tabs: [{ id: 1, url: 'https://example.test', title: 'One', status: 'complete', active: true },
-        { id: 2, url: 'https://example.test/two', title: 'Two', status: 'complete', active: false }],
+      tabs: [{ id: 1, url: 'https://example.test', title: 'One', status: 'complete', active: true, panelSelected: false },
+        { id: 2, url: 'https://example.test/two', title: 'Two', status: 'complete', active: false, panelSelected: true }],
       tabId: 1, activeTabId: 1, settled: true, capturedAt: '2026-09-01', truncated: false, compact: false, unchanged: false }
     const output = ctx.tools.get('browser_state')!.output
     expect(output.presentationMeta?.({}, state)).toHaveProperty('browser', { tabId: 1, revision: 1, mode: 'full', hash: ToolBrowser.contentHash(state.content) })
@@ -496,7 +496,10 @@ describe('tool-browser registration', () => {
     expect(output.presentationMeta?.({}, { ...state, uiChanges: changes })).toHaveProperty('browser.hash', ToolBrowser.contentHash(`${state.content}\n${JSON.stringify(changes)}`))
     await call('browser_state', {})
     children[0]!.responses.set('get_browser_state', state)
-    expect(text((await call('browser_tabs', { action: 'list' })).content)).toContain('[2] Two')
+    expect(text((await call('browser_tabs', { action: 'list' })).content)).toEqual([
+      '[1] (agent default) (background in Browser panel) One — https://example.test (complete)',
+      '[2] (selected in Browser panel) Two — https://example.test/two (complete)',
+    ].join('\n'))
     children[0]!.responses.set('browser_screenshot', { mediaType: 'image/png', data: PNG_1X1.toString('base64'), bytes: PNG_1X1.length,
       width: 1, height: 1, tabId: 1, mode: 'viewport', url: state.url, title: '', capturedAt: '2026-09-01' })
     expect(text((await call('browser_screenshot', {})).content)).toContain('— https://example.test')
@@ -660,7 +663,7 @@ describe('browser tool calls', () => {
     const result = await call('browser_navigate', { url: 'https://shop.test/order' })
     expect(result.isError).toBeFalsy()
     expect(text(result.content)).toBe(
-      'did navigate\n\nOpen tabs:\n- [1] (active) Order — https://shop.test/order (complete)\nSnapshot tab: [1]\nSnapshot captured at: 2026-08-24T00:00:00.000Z\n\nCurrent Page: [Order](https://shop.test/order)\n'
+      'did navigate\n\nOpen tabs:\n- [1] (agent default) Order — https://shop.test/order (complete)\nSnapshot tab: [1]\nSnapshot captured at: 2026-08-24T00:00:00.000Z\n\nCurrent Page: [Order](https://shop.test/order)\n'
       + `${PAGE}\n[End of page]`,
     )
     expect(children).toHaveLength(1)
@@ -677,7 +680,7 @@ describe('browser tool calls', () => {
   it('returns a compact snapshot after an ordinary action', async () => {
     const { call } = await harness()
     const result = await call('browser_click', { index: 1 })
-    expect(text(result.content)).toContain('Tab [1] (active) Order — https://shop.test/order')
+    expect(text(result.content)).toContain('Tab [1] (agent default) Order — https://shop.test/order')
     expect(text(result.content)).toContain(COMPACT_NOTICE)
     expect(text(result.content)).not.toContain('Open tabs:')
   })
@@ -813,7 +816,7 @@ describe('browser tool calls', () => {
       { method: 'click_element', args: { index: 1, tabId: 2 } },
       { method: 'get_browser_state', args: { waitForReady: true, tabId: 2 } },
     ])
-    expect(text(result.content)).toContain('Snapshot tab: [2] (background)')
+    expect(text(result.content)).toContain('Snapshot tab: [2]\nSnapshot captured at:')
   })
 
   it('forwards each remaining action in the seam vocabulary', async () => {
@@ -1329,8 +1332,8 @@ describe('browser snapshot ranking', () => {
     const inactiveText = formatBrowserOutput(inactive)
     expect(inactiveText).toContain('Open confirm dialog: Continue?')
     expect(inactiveText).toContain('Tab [2] Help — https://shop.test/help')
-    expect(inactiveText).not.toContain('(active)')
-    expect(inactiveText).toContain('(background)')
+    expect(inactiveText).not.toContain('(agent default)')
+    expect(inactiveText).not.toContain('Browser panel)')
     expect(inactiveText).toContain('transient evidence')
     const multi = toValue({
       action: { success: true, message: 'did click' },

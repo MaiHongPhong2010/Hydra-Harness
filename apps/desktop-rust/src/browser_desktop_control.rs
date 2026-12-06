@@ -397,6 +397,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                     "id": page.id, "url": page.view.url()?, "title": page.signals.title.borrow().as_str(),
                     "status": if page.signals.loading.get() { "loading" } else { "complete" },
                     "active": Some(page.id) == selected,
+                    "panelSelected": tabs.active == Some(page.id),
                 }))
             }).collect::<Result<Vec<_>, wry::Error>>().map_err(|error| error.to_string())?;
             let header = if !page.signals.loading.get() && page.signals.load_failed.get() {

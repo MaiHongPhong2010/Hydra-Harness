@@ -23,7 +23,8 @@ import type {} from '@hydraharness/harness-system-prompt'
 import type {} from '@hydraharness/harness-user-approval'
 import { BROWSER_PROMPT_NAME, BROWSER_PROMPT_ORDER, BROWSER_PROMPT_TEXT, CORE_BROWSER_PROMPT } from './prompt.ts'
 import {
-  DEFAULT_MAX_STATE_CHARS, contentHash, dropIgnoredNodes, formatBrowserOutput, presentBrowserCall, rankElementList, toValue,
+  DEFAULT_MAX_STATE_CHARS, contentHash, dropIgnoredNodes, formatBrowserOutput, formatBrowserTab,
+  presentBrowserCall, rankElementList, toValue,
 } from './render.ts'
 import type { BrowserToolValue } from './render.ts'
 
@@ -109,6 +110,7 @@ const OUTPUT_SCHEMA = {
           title: { type: 'string', required: true },
           status: { type: 'string', required: true, enum: ['loading', 'complete'] },
           active: { type: 'boolean', required: true },
+          panelSelected: { type: 'boolean' },
         },
       },
     },
@@ -215,7 +217,7 @@ const TABS_OUTPUT = {
   } as const,
   render: (_args: unknown, value: BrowserToolValue['tabs']) => [{
     type: 'text' as const,
-    text: value.map(tab => `[${tab.id}] ${tab.active ? '(active) ' : ''}${tab.title} — ${tab.url} (${tab.status})`).join('\n'),
+    text: value.map(tab => formatBrowserTab(tab, true)).join('\n'),
   }],
 }
 

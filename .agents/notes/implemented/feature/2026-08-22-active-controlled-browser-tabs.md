@@ -12,7 +12,7 @@ Each controlled tab owns a `WebContentsView` with the PageAgent preload and shar
 
 An empty embedded browser retains its controller connection and profile. Opening Browser from the panel options or making a page action without a tab id creates a fresh controlled tab; an explicit stale id still fails rather than targeting another document. Closing the Browser panel itself resets its reveal state so the next agent action can restore it. A new tab commits its blank document before a PageController request because an unloaded view has no preload listener.
 
-`BrowserState.tabId` identifies the page that supplied a snapshot and owns its element indices. `BrowserState.activeTabId` identifies the tab selected in the visible chrome. Every page-local model tool accepts optional `tab_id`; omission captures the selected tab, while an explicit id keeps the action and trailing state read bound to that tab.
+`BrowserState.tabId` identifies the page that supplied a snapshot and owns its element indices. `BrowserState.activeTabId` identifies the default Agent target. Every page-local model tool accepts optional `tab_id`. Omission captures the default target. An explicit id keeps the action and trailing state read bound to that tab. Windows reports Browser panel selection on owned tab rows through `panelSelected`. Personal tab identities and contents stay outside those observations.
 
 Calls without an explicit target and tab-lifecycle actions are window-wide barriers. Explicit calls are ordered within one tab and may overlap across different tabs. Selecting another tab changes visibility but does not cancel an explicitly targeted DOM action or PageAgent model request; navigation, renderer loss, or closure rejects only the affected tab's work.
 

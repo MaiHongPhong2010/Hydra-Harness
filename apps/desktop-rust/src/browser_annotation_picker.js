@@ -7,8 +7,10 @@ function pickAnnotation(ticket, point) {
     const height = Math.min(10000, Math.min(innerHeight, Math.ceil(bottom)) - y)
     return width > 0 && height > 0 ? { x, y, width, height } : null
   }
-  const boundsAt = (x, y) => {
-    const element = document.elementFromPoint(x, y)
+  const boundsAt = (x, y, overlay) => {
+    const element = overlay
+      ? document.elementsFromPoint(x, y).find(element => element !== overlay)
+      : document.elementFromPoint(x, y)
     if (!element) return null
     const { left, top, right, bottom } = element.getBoundingClientRect()
     const rect = clip(left, top, right, bottom)
@@ -26,8 +28,8 @@ function pickAnnotation(ticket, point) {
     }
     return value
   }
-  const at = (x, y) => {
-    const hit = boundsAt(x, y)
+  const at = (x, y, overlay) => {
+    const hit = boundsAt(x, y, overlay)
     if (!hit) return null
     const { element, rect } = hit
     const text = preview(element)
@@ -46,16 +48,20 @@ function pickAnnotation(ticket, point) {
 
   return new Promise(resolve => {
     globalThis.hydraCancelAnnotation?.()
+    const previousFocus = document.activeElement
     const overlay = document.createElement('div')
     const shadow = overlay.attachShadow({ mode: 'closed' })
     const outline = document.createElement('div')
     const tip = document.createElement('div')
-    overlay.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important'
-    outline.style.cssText = 'position:absolute;display:none;border:2px solid #407aff;background:#407aff24;box-sizing:border-box'
-    tip.style.cssText = 'position:absolute;left:12px;top:12px;color:#fff;background:#17213a;padding:8px 12px;border-radius:6px;font:13px system-ui'
+    // Pointer events inside an iframe do not reach the top document's listeners.
+    overlay.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:auto!important'
+    overlay.tabIndex = -1
+    outline.style.cssText = 'position:absolute;display:none;pointer-events:none;border:2px solid #407aff;background:#407aff24;box-sizing:border-box'
+    tip.style.cssText = 'position:absolute;pointer-events:none;left:12px;top:12px;color:#fff;background:#17213a;padding:8px 12px;border-radius:6px;font:13px system-ui'
     tip.textContent = 'Click an element or drag to select a region. Press Esc to cancel.'
     shadow.append(outline, tip)
     document.documentElement.append(overlay)
+    overlay.focus({ preventScroll: true })
     const events = new AbortController()
     let start
     let finished = false
@@ -64,7 +70,9 @@ function pickAnnotation(ticket, point) {
       finished = true
       clearTimeout(timeout)
       events.abort()
+      const restoreFocus = document.activeElement === overlay
       overlay.remove()
+      if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
       if (globalThis.hydraCancelAnnotation === cancel) delete globalThis.hydraCancelAnnotation
       resolve(withTitle(value))
     }
@@ -86,7 +94,7 @@ function pickAnnotation(ticket, point) {
     })
     listen('pointermove', event => {
       if (!event.isPrimary) return
-      const rect = start ? region(event) : boundsAt(event.clientX, event.clientY)?.rect
+      const rect = start ? region(event) : boundsAt(event.clientX, event.clientY, overlay)?.rect
       outline.style.display = rect ? 'block' : 'none'
       if (rect) Object.assign(outline.style, { left: `${rect.x}px`, top: `${rect.y}px`, width: `${rect.width}px`, height: `${rect.height}px` })
     })
@@ -98,7 +106,7 @@ function pickAnnotation(ticket, point) {
       consume(event)
       const dragging = Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 4
       const rect = dragging && region(event)
-      const result = dragging ? (rect && { kind: 'browser-region', rect, preview: 'Selected region' }) : at(event.clientX, event.clientY)
+      const result = dragging ? (rect && { kind: 'browser-region', rect, preview: 'Selected region' }) : at(event.clientX, event.clientY, overlay)
       // Keep the click listener through the compatibility click dispatched after pointerup.
       setTimeout(() => finish(result || null), 0)
     })

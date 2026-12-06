@@ -1187,6 +1187,7 @@ impl Tabs {
                 let session = self.bound_session().ok_or("Open a chat before annotating a website")?;
                 let page = &self.pages[self.index(tab)?];
                 let policy = policy.ok_or("The Browser annotation setting is unavailable")?;
+                page.view.focus().map_err(|error| error.to_string())?;
                 let pending = annotation::Pending::start(page, session, policy)?;
                 let result = json!(pending.ticket);
                 self.annotation = Some(pending);

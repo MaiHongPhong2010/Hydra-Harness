@@ -860,8 +860,9 @@
     }
     if (cookiePhase === 'annotation-ask') {
       await api.bindSession(owner.searchParams.get('session'))
-      await enter(first + '?private=fixture#fragment')
-      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
+      const framePage = first + '?private=fixture&annotation-frame=1#fragment'
+      await enter(framePage)
+      await active(framePage, 'Hydra fixture iframe ready')
       const invoke = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
       const ask = async action => invoke({ kind: 'smokeAnnotationAsk', tab: (await snapshot()).active, action })
       const start = async (quick = false) => {
@@ -900,9 +901,15 @@
         const waiting = await poll(ticket, decision)
         if (waiting.prompted || waiting.result.pending !== true) throw new Error('Ask prompted before a selection')
         await gesture(decision !== 'yes')
-        verify(await complete(ticket, decision), decision === 'yes', true, decision === 'yes' ? 'browser-element' : 'browser-region')
+        const reply = await complete(ticket, decision)
+        verify(reply, decision === 'yes', true, decision === 'yes' ? 'browser-element' : 'browser-region')
+        if (decision === 'yes' && reply.result.annotation.preview !== '<iframe>') throw new Error('The picker missed the iframe')
         const consumed = await poll(ticket, decision)
         if (consumed.prompted || consumed.result.annotation) throw new Error('Ask selection was delivered twice')
+        if (decision === 'yes') {
+          await enter(first + '?private=fixture#fragment')
+          await active(first + '?private=fixture#fragment', 'Hydra fixture first')
+        }
       }
       for (const invalid of ['viewport', 'rectangle']) {
         const ticket = await start()
@@ -928,7 +935,7 @@
       const afterSession = await poll(sessionTicket, 'yes')
       if (afterSession.prompted || afterSession.result.annotation) throw new Error('Old conversation prompted')
       await api.bindSession(owner.searchParams.get('session'))
-      finish('ok', 'Annotation Ask: injected Yes/No/Cancel, PNG evidence, invalid selection and ownership')
+      finish('ok', 'Annotation Ask: cross-site iframe selection, injected Yes/No/Cancel, PNG evidence, invalid selection and ownership')
       return
     }
     if (cookiePhase === 'quick-annotation') {

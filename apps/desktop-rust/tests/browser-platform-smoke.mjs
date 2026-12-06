@@ -141,7 +141,10 @@ const server = createServer((req, res) => {
       document.title = hasBridge ? 'Hydra fixture detected a desktop bridge' : 'Hydra fixture ${page}'
       if (${resource}) fetch('http://localhost:${hostPort}/').catch(() => {})
       else if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
-    </script>`)
+    </script>
+    ${url.searchParams.has('annotation-frame') ? `<iframe title="Annotation fixture" src="http://localhost:${server.address().port}/second"
+      style="position:fixed;left:0;top:0;width:240px;height:160px;border:0"
+      onload="if (document.title === 'Hydra fixture first') document.title = 'Hydra fixture iframe ready'"></iframe>` : ''}`)
 })
 
 try {

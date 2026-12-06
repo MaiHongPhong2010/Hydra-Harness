@@ -20,6 +20,32 @@ pub(super) const INSPECT: i32 = 27_304;
 type Handoff = Box<dyn FnOnce(Result<(), String>)>;
 const ZOOM_PAGE: &str = "chrome-extension://jmmiifbbegbchccifeaplfkemfphbhhe/devtools.html";
 const ZOOM_RESULT: &str = "chrome-extension://jmmiifbbegbchccifeaplfkemfphbhhe/clear.html?zoom=";
+const FRONTEND: &str = "devtools://devtools/bundled/";
+const INSPECTION_READY: &str = "Hydra DevTools inspection ready ";
+
+struct FrameInspection {
+    page: UserPage,
+    revision: u64,
+    frame_id: String,
+    url: String,
+    point: super::frame::Point,
+    ticket: u64,
+    sent: bool,
+}
+
+impl FrameInspection {
+    fn current(&self) -> bool {
+        self.page.current()
+            && super::annotation::frame_revision(self.page.tab) == Some(self.revision)
+            && browser_for(self.page.tab)
+                .and_then(|browser| {
+                    browser.frame_by_identifier(Some(&CefString::from(self.frame_id.as_str())))
+                })
+                .is_some_and(|child| {
+                    child.is_valid() != 0 && CefString::from(&child.url()).to_string() == self.url
+                })
+    }
+}
 
 struct Zoom {
     ticket: u64,
@@ -37,6 +63,8 @@ struct Window {
     private_surface: Option<HWND>,
     zoom_frame: Option<Frame>,
     zoom: Option<Zoom>,
+    frontend: Option<Frame>,
+    inspection: Option<FrameInspection>,
 }
 
 thread_local! {
@@ -126,6 +154,8 @@ fn open_window(
                 private_surface,
                 zoom_frame: None,
                 zoom: None,
+                frontend: None,
+                inspection: None,
             },
         );
     });
@@ -314,8 +344,76 @@ pub(super) fn menu_command(page: UserPage, point: Option<Point>) {
         toggle(page)
     };
     if let Err(message) = result {
-        super::send(
-            super::json!({"type":"event","event":"hydra-desktop:cef-page-error","value":{"windowKey":window,"tabId":tab,"message":message}}),
+        menu_error(tab, window, message);
+    }
+}
+
+fn menu_error(tab: i32, window: Option<u64>, message: String) {
+    super::send(
+        super::json!({"type":"event","event":"hydra-desktop:cef-page-error","value":{"windowKey":window,"tabId":tab,"message":message}}),
+    );
+}
+
+pub(super) fn inspect_frame(
+    page: UserPage,
+    revision: u64,
+    frame_id: String,
+    url: String,
+    point: super::frame::Point,
+) {
+    let tab = page.tab;
+    if let Err(message) = show(page.clone(), None) {
+        menu_error(tab, page.window, message);
+        return;
+    }
+    WINDOWS.with_borrow_mut(|windows| {
+        if let Some(window) = windows.get_mut(&tab) {
+            window.inspection = Some(FrameInspection {
+                page,
+                revision,
+                frame_id,
+                url,
+                point,
+                ticket: next_ticket(),
+                sent: false,
+            });
+        }
+    });
+    request_frame_inspection(tab);
+}
+
+fn request_frame_inspection(tab: i32) {
+    let pending = WINDOWS.with_borrow_mut(|windows| {
+        let window = windows.get_mut(&tab).filter(|window| !window.closing)?;
+        let frontend = window.frontend.clone()?;
+        let request = window
+            .inspection
+            .as_mut()
+            .filter(|request| !request.sent && request.current())?;
+        request.sent = true;
+        let args = super::json!([
+            request.ticket.to_string(),
+            request.page.url,
+            request.url,
+            request.point.x,
+            request.point.y
+        ]);
+        Some((frontend, args))
+    });
+    let Some((frame, args)) = pending else {
+        return;
+    };
+    let script = format!("({})(...{args})", include_str!("devtools_inspect.js"));
+    run_in_frontend(&frame, &script);
+}
+
+fn run_in_frontend(frame: &Frame, script: &str) {
+    let url = CefString::from(&frame.url()).to_string();
+    if frame.is_valid() != 0 && frame.is_main() != 0 && url.starts_with(FRONTEND) {
+        frame.execute_java_script(
+            Some(&CefString::from(script)),
+            Some(&CefString::from(url.as_str())),
+            0,
         );
     }
 }
@@ -439,20 +537,68 @@ wrap_client! {
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ToolsWindow::new(self.tab, self.token)) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(ToolsLoads::new(self.tab, self.token)) }
+        fn display_handler(&self) -> Option<DisplayHandler> { Some(InspectionReady::new(self.tab, self.token)) }
         fn focus_handler(&self) -> Option<FocusHandler> { self.hidden.then(super::focus::Handler::new) }
+    }
+}
+
+wrap_display_handler! {
+    struct InspectionReady { tab: i32, token: u64 }
+    impl DisplayHandler {
+        fn on_console_message(&self, browser: Option<&mut Browser>, _severity: LogSeverity, message: Option<&CefString>, source: Option<&CefString>, _line: i32) -> i32 {
+            let Some((browser, source)) = browser.zip(source) else { return 0; };
+            let source = source.to_string();
+            if !source.starts_with(FRONTEND) { return 0; }
+            let Some(ticket) = message.and_then(|message| message.to_string().strip_prefix(INSPECTION_READY)?.parse::<u64>().ok()) else { return 0; };
+            let pending = WINDOWS.with_borrow_mut(|windows| {
+                let window = windows.get_mut(&self.tab).filter(|window| !window.closing && window.token == self.token)?;
+                if window.popup.as_ref()?.identifier() != browser.identifier() { return None; }
+                let frame = window.frontend.clone().filter(|frame| CefString::from(&frame.url()).to_string() == source)?;
+                window.inspection.as_ref().filter(|request| request.sent && request.ticket == ticket)?;
+                Some((frame, window.inspection.take()?))
+            });
+            if let Some((frame, request)) = pending.filter(|(_, request)| request.current()) {
+                let ticket = request.ticket;
+                run_in_frontend(&frame, &format!("globalThis.hydraRevealInspection?.('{ticket}')"));
+            }
+            1
+        }
     }
 }
 
 wrap_load_handler! {
     struct ToolsLoads { tab: i32, token: u64 }
     impl LoadHandler {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+            let Some((browser, _)) = browser.zip(frame.filter(|frame| frame.is_main() != 0)) else { return; };
+            WINDOWS.with_borrow_mut(|windows| {
+                let Some(window) = windows.get_mut(&self.tab).filter(|window| {
+                    window.token == self.token && !window.closing
+                        && window.popup.as_ref().is_some_and(|popup| popup.identifier() == browser.identifier())
+                }) else { return; };
+                window.frontend = None;
+                if let Some(inspection) = &mut window.inspection { inspection.sent = false; }
+            });
+        }
+
         fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
-            let Some((browser, frame)) = browser.zip(frame.filter(|frame| frame.is_main() == 0)) else { return; };
+            let Some((browser, frame)) = browser.zip(frame) else { return; };
             let url = CefString::from(&frame.url()).to_string();
             let window_matches = |window: &&mut Window| {
                 window.token == self.token && !window.closing
                     && window.popup.as_ref().is_some_and(|popup| popup.identifier() == browser.identifier())
             };
+            if frame.is_main() != 0 {
+                if url.starts_with(FRONTEND) {
+                    WINDOWS.with_borrow_mut(|windows| {
+                        if let Some(window) = windows.get_mut(&self.tab).filter(window_matches) {
+                            window.frontend = Some(frame.clone());
+                        }
+                    });
+                    request_frame_inspection(self.tab);
+                }
+                return;
+            }
             if url == ZOOM_PAGE {
                 WINDOWS.with_borrow_mut(|windows| {
                     if let Some(window) = windows.get_mut(&self.tab).filter(window_matches) {

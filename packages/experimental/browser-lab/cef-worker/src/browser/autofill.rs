@@ -109,8 +109,8 @@ wrap_context_menu_handler! {
             };
             let mut choices = Vec::new();
             model.add_separator();
+            model.add_item(devtools::INSPECT, Some(&CefString::from("Inspect")));
             if main {
-                model.add_item(devtools::INSPECT, Some(&CefString::from("Inspect")));
                 model.add_item(document_tools::PRINT, Some(&CefString::from("Print...")));
                 model.add_item(document_tools::VIEW_SOURCE, Some(&CefString::from("View page source")));
             }
@@ -165,7 +165,7 @@ wrap_context_menu_handler! {
                 || CefString::from(&frame.url()).to_string() != menu.frame_url
                 || !menu.page.current()
                 || menu.frame_revision.is_some_and(|revision| {
-                    !annotates || annotation::frame_revision(menu.page.tab) != Some(revision)
+                    (!annotates && !inspect) || annotation::frame_revision(menu.page.tab) != Some(revision)
                 })
             {
                 return 1;
@@ -175,7 +175,15 @@ wrap_context_menu_handler! {
                 return 1;
             }
             if inspect {
-                if let Some(params) = params { devtools::menu_command(menu.page, Some(Point { x: params.xcoord(), y: params.ycoord() })); }
+                if let Some(params) = params {
+                    if let Some(revision) = menu.frame_revision {
+                        let zoom = page_controls::zoom_factor(browser);
+                        devtools::inspect_frame(menu.page, revision, menu.frame_id, menu.frame_url,
+                            super::frame::Point { x: f64::from(params.xcoord()) / zoom, y: f64::from(params.ycoord()) / zoom });
+                    } else {
+                        devtools::menu_command(menu.page, Some(Point { x: params.xcoord(), y: params.ycoord() }));
+                    }
+                }
                 return 1;
             }
             // CEF's context-menu point is in device-independent pixels. DOM hit testing uses CSS pixels.

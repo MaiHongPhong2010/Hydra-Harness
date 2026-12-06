@@ -90,6 +90,8 @@ Set `HYDRA_CEF_LAB_SMOKE_TAB_MENU=1` to test the card against loopback pages. Al
 
 Each `browser_task` opens a fresh child session with its delegated goal, assigned tab, and scoped `browser_tab` tool. The child keeps its own observations and tool results. Recall can reuse revalidated evidence saved by earlier browser tasks in the same parent session. The parent receives the child's structured result and evidence.
 
+The child captures text evidence with `browser_tab` using `operation: 'evidence'` and a region key from the current observation. Report the returned `e…` IDs in `evidenceIds` and screenshot receipts `s…` in `screenshotIds`.
+
 Scoped `observe` and `find` return `pending` without page content while the assigned document or requested iframe is loading, busy, or lacks usable accessibility content. A text wait ignores matches until its document is ready. Any pending observation or action check retires earlier refs. The next settled observation issues fresh refs.
 
 A changed observation issues current refs in the changed regions. Its optional `refUpdates` object maps an earlier ref to the current ref for a previously displayed control in an unchanged region. Use the replacement before acting. If the output budget omits a replacement you need, observe that region again.
@@ -118,6 +120,8 @@ pnpm run release:verify-packed-install --family hydra --from dist/npm --desktop-
 CEF applies Browsing permissions to top-level links, form submissions, redirect destinations, popups, and Back and Forward between HTTP(S) origins. When Browsing is set to Ask, a scoped task asks before claiming the tab. Cross-origin requests that require approval ask separately in the delegating Hydra session. CEF holds the original network request while approval is pending. Back and Forward apply this decision before selecting a Chromium history entry, including cached entries. Changing the source page, blocking the target site, or taking over cancels the pending approval. An approved agent popup opens in a background tab and the agent retains its assigned tab. Set `HYDRA_CEF_LAB_SMOKE_NAVIGATION=1` for a Windows `--smoke-browser` run that checks these behaviors against loopback origins.
 
 The standard `browser_tabs`, `browser_open_tab`, `browser_switch_tab`, and `browser_close_tab` tools manage CEF tabs by ID. An explicit open or select changes the standard agent's target. When the user is viewing a different tab from the agent, it stays selected. A denied new-tab navigation closes the failed tab and restores the prior agent target when available. The final tab stays open. A `browser_task` child stays on its assigned tab for the entire task.
+
+`browser_navigate` reports `Opened the page.` with a snapshot of the destination tab. Use the reported tab ID when delegating to `browser_task`. After Browsing approval, the task releases the parent session's standard CEF connection before the child claims that tab. The tab and its document remain open.
 
 Standard CEF snapshots compare settled accessibility controls in the assigned document. A compact action can report shown, hidden, expanded, collapsed, changed, and newly focused controls along with its structural diff. Reloading the same address starts a fresh snapshot. A truncated tree uses the full snapshot format with a truncation notice, and `browser_snapshot` can read a narrower target. Run `python packages/experimental/browser-lab/benchmark/compact_state_smoke.py` with the built Windows artifacts to check this through a scripted Hydra session.
 

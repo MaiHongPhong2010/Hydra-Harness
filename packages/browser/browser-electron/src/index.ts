@@ -731,11 +731,31 @@ export class BrowserSessionService extends Service {
         Object.assign(args, { navigationApproved: true })
       }
       let result: ActionResult | undefined
+      let tabId = stateTabId(prepared)
       if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
         result = await this.transferFiles(owner, child, prepared, execution)
       } else {
         if (method !== 'page_agent_stop') this.checkPermission('browsing')
-        if (method !== 'get_browser_state') result = await child.call(method, args, execution.signal) as ActionResult
+        if (method !== 'get_browser_state') {
+          const reply = await child.call(method, args, execution.signal)
+          if (method === 'navigate' && !this.supportsFullCdpAccess) {
+            if (typeof reply !== 'object' || reply === null || !('success' in reply)) {
+              throw new Error('CEF did not report a navigation result')
+            }
+            if (reply.success === false && 'message' in reply && typeof reply.message === 'string') {
+              result = { success: false, message: reply.message }
+            } else {
+              if (reply.success !== true || !('tabId' in reply) || typeof reply.tabId !== 'number'
+                || !Number.isSafeInteger(reply.tabId) || reply.tabId < 1 || (tabId !== undefined && reply.tabId !== tabId)) {
+                throw new Error('CEF did not confirm navigation in the assigned tab')
+              }
+              tabId = reply.tabId
+              result = { success: true, message: 'Opened the page.' }
+            }
+          } else {
+            result = reply as ActionResult
+          }
+        }
       }
       const waitForReady = prepared.method === 'get_browser_state'
         || prepared.method === 'navigate'
@@ -751,7 +771,6 @@ export class BrowserSessionService extends Service {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = stateTabId(prepared)
       const inventoryOnly = cefPageAgent || prepared.method === 'close_tab' || (prepared.method === 'get_browser_state' && prepared.inventoryOnly === true)
       let state: BrowserState
       try {

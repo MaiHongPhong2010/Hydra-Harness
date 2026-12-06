@@ -1,7 +1,7 @@
 # Keyless replay counterpart to browser.cordis.yml. The seam, its NDJSON
-# framing, the tools, the cap and the rendering all stay real; only the Electron
-# process is scripted (a real window needs a 200 MB binary and a display, and
-# reports host-dependent viewport metrics) and the model adapter is replay.
+# framing, the tools, the cap and the rendering all stay real; only the CEF
+# process is scripted (a real window needs a display and reports
+# host-dependent viewport metrics) and the model adapter is replay.
 - id: base
   name: '@hydraharness/cordis-plugin-include'
   config:

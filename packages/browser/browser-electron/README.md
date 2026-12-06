@@ -118,6 +118,8 @@ Set `homeUrl` only in the user's profile patch when a deployment has one trusted
 
 `uploadToAssignedTab` and `dropFilesToAssignedTab` use the Uploads policy for scoped CEF browser tasks. The delegating session owns the decisions. The caller supplies its existing tab connection and observed document revision so the worker can bind approval to the action and destination. File selection can also bind to an observed iframe and its actual origin. A drop waits for approval of every file before dispatch.
 
+For standard CEF navigation, the Host reads the trailing state from the tab confirmed by the worker. The tool receives a plain action result and that tab's state. The worker's navigation receipt remains available to scoped Browser tasks.
+
 Scoped CEF tasks read the configured directory and Save As preference through `downloadDestination`. They use `authorizeDownload` to apply the same current Downloads policy as a standard browser session, with the filename and origin reported by the native backend.
 
 `takeAssignedScreenshot` validates the PNG for a scoped CEF task. The caller coordinates Browsing approval in the delegating session and supplies the existing connection, assigned tab ID, and observed document revision.

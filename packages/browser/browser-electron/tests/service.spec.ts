@@ -698,6 +698,27 @@ describe('BrowserSessionService', () => {
     await dispose()
   })
 
+  it('observes the tab confirmed by CEF navigation and rejects a different assigned tab', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    const { ctx, dispose } = await harness()
+    const child = new ScriptedChild('cef')
+    ctx.browsers.spawnChild = () => child
+    const owner = stubAgent(ctx, 'cef-navigation')
+    const action = { method: 'navigate', url: 'https://cef.test/page' } as const
+    child.responses.set('navigate', { success: true, destination: 'hydra', tabId: 2, url: action.url })
+    try {
+      const result = await ctx.browsers.perform(owner, action)
+      expect(result.action).toEqual({ success: true, message: 'Opened the page.' })
+      expect(result.state.tabId).toBe(2)
+      expect(child.requests[1]).toEqual({ method: 'get_browser_state', args: { waitForReady: true, tabId: 2 } })
+      await expect(ctx.browsers.perform(owner, { ...action, tabId: 3 })).rejects.toThrow('confirm navigation in the assigned tab')
+      expect(child.seen).toEqual(['navigate', 'get_browser_state', 'navigate'])
+    } finally {
+      vi.unstubAllEnvs()
+      await dispose()
+    }
+  })
+
   it('reads state without claiming an action was taken', async () => {
     const { ctx, dispose } = await harness()
     const owner = stubAgent(ctx, 'agent-a')

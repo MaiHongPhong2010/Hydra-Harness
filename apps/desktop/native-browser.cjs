@@ -565,17 +565,25 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   }
 
   function commitLabSitePermission(child, value) {
-    const { id, tabId, kind, origin, allow } = value ?? {}
+    const { id, tabId, kind, origin, allow, windowKey } = value ?? {}
     if (!Number.isSafeInteger(id) || !['geolocation', 'notifications'].includes(kind)) return
     const connectionId = owner
     const url = typeof origin === 'string' ? URL.parse(origin) : null
+    const current = () => {
+      if (worker !== child) return false
+      if (windowKey === undefined) return connectionId !== undefined && owner === connectionId && tabId === labTabId
+      if (!Number.isSafeInteger(windowKey) || !presentation.visible || windowKey !== presentation.windowKey
+        || tabId === labTabId || tabId !== labTabs.activeTabId) return false
+      const prompt = labTabs.tabs.find(tab => tab.id === tabId)?.sitePermission
+      return prompt?.id === id && prompt.origin === origin && prompt.kind === kind
+    }
     const update = siteWrite.then(async () => {
       let accepted
       try {
-        if (connectionId !== undefined && tabId === labTabId && url !== null && url.origin === origin
+        if (current() && url !== null && url.origin === origin
           && ['https:', 'http:'].includes(url.protocol) && typeof allow === 'boolean') {
           await writeLabProfile(data => {
-            if (worker !== child || owner !== connectionId || tabId !== labTabId || data.sites[origin]?.[kind] === 'block') return data
+            if (!current() || data.sites[origin]?.[kind] === 'block') return data
             accepted = allow
             const site = { access: 'default', media: 'default', ...data.sites[origin], [kind]: allow ? 'allow' : 'block' }
             return { ...data, sites: { ...data.sites, [origin]: site } }
@@ -1064,7 +1072,16 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
         return result
       }
       if (operation === 'lab-dialog-reply') {
-        const { tabId, dialogId, accept, promptText } = value ?? {}
+        const { tabId, dialogId, accept, promptText, permissionDecision } = value ?? {}
+        if (permissionDecision !== undefined) {
+          requireVisibleTab(tabId, windowKey)
+          const prompt = labTabs.tabs.find(tab => tab.id === tabId)?.sitePermission
+          if (tabId === labTabId || !Number.isSafeInteger(dialogId) || prompt?.id !== dialogId
+            || !['always', 'block', 'dismiss'].includes(permissionDecision)) {
+            throw new Error('The site permission request is unavailable')
+          }
+          return await request({ type: 'command', method: 'lab_dialog_reply', args: { tabId, dialogId, permissionDecision, windowKey } })
+        }
         if (!Number.isSafeInteger(tabId) || tabId < 1 || !Number.isSafeInteger(dialogId) || dialogId < 1 || typeof accept !== 'boolean'
           || (promptText !== undefined && (typeof promptText !== 'string' || promptText.length > 2_048))) {
           throw new Error('Invalid Browser dialog response')

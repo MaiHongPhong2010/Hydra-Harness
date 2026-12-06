@@ -927,6 +927,32 @@ describe('DesktopBrowserPanel', () => {
     expect(respondLabDialog).toHaveBeenCalledWith({ tabId: 17, dialogId: 6, accept: true, promptText: 'new reference' })
   })
 
+  it('sends a site permission decision only for the selected website tab', async () => {
+    stubPanelObservers()
+    const store = { id: 17, title: 'Store', url: 'https://store.test/' }
+    const prompt = { ...store, sitePermission: { id: 38, kind: 'notifications' as const, origin: 'https://store.test', saving: false } }
+    const notes = { id: 18, title: 'Notes', url: 'https://notes.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const respondLabDialog = vi.fn(async () => { publish?.({ activeTabId: 17, tabs: [store, notes] }) })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(),
+      labStatus: async () => ({ active: true, running: true }),
+      labTabs: async () => ({ activeTabId: 18, tabs: [prompt, notes] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      selectLabTab: async (id) => { publish?.({ activeTabId: id, tabs: [prompt, notes] }) },
+      respondLabDialog,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const storeTab = await view.findByRole('tab', { name: '[17] Store' })
+    expect(view.queryByRole('dialog', { name: 'Notification permission' })).toBeNull()
+    fireEvent.click(storeTab)
+    const dialog = await view.findByRole('dialog', { name: 'Notification permission' })
+    expect(within(dialog).getByText('https://store.test')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Allow this site' }))
+    await waitFor(() => { expect(view.queryByRole('dialog', { name: 'Notification permission' })).toBeNull() })
+    expect(respondLabDialog).toHaveBeenCalledExactlyOnceWith({ tabId: 17, dialogId: 38, permissionDecision: 'always' })
+  })
+
   it('opens profile records while the agent owns the selected tab', async () => {
     stubPanelObservers()
     const tab = { id: 17, title: 'Order', url: 'https://order.test/', origin: 'https://order.test' }

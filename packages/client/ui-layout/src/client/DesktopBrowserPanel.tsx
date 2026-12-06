@@ -193,6 +193,7 @@ export interface DesktopBrowserLabTabs {
     devToolsOpen?: boolean
     muted?: boolean
     dialog?: LabPageDialog
+    sitePermission?: LabSitePermission
   }[]
 }
 
@@ -216,12 +217,19 @@ interface LabPageDialog {
   defaultPrompt?: string
 }
 
-interface LabDialogResponse {
-  tabId: number
-  dialogId: number
-  accept: boolean
-  promptText?: string
+type SitePermissionDecision = 'always' | 'block' | 'dismiss'
+
+interface LabSitePermission {
+  id: number
+  origin: string
+  kind: 'geolocation' | 'notifications'
+  saving: boolean
 }
+
+type LabDialogResponse = { tabId: number; dialogId: number } & (
+  | { accept: boolean; promptText?: string }
+  | { permissionDecision: SitePermissionDecision }
+)
 
 export interface DesktopBrowserApi {
   setBounds(bounds: DesktopBrowserBounds): void
@@ -435,6 +443,33 @@ function LabDialogForm(props: { dialog: LabPageDialog; respond: (accept: boolean
       </div>
     </form>
   )
+}
+
+function LabSitePermissionForm({ prompt, busy, respond }: {
+  prompt: LabSitePermission
+  busy: boolean
+  respond: (decision: SitePermissionDecision) => void
+}) {
+  const title = useId()
+  const description = useId()
+  const location = prompt.kind === 'geolocation'
+  const disabled = busy || prompt.saving
+  return <div role="dialog" aria-labelledby={title} aria-describedby={description} className={css.labDialog}
+    onKeyDown={(event) => {
+      if (event.key !== 'Escape' || disabled) return
+      event.stopPropagation()
+      event.preventDefault()
+      respond('dismiss')
+    }}>
+    <strong id={title}>{location ? 'Location permission' : 'Notification permission'}</strong>
+    <span className={css.labDialogOrigin}>{prompt.origin}</span>
+    <p id={description}>{location ? 'Allow this site to access your location?' : 'Allow this site to send notifications?'}</p>
+    <div className={css.labDialogActions}>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('dismiss')}>Dismiss</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('block')}>Block this site</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('always')}>Allow this site</button>
+    </div>
+  </div>
 }
 
 export type DesktopTerminalEvent =
@@ -679,6 +714,7 @@ export function DesktopBrowserPanel(props: {
   const tabMenu = labTabs?.tabs.find(tab => tab.id === tabMenuId)
   const bookmarked = visibleLabTab !== undefined && labBookmarks.some(bookmark => bookmark.url === visibleLabTab.url)
   const visibleDialog = visibleLabTab?.dialog
+  const visibleSitePermission = visibleLabTab?.sitePermission
   const labCanOpen = !lab.running || labTabs !== undefined
   const [filesFocus, setFilesFocus] = useState(0)
   const [filesDirty, setFilesDirty] = useState(false)
@@ -1334,6 +1370,15 @@ export function DesktopBrowserPanel(props: {
               const response = { tabId: visibleLabTab.id, dialogId: visibleDialog.id, accept,
                 ...(promptText === undefined ? {} : { promptText }) }
               await runLabCommand(() => api.respondLabDialog?.(response) ?? Promise.resolve(), false)
+            }} />
+        )}
+        {lab.active && activeTab?.kind === 'browser' && visibleLabTab !== undefined && visibleDialog === undefined
+          && visibleSitePermission !== undefined && api?.respondLabDialog !== undefined && (
+          <LabSitePermissionForm key={`${visibleLabTab.id}:${visibleSitePermission.id}`} prompt={visibleSitePermission} busy={labSubmitting}
+            respond={(permissionDecision) => {
+              void runLabCommand(() => api.respondLabDialog?.({
+                tabId: visibleLabTab.id, dialogId: visibleSitePermission.id, permissionDecision,
+              }) ?? Promise.resolve())
             }} />
         )}
         {creating && <div className={css.panelStatus} role="status">Creating side chat…</div>}

@@ -1,6 +1,8 @@
 //! Applies the Browser profile's location and notification decisions.
 
-use super::{Json, STATE, browser_for, http_url, json, navigation, send};
+use super::{
+    Json, STATE, browser_for, http_url, json, navigation, publish_tabs, send, tab_argument,
+};
 use cef::*;
 use std::{
     cell::RefCell,
@@ -72,21 +74,65 @@ impl Permission {
 
 struct Pending {
     tab: i32,
-    document: u64,
-    url: String,
+    owner: Owner,
     origin: String,
     kind: Permission,
     callback: PermissionPromptCallback,
     saving: bool,
 }
 
+enum Owner {
+    Agent { document: u64, url: String },
+    User(UserScope),
+}
+
+#[derive(Eq, PartialEq)]
+struct UserScope {
+    window: u64,
+    view: u64,
+    document: u64,
+    url: String,
+}
+
+impl UserScope {
+    fn capture(tab: i32, url: String) -> Option<Self> {
+        STATE.with_borrow(|state| {
+            let page = state.visible_user_tab(tab)?;
+            Some(Self {
+                window: state.panel_window?,
+                view: state.view_revision,
+                document: page.document_instance,
+                url,
+            })
+        })
+    }
+}
+
 impl Pending {
     fn current(&self) -> bool {
-        document(self.tab) == Some(self.document)
-            && browser_for(self.tab)
-                .and_then(|browser| browser.main_frame())
-                .is_some_and(|frame| CefString::from(&frame.url()).to_string() == self.url)
-            && !navigation::browse_blocked(&self.origin)
+        if navigation::browse_blocked(&self.origin) {
+            return false;
+        }
+        let Some(url) = browser_for(self.tab)
+            .and_then(|browser| browser.main_frame())
+            .map(|frame| CefString::from(&frame.url()).to_string())
+        else {
+            return false;
+        };
+        match &self.owner {
+            Owner::Agent {
+                document: expected,
+                url: source,
+            } => document(self.tab) == Some(*expected) && url == *source,
+            Owner::User(source) => UserScope::capture(self.tab, url).as_ref() == Some(source),
+        }
+    }
+
+    fn user_window(&self) -> Option<u64> {
+        match &self.owner {
+            Owner::Agent { .. } => None,
+            Owner::User(scope) => Some(scope.window),
+        }
     }
 }
 
@@ -184,7 +230,6 @@ pub(super) fn request(
             .into_iter()
             .find(|kind| kind.mask() == mask)?;
         let tab = browser.identifier();
-        let document = document(tab)?;
         let url = CefString::from(&browser.main_frame()?.url()).to_string();
         let origin = http_url(origin)?.origin().ascii_serialization();
         if http_url(&url)?.origin().ascii_serialization() != origin
@@ -192,9 +237,14 @@ pub(super) fn request(
         {
             return None;
         }
-        Some((kind, tab, document, url, origin))
+        let owner = if let Some(document) = document(tab) {
+            Owner::Agent { document, url }
+        } else {
+            Owner::User(UserScope::capture(tab, url)?)
+        };
+        Some((kind, tab, owner, origin))
     };
-    let Some((kind, tab, document, url, origin)) = source() else {
+    let Some((kind, tab, owner, origin)) = source() else {
         callback.cont(PermissionRequestResult::DISMISS);
         return;
     };
@@ -209,45 +259,82 @@ pub(super) fn request(
         callback.cont(PermissionRequestResult::DISMISS);
     } else {
         let id = REQUEST_OFFSET + prompt;
-        send(
-            json!({"type":"agent","message":{"event":"browser:permission","id":id,"tabId":tab,
-              "request":{"kind":kind.key(),"origin":origin,"scope":"site"}}}),
-        );
+        let agent = matches!(owner, Owner::Agent { .. });
         SETTINGS.with_borrow_mut(|state| {
             state.pending.insert(
                 id,
                 Pending {
                     tab,
-                    document,
-                    url,
-                    origin,
+                    owner,
+                    origin: origin.clone(),
                     kind,
                     callback,
                     saving: false,
                 },
             )
         });
+        if agent {
+            send(
+                json!({"type":"agent","message":{"event":"browser:permission","id":id,"tabId":tab,
+                  "request":{"kind":kind.key(),"origin":origin,"scope":"site"}}}),
+            );
+        } else {
+            publish_tabs();
+        }
     }
 }
 
+pub(super) fn user_prompt(tab: i32) -> Option<Json> {
+    SETTINGS.with_borrow(|state| {
+        let (&id, pending) = state.pending.iter().find(|(_, pending)| {
+            pending.tab == tab && pending.user_window().is_some() && pending.current()
+        })?;
+        Some(json!({"id":id,"origin":pending.origin,"kind":pending.kind.key(),"saving":pending.saving}))
+    })
+}
+
 pub(super) fn permission(args: &Json) {
-    let Some(id) = args["id"].as_u64() else {
-        return;
-    };
+    if let Some(id) = args["id"].as_u64() {
+        let _ = resolve(id, args["choice"].as_str(), None);
+    }
+}
+
+pub(super) fn respond_user(args: &Json) -> Result<Json, String> {
+    let tab = tab_argument(args).ok_or("Expected the site's Browser tab")?;
+    let window = args["windowKey"]
+        .as_u64()
+        .ok_or("Expected the site's Browser window")?;
+    let id = args["dialogId"]
+        .as_u64()
+        .ok_or("Expected the site permission request")?;
+    let choice = args["permissionDecision"].as_str();
+    if !matches!(choice, Some("always" | "block" | "dismiss")) {
+        return Err("Invalid site permission decision".into());
+    }
+    resolve(id, choice, Some((tab, window))).map(|()| Json::Null)
+}
+
+fn resolve(id: u64, choice: Option<&str>, user: Option<(i32, u64)>) -> Result<(), String> {
     let pending = SETTINGS.with_borrow_mut(|state| {
-        state.pending.get(&id).filter(|pending| !pending.saving)?;
+        state.pending.get(&id).filter(|pending| {
+            !pending.saving && pending.user_window().map(|window| (pending.tab, window)) == user
+        })?;
         state.pending.remove(&id)
     });
     let Some(mut pending) = pending else {
-        return;
+        return Err("The site permission request is unavailable".into());
     };
-    let decision = match args["choice"].as_str() {
+    let decision = match choice {
         Some("always") => Some(true),
         Some("block") => Some(false),
         _ => None,
     };
+    let window = pending.user_window();
     if let Some(allow) = decision.filter(|_| pending.current()) {
-        let value = json!({"id":id,"tabId":pending.tab,"origin":pending.origin,"kind":pending.kind.key(),"allow":allow});
+        let mut value = json!({"id":id,"tabId":pending.tab,"origin":pending.origin,"kind":pending.kind.key(),"allow":allow});
+        if let Some(window) = window {
+            value["windowKey"] = json!(window);
+        }
         pending.saving = true;
         SETTINGS.with_borrow_mut(|state| state.pending.insert(id, pending));
         send(
@@ -256,6 +343,10 @@ pub(super) fn permission(args: &Json) {
     } else {
         pending.callback.cont(PermissionRequestResult::DISMISS);
     }
+    if window.is_some() {
+        publish_tabs();
+    }
+    Ok(())
 }
 
 pub(super) fn committed(args: &Json) {
@@ -269,6 +360,7 @@ pub(super) fn committed(args: &Json) {
     let Some(pending) = pending else {
         return;
     };
+    let user = pending.user_window().is_some();
     if let Some(allow) = args["accepted"].as_bool().filter(|_| pending.current()) {
         SETTINGS.with_borrow_mut(|state| state.rules.insert((pending.kind, pending.origin), allow));
         pending.callback.cont(if allow {
@@ -279,20 +371,32 @@ pub(super) fn committed(args: &Json) {
     } else {
         pending.callback.cont(PermissionRequestResult::DISMISS);
     }
+    if user {
+        publish_tabs();
+    }
 }
 
 pub(super) fn dismissed(prompt: u64) {
     let id = REQUEST_OFFSET + prompt;
-    if SETTINGS
-        .with_borrow_mut(|state| state.pending.remove(&id))
-        .is_some()
-    {
-        send(json!({"type":"agent","message":{"event":"browser:permission-cancelled","id":id}}));
+    if let Some(pending) = SETTINGS.with_borrow_mut(|state| state.pending.remove(&id)) {
+        notify_cancelled(id, &pending);
     }
 }
 
 pub(super) fn cancel_tab(tab: Option<i32>) {
     cancel(|pending| tab.is_none_or(|tab| tab == pending.tab));
+}
+
+pub(super) fn cancel_stale_user() {
+    cancel(|pending| pending.user_window().is_some() && !pending.current());
+}
+
+fn notify_cancelled(id: u64, pending: &Pending) {
+    if pending.user_window().is_some() {
+        publish_tabs();
+    } else {
+        send(json!({"type":"agent","message":{"event":"browser:permission-cancelled","id":id}}));
+    }
 }
 
 fn cancel(matches: impl Fn(&Pending) -> bool) {
@@ -308,6 +412,6 @@ fn cancel(matches: impl Fn(&Pending) -> bool) {
     });
     for (id, pending) in cancelled {
         pending.callback.cont(PermissionRequestResult::DISMISS);
-        send(json!({"type":"agent","message":{"event":"browser:permission-cancelled","id":id}}));
+        notify_cancelled(id, &pending);
     }
 }

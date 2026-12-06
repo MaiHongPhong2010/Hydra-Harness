@@ -25,7 +25,8 @@ npm.cmd install --prefix $stage --no-audit --no-fund --ignore-scripts --package-
 if ($LASTEXITCODE -ne 0) { throw 'Installing the Hydra npm archive failed.' }
 $app = Join-Path $stage 'node_modules/@hydraharness/harness'
 $desktop = Join-Path $app 'node_modules/@hydraharness/harness-desktop'
-if (!(Test-Path -LiteralPath (Join-Path $desktop 'bin/hydra-desktop.exe'))) {
+$desktopExecutable = Join-Path $desktop 'bin/hydra-desktop.exe'
+if (!(Test-Path -LiteralPath $desktopExecutable)) {
     throw 'Pack the Hydra npm archive with the Windows x64 Desktop binary.'
 }
 
@@ -42,8 +43,9 @@ foreach ($file in 'hydra_cef_worker.exe', 'hydra_cef_worker.dll', 'libcef.dll', 
     Copy-Item -LiteralPath (Join-Path $worker $file) -Destination $runtime -Recurse
 }
 Invoke-WebRequest -Uri "https://raw.githubusercontent.com/chromiumembedded/cef/$cefRevision/LICENSE.txt" -OutFile (Join-Path $runtime 'LICENSE-CEF.txt')
+Copy-Item -LiteralPath $desktopExecutable -Destination (Join-Path $stage 'Hydra.exe')
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'launch-preview.ps1') -Destination (Join-Path $stage 'Launch-Hydra.ps1')
 Copy-Item -LiteralPath (Join-Path $checkout 'LICENSE'), (Join-Path $checkout 'THIRD_PARTY_NOTICES.md') -Destination $stage
-& tar.exe -a -cf $destinationPath -C $stage node_modules Launch-Hydra.ps1 LICENSE THIRD_PARTY_NOTICES.md
+& tar.exe -a -cf $destinationPath -C $stage node_modules Hydra.exe Launch-Hydra.ps1 LICENSE THIRD_PARTY_NOTICES.md
 if ($LASTEXITCODE -ne 0) { throw 'Creating the Windows preview archive failed.' }
 Get-FileHash -Algorithm SHA256 -LiteralPath $destinationPath

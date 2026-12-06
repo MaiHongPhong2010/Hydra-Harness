@@ -85,6 +85,24 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("desktop: {error}");
+            #[cfg(windows)]
+            {
+                let mut arguments = env::args_os().skip(1);
+                if arguments.next().is_none_or(|argument| argument == "--electron")
+                    && arguments.next().is_none()
+                    && env::current_exe()
+                        .ok()
+                        .as_deref()
+                        .and_then(cef_lab::portable_preview_root)
+                        .is_some()
+                {
+                    rfd::MessageDialog::new()
+                        .set_title("Hydra could not start")
+                        .set_description(error.to_string())
+                        .set_level(rfd::MessageLevel::Error)
+                        .show();
+                }
+            }
             ExitCode::FAILURE
         }
     }
@@ -107,27 +125,58 @@ fn run() -> Result<(), Box<dyn Error>> {
         || browser_smoke
         || windows_smoke
         || args.iter().any(|argument| argument == "--smoke-startup");
-    let lab_root = args
-        .iter()
-        .any(|argument| argument == "--cef-lab")
-        .then(env::current_dir)
-        .transpose()?;
+    let portable = env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(cef_lab::portable_preview_root);
+    let lab_root = if let Some(root) = &portable {
+        if !root.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Keep Hydra.exe beside the extracted node_modules folder",
+            ).into());
+        }
+        env::set_current_dir(root)?;
+        Some(root.clone())
+    } else {
+        args.iter()
+            .any(|argument| argument == "--cef-lab")
+            .then(env::current_dir)
+            .transpose()?
+    };
     let node = required_path(&args, "--node", "HYDRA_DESKTOP_NODE", || {
         lab_root.as_ref().and_then(|_| cef_lab::node_on_path())
+    })
+    .map_err(|error| {
+        if portable.is_some() {
+            io::Error::new(error.kind(), format!("Hydra needs Windows x64 Node.js on PATH. {error}"))
+        } else {
+            error
+        }
     })?;
     let entry = required_path(&args, "--entry", "HYDRA_DESKTOP_CLI_ENTRY", || {
         lab_root
             .as_ref()
-            .map(|root| root.join("apps/cli/lib/bin.js"))
+            .map(|root| {
+                root.join(if portable.is_some() { "lib/bin.js" } else { "apps/cli/lib/bin.js" })
+            })
     })?;
     let host_launcher = required_path(&args, "--host", "HYDRA_DESKTOP_HOST", || {
         lab_root
             .as_ref()
-            .map(|root| root.join("apps/desktop/native-host.cjs"))
+            .map(|root| {
+                root.join(if portable.is_some() {
+                    "node_modules/@hydraharness/harness-desktop/native-host.cjs"
+                } else {
+                    "apps/desktop/native-host.cjs"
+                })
+            })
     })?;
+    let electron = args.iter().any(|argument| argument == "--electron")
+        || (portable.is_none() && env::var("HYDRA_CEF_LAB_BACKEND").as_deref() == Ok("electron"));
     let lab = lab_root
         .as_deref()
-        .map(|root| cef_lab::CefLab::prepare(root, smoke, browser_benchmark))
+        .map(|root| cef_lab::CefLab::prepare(root, electron, smoke, browser_benchmark))
         .transpose()?;
     #[cfg(windows)]
     {

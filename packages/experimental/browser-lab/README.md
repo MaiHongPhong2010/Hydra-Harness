@@ -4,7 +4,9 @@ The Windows x64 lab embeds a sandboxed Rust/CEF browser in the Hydra Desktop Bro
 
 ## Windows preview archive
 
-Extract the Windows x64 preview to a writable folder with a short path. With Node.js 24 x64 on PATH and the Microsoft Edge WebView2 Runtime installed, run `./Launch-Hydra.ps1` from the extracted folder. The preview uses its own profile inside the extracted application. Sign in to model providers from Accounts for that profile.
+Extract the Windows x64 preview to a writable folder with a short path. With Node.js 24 x64 on PATH and the Microsoft Edge WebView2 Runtime installed, open **Hydra.exe** in the extracted folder. It starts the CEF preview as a Windows application. The preview uses its own profile inside the extracted application. Sign in to model providers from Accounts for that profile.
+
+To use the Electron Browser in the portable preview, run `./Launch-Hydra.ps1 -Backend Electron` or start `Hydra.exe --electron`. The Electron runtime can download on first use. Electron and CEF use separate site data and history. To switch back to CEF, open **Hydra.exe** or run `./Launch-Hydra.ps1 -Backend CEF`.
 
 To pack a preview, build the Desktop executable and the lab plugin, use the release packer to produce the bundled Hydra npm tarball with the Windows x64 Desktop executable, and run `./packages/experimental/browser-lab/build-cef.ps1 -Release`. Pass the tarball and a new ZIP path to `pack-preview.ps1 -CliArchive <path> -Destination <path>`. Verify startup and normal exit from an extracted copy with `./Launch-Hydra.ps1 -Smoke`.
 

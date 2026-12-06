@@ -9,6 +9,16 @@ use url::Url;
 const WORKER: &str = "HYDRA_DESKTOP_CEF_LAB_WORKER";
 const PATCH: &str = "HYDRA_DESKTOP_CEF_LAB_PATCH";
 
+/// Resolves the bundled CLI relative to the portable Windows preview entry point.
+pub(crate) fn portable_preview_root(executable: &Path) -> Option<PathBuf> {
+    if !cfg!(all(windows, target_arch = "x86_64"))
+        || !executable.file_name()?.to_str()?.eq_ignore_ascii_case("Hydra.exe")
+    {
+        return None;
+    }
+    Some(executable.parent()?.join("node_modules/@hydraharness/harness"))
+}
+
 /// Finds Node in absolute PATH entries for a checkout launch without a CLI wrapper.
 pub(crate) fn node_on_path() -> Option<PathBuf> {
     env::split_paths(&env::var_os("PATH")?)
@@ -17,7 +27,7 @@ pub(crate) fn node_on_path() -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// Paths and Host environment for an explicit checkout Browser lab run.
+/// Paths and Host environment for a checkout or portable Browser lab run.
 pub(crate) struct CefLab {
     pub(crate) home: PathBuf,
     pub(crate) worker: Option<PathBuf>,
@@ -25,7 +35,7 @@ pub(crate) struct CefLab {
 }
 
 impl CefLab {
-    pub(crate) fn prepare(root: &Path, smoke: bool, fixture: bool) -> io::Result<Self> {
+    pub(crate) fn prepare(root: &Path, electron: bool, smoke: bool, fixture: bool) -> io::Result<Self> {
         if !cfg!(all(windows, target_arch = "x86_64")) {
             return Err(io::Error::other(
                 "The Desktop Browser lab runs on Windows x64",
@@ -38,7 +48,7 @@ impl CefLab {
                 "Run --cef-lab from the Hydra checkout root",
             ));
         }
-        let worker = if env::var("HYDRA_CEF_LAB_BACKEND").as_deref() == Ok("electron") {
+        let worker = if electron {
             None
         } else {
             Some(
@@ -169,8 +179,18 @@ fn validate_smoke_home(home: &Path) -> io::Result<()> {
 
 #[cfg(all(test, windows))]
 mod tests {
-    use super::validate_smoke_home;
+    use super::{portable_preview_root, validate_smoke_home};
     use std::{io, path::Path};
+
+    #[test]
+    fn resolves_the_preview_from_its_executable() {
+        let parent = Path::new(r"D:\A Hydra Preview");
+        assert_eq!(
+            portable_preview_root(&parent.join("Hydra.exe")),
+            Some(parent.join("node_modules/@hydraharness/harness")),
+        );
+        assert_eq!(portable_preview_root(&parent.join("hydra-desktop.exe")), None);
+    }
 
     #[test]
     fn cache_storage_accepts_a_short_temporary_home() {

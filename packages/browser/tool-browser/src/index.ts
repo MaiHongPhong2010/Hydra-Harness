@@ -90,6 +90,7 @@ const OUTPUT_SCHEMA = {
         success: { type: 'boolean', required: true },
         message: { type: 'string', required: true },
         selectedText: { type: 'string' },
+        tabId: { type: 'integer' },
       },
     },
     observationError: { type: 'string' },
@@ -122,7 +123,7 @@ const OUTPUT_SCHEMA = {
     compact: { type: 'boolean', required: true },
     unchanged: { type: 'boolean', required: true },
     mode: { type: 'string', enum: ['full', 'diff'] },
-    response: { type: 'string', enum: ['state', 'result', 'none'] },
+    response: { type: 'string', enum: ['state', 'result', 'none', 'action'] },
     filename: { type: 'string' },
     revision: { type: 'integer' },
     baseRevision: { type: 'integer' },
@@ -464,13 +465,16 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   type SnapshotBaseline = { url: string; content: string; revision: number; elements: string[]; fingerprint: string | undefined }
   const previousContent = new WeakMap<Agent, Map<number, SnapshotBaseline>>()
+  const cefPageAgent = process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef'
 
   const run = async (exec: ToolExecution, action: BrowserAction, filename?: string): Promise<BrowserToolValue> => {
     if (filename !== undefined) validateFilename(filename)
     const owner = requireAgent(exec.agent)
     const resultOnly = ['find_element', 'console_messages', 'network_requests', 'network_request'].includes(action.method)
+    const pageAgentReport = cefPageAgent && (action.method === 'page_agent_run'
+      || action.method === 'page_agent_status' || action.method === 'page_agent_stop')
     const explicitRead = action.method === 'get_browser_state'
-    const omitted = resultOnly || (!explicitRead && snapshotMode === 'none')
+    const omitted = pageAgentReport || resultOnly || (!explicitRead && snapshotMode === 'none')
     const outcome = await ctx.browsers.perform(owner, action, {
       callId: exec.callId,
       signal: exec.signal,
@@ -489,7 +493,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
     })
     if (omitted) {
-      value.response = resultOnly ? 'result' : 'none'
+      value.response = pageAgentReport ? 'action' : resultOnly ? 'result' : 'none'
       value.content = ''
       value.header = ''
       value.mode = 'full'
@@ -506,8 +510,11 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (value.action !== undefined && value.action.message.length > maxStateChars) {
       value.action = { ...value.action, message: `${value.action.message.slice(0, maxStateChars)}\n(Output truncated. Narrow the search or use filename for diagnostic output.)` }
     }
-    if (omitted || projected || filename !== undefined || value.truncated || !value.settled) perTab.delete(outcome.state.tabId)
-    else perTab.set(outcome.state.tabId, {
+    if (pageAgentReport) {
+      if (value.action?.tabId !== undefined) perTab.delete(value.action.tabId)
+    } else if (omitted || projected || filename !== undefined || value.truncated || !value.settled) {
+      perTab.delete(outcome.state.tabId)
+    } else perTab.set(outcome.state.tabId, {
       url: outcome.state.url,
       fingerprint: outcome.state.snapshotFingerprint,
       content: rankElementList(dropIgnoredNodes(outcome.state.content)),
@@ -527,7 +534,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     schema: OUTPUT_SCHEMA,
     render: (_args: unknown, value: BrowserToolValue) =>
       [{ type: 'text' as const, text: formatBrowserOutput(value) }],
-    presentationMeta: (_args: unknown, value: BrowserToolValue) => value.response === 'result' || value.response === 'none' ? {} : ({
+    presentationMeta: (_args: unknown, value: BrowserToolValue) => value.response !== undefined && value.response !== 'state' ? {} : ({
       browser: {
         tabId: value.tabId,
         revision: value.revision ?? 1,
@@ -1227,7 +1234,6 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: (args: { tab_id: number }) => presentBrowserCall(`Close tab [${args.tab_id}]`),
   }))
 
-  const cefPageAgent = process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef'
   ctx.tools.register(defineTool({
     name: 'browser_page_agent_run',
     description: cefPageAgent

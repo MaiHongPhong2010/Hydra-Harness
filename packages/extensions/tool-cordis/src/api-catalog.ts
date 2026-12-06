@@ -3637,7 +3637,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ActionResult',
-    declaration: 'export interface ActionResult {\n    success: boolean;\n    message: string;\n    selectedText?: string;\n}',
+    declaration: 'export interface ActionResult {\n    success: boolean;\n    message: string;\n    tabId?: number;\n    selectedText?: string;\n}',
   },
   {
     name: 'AdapterRegistrationHandle',

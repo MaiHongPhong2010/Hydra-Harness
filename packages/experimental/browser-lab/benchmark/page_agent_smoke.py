@@ -250,12 +250,12 @@ class PageAgentModel(MockModel):
             return ("AgentOutput", {"action": action}), None
 
         turns = [(index, match.groups()) for index, message in enumerate(messages) if message["role"] == "user"
-                 if (match := re.search(r"PageAgent fixture (start|status|stop|verify) (\d+)(?: (completed|stopped|replaced|idle|sequence|interrupt|denied|error|follow|frames))?", message["content"]))]
+                 if (match := re.search(r"PageAgent fixture (start|status|latest|stop|verify) (\d+)(?: (completed|stopped|replaced|idle|sequence|interrupt|denied|error|follow|frames))?", message["content"]))]
         check(turns, "Couldn't find the Hydra request for PageAgent")
         index, (action, tab_id, status) = turns[-1]
         results = [message["content"] for message in messages[index + 1:] if message["role"] == "tool"]
         if not results:
-            args = {"tab_id": int(tab_id)}
+            args = {} if action == "latest" else {"tab_id": int(tab_id)}
             if action == "start":
                 goals = {"sequence": "Complete the fixture actions and respond to its two dialogs.",
                          "follow": "Follow the observed link and complete the action on the destination.",
@@ -263,7 +263,8 @@ class PageAgentModel(MockModel):
                 args["task"] = goals.get(status, "Click the button Confirm PageAgent fixture and verify its response.")
             if action == "verify":
                 return ("browser_state", args), None
-            return (f"browser_page_agent_{'run' if action == 'start' else action}", args), None
+            method = {"start": "run", "latest": "status"}.get(action, action)
+            return (f"browser_page_agent_{method}", args), None
         if action == "status" and status is None:
             self.server.status_reply = results[-1]
             return None, "Read PageAgent status."
@@ -276,9 +277,15 @@ class PageAgentModel(MockModel):
             if status == "interrupt":
                 check("Stale action untouched" in results[-1], "The late model response still clicked")
             return None, "Verified the assigned Browser page."
-        expected = {"start": "Started the CEF PageAgent task.", "stop": "Stopped the CEF PageAgent task.",
-                    "status": f"PageAgent status: {status}."}[action]
+        expected = {"start": "Started the CEF PageAgent task.", "stop": "Stopped the CEF PageAgent task."}.get(
+            action, f"PageAgent status: {status}."
+        )
         check(expected in results[-1], f"The PageAgent {action} tool reported {results[-1]}")
+        if status == "idle":
+            check(results[-1] == expected, f"The idle report attached a different task or tab: {results[-1]}")
+        else:
+            check(results[-1].endswith(f"\nPageAgent tab: [{tab_id}]") and "Snapshot tab:" not in results[-1]
+                  and "readiness timed out" not in results[-1], f"The PageAgent report used unrelated page state: {results[-1]}")
         return None, expected
 
 
@@ -357,9 +364,12 @@ def main(frames_only=False):
                 api.call("session.selectModel", sessionId=parent, model=next_model,
                          provider="deepseek-official", reasoningEffort="high")
                 turn(api, parent, f"PageAgent fixture status {tab_id}", "Read PageAgent status.", model.errors)
+                check(model.status_reply == f"PageAgent status: running.\nPageAgent tab: [{tab_id}]", model.status_reply)
                 model.continue_planning.set()
                 await_release(page, address)
                 turn(api, parent, f"PageAgent fixture status {tab_id} completed", "PageAgent status: completed.", model.errors)
+                turn(api, parent, f"PageAgent fixture latest {tab_id} completed", "PageAgent status: completed.", model.errors)
+                turn(api, parent, f"PageAgent fixture status {user_id} idle", "PageAgent status: idle.", model.errors)
                 turn(api, parent, f"PageAgent fixture verify {tab_id} completed", "Verified the assigned Browser page.", model.errors)
                 check(page.request("evaluate", url=user, source="document.querySelector('main').textContent") == "Untouched user tab",
                       "PageAgent changed the visible user tab")

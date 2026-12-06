@@ -133,6 +133,8 @@ export interface BrowserScreenshot {
 export interface ActionResult {
   success: boolean
   message: string
+  /** Tab assigned to the CEF PageAgent task, including after the task releases it. */
+  tabId?: number
   /** Actual text selected by select_text after the final native selection update. */
   selectedText?: string
 }

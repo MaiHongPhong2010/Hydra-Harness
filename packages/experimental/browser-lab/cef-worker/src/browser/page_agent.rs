@@ -105,6 +105,10 @@ fn action(success: bool, message: &str) -> Json {
     json!({"success":success,"message":message})
 }
 
+fn task_report(tab: i32, message: &str) -> Json {
+    json!({"success":true,"message":message,"tabId":tab})
+}
+
 pub(super) fn active() -> bool {
     RUN.with_borrow(|run| run.is_some())
 }
@@ -216,6 +220,7 @@ fn claim(id: u64, target: Target, goal: String, model: ModelSelection, done: Rep
                 );
                 return;
             };
+            let tab = target.tab;
             RUN.with_borrow_mut(|run| {
                 *run = Some(Run {
                     id,
@@ -230,7 +235,7 @@ fn claim(id: u64, target: Target, goal: String, model: ModelSelection, done: Rep
                     navigation: None,
                 })
             });
-            done(Ok(action(true, "Started the CEF PageAgent task.")));
+            done(Ok(task_report(tab, "Started the CEF PageAgent task.")));
             observe(id);
         }),
     );
@@ -861,24 +866,22 @@ pub(super) fn status(args: &Json) -> Result<Json, String> {
         return Err("PageAgent requires a Hydra session".into());
     };
     let tab = tab_argument(args);
-    if RUN.with_borrow(|run| {
-        run.as_ref().is_some_and(|run| {
+    let running = RUN.with_borrow(|run| {
+        run.as_ref().filter(|run| {
             run.target.owner == owner && tab.is_none_or(|tab| run.target.tab == tab)
-        })
-    }) {
-        return Ok(action(true, "PageAgent status: running."));
+        }).map(|run| run.target.tab)
+    });
+    if let Some(tab) = running {
+        return Ok(task_report(tab, "PageAgent status: running."));
     }
-    let message = COMPLETED.with_borrow(|completed| {
+    let report = COMPLETED.with_borrow(|completed| {
         completed
             .iter()
             .rev()
             .find(|(target, _)| target.owner == owner && tab.is_none_or(|tab| target.tab == tab))
-            .map(|(_, message)| message.clone())
+            .map(|(target, message)| task_report(target.tab, message))
     });
-    Ok(action(
-        true,
-        message.as_deref().unwrap_or("PageAgent status: idle."),
-    ))
+    Ok(report.unwrap_or_else(|| action(true, "PageAgent status: idle.")))
 }
 
 pub(super) fn stop(args: &Json, done: Reply) {
@@ -898,11 +901,11 @@ pub(super) fn stop(args: &Json, done: Reply) {
             tab,
             true,
             Box::new(move |result| {
-                done(result.map(|_| action(true, "Stopped the CEF PageAgent task.")))
+                done(result.map(|_| task_report(tab, "Stopped the CEF PageAgent task.")))
             }),
         );
     } else {
-        done(Ok(action(true, "Stopped the CEF PageAgent task.")));
+        done(Ok(action(true, "PageAgent status: idle.")));
     }
 }
 

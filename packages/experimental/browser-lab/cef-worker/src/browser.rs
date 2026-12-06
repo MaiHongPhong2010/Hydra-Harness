@@ -1383,8 +1383,9 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
         }
         "get_browser_state" if args["inventoryOnly"] == true => {
             let mut inventory = tab_inventory(false);
-            let target = inventory["agentTabId"]
-                .as_i64()
+            let target = tab_argument(args)
+                .map(i64::from)
+                .or_else(|| inventory["agentTabId"].as_i64())
                 .or_else(|| inventory["activeTabId"].as_i64());
             let tab = inventory["tabs"]
                 .as_array()

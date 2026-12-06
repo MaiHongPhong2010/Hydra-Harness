@@ -4,7 +4,7 @@
  * no browser exists.
  */
 
-import type { BrowserOutcome, BrowserTabState, BrowserUiChanges } from '@hydraharness/harness-browser-electron'
+import type { ActionResult, BrowserOutcome, BrowserTabState, BrowserUiChanges } from '@hydraharness/harness-browser-electron'
 import type { GenericCallView } from '@hydraharness/harness-tools'
 
 /** Default cap on the element list one full state or navigate call returns. */
@@ -32,7 +32,7 @@ export const UNCHANGED_NOTICE
  */
 export interface BrowserToolValue {
   /** The action's own report, omitted by `browser_state`. */
-  action?: { success: boolean; message: string; selectedText?: string }
+  action?: ActionResult
   /** Error reading page contents after the separately reported action. */
   observationError?: string
   /** URL after the action. */
@@ -65,7 +65,7 @@ export interface BrowserToolValue {
    */
   compact: boolean
   /** Whether the model receives page state, a diagnostic result, or an omission notice. */
-  response?: 'state' | 'result' | 'none'
+  response?: 'state' | 'result' | 'none' | 'action'
   /** Absolute artifact path when output was saved instead of rendered. */
   filename?: string
   /** Snapshot revision and optional structural diff for compact actions. */
@@ -340,6 +340,10 @@ function boundUiChanges(changes: BrowserUiChanges | undefined, budget: number): 
  * @returns the action report, if any, above the page as text.
  */
 export function formatBrowserOutput(value: BrowserToolValue): string {
+  if (value.response === 'action' && value.action !== undefined) {
+    const { success, message, tabId } = value.action
+    return `${success ? '' : 'Action failed: '}${message}${tabId === undefined ? '' : `\nPageAgent tab: [${tabId}]`}`
+  }
   const observation = value.observationError === undefined ? ''
     : `Page observation failed: ${value.observationError}\nThe action report is separate. Read browser_state or browser_snapshot before retrying or claiming completion.\n`
   if (value.response === 'result' || value.response === 'none') {

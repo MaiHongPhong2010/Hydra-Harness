@@ -135,6 +135,8 @@ The explicit `browser_page_agent_run`, `browser_page_agent_status`, and `browser
 
 An explicit PageAgent run keeps the provider, model, and reasoning effort from its starting Hydra request. A later model selection applies to the next run. Each PageAgent request records its pinned selection in the owning session.
 
+The status lookup uses the active or latest matching task in the owning session. Omit `tab_id` to look up that session's task, or provide it to restrict the lookup to one tab. A completed result retains its tab ID when the user selects another tab or closes the task's tab.
+
 PageAgent uses the compact observation on pages without an iframe. Selected options carry a `[selected]` marker in that observation. When an iframe is visible in the accessibility tree, a bounded snapshot includes permitted embedded documents. The same numeric indexes target observed iframe controls for clicking, typing, selecting options, and scrolling. Loading an iframe in the assigned document pauses the next observation until the Browser settles. A replaced iframe expires its controls. Run `python packages/experimental/browser-lab/benchmark/page_agent_smoke.py --frames-only` to verify nested iframe actions and tab isolation.
 
 The active CEF connection applies Host Browsing and Downloads updates before later agent requests. The full PageAgent smoke covers a cross-origin iframe opened after changing Browsing from Ask to Allow.

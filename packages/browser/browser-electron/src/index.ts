@@ -754,6 +754,12 @@ export class BrowserSessionService extends Service {
             }
           } else {
             result = reply as ActionResult
+            if (cefPageAgent && result.tabId !== undefined) {
+              if (!Number.isSafeInteger(result.tabId) || result.tabId < 1 || (tabId !== undefined && result.tabId !== tabId)) {
+                throw new Error('CEF reported a different PageAgent tab or an invalid tab ID')
+              }
+              tabId = result.tabId
+            }
           }
         }
       }

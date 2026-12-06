@@ -189,9 +189,7 @@ function workspace(agent: Agent): string {
   return cwd === undefined ? agent.session.id : normalize(cwd).toLowerCase()
 }
 
-function actionResponse(value: unknown, emptyReplyMessage?: string) {
-  if (emptyReplyMessage !== undefined && value !== null && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).length === 0) return { success: true, message: emptyReplyMessage }
+function actionResponse(value: unknown) {
   if (value === null || typeof value !== 'object' || !('success' in value) || typeof value.success !== 'boolean'
     || !('message' in value) || typeof value.message !== 'string') throw new Error('CEF returned an invalid browser action result')
   return { success: value.success, message: value.message,
@@ -631,17 +629,13 @@ export function apply(ctx: Context, config: Config): void {
         node, action: args.operation, value: args.value?.slice(0, 2_048),
         ...args.operation === 'click' ? { button: args.button, clickCount: args.clickCount } : {},
       }, signal)
-      // Iframe pointer actions return the empty CDP input acknowledgement or a dialog receipt.
-      const pointerMessage = args.operation === 'click' ? 'Clicked browser control.'
-        : args.operation === 'hover' ? 'Hovered browser control.' : undefined
-      const action = pointerMessage === undefined ? undefined : actionResponse(reply, frame === undefined ? undefined : pointerMessage)
-      if (action?.success !== false && action?.dialogOpen !== true && lease.steps.length < 6) {
+      const action = actionResponse(reply)
+      if (action.success && !action.dialogOpen && lease.steps.length < 6) {
         const label = node === undefined ? args.value
           : page.regions.flatMap(region => region.entries).find(entry => entry.node === node)?.text
         lease.steps.push(pageText([args.operation, label].filter(Boolean).join(' '), 120))
       }
-      if (action !== undefined) return await afterAction(lease, signal, view, action)
-      return JSON.stringify(observations.publish(await current(lease, signal, view), { full: mode.full }))
+      return await afterAction(lease, signal, view, action)
     },
   })
 

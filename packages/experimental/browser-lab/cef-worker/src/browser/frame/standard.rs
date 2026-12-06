@@ -5,7 +5,7 @@ use super::{
     Document, EXPIRED, Json, RemoteObject, Reply, SELECT_CONTROL, Target, document, input, json,
     main_document, upload, view, view_for_ref, with_open_selector,
 };
-use crate::browser::{get_tree, named_control};
+use crate::browser::{action_result, get_tree, named_control};
 use std::rc::Rc;
 
 const NAMED_CONTROL: &str = "function(name) {
@@ -108,7 +108,6 @@ pub(in crate::browser) fn scoped_pointer(
         Ok(click) => click,
         Err(error) => return done(Err(error)),
     };
-    let done = pointer_result(hover, done);
     match upload::page(tab) {
         Ok(page) => with_document(tab, page, done, move |frame, _, done| {
             input::pointer(frame, node, click, done);
@@ -487,18 +486,6 @@ fn target_page(tab: i32, index: Option<i64>) -> Result<upload::Page, String> {
     } else {
         upload::page(tab)
     }
-}
-
-fn action_result(message: &'static str, done: Reply) -> Reply {
-    Box::new(move |result| {
-        done(result.map(|reply| {
-            if reply["dialogOpen"] == true {
-                reply
-            } else {
-                json!({"success":true,"message":message})
-            }
-        }))
-    })
 }
 
 fn positive_distance(value: &Json) -> Result<Option<f64>, String> {

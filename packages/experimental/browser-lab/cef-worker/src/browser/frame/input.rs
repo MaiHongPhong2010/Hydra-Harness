@@ -379,10 +379,9 @@ fn send_keys(selected: Rc<Document>, revision: u64, [down, up]: [Json; 2], done:
                     && (!main || main_frame_has_focus(channel.tab))
                 {
                     channel.send("Input.dispatchKeyEvent", up, done);
-                } else if main {
-                    done(Ok(json!({"success":true})));
                 } else {
-                    done(Err(EXPIRED.into()));
+                    // Keydown was acknowledged. A replacement document must not receive keyup.
+                    done(Ok(json!({"success":true})));
                 }
             });
         }),

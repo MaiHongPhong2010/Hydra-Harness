@@ -1633,10 +1633,7 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
         "scroll" | "scroll_horizontally" if agent => frame::scroll(tab_id, args, method == "scroll_horizontally", done),
         "wait" | "wait_for" if agent => wait::start(tab_id, method == "wait_for", args, done),
         "lab_wait_for" if agent => wait::scoped(tab_id, args, done),
-        "press" if agent => press(tab_id, args["key"].as_str(), Box::new(move |result| {
-            done(result.map(|reply| if reply["dialogOpen"] == true { reply }
-                else { json!({"success":true,"message":"Pressed the Browser key."}) }));
-        })),
+        "press" if agent => press(tab_id, args["key"].as_str(), action_result("Pressed the Browser key.", done)),
         "lab_act" => {
             let current_document = document(tab_id);
             if current_document.is_none()
@@ -1649,6 +1646,13 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
                 return;
             }
             let action = args["action"].as_str().unwrap_or_default();
+            let done = match (agent, action) {
+                (true, "click") => action_result("Clicked browser control.", done),
+                (true, "hover") => action_result("Hovered browser control.", done),
+                (true, "type") => action_result("Typed into the Browser control.", done),
+                (true, "press") => action_result("Pressed the Browser key.", done),
+                _ => done,
+            };
             if !args["frame"].is_null() && !matches!(action, "fill" | "drag" | "drop" | "scroll" | "select_text") {
                 if agent {
                     frame::act(tab_id, args, done);
@@ -1687,6 +1691,18 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
         }
         _ => done(Err("This operation is unavailable in the CEF lab".into())),
     }
+}
+
+fn action_result(message: &'static str, done: Reply) -> Reply {
+    Box::new(move |result| {
+        done(result.map(|reply| {
+            if reply["dialogOpen"] == true {
+                reply
+            } else {
+                json!({"success":true,"message":message})
+            }
+        }))
+    })
 }
 
 fn tab_navigation(tab_id: i32, action: &str, from_user: bool, done: Reply) {
@@ -2413,7 +2429,8 @@ fn interact(tab_id: i32, node: i64, action: &str, value: Json, done: Reply) {
                                     "Input.insertText",
                                     json!({"text":text}),
                                     Box::new(move |result| {
-                                        done(result.map(|_| json!({"success":true})))
+                                        done(result.map(|reply| if reply["dialogOpen"] == true { reply }
+                                            else { json!({"success":true}) }))
                                     }),
                                 );
                             }),

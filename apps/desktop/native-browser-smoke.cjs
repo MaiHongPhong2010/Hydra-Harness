@@ -681,7 +681,17 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   await assert.rejects(call('hover_element', { name: 'Duplicate placeholder' }), /ambiguous/)
   await assert.rejects(call('click_element', { name: 'duplicate-control-id' }), /ambiguous/)
   assert.equal((await call('click_element', { index: pressIndex })).success, true)
-  assert.equal((await call('press', { key: 'Enter' })).success, true)
+  const inputPage = await call('lab_observe', {})
+  const keyNode = inputPage.nodes.find(node => node.role?.value === 'textbox' && node.name?.value === 'Standard key target')?.backendDOMNodeId
+  assert.ok(Number.isSafeInteger(keyNode), 'The scoped observation did not publish the key target')
+  const keyTarget = { document: inputPage.document, node: keyNode }
+  await assert.rejects(call('lab_act', { ...keyTarget, document: inputPage.document + 1, action: 'press', value: 'Enter' }),
+    /reference expired/i)
+  assert.deepEqual(await call('lab_act', { ...keyTarget, action: 'type', value: 'Scoped keyboard fixture' }),
+    { success: true, message: 'Typed into the Browser control.' })
+  await readUntil(child, state => state.content?.includes('Scoped keyboard fixture'), 4_000)
+  assert.deepEqual(await call('lab_act', { ...keyTarget, action: 'press', value: 'Enter' }),
+    { success: true, message: 'Pressed the Browser key.' })
   assert.ok((await readUntil(child, state => state.content?.includes('Standard key received'), 4_000)).content?.includes('Standard key received'))
   assert.equal((await call('press', { key: 'ControlOrMeta+a' })).success, true)
   assert.equal((await call('press', { key: 'Shift+z' })).success, true)

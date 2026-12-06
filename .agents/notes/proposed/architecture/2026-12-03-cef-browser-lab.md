@@ -178,6 +178,8 @@ The browser child's scoped reads check busy regions in the assigned document bef
 
 The Host carries the worker's input acknowledgement in the action result when the subsequent page read fails. It clears the view's refs and reports the read failure as pending. Cancellation still ends the tool call. The browser child can confirm a delayed submission with a new read.
 
+The CEF worker acknowledges scoped keyboard and pointer input at the same wire boundary for top-level documents and iframes. If the document changes after an acknowledged keydown, the worker omits keyup and reports the accepted input. A modal reply retains its dialog marker so the child can respond to the live dialog.
+
 Experimental JavaScript uses the Host's existing opt-in and Browsing policy. The isolated script world is separate from the world used for Browser controls. Each invocation binds its pending dispatch to the originating tool call and target document, then binds its execution to an object in that renderer context. Cancellation revokes pending dispatch and signals cooperatively running script. The Host discards results from a changed document. The Browser task toolset remains structured.
 
 The explicit PageAgent tools run their observation and action loop inside the Rust CEF worker. Each task pins one tab and associates status with the owning Hydra session. Structured CEF commands execute in the worker. The existing Host resolves the selected model, records its input in the owning session, and returns its response. Stop, an unexpected document replacement, and Desktop takeover revoke pending work and release the pinned tab. The worker allocates no separate PageAgent process or runtime.

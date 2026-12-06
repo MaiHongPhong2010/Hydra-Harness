@@ -94,7 +94,7 @@ The child captures text evidence with `browser_tab` using `operation: 'evidence'
 
 Scoped `observe` and `find` return `pending` without page content while the assigned document or requested iframe is loading, busy, or lacks usable accessibility content. A text wait ignores matches until its document is ready. Any pending observation or action check retires earlier refs. The next settled observation issues fresh refs.
 
-Click and hover results include an `action` receipt from the worker. Read the accompanying observation to verify the effect. If the post-action read fails, the result retains the receipt and returns `status: 'pending'` with `observationError`. Observe the assigned tab again before issuing another action.
+Click, hover, type, and press results include an `action` receipt from the worker. Read the accompanying observation to verify the effect. If the post-action read fails, the result retains the receipt and returns `status: 'pending'` with `observationError`. Observe the assigned tab again before issuing another action. Use the live dialog ref if the result reports `action.dialogOpen`.
 
 A changed observation issues current refs in the changed regions. Its optional `refUpdates` object maps an earlier ref to the current ref for a previously displayed control in an unchanged region. Use the replacement before acting. If the output budget omits a replacement you need, observe that region again.
 

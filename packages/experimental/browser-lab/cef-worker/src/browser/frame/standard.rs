@@ -60,6 +60,14 @@ pub(in crate::browser) fn link_target(
 const SCROLL_CONTROL: &str = include_str!("scroll.js");
 
 pub(in crate::browser) fn pointer(tab: i32, args: &Json, hover: bool, done: Reply) {
+    pointer_with_form(tab, args, hover, None, done);
+}
+
+pub(in crate::browser) fn page_agent_click(tab: i32, args: &Json, action: (u64, u64), done: Reply) {
+    pointer_with_form(tab, args, false, Some(action), done);
+}
+
+fn pointer_with_form(tab: i32, args: &Json, hover: bool, action: Option<(u64, u64)>, done: Reply) {
     let click = match Click::for_pointer(hover, args) {
         Ok(click) => click,
         Err(error) => return done(Err(error)),
@@ -85,7 +93,7 @@ pub(in crate::browser) fn pointer(tab: i32, args: &Json, hover: bool, done: Repl
                             .and_then(|reply| reply["node"]["backendNodeId"].as_i64())
                         {
                             Some(id) => {
-                                input::pointer_object(page, object, id, click, Some(revision), done)
+                                input::pointer_object(page, object, id, click, revision, action, done)
                             }
                             None => done(Err(EXPIRED.into())),
                         }

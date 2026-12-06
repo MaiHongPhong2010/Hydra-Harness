@@ -1,7 +1,7 @@
 //! Runs explicit PageAgent tasks in the CEF worker. Hydra owns model routing and request logs.
 
 use super::{
-    Json, Reply, STATE, agent_tabs, browser_for, command, frame, http_url, json, navigate,
+    Json, Navigation, Reply, STATE, agent_tabs, browser_for, command, document, frame, http_url, json, navigate,
     navigation, readiness, release_pinned_tab, run_tab_command, send, tab_argument, upload, wait,
 };
 use cef::rc::Rc;
@@ -17,6 +17,7 @@ const MAX_TASK_CHARS: usize = 4_096;
 const MAX_RESULT_CHARS: usize = 1_600;
 const MAX_ACTION_OUTPUT_BYTES: usize = 64 * 1024;
 const NAVIGATION_TIMEOUT_MS: i64 = 45_000;
+const FORM_REQUEST_WAIT_MS: i64 = 500;
 const SETTLE_POLL_MS: i64 = 100;
 const SETTLE_POLLS: u8 = 50;
 const CHANGED: &str = "The assigned PageAgent document changed.";
@@ -59,6 +60,24 @@ struct Run {
     references: BTreeMap<i64, Reference>,
     model_call: Option<(u64, View)>,
     navigation: Option<u64>,
+    form: Option<FormClick>,
+    submitted_click: Option<u64>,
+}
+
+struct FormClick {
+    operation: u64,
+    revision: u64,
+    endpoint: url::Url,
+    method: &'static str,
+}
+
+impl FormClick {
+    fn matches(&self, revision: u64, destination: &url::Url, method: &str) -> bool {
+        self.revision == revision && self.method == method
+            && self.endpoint.origin() == destination.origin()
+            && self.endpoint.path() == destination.path()
+            && (method == "GET" || self.endpoint.query() == destination.query())
+    }
 }
 
 #[derive(Clone)]
@@ -233,6 +252,8 @@ fn claim(id: u64, target: Target, goal: String, model: ModelSelection, done: Rep
                     references: BTreeMap::new(),
                     model_call: None,
                     navigation: None,
+                    form: None,
+                    submitted_click: None,
                 })
             });
             done(Ok(task_report(tab, "Started the CEF PageAgent task.")));
@@ -682,6 +703,13 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
             parameters["promptText"] = prompt.clone();
         }
     }
+    if method == "click_element" {
+        let operation = self::id();
+        frame::page_agent_click(tab, &parameters, (id, operation), Box::new(move |result| {
+            click_finished(id, operation, result);
+        }));
+        return;
+    }
     let method = method.to_owned();
     run_tab_command(
         browser,
@@ -696,6 +724,82 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
             observe(id);
         }),
     );
+}
+
+pub(super) fn arm_form(tab: i32, (id, operation): (u64, u64), revision: u64, details: &Json) {
+    let Some(endpoint) = details["action"].as_str().and_then(http_url) else { return; };
+    let method = match details["method"].as_str() {
+        Some("get") => "GET",
+        Some("post") => "POST",
+        _ => return,
+    };
+    RUN.with_borrow_mut(|slot| {
+        if let Some(run) = slot.as_mut().filter(|run| run.id == id && run.target.tab == tab) {
+            run.form = Some(FormClick { operation, revision, endpoint, method });
+        }
+    });
+}
+
+fn click_finished(id: u64, operation: u64, result: Result<Json, String>) {
+    let waiting = RUN.with_borrow(|run| {
+        let run = run.as_ref().filter(|run| run.id == id && run.submitted_click.is_none_or(|submitted| operation > submitted))?;
+        Some(run.form.as_ref().is_some_and(|form| form.operation == operation))
+    });
+    let Some(waiting) = waiting else { return; };
+    record_action(id, result);
+    if waiting {
+        if post_delayed_task(ThreadId::UI, Some(&mut FormRequestTimeout::new(id, operation)), FORM_REQUEST_WAIT_MS) == 0 {
+            expire_form_request(id, operation);
+        }
+    } else {
+        observe(id);
+    }
+}
+
+fn expire_form_request(id: u64, operation: u64) {
+    let expired = RUN.with_borrow_mut(|slot| {
+        let Some(run) = slot.as_mut().filter(|run| run.id == id
+            && run.form.as_ref().is_some_and(|form| form.operation == operation)) else { return false; };
+        run.form = None;
+        true
+    });
+    if expired { observe(id); }
+}
+
+wrap_task! {
+    struct FormRequestTimeout { id: u64, operation: u64 }
+    impl Task { fn execute(&self) { expire_form_request(self.id, self.operation); } }
+}
+
+pub(super) fn form_requested(tab: i32, url: &url::Url, method: &str) {
+    let Some(revision) = document(tab) else { return; };
+    let registered = RUN.with_borrow_mut(|slot| {
+        let run = slot.as_mut().filter(|run| run.target.tab == tab && run.navigation.is_none())?;
+        let form = run.form.as_ref().filter(|form| form.matches(revision, url, method))?;
+        let (id, operation) = (run.id, form.operation);
+        let registered = STATE.with_borrow_mut(|state| {
+            if !state.agent_pinned || state.agent_tab != Some(tab) { return false; }
+            let Some(tab) = state.tabs.get_mut(&tab).filter(|tab| tab.navigation.is_none()) else { return false; };
+            tab.document += 1;
+            tab.navigation = Some(Navigation {
+                initial_url: url.to_string(),
+                target_url: url.to_string(),
+                accepted_origin: None,
+                actor: navigation::Actor::PageAgent(operation),
+                complete_on_address_change: false,
+                previous_origin: tab.origin.clone(),
+                form_request: Some(navigation::FormRequest::new(form.method)),
+                done: Some(Box::new(move |result| navigation_finished(id, operation, "Submitted the observed form.", result))),
+            });
+            true
+        });
+        if !registered { return None; }
+        run.form = None;
+        run.submitted_click = Some(operation);
+        run.navigation = Some(operation);
+        Some(operation)
+    });
+    if let Some(operation) = registered { navigation_accepted(tab, operation); }
 }
 
 fn record_action(id: u64, result: Result<Json, String>) {
@@ -759,34 +863,24 @@ fn open_link(id: u64, observed: View, index: Option<Reference>) {
                 &browser,
                 Some(url.as_str()),
                 navigation::Actor::PageAgent(operation),
-                Box::new(move |result| {
-                    let live = RUN.with_borrow_mut(|slot| {
-                        let Some(run) = slot
-                            .as_mut()
-                            .filter(|run| run.id == id && run.navigation == Some(operation))
-                        else {
-                            return false;
-                        };
-                        run.navigation = None;
-                        true
-                    });
-                    if live {
-                        record_action(
-                            id,
-                            result.map(|value| {
-                                if value["success"] == true {
-                                    action(true, "Opened the observed link.")
-                                } else {
-                                    value
-                                }
-                            }),
-                        );
-                        observe_after_navigation(id, SETTLE_POLLS);
-                    }
-                }),
+                Box::new(move |result| navigation_finished(id, operation, "Opened the observed link.", result)),
             );
         }),
     );
+}
+
+fn navigation_finished(id: u64, operation: u64, message: &str, result: Result<Json, String>) {
+    let live = RUN.with_borrow_mut(|slot| {
+        let Some(run) = slot.as_mut().filter(|run| run.id == id && run.navigation == Some(operation)) else {
+            return false;
+        };
+        run.navigation = None;
+        true
+    });
+    if live {
+        record_action(id, result.map(|value| if value["success"] == true { action(true, message) } else { value }));
+        observe_after_navigation(id, SETTLE_POLLS);
+    }
 }
 
 fn observe_after_navigation(id: u64, remaining: u8) {
@@ -844,10 +938,14 @@ fn expire_navigation(tab: i32, operation: u64) {
             .map(|run| run.id)
     });
     if let Some(id) = id {
+        let started_form = STATE.with_borrow(|state| state.tabs.get(&tab)
+            .and_then(|tab| tab.navigation.as_ref()).is_some_and(Navigation::started_form));
         finish(
             id,
             "error",
-            "The destination did not finish loading.",
+            if started_form {
+                "The Browser started the form submission. The destination did not finish loading."
+            } else { "The destination did not finish loading." },
             false,
         );
         release_pinned_tab(tab, true, Box::new(|_| {}));

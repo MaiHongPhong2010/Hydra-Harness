@@ -5,7 +5,7 @@ use super::{
     Channel, Document, EXPIRED, FrameOwner, Json, RemoteObject, Reply, cdp, document, json,
     main_document, upload, view,
 };
-use crate::browser::{keyboard, main_frame_has_focus};
+use crate::browser::{keyboard, main_frame_has_focus, page_agent};
 use std::rc::Rc;
 
 const CHECK_CONTROL: &str = "function(url, hover) {
@@ -31,6 +31,18 @@ const FOCUSED_CONTROL: &str = "function(url) {
 }";
 const POINTER_BLOCKED: &str =
     "Browser control is stale, disabled, outside the viewport, or covered";
+const FORM_DESTINATION: &str = "function(url) {
+    if ((url !== null && document.URL !== url) || !this.isConnected || this.ownerDocument !== document) return null;
+    const control = this.closest('button,input');
+    if (!control?.form || !['submit','image'].includes(control.type) || control.matches(':disabled')) return null;
+    const form = control.form;
+    const target = (control.getAttribute('formtarget') ?? form.getAttribute('target') ??
+        document.querySelector('base[target]')?.getAttribute('target') ?? '_self').toLowerCase();
+    if (!(target === '_top' || ((target === '_self' || target === '') && window === top) ||
+        (target === '_parent' && parent === top))) return null;
+    const method = control.hasAttribute('formmethod') ? control.formMethod : form.method;
+    return { action: control.hasAttribute('formaction') ? control.formAction : form.action, method };
+}";
 pub(in crate::browser) type PointReply = Box<dyn FnOnce(Result<Point, String>)>;
 
 #[derive(Clone, Copy)]
@@ -411,6 +423,7 @@ struct Pointer {
     backend_id: i64,
     click: Option<Click>,
     revision: Option<u64>,
+    page_agent_action: Option<(u64, u64)>,
 }
 
 pub(super) fn pointer(frame: Rc<Document>, node: i64, click: Option<Click>, done: Reply) {
@@ -449,11 +462,13 @@ pub(super) fn pointer_object(
     object: RemoteObject,
     backend_id: i64,
     click: Option<Click>,
-    revision: Option<u64>,
+    revision: u64,
+    page_agent_action: Option<(u64, u64)>,
     done: Reply,
 ) {
     Rc::new(Pointer {
-        revision,
+        revision: Some(revision),
+        page_agent_action,
         frame,
         object,
         backend_id,
@@ -481,6 +496,7 @@ impl Pointer {
                         backend_id: node,
                         click,
                         revision,
+                        page_agent_action: None,
                     })
                 }));
             }),
@@ -679,20 +695,31 @@ impl Pointer {
                         } else {
                             Point { x: -1.0, y: -1.0 }
                         };
-                        current.send_mouse(
-                            click
-                                .button
-                                .event("mouseReleased", release, click.count, false),
-                            Box::new(move |result| {
-                                if matched {
-                                    done(result)
-                                } else {
-                                    done(Err(POINTER_BLOCKED.into()))
-                                }
-                            }),
-                        );
+                        let event = click.button.event("mouseReleased", release, click.count, false);
+                        if matched {
+                            current.release(event, done);
+                        } else {
+                            current.send_mouse(event, Box::new(move |_| done(Err(POINTER_BLOCKED.into()))));
+                        }
                     }));
                 });
+            }),
+        );
+    }
+
+    fn release(self: Rc<Self>, event: Json, done: Reply) {
+        let Some((action, revision)) = self.page_agent_action.zip(self.revision) else {
+            return self.send_mouse(event, done);
+        };
+        let target = self.clone();
+        self.frame.call(
+            json!({"objectId":self.object.id(),"functionDeclaration":FORM_DESTINATION,
+                "arguments":[{"value":self.frame.url}],"returnByValue":true}),
+            Box::new(move |result| {
+                if target.current() && let Ok(reply) = result {
+                    page_agent::arm_form(target.frame.channel.tab, action, revision, &reply["result"]["value"]);
+                }
+                target.send_mouse(event, done);
             }),
         );
     }

@@ -70,7 +70,23 @@ struct Navigation {
     actor: navigation::Actor,
     complete_on_address_change: bool,
     previous_origin: Option<String>,
+    form_request: Option<navigation::FormRequest>,
     done: Option<Reply>,
+}
+
+impl Navigation {
+    fn started_form(&self) -> bool {
+        self.form_request.is_some() && self.accepted_origin.is_some()
+    }
+
+    fn respond(self, result: Result<Json, String>) {
+        let started_form = self.started_form();
+        if let Some(done) = self.done {
+            done(result.map_err(|error| if started_form {
+                format!("The Browser started the form submission. {error}")
+            } else { error }));
+        }
+    }
 }
 
 struct PendingCommand {
@@ -468,8 +484,14 @@ wrap_request_handler! {
                 }
                 return 0;
             }
-            let origin = http_url(&url).map(|url| url.origin().ascii_serialization());
-            if frame.as_deref().is_some_and(|frame| frame.is_main() == 1) {
+            let destination = http_url(&url);
+            let origin = destination.as_ref().map(|url| url.origin().ascii_serialization());
+            if main {
+                if gesture == 1 && redirect == 0 && navigation::is_form_submission(request.transition_type())
+                    && let Some(destination) = &destination
+                {
+                    page_agent::form_requested(browser.identifier(), destination, &CefString::from(&request.method()).to_string());
+                }
                 if origin.as_ref().is_none_or(|origin| navigation::blocked_browse(browser.identifier(), origin)) { return 1; }
                 if let Some(frame) = frame { media::replacing(browser, frame); }
                 site_permissions::cancel_tab(Some(browser.identifier()));
@@ -760,19 +782,19 @@ fn complete_navigation(tab_id: i32, url: &str, result: Result<Json, String>) {
         }
         pending
     });
-    if let Some(done) = navigation.and_then(|nav| nav.done) {
-        done(result);
+    if let Some(navigation) = navigation {
+        navigation.respond(result);
     }
 }
 
 fn reject_navigation(tab_id: i32, reason: &str) {
-    let done = STATE.with_borrow_mut(|state| {
+    let navigation = STATE.with_borrow_mut(|state| {
         let tab = state.tabs.get_mut(&tab_id)?;
-        let navigation = tab.navigation.take()?;
-        tab.origin = navigation.previous_origin;
-        navigation.done
+        let mut navigation = tab.navigation.take()?;
+        tab.origin = navigation.previous_origin.take();
+        Some(navigation)
     });
-    if let Some(done) = done { done(Err(reason.into())); }
+    if let Some(navigation) = navigation { navigation.respond(Err(reason.into())); }
 }
 
 fn cancel_navigation(tab_id: i32, retained_origin: &str) {
@@ -1897,7 +1919,7 @@ fn navigate_agent_history(tab_id: i32, entry: i64, url: &Url, observed_document:
             tab.navigation = Some(Navigation {
                 initial_url: destination.clone(), target_url: destination,
                 accepted_origin: None, actor: navigation::Actor::Agent(true), complete_on_address_change: true,
-                previous_origin: tab.origin.clone(), done: done.take(),
+                previous_origin: tab.origin.clone(), form_request: None, done: done.take(),
             });
             Some(tab.document)
         });
@@ -1975,6 +1997,7 @@ fn navigate(browser: &Browser, url: Option<&str>, actor: navigation::Actor, done
                 actor,
                 complete_on_address_change: fragment_navigation,
                 previous_origin,
+                form_request: None,
                 done: Some(done),
             });
         }

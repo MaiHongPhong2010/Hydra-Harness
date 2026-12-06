@@ -6,6 +6,7 @@ use serde_json::{Value as Json, json};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
+    num::NonZeroU64,
     sync::{
         Mutex,
         atomic::{AtomicU64, Ordering},
@@ -87,6 +88,29 @@ pub(super) enum Actor {
     Agent(bool),
     Popup(Source),
     PageAgent(u64),
+}
+
+pub(super) struct FormRequest {
+    method: &'static str,
+    identifier: Option<NonZeroU64>,
+}
+
+impl FormRequest {
+    pub(super) fn new(method: &'static str) -> Self {
+        Self { method, identifier: None }
+    }
+
+    fn accepts(&mut self, identifier: u64, initial: bool, method: &str) -> bool {
+        let Some(identifier) = NonZeroU64::new(identifier) else { return false; };
+        if let Some(bound) = self.identifier { return bound == identifier; }
+        if !initial || self.method != method { return false; }
+        self.identifier = Some(identifier);
+        true
+    }
+}
+
+pub(super) fn is_form_submission(transition: TransitionType) -> bool {
+    transition.get_raw() & TransitionType::SOURCE_MASK.get_raw() == TransitionType::FORM_SUBMIT.get_raw()
 }
 
 struct Pending {
@@ -341,7 +365,7 @@ fn navigation_started(tab_id: i32, url: &Url) {
     });
 }
 
-fn request(request_id: u64, tab_id: i32, url: &str, callback: Callback) {
+fn request(request_id: u64, cef_request: u64, tab_id: i32, url: &str, method: &str, form_submission: bool, callback: Callback) {
     if let Some(allowed) = super::document_tools::source_request(tab_id, url) {
         if allowed { callback.cont(); } else { callback.cancel(); }
         return;
@@ -362,17 +386,16 @@ fn request(request_id: u64, tab_id: i32, url: &str, callback: Callback) {
         callback.cancel();
         return;
     };
-    let navigation = STATE.with_borrow(|state| {
-        let tab = state.tabs.get(&tab_id)?;
-        tab.navigation.as_ref().map(|nav| {
-            (
-                nav.actor.clone(),
-                nav.accepted_origin.as_ref() == Some(&origin),
-                nav.accepted_origin.is_none() && same_network_url(&nav.initial_url, url.as_str()),
-                nav.accepted_origin.is_some(),
-            )
-        })
+    let navigation = STATE.with_borrow_mut(|state| {
+        let Some(nav) = state.tabs.get_mut(&tab_id).and_then(|tab| tab.navigation.as_mut()) else { return Ok(None); };
+        let initial = nav.accepted_origin.is_none() && same_network_url(&nav.initial_url, url.as_str());
+        if let Some(form) = nav.form_request.as_mut() && !form.accepts(cef_request, initial && form_submission, method) {
+            return Err(());
+        }
+        Ok(Some((nav.actor.clone(), nav.accepted_origin.as_ref() == Some(&origin), initial,
+            nav.accepted_origin.is_some(), nav.form_request.is_some())))
     });
+    let Ok(navigation) = navigation else { callback.cancel(); return; };
     let user_gesture = SETTINGS
         .with_borrow_mut(|state| state.gestures.remove(&tab_id))
         .is_some_and(|(revision, target)| {
@@ -388,27 +411,28 @@ fn request(request_id: u64, tab_id: i32, url: &str, callback: Callback) {
                     actor: Actor::User,
                     complete_on_address_change: false,
                     previous_origin: tab.origin.clone(),
+                    form_request: None,
                     done: None,
                 });
             }
         });
     }
-    if user_gesture || matches!(navigation, Some((Actor::User, _, _, _))) {
+    if user_gesture || matches!(navigation, Some((Actor::User, _, _, _, _))) {
         navigation_started(tab_id, &url);
         callback.cont();
         return;
     }
     let (source, approved, page_agent) = match navigation {
-        Some((Actor::Popup(opener), same_origin, initial, _)) => (opener, same_origin || initial, None),
-        Some((Actor::Agent(approved), same_origin, initial, _)) if source.agent => {
+        Some((Actor::Popup(opener), same_origin, initial, _, _)) => (opener, same_origin || initial, None),
+        Some((Actor::Agent(approved), same_origin, initial, _, _)) if source.agent => {
             (source, same_origin || (approved && initial), None)
         }
-        Some((Actor::PageAgent(operation), same_origin, initial, accepted)) => {
+        Some((Actor::PageAgent(operation), same_origin, initial, accepted, native_form)) => {
             if !source.agent || !(initial || accepted) || !super::page_agent::owns_navigation(tab_id, operation) {
                 callback.cancel();
                 return;
             }
-            (source, same_origin, Some((operation, initial)))
+            (source, same_origin, Some((operation, initial && !native_form)))
         }
         _ if source.agent => (source, false, None),
         _ => {
@@ -460,7 +484,7 @@ wrap_resource_request_handler! {
     impl ResourceRequestHandler {
         fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, callback: Option<&mut Callback>) -> ReturnValue {
             let Some(((browser, request), callback)) = browser.zip(request).zip(callback) else { return ReturnValue::CANCEL };
-            if post_resource_task(&mut Load::new(self.request_id, browser.identifier(), CefString::from(&request.url()).to_string(), callback.clone())) {
+            if post_resource_task(&mut Load::new(self.request_id, request.identifier(), browser.identifier(), CefString::from(&request.url()).to_string(), CefString::from(&request.method()).to_string(), is_form_submission(request.transition_type()), callback.clone())) {
                 ReturnValue::CONTINUE_ASYNC
             } else { ReturnValue::CANCEL }
         }
@@ -474,9 +498,9 @@ wrap_resource_request_handler! {
 }
 
 wrap_task! {
-    struct Load { request_id: u64, tab_id: i32, url: String, callback: Callback, }
+    struct Load { request_id: u64, cef_request: u64, tab_id: i32, url: String, method: String, form_submission: bool, callback: Callback, }
     impl Task {
-        fn execute(&self) { request(self.request_id, self.tab_id, &self.url, self.callback.clone()); }
+        fn execute(&self) { request(self.request_id, self.cef_request, self.tab_id, &self.url, &self.method, self.form_submission, self.callback.clone()); }
     }
 }
 

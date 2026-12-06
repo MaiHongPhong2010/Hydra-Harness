@@ -18,7 +18,22 @@ from smoke_agent import MockModel
 
 
 class Fixture(BaseHTTPRequestHandler):
+    def redirect_form(self, body):
+        self.server.submissions.append(body)
+        self.send_response(303)
+        self.send_header("Location", self.server.form_destination)
+        self.end_headers()
+
+    def do_POST(self):
+        if self.path != "/form-submit":
+            self.send_error(404)
+            return
+        self.redirect_form(self.rfile.read(int(self.headers["Content-Length"])))
+
     def do_GET(self):
+        if self.path.startswith("/form-submit?"):
+            self.redirect_form(self.path.partition("?")[2].encode("ascii"))
+            return
         if self.path == "/follow-redirect":
             self.send_response(302)
             self.send_header("Location", self.server.follow_destination)
@@ -51,6 +66,14 @@ class Fixture(BaseHTTPRequestHandler):
         elif self.path == "/follow":
             self.wfile.write(b'''<title>PageAgent link fixture</title><main>
                 <a href="/follow-redirect">Open next fixture page</a></main>''')
+        elif self.path in ("/form-work", "/form-work?get"):
+            overrides = 'formmethod="get" formaction="/form-submit?replace=1"' if self.path.endswith("?get") else ""
+            self.wfile.write(f'''<title>PageAgent form fixture</title><main><form method="post" action="/form-submit">
+                <label>Item name <input name="item" required oninput="entered.textContent = 'Item entered'"></label>
+                <p id="entered"></p><button type="submit" {overrides}>Submit fixture request</button></form></main>'''.encode())
+        elif self.path == "/form-destination":
+            self.server.visits += 1
+            self.wfile.write(b'<title>PageAgent form destination</title><main>Confirmation code ZG-8242</main>')
         elif self.path == "/follow-destination":
             self.server.visits += 1
             self.wfile.write(b'''<title>PageAgent link destination</title><main>
@@ -124,6 +147,23 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class PageAgentModel(MockModel):
+    def form_action(self, page):
+        if "Confirmation code ZG-8242" in page:
+            check("Submitted the observed form." in page, "PageAgent lost the native submission receipt")
+            return {"done": {"text": "Verified form confirmation ZG-8242"}}
+        if "Navigation was blocked by Browser permissions" in page:
+            check("The Browser started the form submission." in page, "PageAgent did not distinguish the sent form from the denied redirect")
+            return {"done": {"success": False, "text": "The confirmation destination was denied"}}
+        if "Item entered" in page:
+            button = re.search(r"\[(\d+)\] Submit fixture request", page)
+            check(button, f"The PageAgent observation omitted the observed submit control: {page}")
+            return {"click_element_by_index": {"index": int(button[1])}}
+        field = re.search(r"\[(\d+)\] Item name", page)
+        check(field, f"The PageAgent observation omitted the form field: {page}")
+        self.server.planning.set()
+        check(self.server.continue_planning.wait(25), "The form fixture did not release its model response")
+        return {"input_text": {"index": int(field[1]), "text": "blue planner"}}
+
     def iframe_action(self, page):
         def index(label):
             found = re.search(rf'^\s*\[(\d+)\][^\n]*{re.escape(label)}', page, re.M)
@@ -221,6 +261,8 @@ class PageAgentModel(MockModel):
                 return None, json.dumps({"name": "AgentOutput", "arguments": args})
             if "/follow" in page:
                 return ("AgentOutput", {"action": self.follow_action(page)}), None
+            if "/form-work" in page or "/form-destination" in page:
+                return ("AgentOutput", {"action": self.form_action(page)}), None
             if "/frame-work" in page:
                 return ("AgentOutput", {"action": self.iframe_action(page)}), None
             if "/actions" in page:
@@ -250,7 +292,7 @@ class PageAgentModel(MockModel):
             return ("AgentOutput", {"action": action}), None
 
         turns = [(index, match.groups()) for index, message in enumerate(messages) if message["role"] == "user"
-                 if (match := re.search(r"PageAgent fixture (start|status|latest|stop|verify) (\d+)(?: (completed|stopped|replaced|idle|sequence|interrupt|denied|error|follow|frames))?", message["content"]))]
+                 if (match := re.search(r"PageAgent fixture (start|status|latest|stop|verify) (\d+)(?: (completed|stopped|replaced|idle|sequence|interrupt|denied|error|follow|frames|form-denied|form))?", message["content"]))]
         check(turns, "Couldn't find the Hydra request for PageAgent")
         index, (action, tab_id, status) = turns[-1]
         results = [message["content"] for message in messages[index + 1:] if message["role"] == "tool"]
@@ -259,6 +301,7 @@ class PageAgentModel(MockModel):
             if action == "start":
                 goals = {"sequence": "Complete the fixture actions and respond to its two dialogs.",
                          "follow": "Follow the observed link and complete the action on the destination.",
+                         "form": "Submit the office form once and verify its confirmation code.",
                          "frames": "Fill and confirm the delivery form in its nested browser frames."}
                 args["task"] = goals.get(status, "Click the button Confirm PageAgent fixture and verify its response.")
             if action == "verify":
@@ -272,7 +315,8 @@ class PageAgentModel(MockModel):
             expected = {"completed": "Fixture action confirmed", "stopped": "Waiting for PageAgent",
                         "replaced": "New document loaded", "sequence": "Action sequence verified",
                         "interrupt": "Interrupted dialog handled", "follow": "Destination action verified",
-                        "denied": "Open next fixture page", "frames": "Trusted iframe action confirmed"}[status]
+                        "denied": "Open next fixture page", "frames": "Trusted iframe action confirmed",
+                        "form": "Confirmation code ZG-8242", "form-denied": "Submit fixture request"}[status]
             check(expected in results[-1], f"The target Browser page did not contain {expected}: {results[-1]}")
             if status == "interrupt":
                 check("Stale action untouched" in results[-1], "The late model response still clicked")
@@ -307,6 +351,8 @@ def main(frames_only=False):
         redirect.visits = 0
         redirect.frame_visits = 0
         site.follow_destination = origin(redirect) + "/follow-destination"
+        site.form_destination = origin(redirect) + "/form-destination"
+        site.submissions = []
         site.frame_origin = origin(redirect)
         site.replace_frame, site.frame_replaced = Event(), Event()
         model.planning, model.continue_planning = Event(), Event()
@@ -461,17 +507,22 @@ def main(frames_only=False):
                 check(page.request("evaluate", url=user, source="document.querySelector('main').textContent") == "Untouched user tab",
                       "Following a link changed the user's separate tab")
 
-                for selected, outcome, status, verified in (
-                    ("Cancel", "denied", "error", "denied"),
-                    ("Allow once", "allowed-once", "completed", "follow"),
+                for mode, selected, outcome, status, verified in (
+                    ("follow", "Cancel", "denied", "error", "denied"),
+                    ("follow", "Allow once", "allowed-once", "completed", "follow"),
+                    ("form", "Cancel", "denied", "error", "form-denied"),
+                    ("form", "Allow once", "allowed-once", "completed", "form"),
+                    ("form-get", "Allow once", "allowed-once", "completed", "form"),
                 ):
                     page.request("takeover", url=address)
+                    address = origin(site) + {"follow": "/follow", "form": "/form-work", "form-get": "/form-work?get"}[mode]
                     api.call("settings.update", ns="browser-electron", patch={"browserPermissions": {"browsing": "ask"}})
                     tab_id = page.request("navigate", url=address)["tabId"]
                     visits = redirect.visits
+                    submissions = len(site.submissions)
                     model.checked_old_index = False
                     with mux(api) as approvals, ThreadPoolExecutor(max_workers=1) as pool:
-                        pending = pool.submit(start, " follow")
+                        pending = pool.submit(start, " follow" if mode == "follow" else " form")
                         request = event(approvals, "approval/requested", parent)
                         check(request["payload"]["toolName"] == "browser_page_agent_run", "Unexpected PageAgent approval")
                         answer(api, request, parent, "allowed-once")
@@ -488,6 +539,9 @@ def main(frames_only=False):
                             {"id": item["id"], "selected": [selected]}]}}, True)
                     await_release(page, address)
                     check(redirect.visits == visits + (outcome == "allowed-once"), "Unexpected destination visit")
+                    if mode != "follow":
+                        check(site.submissions[submissions:] == [b"item=blue+planner"],
+                              f"PageAgent sent a duplicate or altered form submission: {site.submissions[submissions:]}")
                     decisions = [e["data"] for e in api.load_events("session.history", sessionId=parent)
                                  if e["type"] == "browser/page-agent-navigation"]
                     check(decisions[-1:] == [{"tabId": tab_id, "origin": origin(redirect), "outcome": outcome}],

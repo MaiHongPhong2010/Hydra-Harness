@@ -21,7 +21,7 @@ pub(super) use coordinates::{click as click_at, click_checked as click_at_checke
 pub(super) use input::{Point, PointReply, act, control_point, press_main};
 pub(super) use inspection::{find, snapshot, view_for_ref};
 pub(super) use selection::{select_range, select_scoped, select_text};
-pub(super) use standard::{link_target, pointer, scoped_pointer, scoped_scroll, scroll};
+pub(super) use standard::{link_target, page_agent_click, pointer, scoped_pointer, scoped_scroll, scroll};
 pub(super) use target::Target;
 
 pub(super) fn is_iframe_role(role: &str) -> bool {

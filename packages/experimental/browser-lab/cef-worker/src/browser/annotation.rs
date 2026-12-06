@@ -1,16 +1,38 @@
 //! Collects a user selection and captures it only after the host applies its screenshot policy.
 
-use super::{Json, Reply, cdp, http_url, json, screenshot, send, upload, user_page::UserPage};
+use super::{
+    Json, Reply, STATE, cdp, http_url, json, screenshot, send, upload, user_page::UserPage,
+};
 use std::cell::{Cell, RefCell};
 
 pub(super) const QUICK: i32 = 27_300;
 pub(super) const PICK: i32 = 27_301;
+
+pub(super) struct QuickPoint {
+    pub x: f64,
+    pub y: f64,
+    pub frame_revision: Option<u64>,
+}
+
+pub(super) fn frame_revision(tab: i32) -> Option<u64> {
+    STATE.with_borrow(|state| state.tabs.get(&tab).map(|tab| tab.capture_frame_revision))
+}
 
 struct Pending {
     ticket: u64,
     page: UserPage,
     context: Option<i64>,
     selection: Option<Json>,
+    frame_revision: Option<u64>,
+}
+
+impl Pending {
+    fn current(&self) -> bool {
+        self.page.current()
+            && self
+                .frame_revision
+                .is_none_or(|revision| frame_revision(self.page.tab) == Some(revision))
+    }
 }
 
 thread_local! {
@@ -58,7 +80,7 @@ pub(super) fn cancel_if_stale() {
     let stale = PENDING.with_borrow(|pending| {
         pending
             .as_ref()
-            .filter(|entry| !entry.page.current())
+            .filter(|entry| !entry.current())
             .map(|entry| entry.ticket)
     });
     if let Some(ticket) = stale {
@@ -66,17 +88,21 @@ pub(super) fn cancel_if_stale() {
     }
 }
 
-pub(super) fn start(page: UserPage, point: Option<(f64, f64)>) {
+pub(super) fn start(page: UserPage, point: Option<QuickPoint>) {
     cancel(None, None);
     let ticket = NEXT.get() + 1;
     NEXT.set(ticket);
     publish("started", ticket, &page);
     let tab = page.tab;
+    let frame_revision = point.as_ref().and_then(|point| point.frame_revision);
+    let point =
+        point.map(|point| json!({"x":point.x,"y":point.y,"embedded":frame_revision.is_some()}));
     PENDING.replace(Some(Pending {
         ticket,
         page,
         context: None,
         selection: None,
+        frame_revision,
     }));
     upload::in_main_world(
         tab,
@@ -85,7 +111,7 @@ pub(super) fn start(page: UserPage, point: Option<(f64, f64)>) {
                 PENDING.with_borrow_mut(|pending| {
                     let Some(entry) = pending
                         .as_mut()
-                        .filter(|entry| entry.ticket == ticket && entry.page.current())
+                        .filter(|entry| entry.ticket == ticket && entry.current())
                     else {
                         return false;
                     };
@@ -112,7 +138,7 @@ pub(super) fn start(page: UserPage, point: Option<(f64, f64)>) {
                     let page = PENDING.with_borrow_mut(|pending| {
                         let entry = pending
                             .as_mut()
-                            .filter(|entry| entry.ticket == ticket && entry.page.current())?;
+                            .filter(|entry| entry.ticket == ticket && entry.current())?;
                         entry.selection = Some(selection?);
                         Some(entry.page.clone())
                     });
@@ -135,20 +161,15 @@ pub(super) fn finish(args: &Json, done: Reply) {
             .filter(|entry| Some(entry.ticket) == ticket && entry.selection.is_some())?;
         pending.take()
     });
-    let Some(Pending {
-        page,
-        selection: Some(mut value),
-        ..
-    }) = entry
-    else {
+    let Some(mut entry) = entry.filter(Pending::current) else {
         done(Ok(Json::Null));
         return;
     };
-    if !page.current() {
-        done(Ok(Json::Null));
-        return;
-    }
-    let mut url = http_url(&page.url).expect("UserPage requires HTTP(S)");
+    let mut value = entry
+        .selection
+        .take()
+        .expect("The finished annotation has a selection");
+    let mut url = http_url(&entry.page.url).expect("UserPage requires HTTP(S)");
     url.set_query(None);
     url.set_fragment(None);
     value["url"] = json!(url.as_str());
@@ -157,10 +178,10 @@ pub(super) fn finish(args: &Json, done: Reply) {
         return;
     }
     screenshot::capture(
-        page.tab,
+        entry.page.tab,
         &json!({"clip":value["rect"]}),
         Box::new(move |result| {
-            if page.current() {
+            if entry.current() {
                 if let Ok(image) = result
                     && image["data"].is_string()
                 {

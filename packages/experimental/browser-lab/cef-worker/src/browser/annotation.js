@@ -28,15 +28,17 @@ function pickAnnotation(ticket, point) {
     }
     return value
   }
-  const at = (x, y, overlay) => {
+  const at = (x, y, overlay, embedded = false) => {
     const hit = boundsAt(x, y, overlay)
     if (!hit) return null
     const { element, rect } = hit
-    const text = element.matches('iframe, frame') ? element.getAttribute('title') : preview(element)
+    const isFrame = element.matches('iframe, frame')
+    if (embedded && !isFrame) return null
+    const text = isFrame ? element.getAttribute('title') : preview(element)
     return { kind: 'browser-element', rect, preview: clean(`<${element.localName}>${text ?? ''}`, 1024) }
   }
   const withTitle = value => value && { ...value, title: clean(document.title, 160) }
-  if (point) return withTitle(at(point[0], point[1]))
+  if (point) return withTitle(at(point.x, point.y, undefined, point.embedded))
 
   return new Promise(resolve => {
     globalThis.hydraCancelAnnotation?.()

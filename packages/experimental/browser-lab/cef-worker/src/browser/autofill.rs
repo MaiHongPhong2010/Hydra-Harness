@@ -49,6 +49,9 @@ impl Kind {
 
 struct Menu {
     page: Page,
+    frame_id: String,
+    frame_url: String,
+    frame_revision: Option<u64>,
     choices: Vec<(Kind, String)>,
 }
 
@@ -95,34 +98,52 @@ wrap_context_menu_handler! {
             if let Some(((browser, frame), params)) = browser.as_deref().zip(frame.as_deref()).zip(params) {
                 context_actions::prepare(browser, frame, params, model);
             }
-            let Some(page) = browser.zip(frame).and_then(|(browser, frame)| Page::capture(browser, frame)) else { return; };
+            let Some((browser, frame)) = browser.zip(frame) else { return; };
+            let Some(page) = browser.main_frame().and_then(|main| Page::capture(browser, &main)) else { return; };
+            let main = frame.is_main() != 0;
+            let frame_revision = if main {
+                None
+            } else {
+                let Some(revision) = annotation::frame_revision(page.tab) else { return; };
+                Some(revision)
+            };
             let mut choices = Vec::new();
             model.add_separator();
-            model.add_item(devtools::INSPECT, Some(&CefString::from("Inspect")));
-            model.add_item(document_tools::PRINT, Some(&CefString::from("Print...")));
-            model.add_item(document_tools::VIEW_SOURCE, Some(&CefString::from("View page source")));
+            if main {
+                model.add_item(devtools::INSPECT, Some(&CefString::from("Inspect")));
+                model.add_item(document_tools::PRINT, Some(&CefString::from("Print...")));
+                model.add_item(document_tools::VIEW_SOURCE, Some(&CefString::from("View page source")));
+            }
             model.add_item(annotation::QUICK, Some(&CefString::from("Quick annotate")));
             model.add_item(annotation::PICK, Some(&CefString::from("Annotate")));
-            model.add_separator();
-            CATALOG.with_borrow(|catalog| {
-                if let Some(submenu) = model.add_sub_menu(LOGIN_MENU, Some(&CefString::from("Autofill login"))) {
-                    for login in catalog.logins.iter().filter(|login| login.origin == page.origin) {
-                        add_choice(&submenu, &mut choices, Kind::Login, &login.item);
+            if main {
+                model.add_separator();
+                CATALOG.with_borrow(|catalog| {
+                    if let Some(submenu) = model.add_sub_menu(LOGIN_MENU, Some(&CefString::from("Autofill login"))) {
+                        for login in catalog.logins.iter().filter(|login| login.origin == page.origin) {
+                            add_choice(&submenu, &mut choices, Kind::Login, &login.item);
+                        }
+                        if choices.is_empty() {
+                            empty(&submenu, EMPTY_LOGIN, catalog.available, "No saved login for this site");
+                        }
                     }
-                    if choices.is_empty() {
-                        empty(&submenu, EMPTY_LOGIN, catalog.available, "No saved login for this site");
+                    if let Some(submenu) = model.add_sub_menu(CONTACT_MENU, Some(&CefString::from("Autofill contact"))) {
+                        for contact in &catalog.contacts {
+                            add_choice(&submenu, &mut choices, Kind::Contact, contact);
+                        }
+                        if catalog.contacts.is_empty() {
+                            empty(&submenu, EMPTY_CONTACT, catalog.available, "No saved contacts");
+                        }
                     }
-                }
-                if let Some(submenu) = model.add_sub_menu(CONTACT_MENU, Some(&CefString::from("Autofill contact"))) {
-                    for contact in &catalog.contacts {
-                        add_choice(&submenu, &mut choices, Kind::Contact, contact);
-                    }
-                    if catalog.contacts.is_empty() {
-                        empty(&submenu, EMPTY_CONTACT, catalog.available, "No saved contacts");
-                    }
-                }
-            });
-            MENU.replace(Some(Menu { page, choices }));
+                });
+            }
+            MENU.replace(Some(Menu {
+                page,
+                frame_id: CefString::from(&frame.identifier()).to_string(),
+                frame_url: CefString::from(&frame.url()).to_string(),
+                frame_revision,
+                choices,
+            }));
         }
 
         #[cfg(debug_assertions)]
@@ -139,7 +160,14 @@ wrap_context_menu_handler! {
             if !annotates && !document && !inspect && !(FIRST_CHOICE..FIRST_CHOICE + 700).contains(&command_id) { return 0; }
             let Some(menu) = MENU.take() else { return 1; };
             let Some((browser, frame)) = browser.zip(frame) else { return 1; };
-            if Page::capture(browser, frame).as_ref() != Some(&menu.page) {
+            if browser.identifier() != menu.page.tab || frame.is_valid() == 0
+                || CefString::from(&frame.identifier()).to_string() != menu.frame_id
+                || CefString::from(&frame.url()).to_string() != menu.frame_url
+                || !menu.page.current()
+                || menu.frame_revision.is_some_and(|revision| {
+                    !annotates || annotation::frame_revision(menu.page.tab) != Some(revision)
+                })
+            {
                 return 1;
             }
             if document {
@@ -158,8 +186,10 @@ wrap_context_menu_handler! {
             if annotates {
                 if command_id == annotation::PICK {
                     annotation::start(menu.page, None);
-                } else if point.is_some() {
-                    annotation::start(menu.page, point);
+                } else if let Some((x, y)) = point {
+                    annotation::start(menu.page, Some(annotation::QuickPoint {
+                        x, y, frame_revision: menu.frame_revision,
+                    }));
                 }
                 return 1;
             }

@@ -9,7 +9,8 @@ it('selects an embedded frame and draws across it without activating its page', 
     const page = await browser.newPage()
     await page.route('http://outer.test/', route => route.fulfill({
       contentType: 'text/html',
-      body: '<iframe title="Embedded target" src="http://child.test/" style="width:360px;height:240px;border:0"></iframe>',
+      body: `<button style="position:fixed;left:0;top:0;width:100px;height:100px">Other element</button>
+        <iframe title="Embedded target" src="http://child.test/" style="position:fixed;left:150px;top:120px;width:360px;height:240px;border:0"></iframe>`,
     }))
     await page.route('http://child.test/', route => route.fulfill({
       contentType: 'text/html',
@@ -21,6 +22,10 @@ it('selects an embedded frame and draws across it without activating its page', 
     expect(box).not.toBeNull()
     const x = box!.x + 30
     const y = box!.y + 30
+    const quick = (point: { x: number; y: number; embedded: boolean }) => page.evaluate(`(${source})(2, ${JSON.stringify(point)})`)
+    await expect(quick({ x, y, embedded: true })).resolves.toMatchObject({ kind: 'browser-element', preview: '<iframe>Embedded target' })
+    await expect(quick({ x: 30, y: 30, embedded: true })).resolves.toBeNull()
+    await expect(quick({ x: 30, y: 30, embedded: false })).resolves.toMatchObject({ preview: '<button>Other element' })
     const begin = async () => {
       const result = page.evaluate(`(${source})(1, null)`)
       await page.locator('html > div').waitFor()

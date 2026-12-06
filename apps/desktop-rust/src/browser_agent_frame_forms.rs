@@ -33,9 +33,10 @@ fn current(page: &Page, authority: &inflight::Guard, document: u32, control: u32
 }
 
 pub(super) fn perform(page: &Page, plan: target::Plan, authorization: Option<super::cross_frame::Authorization<'_>>, args: &Value) -> Result<Value, String> {
-    if args.get("framePermit").is_some() {
+    if args.get("framePermit").is_some() || plan.frames.len() > 1 {
         return super::cross_frame::perform(page, plan, authorization.ok_or("The iframe approval is unavailable")?, args);
     }
+    let selector = &plan.frames[0];
     let authority = inflight::guard(&page.signals)?;
     let document = page.signals.document.get();
     let control = page.signals.control_revision.get();
@@ -59,7 +60,7 @@ pub(super) fn perform(page: &Page, plan: target::Plan, authorization: Option<sup
     let _objects = Objects { browser: &browser, page };
     let resolved = read("Runtime.evaluate", json!({
         "contextId":root_context,"returnByValue":false,"objectGroup":OBJECT_GROUP,
-        "expression":format!("{}.call(null,{})", OWNER, json!(plan.frame)),
+        "expression":format!("{}.call(null,{})", OWNER, json!(selector)),
     }))?;
     let Some(scope) = resolved.pointer("/result/objectId").and_then(Value::as_str) else {
         if let Some(authorization) = authorization.filter(|_| args["frameApprovalSupported"] == true) {
@@ -70,7 +71,7 @@ pub(super) fn perform(page: &Page, plan: target::Plan, authorization: Option<sup
     let owner_arguments = || json!({
         "objectId":scope,"returnByValue":true,
         "functionDeclaration":format!("function (selector) {{ return {}.call(this, selector, this.url) }}", OWNER),
-        "arguments":[{"value":plan.frame}],
+        "arguments":[{"value":selector}],
     });
     let owner_state = |value: &Value| match value.pointer("/result/value") {
         Some(Value::Bool(true)) => Some(true), Some(Value::Null | Value::Bool(false)) => Some(false), _ => None,

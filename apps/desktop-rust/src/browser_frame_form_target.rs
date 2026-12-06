@@ -1,4 +1,4 @@
-//! Explicit one-frame form selectors and the document identities retained by one call.
+//! Explicit iframe form selectors and the document identities retained by one call.
 use serde_json::Value;
 
 pub(crate) const CHANGED: &str = "The iframe document or control changed. Observe the page again.";
@@ -9,18 +9,20 @@ pub(crate) fn object_error(original: String, authority: Result<(), String>, fram
 }
 
 pub(crate) struct Plan {
-    pub frame: String,
+    pub frames: Vec<String>,
     pub fields: Vec<Value>,
     pub method: &'static str,
     pub batch: bool,
 }
 
-fn split(value: &str) -> Result<Option<(&str, &str)>, String> {
+fn split(value: &str) -> Result<Option<(Vec<&str>, &str)>, String> {
+    const MAX_FRAME_DEPTH: usize = 4;
     let bytes = value.as_bytes();
     let mut quote = None;
     let mut depth = 0usize;
     let mut comment = false;
-    let mut separator = None;
+    let mut frames = Vec::new();
+    let mut start = 0;
     let mut index = 0;
     while index < bytes.len() {
         let byte = bytes[index];
@@ -33,20 +35,22 @@ fn split(value: &str) -> Result<Option<(&str, &str)>, String> {
         else if matches!(byte, b'[' | b'(') { depth += 1; }
         else if matches!(byte, b']' | b')') { depth = depth.saturating_sub(1); }
         else if depth == 0 && byte == b'>' && bytes.get(index + 1) == Some(&b'>') {
-            if separator.replace(index).is_some() { return Err("Nested iframe form selectors are unavailable".into()); }
+            if frames.len() == MAX_FRAME_DEPTH { return Err("Iframe form selectors allow up to four nested frames".into()); }
+            frames.push(value[start..index].trim());
+            start = index + 2;
             index += 1;
         }
         index += 1;
     }
-    let Some(index) = separator else { return Ok(None) };
-    let (frame, field) = (value[..index].trim(), value[index + 2..].trim());
-    if frame.is_empty() || field.is_empty() || value.len() > 8192 || quote.is_some() || comment || depth != 0 {
-        return Err("Provide one iframe selector followed by >> and one CSS field selector".into());
+    if frames.is_empty() { return Ok(None); }
+    let field = value[start..].trim();
+    if frames.iter().any(|frame| frame.is_empty()) || field.is_empty() || value.len() > 8192 || quote.is_some() || comment || depth != 0 {
+        return Err("Provide iframe selectors followed by a CSS field selector, separated by >>".into());
     }
     if field.strip_prefix('e').is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit() || byte == b'f')) {
         return Err("Iframe forms require a CSS field selector, not an observed top-document ref".into());
     }
-    Ok(Some((frame, field)))
+    Ok(Some((frames, field)))
 }
 
 pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
@@ -57,19 +61,19 @@ pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
         fields.clone()
     } else { vec![args.clone()] };
     let parsed = fields.iter().map(|field| field["target"].as_str().map(split).transpose().map(Option::flatten)).collect::<Result<Vec<_>, _>>()?;
-    if parsed.iter().all(Option::is_none) { return Ok(None); }
-    let frame = parsed.iter().flatten().next().unwrap().0.to_owned();
+    let Some((frames, _)) = parsed.iter().flatten().next() else { return Ok(None) };
+    let frames: Vec<String> = frames.iter().map(|frame| (*frame).to_owned()).collect();
     let mut resolved = Vec::new();
     for (field, target) in fields.iter().zip(parsed) {
         let Some((owner, target)) = target else { return Err("An iframe form batch requires explicit selectors in one iframe for every field".into()); };
-        if owner != frame || field.get("index").is_some() || field.get("name").is_some() {
+        if owner != frames || field.get("index").is_some() || field.get("name").is_some() {
             return Err("An iframe form batch requires CSS targets in one iframe".into());
         }
         let mut field = field.clone();
         field["target"] = Value::String(target.to_owned());
         resolved.push(field);
     }
-    Ok(Some(Plan { frame, fields: resolved, method, batch }))
+    Ok(Some(Plan { frames, fields: resolved, method, batch }))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -156,24 +160,26 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn selectors_keep_literal_delimiters_and_refuse_nested_or_mixed_frame_targets() {
+    fn selectors_keep_literal_delimiters_and_require_one_bounded_frame_path() {
         assert!(split("[title='literal >> value']").unwrap().is_none());
         assert!(split(r"#literal\>\>name").unwrap().is_none());
-        assert_eq!(split("#widget >> input[data-v='a>>b']").unwrap(), Some(("#widget", "input[data-v='a>>b']")));
-        assert!(split("#widget >> #inner >> input").is_err());
+        assert_eq!(split("#widget >> input[data-v='a>>b']").unwrap(), Some((vec!["#widget"], "input[data-v='a>>b']")));
+        assert_eq!(split("#widget >> #inner >> input").unwrap(), Some((vec!["#widget", "#inner"], "input")));
+        assert!(split("#a >> #b >> #c >> #d >> #e >> input").is_err());
         assert!(split("#widget >> ").is_err());
         assert!(split("#widget >> e160").is_err());
         assert!(split("#widget >> e160f1").is_err());
-        assert_eq!(split("#widget/* >> literal */ >> input" ).unwrap(), Some(("#widget/* >> literal */", "input")));
+        assert_eq!(split("#widget/* >> literal */ >> input" ).unwrap(), Some((vec!["#widget/* >> literal */"], "input")));
         assert!(plan("input_text", &json!({"target":"#text","text":"root"})).unwrap().is_none());
         assert!(plan("click_element", &json!({"target":"#widget >> button"})).unwrap().is_none());
         let request = json!({"fields":[{"target":"#widget >> #first","text":"one"},{"target":"#widget >> select","text":"Two"}]});
         let resolved = plan("fill_fields", &request).unwrap().unwrap();
         assert_eq!(resolved.fields[0]["target"], "#first");
-        assert_eq!(resolved.frame, "#widget");
+        assert_eq!(resolved.frames, ["#widget"]);
         assert!(resolved.batch);
         assert_eq!(resolved.method, "fill_field");
         assert!(plan("fill_fields", &json!({"fields":[{"target":"#widget >> input","text":"one"},{"target":"#main","text":"two"}]})).is_err());
+        assert!(plan("fill_fields", &json!({"fields":[{"target":"#widget >> #a >> input","text":"one"},{"target":"#widget >> #b >> input","text":"two"}]})).is_err());
         for invalid in [json!({"target":"#widget >> input","index":1}),json!({"target":"#widget >> input","name":"Main"})] {
             assert!(plan("fill_field", &invalid).is_err());
         }

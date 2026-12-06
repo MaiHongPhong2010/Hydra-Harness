@@ -100,6 +100,9 @@ export function frameFormsFixture() {
         return
       }
       if (request.method === 'GET' && url.pathname === '/frames/nested') {
+        const nestedOrigin = foreign && request.headers.host === new URL(remoteOrigin).host
+          ? '<iframe id="nested-origin" src="' + foreignOrigin + '/frames/nested" style="width:180px;height:110px"></iframe>'
+          : ''
         response.writeHead(200, { 'content-type': 'text/html', 'cache-control': 'no-store' }).end(
           '<!doctype html><title>Nested controls</title><button id="nested-button" aria-label="Nested action marker"><span>Nested action marker</span></button>'
           + '<input id="nested-key" aria-label="Nested keyboard marker">'
@@ -108,7 +111,7 @@ export function frameFormsFixture() {
           + '<div style="position:absolute;inset:0"></div></div>'
           + '<div id="nested-editor" contenteditable="plaintext-only" aria-label="Nested draft marker"><span>draft-secret</span></div>'
           + '<div id="nested-replace" contenteditable aria-label="Nested focus replacement">original</div>'
-          + '<div id="nested-cancel" contenteditable aria-label="Nested input cancellation">protected</div><script>'
+          + '<div id="nested-cancel" contenteditable aria-label="Nested input cancellation">protected</div>' + nestedOrigin + '<script>'
           + 'const post=(event,value)=>void fetch("/frames/pointer",{method:"POST",'
           + 'body:JSON.stringify({event:event.type,id:event.currentTarget.id,trusted:event.isTrusted,value})});'
           + 'const button=document.getElementById("nested-button");'
@@ -174,6 +177,9 @@ export function frameFormsFixture() {
         assert.equal(data.trusted, true)
         assert.ok(data.id === 'editor' && data.event === 'input' && data.value === 'Direct edited draft'
           || data.id === 'nested-editor' && data.event === 'input' && data.value === '<b>literal</b>'
+          || !foreign && data.id === 'nested-editor' && data.event === 'input' && data.value === 'Nested same-origin form'
+          || foreign && request.headers.host === new URL(foreignOrigin).host && data.id === 'nested-editor'
+            && data.event === 'input' && data.value === 'Approved nested form'
           || data.id === 'remote-editor' && data.event === 'input' && data.value === 'Approved cross-site editor'
           || data.id === 'nested-replace' && data.event === 'focus' && data.value === 'original'
           || data.id === 'nested-cancel' && data.event === 'beforeinput' && data.value === 'protected', 'Unexpected editor input')
@@ -198,11 +204,11 @@ export function frameFormsFixture() {
         assert.equal(data.phase, 'edges')
         const index = frameApprovals.length
         const origin = index === 2 ? remoteOrigin : foreignOrigin
-        assert.ok(index < 4 && binding?.tabId && origin)
+        assert.ok(index < 5 && binding?.tabId && origin)
         assert.ok(data.text.includes(`Use the iframe form at ${origin} in Browser tab [${binding.tabId}].`))
         const action = index === 0 ? 'Reject' : 'Allow once'
         frameApprovals.push({ origin, action })
-        if (index === 3) {
+        if (index === 4) {
           rotateForeign = true
           for (let attempt = 0; !rotatedForeignReady && attempt < 120; attempt++) await delay(50)
           assert.equal(rotatedForeignReady, true, 'The cross-origin document changed before approval')
@@ -268,12 +274,14 @@ export function frameFormsFixture() {
           findNested('Nested focus replacement'), { ...type('', 'must-never', /editor changed/i), nested: 'Nested focus replacement' },
           findNested('Nested input cancellation'), { ...type('', 'must-never', /editor did not retain/i), nested: 'Nested input cancellation' },
           type('#foreign >> #text', 'approved fixture text'), type('#remote >> #remote-editor', 'Approved cross-site editor'),
-          type('#foreign >> #text', 'must-never', /approved iframe form target changed/i, true)],
+          type('#remote >> iframe >> #nested-origin >> #nested-editor', 'Approved nested form'),
+          type('#foreign >> iframe >> #nested-editor', 'must-never', /approved iframe form target changed/i, true)],
         page: [interrupted('replace-root', 'notes'), type('#form >> #text', 'fresh-root')],
         'page-edge': [interrupted('replace-owner', ''), wait('Frame replacement ready'), type('#form >> #text', 'fresh-owner')],
         rtl: [interrupted('navigate-child', ''), wait('Frame navigated ready'), type('#form >> #text', 'fresh-loader')],
         stale: [useRef('initial', 'must-never', /iframe field changed/i), find('navigated'), useRef('navigated', 'found-navigated'),
-          type('#form >> e160', 'must-never', /CSS field selector/u, true), type('#form >> iframe >> #text', 'must-never', /Nested iframe/u, true),
+          type('#form >> e160', 'must-never', /CSS field selector/u, true),
+          type('#form >> iframe >> #nested-editor', 'Nested same-origin form'),
           fill([field('#form >> #text', 'final'), field('#form >> #missing', 'must-never')], /confirming 1 of 2 fields/u, false)],
         paused: [type('#form >> #editor', 'must-never', /took over/u, true)],
       }
@@ -364,8 +372,8 @@ export function frameFormsFixture() {
         assert.ok(names.length === 1 || names.length === 2 && names[1] === 'change')
       }
       assert.ok(events.length >= 25 && events.length <= 28, 'Unexpected child event beyond the three interrupted fields')
-      assert.equal(results.size, 47, 'Missing durable tool-result candidates')
-      assert.equal(providerResults.size, 47, 'Missing raw provider messages')
+      assert.equal(results.size, 48, 'Missing durable tool-result candidates')
+      assert.equal(providerResults.size, 48, 'Missing raw provider messages')
       assert.equal(observed.size, 2)
       assert.notEqual(observed.get('initial'), observed.get('navigated'))
       assert.equal(interruptedEvidence.length, 3)
@@ -374,9 +382,9 @@ export function frameFormsFixture() {
       assert.equal(nestedEvents.filter(event => event.event === 'click').length, 1)
       assert.deepEqual(nestedEvents.filter(event => event.event === 'input'),
         [{ event: 'input', id: 'nested-key', trusted: true, value: '!' }])
-      assert.deepEqual(editorEvents.map(event => event.id).sort(), ['editor', 'nested-cancel', 'nested-editor', 'nested-replace', 'remote-editor'])
+      assert.deepEqual(editorEvents.map(event => event.id).sort(), ['editor', 'nested-cancel', 'nested-editor', 'nested-editor', 'nested-editor', 'nested-replace', 'remote-editor'])
       assert.deepEqual(crossEvents.map(event => event.name).sort(), ['change', 'input'])
-      assert.deepEqual(frameApprovals.map(approval => approval.action), ['Reject', 'Allow once', 'Allow once', 'Allow once'])
+      assert.deepEqual(frameApprovals.map(approval => approval.action), ['Reject', 'Allow once', 'Allow once', 'Allow once', 'Allow once'])
       assert.equal(rotatedForeignReady, true)
       return { assignedTab: binding, phases: verified, childDomEvents: events.length, events, toolResults: results.size,
         interruptedEvidence, iframeFindRefs: Object.fromEntries(observed), inheritedHiddenOrchestrator: 'browser_platform_agent_scroll_smoke.js',

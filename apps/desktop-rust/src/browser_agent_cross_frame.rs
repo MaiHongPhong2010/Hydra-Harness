@@ -1,4 +1,4 @@
-//! Exact-document authorization for explicit cross-origin iframe form targets.
+//! Exact-document authorization for explicit nested and cross-origin iframe form targets.
 use super::super::{Browser, Page, Url, inflight};
 use super::{cdp_with_session, frame_forms, main_frame_world, queue_input_cleanup};
 use serde_json::{Value, json};
@@ -42,10 +42,21 @@ impl Frame {
 #[derive(PartialEq, Eq)]
 struct Target {
     root: Frame,
-    child: Frame,
-    owner: i64,
+    chain: Vec<(Frame, i64)>,
     document: u32,
     control: u32,
+}
+
+struct World {
+    frame: Frame,
+    context: i64,
+    session: Option<usize>,
+}
+
+struct Hop {
+    child: World,
+    owner: String,
+    node: i64,
 }
 
 pub(crate) struct Permit {
@@ -61,7 +72,7 @@ struct Scope<'a> {
     authorization: Authorization<'a>,
     document: u32,
     control: u32,
-    session: Option<String>,
+    sessions: Vec<String>,
 }
 
 impl Drop for Scope<'_> {
@@ -72,7 +83,7 @@ impl Drop for Scope<'_> {
             }
         };
         queue("Runtime.releaseObjectGroup", json!({"objectGroup":GROUP}));
-        if let Some(session) = &self.session { queue("Target.detachFromTarget", json!({"sessionId":session})); }
+        for session in self.sessions.iter().rev() { queue("Target.detachFromTarget", json!({"sessionId":session})); }
     }
 }
 
@@ -87,8 +98,9 @@ impl Scope<'_> {
         Ok(())
     }
 
-    fn read(&self, session: Option<&str>, method: &str, args: Value) -> Result<Value, String> {
+    fn read(&self, session: Option<usize>, method: &str, args: Value) -> Result<Value, String> {
         self.check()?;
+        let session = session.map(|index| self.sessions[index].as_str());
         let value = cdp_with_session(self.browser, session, method, args, Some(&self.page.signals), Some(128 * 1024))?;
         self.check()?;
         Ok(value)
@@ -98,19 +110,100 @@ impl Scope<'_> {
         super::super::allowed(url, &self.authorization.browser.host, None) && self.authorization.browser.site_allowed(url)
     }
 
-    fn child(&self, tree: &Value, id: &str) -> Result<Frame, String> {
-        if let Some(session) = self.session.as_deref() {
-            let result = self.read(Some(session), "Page.getFrameTree", json!({}))?;
-            return Frame::read(&result["frameTree"]["frame"]);
+    fn tree(&self, session: Option<usize>) -> Result<Value, String> {
+        self.read(session, "Page.getFrameTree", json!({}))
+    }
+
+    fn attach(&mut self, id: &str) -> Result<usize, String> {
+        let targets = self.read(None, "Target.getTargets", json!({"filter":[{"type":"iframe"},{"exclude":true}]}))?;
+        if !targets["targetInfos"].as_array().is_some_and(|targets| targets.iter()
+            .any(|target| target["type"] == "iframe" && target["targetId"] == id)) { return Err(DENIED.into()); }
+        self.check()?;
+        // Retain the session for cleanup even when control is revoked during attachment.
+        let result = cdp_with_session(self.browser, None, "Target.attachToTarget",
+            json!({"targetId":id,"flatten":true}), None, Some(4096))?;
+        let session = result["sessionId"].as_str().filter(|value| !value.is_empty()).ok_or(DENIED)?;
+        let index = self.sessions.len();
+        self.sessions.push(session.to_owned());
+        self.check()?;
+        Ok(index)
+    }
+
+    fn follow(&mut self, parent: &World, selector: &str) -> Result<Hop, String> {
+        let owner_script = frame_forms::OWNER;
+        let resolved = self.read(parent.session, "Runtime.evaluate", json!({
+            "contextId":parent.context,"objectGroup":GROUP,
+            "expression":format!("{owner_script}.call(null,{},undefined,document,true)",json!(selector)),
+        }))?;
+        let owner = object_id(&resolved, "node")?;
+        let description = self.read(parent.session, "DOM.describeNode", json!({"objectId":owner,"depth":0}))?;
+        let id = description["node"]["frameId"].as_str().ok_or(DENIED)?;
+        let node = description["node"]["backendNodeId"].as_i64().filter(|id| *id > 0).ok_or(DENIED)?;
+        let parent_tree = self.tree(parent.session)?;
+        let entry = find_frame(&parent_tree, &parent.frame.id).ok_or(STALE)?;
+        if Frame::read(&entry["frame"])? != parent.frame { return Err(STALE.into()); }
+        let local = entry["childFrames"].as_array().into_iter().flatten().find(|entry| entry["frame"]["id"] == id);
+        let (session, frame) = if let Some(local) = local {
+            (parent.session, Frame::read(&local["frame"])?)
+        } else {
+            let session = Some(self.attach(id)?);
+            let tree = self.tree(session)?;
+            (session, Frame::read(&tree["frameTree"]["frame"])?)
+        };
+        if frame.id != id || frame.parent.as_deref() != Some(&parent.frame.id) || !self.eligible(&frame.url) {
+            return Err(DENIED.into());
         }
-        let child = local_child(tree, id).ok_or(STALE)?;
-        Frame::read(child)
+        let world = self.read(session, "Page.createIsolatedWorld", json!({"frameId":id,"worldName":"Hydra Agent"}))?;
+        let context = world["executionContextId"].as_i64().filter(|id| *id > 0).ok_or(DENIED)?;
+        // The URL origin reported by CDP can differ from the effective origin of a sandboxed frame.
+        let live = self.read(session, "Runtime.evaluate", json!({
+            "contextId":context,"returnByValue":true,
+            "expression":"({origin:globalThis.origin,url:location.href,ready:document.readyState==='complete'})",
+        }))?;
+        let proof = &live["result"]["value"];
+        if proof["origin"] != frame.origin || proof["url"] != frame.url.as_str() || proof["ready"] != true {
+            return Err(DENIED.into());
+        }
+        Ok(Hop { child: World { frame, context, session }, owner, node })
+    }
+
+    fn validate(&self, root: &World, chain: &[Hop], selectors: &[String], focused: bool) -> Result<(), String> {
+        self.check()?;
+        let trees = std::iter::once(None).chain((0..self.sessions.len()).map(Some))
+            .map(|session| self.tree(session)).collect::<Result<Vec<_>, _>>()?;
+        let matches = |world: &World| -> Result<bool, String> {
+            let tree = &trees[world.session.map_or(0, |index| index + 1)];
+            let entry = find_frame(tree, &world.frame.id).ok_or(STALE)?;
+            Ok(Frame::read(&entry["frame"])? == world.frame && self.eligible(&world.frame.url))
+        };
+        if !matches(root)? || self.page.view.url().ok().as_deref() != Some(root.frame.url.as_str()) { return Err(STALE.into()); }
+        let owner_script = frame_forms::OWNER;
+        let mut parent = root;
+        for (hop, selector) in chain.iter().zip(selectors) {
+            if !matches(&hop.child)? { return Err(STALE.into()); }
+            let owner = self.read(parent.session, "Runtime.callFunctionOn", json!({
+                "objectId":hop.owner,"returnByValue":true,
+                "functionDeclaration":format!("function(selector,focus,url,origin) {{ return location.href === url && globalThis.origin === origin && document.readyState === 'complete' && {owner_script}.call(null, selector, undefined, document, true) === this && (!focus || document.activeElement === this); }}"),
+                "arguments":[{"value":selector},{"value":focused},{"value":parent.frame.url},{"value":parent.frame.origin}],
+            }))?;
+            let live = self.read(parent.session, "DOM.describeNode", json!({"objectId":hop.owner,"depth":0}))?;
+            if owner.pointer("/result/value") != Some(&Value::Bool(true))
+                || live["node"]["frameId"] != hop.child.frame.id || live["node"]["backendNodeId"] != hop.node {
+                return Err(STALE.into());
+            }
+            parent = &hop.child;
+        }
+        self.check()
     }
 }
 
-fn local_child<'a>(tree: &'a Value, id: &str) -> Option<&'a Value> {
-    tree["frameTree"]["childFrames"].as_array()?.iter()
-        .find(|child| child["frame"]["id"] == id).and_then(|child| child.get("frame"))
+fn find_frame<'a>(tree: &'a Value, id: &str) -> Option<&'a Value> {
+    let mut entries = vec![tree.get("frameTree")?];
+    while let Some(entry) = entries.pop() {
+        if entry["frame"]["id"] == id { return Some(entry); }
+        entries.extend(entry["childFrames"].as_array().into_iter().flatten());
+    }
+    None
 }
 
 fn object_id(value: &Value, kind: &str) -> Result<String, String> {
@@ -130,95 +223,52 @@ pub(super) fn perform(
     } else { None };
     let browser = page.view.webview();
     let mut scope = Scope { page, browser: &browser, authorization, document: page.signals.document.get(),
-        control: page.signals.control_revision.get(), session: None };
+        control: page.signals.control_revision.get(), sessions: Vec::new() };
     scope.check()?;
     let (root_id, root_context) = main_frame_world(&browser, &page.signals)?;
-    let owner_script = frame_forms::OWNER;
-    let selector = plan.frame.clone();
-    let resolved = scope.read(None, "Runtime.evaluate", json!({
-        "contextId":root_context,"objectGroup":GROUP,
-        "expression":format!("{owner_script}.call(null,{},undefined,document,true)",json!(selector)),
-    }))?;
-    let owner = object_id(&resolved, "node")?;
-    let description = scope.read(None, "DOM.describeNode", json!({"objectId":owner,"depth":0}))?;
-    let id = description["node"]["frameId"].as_str().ok_or(DENIED)?;
-    let node = description["node"]["backendNodeId"].as_i64().filter(|id| *id > 0).ok_or(DENIED)?;
-    let tree = scope.read(None, "Page.getFrameTree", json!({}))?;
-    let root = Frame::read(&tree["frameTree"]["frame"])?;
-    if root.id != root_id || root.parent.is_some() || page.view.url().ok().as_deref() != Some(root.url.as_str()) {
+    let root_frame = Frame::read(&scope.tree(None)?["frameTree"]["frame"])?;
+    if root_frame.id != root_id || root_frame.parent.is_some() || !scope.eligible(&root_frame.url)
+        || page.view.url().ok().as_deref() != Some(root_frame.url.as_str()) {
         return Err(STALE.into());
     }
-    if local_child(&tree, id).is_none() {
-        let targets = scope.read(None, "Target.getTargets", json!({"filter":[{"type":"iframe"},{"exclude":true}]}))?;
-        if !targets["targetInfos"].as_array().is_some_and(|targets| targets.iter()
-            .any(|target| target["type"] == "iframe" && target["targetId"] == id)) { return Err(DENIED.into()); }
-        scope.check()?;
-        // Keep the returned session id for cleanup even when the action is revoked during attach.
-        let attached = cdp_with_session(&browser, None, "Target.attachToTarget",
-            json!({"targetId":id,"flatten":true}), None, Some(4096))?;
-        scope.session = Some(attached["sessionId"].as_str().filter(|value| !value.is_empty()).ok_or(DENIED)?.to_owned());
-        scope.check()?;
+    let root = World { frame: root_frame, context: root_context, session: None };
+    let mut chain: Vec<Hop> = Vec::with_capacity(plan.frames.len());
+    for selector in &plan.frames {
+        let parent = chain.last().map_or(&root, |hop| &hop.child);
+        chain.push(scope.follow(parent, selector)?);
     }
-    let child = scope.child(&tree, id)?;
-    if child.id != id || child.parent.as_deref() != Some(&root.id) || child.origin == root.origin || !scope.eligible(&child.url) {
-        return Err(DENIED.into());
-    }
-    let target = Target { root, child, owner: node, document: scope.document, control: scope.control };
-    let action = json!({"frame":plan.frame,"method":plan.method,"batch":plan.batch,
-        "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>()});
-    let validate = |focused| -> Result<(), String> {
-        scope.check()?;
-        let tree = scope.read(None, "Page.getFrameTree", json!({}))?;
-        if Frame::read(&tree["frameTree"]["frame"])? != target.root || scope.child(&tree, id)? != target.child
-            || !scope.eligible(&target.child.url) || !scope.eligible(&target.root.url) {
-            return Err(STALE.into());
-        }
-        let owner_matches = scope.read(None, "Runtime.callFunctionOn", json!({
-            "objectId":owner,"returnByValue":true,
-            "functionDeclaration":format!("function(selector,focus) {{ return {owner_script}.call(null, selector, undefined, document, true) === this && (!focus || document.activeElement === this); }}"),
-            "arguments":[{"value":selector},{"value":focused}],
-        }))?;
-        let live = scope.read(None, "DOM.describeNode", json!({"objectId":owner,"depth":0}))?;
-        if owner_matches.pointer("/result/value") != Some(&Value::Bool(true))
-            || live["node"]["frameId"] != id || live["node"]["backendNodeId"] != target.owner {
-            return Err(STALE.into());
-        }
-        Ok(())
-    };
+    let leaf = &chain.last().ok_or(DENIED)?.child;
+    let validate = |focused| scope.validate(&root, &chain, &plan.frames, focused);
     validate(false)?;
-    let session = scope.session.as_deref();
-    let world = scope.read(session, "Page.createIsolatedWorld", json!({"frameId":id,"worldName":"Hydra Agent"}))?;
-    let context = world["executionContextId"].as_i64().filter(|id| *id > 0).ok_or(DENIED)?;
-    // CDP can report the URL's origin for a sandboxed document whose effective origin is opaque.
-    let live = scope.read(session, "Runtime.evaluate", json!({
-        "contextId":context,"returnByValue":true,
-        "expression":"({origin:globalThis.origin,url:location.href,ready:document.readyState==='complete'})",
-    }))?;
-    let proof = &live["result"]["value"];
-    if proof["origin"] != target.child.origin || proof["url"] != target.child.url.as_str() || proof["ready"] != true {
-        return Err(DENIED.into());
+    if chain.iter().any(|hop| hop.child.frame.origin != root.frame.origin) {
+        if args["frameApprovalSupported"] != true { return Err("This iframe requires separate approval.".into()); }
+        let target = Target { root: root.frame.clone(), chain: chain.iter().map(|hop| (hop.child.frame.clone(), hop.node)).collect(),
+            document: scope.document, control: scope.control };
+        let action = json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
+            "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>()});
+        if let Some(approved) = approved {
+            if approved.target != target || approved.action != action { return Err(STALE.into()); }
+        } else {
+            let token = uuid::Uuid::new_v4().simple().to_string();
+            let prompt = json!({"tabId":page.id,"origin":leaf.frame.origin,"document":target.document,
+                "controlRevision":target.control,"permit":token});
+            *page.signals.frame_permit.borrow_mut() = Some(Permit { token,
+                connection:authorization.connection.to_owned(), action, target });
+            return Ok(json!({"success":false,"message":"This iframe requires separate approval.","frameApproval":prompt}));
+        }
+    } else if approved.is_some() {
+        return Err(STALE.into());
     }
-    validate(false)?;
-    if let Some(approved) = approved {
-        if approved.target != target || approved.action != action { return Err(STALE.into()); }
-    } else {
-        let token = uuid::Uuid::new_v4().simple().to_string();
-        let prompt = json!({"tabId":page.id,"origin":target.child.origin,"document":target.document,
-            "controlRevision":target.control,"permit":token});
-        *page.signals.frame_permit.borrow_mut() = Some(Permit { token,
-            connection:authorization.connection.to_owned(), action, target });
-        return Ok(json!({"success":false,"message":"This iframe requires separate approval.","frameApproval":prompt}));
-    }
-    let retained = scope.read(session, "Runtime.evaluate", json!({
-        "contextId":context,"objectGroup":GROUP,
+    let retained = scope.read(leaf.session, "Runtime.evaluate", json!({
+        "contextId":leaf.context,"objectGroup":GROUP,
         "expression":format!("{}({}, {}, {})", include_str!("browser_agent_frame_action.js"),
-            include_str!("browser_agent_page.js"), json!(target.child.url.as_str()), json!(target.child.origin)),
+            include_str!("browser_agent_page.js"), json!(leaf.frame.url.as_str()), json!(leaf.frame.origin)),
     }))?;
     let retained = object_id(&retained, "function")?;
     let invoke = |command: Value| -> Result<Value, String> {
         let focused = matches!(command["method"].as_str(), Some("validate_editable" | "verify_editable"));
         validate(focused)?;
-        let response = scope.read(session, "Runtime.callFunctionOn", json!({
+        let response = scope.read(leaf.session, "Runtime.callFunctionOn", json!({
             "objectId":retained,"returnByValue":true,
             "functionDeclaration":"function(command){ return this(command) }",
             "arguments":[{"value":command}],
@@ -226,5 +276,5 @@ pub(super) fn perform(
         validate(focused)?;
         response.pointer("/result/value").cloned().ok_or(STALE.into())
     };
-    frame_forms::apply_fields(page, &browser, session, &plan, invoke)
+    frame_forms::apply_fields(page, &browser, leaf.session.map(|session| scope.sessions[session].as_str()), &plan, invoke)
 }

@@ -20,4 +20,4 @@ The worker adds permissions only when the runtime needs them. A runtime on a rea
 
 ## Verification
 
-The Windows acceptance reads primary process tokens for the extracted app, navigates to a localhost fixture and a public HTTPS site, and checks an existing CEF profile after a previously recorded sandbox launch failure. The Browser subagent uses the same selected tab through the real Hydra Desktop Host.
+The Windows acceptance reads primary process tokens for the extracted app, navigates to a localhost fixture and a public HTTPS site, and checks an existing CEF profile after a previously recorded sandbox launch failure. The Browser subagent uses the same selected tab through the real Hydra Desktop Host. The [installed WSL transfer smoke](../../../../packages/experimental/browser-lab/README.md#session-isolation-and-approval-checks) reads the Network Service primary token after completing a Linux download. A successful transfer can also occur after a sandbox fallback.

@@ -15,7 +15,7 @@ import re
 import secrets
 import time
 
-from approval_smoke import DOWNLOAD_BODY, Fixture as ApprovalFixture, answer, event, mux
+from approval_smoke import DOWNLOAD_BODY, Fixture as ApprovalFixture, answer, check_worker_tokens, event, mux
 from bench import HERE, ROOT, Page
 from context_smoke import check, origin, serving, turn
 from drop_smoke import DropFixture
@@ -497,6 +497,9 @@ def download_cases(api, page, pool, site, distro, linux, home):
         check(page.request("evaluate", url=site_url + "/user", source="document.querySelector('main').textContent") == "User data preserved",
               "The download touched the visible user tab")
         check(not page.request("status")["running"], "The download retained the assigned tab")
+        if mode == "linux":
+            check_worker_tokens(page.request("worker-pid"), role="Network Service")
+            print("Verified the CEF Network Service AppContainer after the Linux download", flush=True)
         print(f"Verified WSL download case: {mode}", flush=True)
 
 

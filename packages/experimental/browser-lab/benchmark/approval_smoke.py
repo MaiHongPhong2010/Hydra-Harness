@@ -370,11 +370,15 @@ def mux(api):
             process.terminate()
 
 
-def worker_children(pid, renderer_only=False):
+def worker_children(pid, *, role=None):
     check(type(pid) is int and pid > 0, "Expected an owned CEF worker PID")
     command = f'Get-CimInstance Win32_Process -Filter "Name = \'hydra_cef_worker.exe\' AND ParentProcessId = {pid}"'
-    if renderer_only:
-        command += " | Where-Object { $_.CommandLine -match '(?:^|\\s)--type=renderer(?:\\s|$)' }"
+    if role is not None:
+        pattern = {
+            "renderer": r"(?:^|\s)--type=renderer(?:\s|$)",
+            "Network Service": r"(?:^|\s)--utility-sub-type=network\.mojom\.NetworkService(?:\s|$)",
+        }[role]
+        command += f" | Where-Object {{ $_.CommandLine -match '{pattern}' }}"
     command += ' | Select-Object -ExpandProperty ProcessId'
     result = run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], check=True,
                  capture_output=True, text=True, timeout=8, creationflags=CREATE_NO_WINDOW)
@@ -414,7 +418,7 @@ def wait_for_exit(kernel, processes):
     check(not live, f"Old CEF processes survived shutdown: {live}")
 
 
-def check_renderer_tokens(worker):
+def check_worker_tokens(worker, *, role="renderer"):
     security = WinDLL("advapi32")
     security.OpenProcessToken.argtypes = [HANDLE, DWORD, POINTER(HANDLE)]
     security.IsTokenRestricted.argtypes = [HANDLE]
@@ -423,34 +427,39 @@ def check_renderer_tokens(worker):
     security.GetSidSubAuthorityCount.restype = POINTER(c_ubyte)
     security.GetSidSubAuthority.argtypes = [LPVOID, DWORD]
     security.GetSidSubAuthority.restype = POINTER(DWORD)
-    with watch_processes(worker_children(worker, renderer_only=True)) as (kernel, renderers):
-        check(renderers, "The approval fixture has no live CEF renderers")
-        for process in renderers.values():
+    with watch_processes(worker_children(worker, role=role)) as (kernel, processes):
+        check(processes, f"The fixture has no live CEF process for {role}")
+        if role == "Network Service":
+            check(len(processes) == 1, "The fixture should have exactly one CEF Network Service")
+        for process in processes.values():
             in_job = BOOL()
-            check(kernel.IsProcessInJob(process, None, byref(in_job)) and in_job.value, "A CEF renderer is outside its job")
+            check(kernel.IsProcessInJob(process, None, byref(in_job)) and in_job.value, f"A CEF {role} process is outside its job")
             token = HANDLE()
-            check(security.OpenProcessToken(process, 0x0008, byref(token)), "Could not read the CEF renderer token")
+            check(security.OpenProcessToken(process, 0x0008, byref(token)), f"Could not read the CEF {role} primary token")
             try:
                 container, length = DWORD(), DWORD()
                 # TOKEN_INFORMATION_CLASS values TokenIsAppContainer and TokenIntegrityLevel.
                 check(security.GetTokenInformation(token, 29, byref(container), sizeof(container), byref(length)),
-                      "Could not read the renderer's AppContainer state")
-                check(container.value or security.IsTokenRestricted(token), "A CEF renderer has an unrestricted primary token")
+                      f"Could not read the CEF {role} AppContainer state")
+                if role == "Network Service":
+                    check(container.value, "The CEF Network Service has no AppContainer")
+                else:
+                    check(container.value or security.IsTokenRestricted(token), "A CEF renderer has an unrestricted primary token")
                 security.GetTokenInformation(token, 25, None, 0, byref(length))
                 label = create_string_buffer(length.value)
                 check(security.GetTokenInformation(token, 25, label, len(label), byref(length)),
-                      "Could not read the renderer's integrity label")
+                      f"Could not read the CEF {role} integrity label")
                 sid = cast(label, POINTER(LPVOID))[0]
                 rid = security.GetSidSubAuthority(sid, security.GetSidSubAuthorityCount(sid)[0] - 1)[0]
-                check(rid <= 0x1000, f"A CEF renderer has integrity above Low: {rid}")
+                check(rid <= 0x1000, f"A CEF {role} process has integrity above Low: {rid}")
             finally:
                 kernel.CloseHandle(token)
 
 
 def crash_worker(page, renderer_only=False):
     pid = page.request("worker-pid")
-    check_renderer_tokens(pid)
-    children = worker_children(pid, renderer_only)
+    check_worker_tokens(pid)
+    children = worker_children(pid, role="renderer" if renderer_only else None)
     check(children, "The crash fixture had no CEF helper process")
     with watch_processes(children if renderer_only else children | {pid}, terminate=renderer_only) as (kernel, processes):
         check(children.intersection(processes), "No CEF helper process could be watched")

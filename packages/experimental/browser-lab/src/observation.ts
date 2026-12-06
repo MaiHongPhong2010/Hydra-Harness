@@ -27,6 +27,21 @@ export interface Region {
   readonly entries: readonly Entry[]
 }
 
+function regionFingerprint(entries: readonly Entry[], includeFocus: boolean): string {
+  return createHash('sha256').update(JSON.stringify(entries.map(entry => [entry.role, entry.text,
+    includeFocus ? entry.flags : entry.flags.filter(flag => flag !== 'focused'),
+  ]))).digest('hex')
+}
+
+/** Fingerprint the data used to verify evidence and recall across focus changes.
+ * @param region - Current or captured source region.
+ * @returns The fingerprint of the region's content and non-focus state.
+ */
+export function evidenceFingerprint(region: Region): string {
+  return region.entries.some(entry => entry.flags.includes('focused'))
+    ? regionFingerprint(region.entries, false) : region.fingerprint
+}
+
 /** A scrubbed page capture derived from one browser worker response. */
 export interface Page {
   readonly tabId: number
@@ -207,7 +222,7 @@ export function projectPage(response: unknown, goal: string, searchScope?: strin
     ...(typeof input.blocker === 'string' ? { blocker: pageText(input.blocker) } : {}),
     regions: [...groups].filter(([, group]) => group.entries.length > 0).map(([key, { label, entries }]) => ({
       key: searchScope === undefined ? key : createHash('sha256').update(`${searchScope}\0${key}`).digest('hex').slice(0, 16),
-      label, entries, fingerprint: createHash('sha256').update(JSON.stringify(entries.map(entry => [entry.role, entry.text, entry.flags]))).digest('hex'),
+      label, entries, fingerprint: regionFingerprint(entries, true),
     })),
   }
 }

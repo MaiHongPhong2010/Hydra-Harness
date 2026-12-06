@@ -2,7 +2,7 @@
 
 import { DatabaseSync } from 'node:sqlite'
 import type { Agent } from '@hydraharness/harness-agent'
-import { pageText } from './observation.ts'
+import { evidenceFingerprint, pageText } from './observation.ts'
 import type { Page } from './observation.ts'
 
 /** The delegating session and its workspace and profile. The origin comes from the live tab. */
@@ -106,7 +106,7 @@ export class BrowserMemory {
       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace, profile, origin, session_id, url, region)
       DO UPDATE SET fingerprint=excluded.fingerprint, excerpt=excluded.excerpt, verified_at=excluded.verified_at,
         steps=CASE WHEN excluded.steps='[]' AND excluded.fingerprint=browser_memory.fingerprint THEN browser_memory.steps ELSE excluded.steps END`)
-      .run(scope.workspace, scope.profile, origin, scope.sessionId, page.url, region.key, region.fingerprint,
+      .run(scope.workspace, scope.profile, origin, scope.sessionId, page.url, region.key, evidenceFingerprint(region),
         excerpt, verifiedAt, JSON.stringify(recordedSteps))
     return { url: page.url, region: region.key, excerpt, verifiedAt }
   }
@@ -132,7 +132,7 @@ export class BrowserMemory {
     const verifiedAt = new Date().toISOString()
     for (const row of rows) {
       const current = page.regions.find(region => region.key === row.region)
-      if (current?.fingerprint !== row.fingerprint) {
+      if (!current || evidenceFingerprint(current) !== row.fingerprint) {
         this.db.prepare('DELETE FROM browser_memory WHERE id=? AND fingerprint=?').run(row.id, row.fingerprint)
       } else if (output.length < 3) {
         this.db.prepare('UPDATE browser_memory SET verified_at=? WHERE id=?').run(verifiedAt, row.id)

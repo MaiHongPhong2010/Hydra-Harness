@@ -15,7 +15,7 @@ import type { SubagentRun } from '@hydraharness/harness-subagent'
 import { defineTool, type ObjectJsonSchema } from '@hydraharness/harness-tools'
 import { BrowserMemory } from './memory.ts'
 import type { BrowserEvidence, MemoryScope } from './memory.ts'
-import { evidenceUrl, Observations, pageText, projectPage, type Page } from './observation.ts'
+import { evidenceFingerprint, evidenceUrl, Observations, pageText, projectPage, type Page } from './observation.ts'
 
 export { BrowserMemory } from './memory.ts'
 
@@ -604,7 +604,7 @@ export function apply(ctx: Context, config: Config): void {
           const { url, region: key, excerpt, verifiedAt } = evidence
           if (region) {
             lease.evidence.set(id, {
-              evidence: { url, region: key, excerpt, verifiedAt }, page, view, query: view.query, fingerprint: region.fingerprint,
+              evidence: { url, region: key, excerpt, verifiedAt }, page, view, query: view.query, fingerprint: evidenceFingerprint(region),
             })
           }
           return { id, ...evidence }
@@ -618,7 +618,7 @@ export function apply(ctx: Context, config: Config): void {
         const excerpt = pageText([region.label, ...region.entries.map(entry => entry.text)].join(' '), 700)
         const evidence = { url: page.url, region: region.key, excerpt, verifiedAt: new Date().toISOString() }
         const id = `e${lease.evidence.size + 1}`
-        lease.evidence.set(id, { evidence, page, view, query: view.query, fingerprint: region.fingerprint })
+        lease.evidence.set(id, { evidence, page, view, query: view.query, fingerprint: evidenceFingerprint(region) })
         return JSON.stringify({ id, ...evidence })
       }
       const targetsControl = args.operation === 'click' || args.operation === 'hover' || args.operation === 'type'
@@ -731,7 +731,7 @@ export function apply(ctx: Context, config: Config): void {
             checked.set(key, latest)
             const live = latest.regions.find(region => region.key === entry.evidence.region)
             if (!latest.settled || latest.truncated || latest.url !== entry.page.url || latest.document !== entry.page.document
-              || live?.fingerprint !== entry.fingerprint) throw new Error('The page changed before the subagent could verify its result.')
+              || !live || evidenceFingerprint(live) !== entry.fingerprint) throw new Error('The page changed before the subagent could verify its result.')
             retained.push({ page: latest, item: entry.evidence })
           }
           for (const { page, item } of retained) {

@@ -92,7 +92,7 @@ Set `HYDRA_CEF_LAB_SMOKE_TAB_MENU=1` to test the card against loopback pages. Al
 
 Each `browser_task` opens a fresh child session with its delegated goal, assigned tab, and scoped `browser_tab` tool. The child keeps its own observations and tool results. Recall can reuse revalidated evidence saved by earlier browser tasks in the same parent session. The parent receives the child's structured result and evidence.
 
-The child captures text evidence with `browser_tab` using `operation: 'evidence'` and a region key from the current observation. Report the returned `e…` IDs in `evidenceIds` and screenshot receipts `s…` in `screenshotIds`.
+The child captures text evidence with `browser_tab` using `operation: 'evidence'` and a region key from the current observation. Report the returned `e…` IDs in `evidenceIds` and screenshot receipts `s…` in `screenshotIds`. A focus change appears in the observation and does not invalidate evidence or recall for otherwise identical regions.
 
 Scoped `observe` and `find` return `pending` without page content while the assigned document or requested iframe is loading, busy, or lacks usable accessibility content. A text wait ignores matches until its document is ready. Any pending observation or action check retires earlier refs. The next settled observation issues fresh refs.
 

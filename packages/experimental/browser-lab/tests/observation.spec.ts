@@ -6,17 +6,28 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it } from 'vitest'
 import { BrowserMemory, type MemoryScope } from '../src/memory.ts'
-import { Observations, projectPage } from '../src/observation.ts'
+import { evidenceFingerprint, Observations, projectPage } from '../src/observation.ts'
 
-function page(amount = '17', node = 10, settled = true, document = 2) {
+function page(amount = '17', node = 10, settled = true, document = 2, focused = false) {
   return projectPage({ tabId: 1, document, url: 'http://shop.test/orders?token=secret', title: 'Orders', settled, nodes: [
     { nodeId: 'root', role: { value: 'main' }, name: { value: 'Order summary' }, childIds: ['amount', 'details'] },
     { nodeId: 'amount', role: { value: 'status' }, name: { value: `Total is ${amount}` } },
-    { nodeId: 'details', backendDOMNodeId: node, role: { value: 'button' }, name: { value: 'Open details' } },
+    { nodeId: 'details', backendDOMNodeId: node, role: { value: 'button' }, name: { value: 'Open details' },
+      properties: focused ? [{ name: 'focused', value: { value: true } }] : [] },
   ] }, 'Read order total')
 }
 
 describe('Browser lab observation', () => {
+  it('reports a focus change while retaining the source evidence fingerprint', () => {
+    const focused = page('17', 10, true, 2, true)
+    const unfocused = page()
+    const source = (capture: typeof focused) => capture.regions.find(region => region.entries.some(entry => entry.role === 'button'))!
+    const state = new Observations()
+    expect(state.publish(focused).regions.flatMap(region => region.text).find(entry => entry.role === 'button')?.text).toContain('focused')
+    expect(state.publish(unfocused)).toMatchObject({ status: 'changed', regions: [{ text: [{ text: 'Open details' }] }] })
+    expect(evidenceFingerprint(source(focused))).toBe(evidenceFingerprint(source(unfocused)))
+  })
+
   it('emits only changed regions, issues refs from a complete read, and strips URL secrets', () => {
     const state = new Observations()
     const first = state.publish(page())
@@ -197,7 +208,7 @@ describe('Browser lab memory', () => {
   it('reopens a durable store and recalls only current evidence in the owning partition', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
     const path = join(folder, 'memory.sqlite')
-    const original = page()
+    const original = page('17', 10, true, 2, true)
     let store = new BrowserMemory(path)
     try {
       for (const region of original.regions) store.save(scope, original, region.key, ['click Open details'])
@@ -207,6 +218,7 @@ describe('Browser lab memory', () => {
       expect(recalled).toHaveLength(1)
       expect(recalled[0]?.excerpt).toContain('Total is 17')
       expect(recalled[0]?.steps).toEqual(['click Open details'])
+      expect(store.recall(scope, page(), 'details')[0]?.excerpt).toContain('Open details')
       expect(store.recall({ ...scope, workspace: 'w2' }, original, 'total')).toEqual([])
       expect(store.recall({ ...scope, profile: 'p2' }, original, 'total')).toEqual([])
       const second = { ...scope, sessionId: 'session-2' as MemoryScope['sessionId'] }

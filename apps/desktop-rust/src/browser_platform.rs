@@ -440,6 +440,8 @@ struct Signals {
     console: Rc<RefCell<agent_console::State>>,
     #[cfg(windows)]
     network: Rc<RefCell<agent_network::State>>,
+    #[cfg(windows)]
+    frame_permit: RefCell<Option<agent::cross_frame::Permit>>,
     title: RefCell<String>,
     favicon: RefCell<Option<String>>,
     favicon_serial: Cell<u32>,
@@ -480,6 +482,7 @@ impl Signals {
     fn clear_agent_console(&self) {
         self.console.borrow_mut().clear();
         self.network.borrow_mut().suspend();
+        self.frame_permit.borrow_mut().take();
     }
 }
 

@@ -69,14 +69,11 @@
     }
     return true
   }
-  if (command.method === 'clear_editable') {
-    delete globalThis.__hydraBrowserEditable
-    return
-  }
+  const editorState = command.editorState || globalThis
   if (command.method === 'validate_editable' || command.method === 'verify_editable') {
-    const pending = globalThis.__hydraBrowserEditable
+    const pending = editorState.__hydraBrowserEditable
     const verifying = command.method === 'verify_editable'
-    if (verifying) delete globalThis.__hydraBrowserEditable
+    if (verifying) delete editorState.__hydraBrowserEditable
     if (!pending || pending.document !== command.document || !editable(pending.element)
       || !editorFocused(pending.element) || pending.frame && !pending.frame.current(!verifying)) {
       return fail('The editor changed. Observe the page again.')
@@ -122,6 +119,7 @@
     if (options.length !== 1) return fail('Choose one enabled option by its unique visible label.')
     element.focus({ preventScroll: true })
     if (frameField && !frameField.current(true)) return fail('The iframe field changed. Find it again before acting.')
+    if (command.frameCurrent && !command.frameCurrent()) return fail('The iframe document changed. Observe the page again.')
     if (!usable(element) || !options[0].isConnected || !element.contains(options[0])
       || options[0].label.trim() !== text || options[0].disabled || options[0].parentElement?.disabled) {
       return fail('The dropdown changed. Observe the page again.')
@@ -294,7 +292,7 @@
     return element?.isConnected && fileInput(element) && !element.matches(':disabled') ? element : null
   }
   if (command.method === 'input_text' || command.method === 'fill_field') {
-    delete globalThis.__hydraBrowserEditable
+    delete editorState.__hydraBrowserEditable
     const element = target(command)
     if (!usable(element) || typeof command.text !== 'string') return fail('Choose a visible form field.')
     const realm = element.ownerDocument.defaultView
@@ -322,13 +320,14 @@
     }
     if (editing) {
       element.focus({ preventScroll: true })
-      if (!editable(element) || !editorFocused(element) || frameField && !frameField.current(true)) {
+      if (!editable(element) || !editorFocused(element) || frameField && !frameField.current(true)
+        || command.frameCurrent && !command.frameCurrent()) {
         return fail('The editor changed. Observe the page again.')
       }
       const selection = element.ownerDocument.getSelection()
       if (!selection) return fail('The editor selection is unavailable.')
       selection.selectAllChildren(element)
-      globalThis.__hydraBrowserEditable = { element, frame: frameField, document: command.document, text: command.text }
+      editorState.__hydraBrowserEditable = { element, frame: frameField, document: command.document, text: command.text }
       return { success: true, editableText: command.text }
     }
     const textField = () => usable(element) && (element instanceof realm.HTMLTextAreaElement
@@ -338,6 +337,7 @@
     if (!textField()) return fail('Choose a visible text field.')
     element.focus({ preventScroll: true })
     if (frameField && !frameField.current(true)) return fail('The iframe field changed. Find it again before acting.')
+    if (command.frameCurrent && !command.frameCurrent()) return fail('The iframe document changed. Observe the page again.')
     if (!textField()) return fail('The field changed. Observe the page again.')
     const prototype = textInput ? realm.HTMLInputElement.prototype : realm.HTMLTextAreaElement.prototype
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(element, command.text)

@@ -1,4 +1,4 @@
-(function (selector, expectedUrl, parent = document) {
+(function (selector, expectedUrl, parent = document, ownerOnly = false) {
   const resolving = expectedUrl === undefined
   const retained = this
   let owner = resolving ? selector : retained?.owner
@@ -18,6 +18,7 @@
   const rect = owner.getBoundingClientRect()
   if (rect.width <= 0 || rect.height <= 0
     || (owner.hasAttribute('sandbox') && !owner.getAttribute('sandbox').split(/\s+/).includes('allow-same-origin'))) return null
+  if (ownerOnly) return owner
   try {
     const child = owner.contentDocument
     if (!child || child.readyState !== 'complete' || child.defaultView !== owner.contentWindow) return null

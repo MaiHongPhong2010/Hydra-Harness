@@ -46,6 +46,7 @@ pub(super) fn animation_frame(page: &super::super::Page, browser: &ICoreWebView2
 pub(super) fn replace_editable(
     page: &super::super::Page,
     browser: &ICoreWebView2,
+    session: Option<&str>,
     text: &str,
     inspect: impl Fn(&'static str) -> Result<Value, String>,
 ) -> Result<Value, String> {
@@ -54,7 +55,7 @@ pub(super) fn replace_editable(
         if ready["success"] != true || page.signals.dialog.is_pending() {
             return Ok(ready);
         }
-        super::cdp_with_dialog(browser, "Input.insertText", json!({"text": text}), &page.signals)?;
+        super::cdp_with_session(browser, session, "Input.insertText", json!({"text": text}), Some(&page.signals), None)?;
         if page.signals.dialog.is_pending() {
             return Ok(json!({"success":false,"message":"The editor opened a JavaScript dialog. Handle it before continuing."}));
         }

@@ -6,7 +6,7 @@ use wry::WebViewExtWindows;
 
 #[path = "browser_frame_form_target.rs"]
 mod target;
-pub(super) use target::plan;
+pub(super) use target::{Plan, plan};
 use target::CHANGED;
 pub(super) const OWNER: &str = include_str!("browser_agent_frame_owner.js");
 const OBJECT_GROUP: &str = "Hydra Agent iframe form";
@@ -32,7 +32,10 @@ fn current(page: &Page, authority: &inflight::Guard, document: u32, control: u32
     Ok(())
 }
 
-pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> {
+pub(super) fn perform(page: &Page, plan: target::Plan, authorization: Option<super::cross_frame::Authorization<'_>>, args: &Value) -> Result<Value, String> {
+    if args.get("framePermit").is_some() {
+        return super::cross_frame::perform(page, plan, authorization.ok_or("The iframe approval is unavailable")?, args);
+    }
     let authority = inflight::guard(&page.signals)?;
     let document = page.signals.document.get();
     let control = page.signals.control_revision.get();
@@ -58,8 +61,12 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
         "contextId":root_context,"returnByValue":false,"objectGroup":OBJECT_GROUP,
         "expression":format!("{}.call(null,{})", OWNER, json!(plan.frame)),
     }))?;
-    let scope = resolved.pointer("/result/objectId").and_then(Value::as_str)
-        .ok_or("Choose one visible, loaded same-origin HTTP(S) iframe")?.to_owned();
+    let Some(scope) = resolved.pointer("/result/objectId").and_then(Value::as_str) else {
+        if let Some(authorization) = authorization.filter(|_| args["frameApprovalSupported"] == true) {
+            return super::cross_frame::perform(page, plan, authorization, args);
+        }
+        return Err("Choose one visible, loaded same-origin HTTP(S) iframe".into());
+    };
     let owner_arguments = || json!({
         "objectId":scope,"returnByValue":true,
         "functionDeclaration":format!("function (selector) {{ return {}.call(this, selector, this.url) }}", OWNER),
@@ -134,6 +141,12 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
         validate()?;
         result.pointer("/result/value").cloned().ok_or(CHANGED.into())
     };
+    apply_fields(page, &browser, None, &plan, invoke)
+}
+
+pub(super) fn apply_fields(page: &Page, browser: &ICoreWebView2, session: Option<&str>,
+    plan: &target::Plan, invoke: impl Fn(Value) -> Result<Value, String>) -> Result<Value, String> {
+    let document = page.signals.document.get();
     let total = plan.fields.len();
     for (completed, field) in plan.fields.iter().enumerate() {
         let apply = || -> Result<Value, String> {
@@ -143,12 +156,9 @@ pub(super) fn perform(page: &Page, plan: target::Plan) -> Result<Value, String> 
             command.insert("frameForm".into(), json!(true));
             let result = invoke(Value::Object(command))?;
             if let Some(text) = result["editableText"].as_str() {
-                let edited = super::input::replace_editable(page, &browser, text, |method| {
+                return super::input::replace_editable(page, browser, session, text, |method| {
                     invoke(json!({"method":method,"document":document}))
                 });
-                let _ = super::queue_input_cleanup(&browser, &page.signals, "Runtime.callFunctionOn",
-                    action_args(json!({"method":"clear_editable"})));
-                return edited;
             }
             if result.get("fillChecked").is_some() { return Err("This iframe control is unavailable for structured form input".into()); }
             Ok(result)

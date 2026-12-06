@@ -531,7 +531,7 @@ export class BrowserSessionService extends Service implements BrowserService {
   private lastFullCdpAccess = false
   private lastCdpDiagnosticsEnabled = false
   private nativeCdpAuthorization = {}
-  private nativeBodyAuthorization = { controlEnabled: false, browsing: 'block' as BrowserDecision }
+  private nativeApprovalSettings = { controlEnabled: false, browsing: 'block' as BrowserDecision }
   private disposing = false
 
   /** The Rust launcher owns the tab and exposes its control through the process pipe. */
@@ -597,9 +597,9 @@ export class BrowserSessionService extends Service implements BrowserService {
         this.browserSettings = source() === settingsEntry ? () => DISABLED_BROWSER_SETTINGS : source
       },
       onChange: () => {
-        const bodyPermission = { controlEnabled: this.browserSettings().controlEnabled, browsing: this.permissions().browsing }
-        if (bodyPermission.controlEnabled !== this.nativeBodyAuthorization.controlEnabled
-          || bodyPermission.browsing !== this.nativeBodyAuthorization.browsing) this.nativeBodyAuthorization = bodyPermission
+        const settings = { controlEnabled: this.browserSettings().controlEnabled, browsing: this.permissions().browsing }
+        if (settings.controlEnabled !== this.nativeApprovalSettings.controlEnabled
+          || settings.browsing !== this.nativeApprovalSettings.browsing) this.nativeApprovalSettings = settings
         if (!this.usesCoreBrowser
           && (!this.browserSettings().controlEnabled || this.permissions().browsing !== 'allow')) this.stopPageAgents()
         this.configureChildren()
@@ -658,7 +658,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       const nativeDrop = this.rustDesktop && action.method === 'drop'
       const nativeNetwork = this.rustDesktop && (action.method === 'network_requests' || action.method === 'network_request')
       const nativeBody = nativeNetwork && action.method === 'network_request' && (action.part === 'request-body' || action.part === 'response-body')
-      const bodyAuthorization = this.nativeBodyAuthorization
+      const approvalSettings = this.nativeApprovalSettings
       if (nativeDrop) checkNativeDrop(action)
       const desktopHistory = this.rustDesktop && (action.method === 'back' || action.method === 'forward')
       if (action.method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
@@ -715,7 +715,7 @@ export class BrowserSessionService extends Service implements BrowserService {
           || typeof target.url !== 'string' || target.url.length > 2048) {
           throw new BrowserError('The network body target is unavailable', 'BROWSER_POLICY_DENIED')
         }
-        this.checkNativeBodyAccess(bodyAuthorization)
+        this.checkNativeBodyAccess(approvalSettings)
         const approval = this.ctx.get('approval')
         if (approval === undefined) throw new BrowserError('Reading a network body requires one-use approval', 'BROWSER_POLICY_DENIED')
         const outcome = await approval.request({
@@ -725,7 +725,7 @@ export class BrowserSessionService extends Service implements BrowserService {
           ...execution.signal === undefined ? {} : { signal: execution.signal },
         })
         execution.signal?.throwIfAborted()
-        this.checkNativeBodyAccess(bodyAuthorization)
+        this.checkNativeBodyAccess(approvalSettings)
         if (outcome !== 'allowed-once') throw new BrowserError(`Network body read was not approved (${outcome})`, 'BROWSER_POLICY_DENIED')
         networkBodyTabId = native.tabId
         Object.assign(args, { tabId: native.tabId, expectedOrigin: native.origin, expectedDocument: native.document,
@@ -820,15 +820,54 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (nativeTarget !== undefined) Object.assign(args, { expectedControlRevision: nativeTarget.controlRevision })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
+      const explicitFrame = this.rustDesktop && (
+        ((prepared.method === 'input_text' || prepared.method === 'select_option') && prepared.target?.includes('>>'))
+        || (prepared.method === 'fill_fields' && prepared.fields.some(field => field.target?.includes('>>'))))
+      if (explicitFrame) Object.assign(args, { frameApprovalSupported: true })
       const desktopWait = this.rustDesktop && (prepared.method === 'wait' || prepared.method === 'wait_for')
         ? await waitForDesktopPage(child, prepared, execution.signal, () => this.checkPermission('browsing'))
         : undefined
-      const result = unavailableHistory ?? desktopWait?.action ?? (method === 'get_browser_state'
+      let result = unavailableHistory ?? desktopWait?.action ?? (method === 'get_browser_state'
         ? undefined
         : await child.call(method, args, execution.signal) as ActionResult)
+      let frameTabId: number | undefined
+      if (explicitFrame && typeof result === 'object' && result !== null && 'frameApproval' in result) {
+        const unavailable = 'The cross-origin iframe target is unavailable.'
+        const requestedTab = 'tabId' in prepared ? prepared.tabId : undefined
+        const target = nativeDocumentTarget(result.frameApproval, requestedTab, unavailable) as NativeDocumentTarget & { permit: unknown }
+        if (result.success !== false || Object.keys(target).length !== 5 || target.controlRevision === 0xffff_ffff
+          || typeof target.permit !== 'string' || !/^[a-f0-9]{32}$/.test(target.permit)) {
+          throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
+        }
+        this.checkPermission('browsing')
+        if (approvalSettings !== this.nativeApprovalSettings) {
+          throw new BrowserError('Browser permissions changed before iframe approval.', 'BROWSER_POLICY_DENIED')
+        }
+        const approval = this.ctx.get('approval')
+        if (approval === undefined) throw new BrowserError('Cross-origin iframe forms require one-use approval.', 'BROWSER_POLICY_DENIED')
+        const toolName = method === 'select_option' ? 'browser_select_option' : method === 'fill_fields' ? 'browser_fill_form' : 'browser_type'
+        const outcome = await approval.request({
+          agent: owner, toolName,
+          reason: `Use the iframe form at ${target.origin} in Browser tab [${target.tabId}].`,
+          ...execution,
+        })
+        execution.signal?.throwIfAborted()
+        this.checkPermission('browsing')
+        if (approvalSettings !== this.nativeApprovalSettings) {
+          throw new BrowserError('Browser permissions changed while awaiting iframe approval.', 'BROWSER_POLICY_DENIED')
+        }
+        if (outcome !== 'allowed-once') {
+          throw new BrowserError(`Cross-origin iframe form was not approved (${outcome}).`, 'BROWSER_POLICY_DENIED')
+        }
+        frameTabId = target.tabId
+        result = await child.call(method, { ...args, tabId: frameTabId, framePermit: target.permit }, execution.signal) as ActionResult
+        if (typeof result !== 'object' || result === null || 'frameApproval' in result) {
+          throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
+        }
+      }
       if (nativeBody) {
         execution.signal?.throwIfAborted()
-        this.checkNativeBodyAccess(bodyAuthorization)
+        this.checkNativeBodyAccess(approvalSettings)
         if (typeof result !== 'object' || result === null || Object.keys(result).length !== 2
           || typeof result.success !== 'boolean' || typeof result.message !== 'string'
           || Buffer.byteLength(JSON.stringify(result), 'utf8') > 16 * 1024) {
@@ -849,7 +888,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = networkBodyTabId ?? historyTabId ?? dropTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
+      const tabId = networkBodyTabId ?? historyTabId ?? dropTabId ?? frameTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
         const metadataOnly = execution.captureState === false || nativeBody
@@ -880,7 +919,7 @@ export class BrowserSessionService extends Service implements BrowserService {
           observationError: String(error),
         }
       }
-      if (nativeBody) { execution.signal?.throwIfAborted(); this.checkNativeBodyAccess(bodyAuthorization) }
+      if (nativeBody) { execution.signal?.throwIfAborted(); this.checkNativeBodyAccess(approvalSettings) }
       return result === undefined ? { state } : { action: result, state }
     })
   }
@@ -1221,7 +1260,7 @@ export class BrowserSessionService extends Service implements BrowserService {
 
   private checkNativeBodyAccess(authorization: object): void {
     this.checkPermission('browsing')
-    if (authorization !== this.nativeBodyAuthorization) {
+    if (authorization !== this.nativeApprovalSettings) {
       throw new BrowserError('Browser permission changed; request network body approval again', 'BROWSER_POLICY_DENIED')
     }
   }

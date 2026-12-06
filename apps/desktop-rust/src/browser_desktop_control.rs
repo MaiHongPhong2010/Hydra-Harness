@@ -375,7 +375,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             let snapshot = if metadata_only || page.signals.dialog.is_pending() || (wait_for_document && loading) {
                 Ok(Value::Null)
             } else {
-                agent::perform(page, window, "snapshot", &Value::Null, None)
+                agent::perform(page, window, "snapshot", &Value::Null, None, None)
             };
             let dialog = super::dialog::summary(page)?;
             let address = page.view.url().map_err(|error| error.to_string())?;
@@ -432,7 +432,8 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             }
             let fixture = browser.fixture.as_ref().filter(|_| method == "click_at"
                 && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-coordinate"));
-            agent::perform(page, window, method, args, fixture)?
+            agent::perform(page, window, method, args, fixture,
+                Some(agent::cross_frame::Authorization { browser, connection }))?
         }
         "console_messages" => {
             if page.agent_console.is_none() {

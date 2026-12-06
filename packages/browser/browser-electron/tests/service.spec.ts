@@ -223,6 +223,49 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each(['allowed', 'denied', 'settings-changed', 'malformed-origin'] as const)('binds cross-origin iframe approval before native input (%s)', async (decision) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
+    const approvals: ApprovalRequest[] = []
+    const { ctx, dispose } = await harness({ approval: async (request) => {
+      approvals.push(request)
+      if (decision === 'allowed') child.responses.set('input_text', { success: true, message: 'Entered text' })
+      if (decision === 'settings-changed') {
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'block' })
+        await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'allow' })
+      }
+      return decision === 'denied' ? 'rejected' : 'allowed-once'
+    } })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', '')
+    const permit = 'a'.repeat(32)
+    const child = new ScriptedChild('frame', undefined, undefined, true)
+    child.responses.set('input_text', { success: false, message: 'Approval required',
+      frameApproval: { tabId: 4, origin: decision === 'malformed-origin' ? 'https://child.test/path' : 'https://child.test',
+        document: 7, controlRevision: 2, permit } })
+    electronBrowser(ctx).spawnChild = () => child
+    try {
+      const owner = stubAgent(ctx, 'frame')
+      owner.session.append('turn/start', { turn: 1 })
+      const field = { target: '#embed >> #name', text: 'Ada' }
+      const result = ctx.browsers.perform(owner, { method: 'input_text', ...field }, { captureState: false })
+      if (decision === 'allowed') {
+        expect((await result).action).toEqual({ success: true, message: 'Entered text' })
+        expect(child.requests.filter(request => request.method === 'input_text')).toEqual([
+          { method: 'input_text', args: { ...field, frameApprovalSupported: true } },
+          { method: 'input_text', args: { ...field, frameApprovalSupported: true, tabId: 4, framePermit: permit } },
+        ])
+        expect(child.requests.at(-1)).toEqual({ method: 'get_browser_state', args: { metadataOnly: true, waitForReady: false, tabId: 4 } })
+      } else {
+        await expect(result).rejects.toThrow(/not approved|permissions changed|target is unavailable/)
+        expect(child.seen.filter(method => method === 'input_text')).toEqual(['input_text'])
+      }
+      expect(approvals).toHaveLength(decision === 'malformed-origin' ? 0 : 1)
+      if (approvals.length) expect(approvals[0]).toMatchObject({
+        toolName: 'browser_type', reason: 'Use the iframe form at https://child.test in Browser tab [4].',
+      })
+    } finally { await dispose(); vi.unstubAllEnvs() }
+  })
+
   it.each(['request-body', 'response-body'] as const)('requires one-use approval and pins the native %s permit', async (part) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

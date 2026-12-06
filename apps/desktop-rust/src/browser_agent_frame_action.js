@@ -1,12 +1,14 @@
-((execute, expectedUrl) => {
+((execute, expectedUrl, expectedOrigin) => {
   const owned = document
   const root = document.documentElement
-  if (location.href !== expectedUrl || document.readyState !== 'complete') return null
+  const editorState = {}
+  const current = () => document === owned && document.documentElement === root && location.href === expectedUrl
+    && (expectedOrigin === undefined || globalThis.origin === expectedOrigin) && document.readyState === 'complete'
+  if (!current()) return null
   return command => {
-    if (document !== owned || document.documentElement !== root || location.href !== expectedUrl
-      || document.readyState !== 'complete') {
+    if (!current()) {
       return { success: false, message: 'The iframe document changed. Observe the page again.' }
     }
-    return execute(command)
+    return execute({ ...command, editorState, frameCurrent: current })
   }
 })

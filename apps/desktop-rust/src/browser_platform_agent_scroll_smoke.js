@@ -51,9 +51,22 @@
     const created = await api.request({ kind: 'new' })
     const personal = created.active
     await api.request({ kind: 'navigate', tab: personal, url: new URL('personal', fixture).href })
+    const approvalKeys = new Set()
     const run = async phase => {
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'SCROLL ' + phase }] })
-      await until('scroll ' + phase, () => document.body.innerText.includes('Scroll ' + phase + ' complete'))
+      await until('scroll ' + phase, async () => {
+        const approval = [...document.querySelectorAll('[data-approval-key]')]
+          .find(node => node.innerText.includes('Use the iframe form at '))
+        const key = approval?.getAttribute('data-approval-key')
+        if (key && !approvalKeys.has(key)) {
+          approvalKeys.add(key)
+          const { action } = await site('scroll/frame-approval', { phase, text: approval.innerText })
+          const button = [...approval.querySelectorAll('button')].find(candidate => candidate.textContent.trim() === action)
+          if (!button) throw new Error('Iframe form approval lacked the expected decision')
+          button.click()
+        }
+        return document.body.innerText.includes('Scroll ' + phase + ' complete')
+      })
     }
     await run('setup')
     const initial = await api.request({ kind: 'state' })

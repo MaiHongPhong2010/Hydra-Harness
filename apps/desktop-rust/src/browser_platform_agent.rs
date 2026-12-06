@@ -4,9 +4,9 @@ use base64::{Engine, engine::general_purpose::STANDARD};
 use std::sync::mpsc::sync_channel;
 use webview2_com::{
     CallDevToolsProtocolMethodCompletedHandler,
-    Microsoft::Web::WebView2::Win32::ICoreWebView2,
+    Microsoft::Web::WebView2::Win32::{ICoreWebView2, ICoreWebView2_11},
 };
-use windows::core::HSTRING;
+use windows::core::{HSTRING, Interface};
 use wry::WebViewExtWindows;
 
 #[path = "browser_agent_input.rs"]
@@ -31,6 +31,8 @@ pub(super) mod diagnostics;
 mod frame_forms;
 #[path = "browser_agent_frame_pointer.rs"]
 mod frame_pointer;
+#[path = "browser_agent_cross_frame.rs"]
+pub(super) mod cross_frame;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -87,6 +89,13 @@ pub(super) fn cdp_with_dialog(browser: &ICoreWebView2, method: &str, args: Value
 }
 
 pub(super) fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signals: Option<&super::Signals>, max_bytes: Option<usize>) -> Result<Value, String> {
+    cdp_with_session(browser, None, method, args, signals, max_bytes)
+}
+
+fn cdp_with_session(
+    browser: &ICoreWebView2, session: Option<&str>, method: &str, args: Value,
+    signals: Option<&super::Signals>, max_bytes: Option<usize>,
+) -> Result<Value, String> {
     if let Some(signals)=signals { super::inflight::check(signals)?; }
     let dialog=signals.map(|signals|&signals.dialog);
     let opened = || json!({"result":{"value":{"success":true,"message":"Page action opened a JavaScript dialog. Use browser_handle_dialog."}}});
@@ -106,11 +115,14 @@ pub(super) fn cdp_wait(browser: &ICoreWebView2, method: &str, args: Value, signa
     }));
     // The method and callback use the WebView2 UI thread.
     let result = (|| {
-        unsafe {
-            browser.CallDevToolsProtocolMethod(
-                &HSTRING::from(method), &HSTRING::from(args.to_string()), &handler,
-            )
-        }.map_err(|error| error.to_string())?;
+        let method = HSTRING::from(method);
+        let args = HSTRING::from(args.to_string());
+        unsafe { match session {
+            Some(id) => browser.cast::<ICoreWebView2_11>().and_then(|browser| {
+                browser.CallDevToolsProtocolMethodForSession(&HSTRING::from(id), &method, &args, &handler)
+            }),
+            None => browser.CallDevToolsProtocolMethod(&method, &args, &handler),
+        }}.map_err(|error| error.to_string())?;
         webview2_com::wait_with_pump(receive).map_err(|error| error.to_string())?
     })();
     if let Some(dialog) = dialog { dialog.wake_on_dialog(None); }
@@ -151,10 +163,11 @@ pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value,
     page.signals.console.borrow().read(level)
 }
 
-pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
+pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method: &str, args: &Value,
+    fixture: Option<&super::Url>, frame: Option<cross_frame::Authorization<'_>>) -> Result<Value, String> {
     if !matches!(method,"click_element"|"click_at"|"fill_fields"|"fill_field")
         && !(method == "hover_element" && frame_pointer::observed_ref(args).is_some()) {
-        return perform_in_document(page,method,args,fixture);
+        return perform_in_document(page,method,args,fixture,frame);
     }
     let browser = unsafe {page.view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
     let owner = window.hwnd().map_err(|error|error.to_string())?.0;
@@ -167,18 +180,20 @@ pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method:
             if page.signals.dialog.is_pending() {return Err("Handle the pending JavaScript dialog before another page action".into());}
         }
         super::inflight::check(&page.signals)?;
-        perform_in_document(page,method,args,fixture)
+        perform_in_document(page,method,args,fixture,frame)
     }))
 }
 
-fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>) -> Result<Value, String> {
-    if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan); }
+fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>,
+    frame: Option<cross_frame::Authorization<'_>>) -> Result<Value, String> {
+    if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan, frame, args); }
+    if args.get("framePermit").is_some() { return Err("The approved iframe form target changed.".into()); }
     if method == "fill_fields" {
         let fields=args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len()<=32)
             .ok_or("Provide between 1 and 32 form fields")?;
         let total=fields.len();
         for (completed,field) in fields.iter().enumerate() {
-            let result=perform_in_document(page,"fill_field",field,None)
+            let result=perform_in_document(page,"fill_field",field,None,None)
                 .map_err(|error|format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. {error}"))?;
             if page.signals.dialog.is_pending() {
                 return Ok(json!({"success":false,"message":format!("Batch stopped after confirming {completed} of {total} fields. Earlier fields may already be applied. Handle the JavaScript dialog before continuing. Use browser_handle_dialog.")}));
@@ -268,7 +283,7 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
     }
     if page.signals.dialog.is_pending() { return Ok(value); }
     if let Some(text) = value["editableText"].as_str() {
-        let result = input::replace_editable(page, &browser, text, |method| {
+        let result = input::replace_editable(page, &browser, None, text, |method| {
             cdp_with_dialog(&browser, "Runtime.evaluate", json!({
                 "contextId":context,"returnByValue":true,
                 "expression":format!("{}({})",include_str!("browser_agent_page.js"),json!({"method":method,"document":document})),

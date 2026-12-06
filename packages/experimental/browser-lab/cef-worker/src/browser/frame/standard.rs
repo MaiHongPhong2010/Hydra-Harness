@@ -3,7 +3,7 @@
 use super::coordinates::Click;
 use super::{
     Document, EXPIRED, Json, RemoteObject, Reply, SELECT_CONTROL, Target, document, input, json,
-    main_document, upload, view, view_for_ref, with_open_selector,
+    main_document, upload, view, view_for_ref,
 };
 use crate::browser::{action_result, get_tree, named_control};
 use std::rc::Rc;
@@ -186,8 +186,8 @@ pub(super) fn resolve_control(tab: i32, args: &Json, done: ControlReply) {
                 Target::Css { frames, selector } => {
                     main.walk(frames.into_iter(), revision, Box::new(move |result| match result {
                 Ok(frame) => {
-                    let call = json!({"functionDeclaration":with_open_selector(SELECT_CONTROL),"arguments":[{"value":selector},{"value":frame.url}]});
-                    resolve_match(frame, call, revision, done);
+                    let call = json!({"arguments":[{"value":selector},{"value":frame.url}]});
+                    resolve_match(frame, call, Some(&selector), revision, done);
                 }
                 Err(error) => done(Err(error)),
             }));
@@ -242,6 +242,7 @@ fn resolve_name(frame: Rc<Document>, name: String, revision: u64, done: ControlR
                 resolve_match(
                     selected,
                     call,
+                    None,
                     revision,
                     Box::new(move |result| {
                         drop(hint);
@@ -258,40 +259,42 @@ fn resolve_name(frame: Rc<Document>, name: String, revision: u64, done: ControlR
     );
 }
 
-fn resolve_match(frame: Rc<Document>, call: Json, revision: u64, done: ControlReply) {
+fn resolve_match(frame: Rc<Document>, call: Json, selector: Option<&str>, revision: u64, done: ControlReply) {
     if document(frame.channel.tab) != Some(revision) {
         done(Err(EXPIRED.into()));
         return;
     }
     let selected = frame.clone();
-    frame.call(
-        call,
-        Box::new(move |reply| {
-            let reply = match reply {
-                Ok(reply) => reply,
-                Err(error) => {
-                    done(Err(error));
-                    return;
-                }
-            };
-            let Some(object) = RemoteObject::from_reply(selected.channel.clone(), &reply) else {
-                done(Err(reply["result"]["value"]
-                    .as_str()
-                    .unwrap_or("Expected one live control matching the CSS selector")
-                    .into()));
+    let receive: Reply = Box::new(move |reply| {
+        let reply = match reply {
+            Ok(reply) => reply,
+            Err(error) => {
+                done(Err(error));
                 return;
-            };
-            if document(selected.channel.tab) == Some(revision) {
-                done(Ok(Control {
-                    page: selected,
-                    object,
-                    revision,
-                }));
-            } else {
-                done(Err(EXPIRED.into()));
             }
-        }),
-    );
+        };
+        let Some(object) = RemoteObject::from_reply(selected.channel.clone(), &reply) else {
+            done(Err(reply["result"]["value"]
+                .as_str()
+                .unwrap_or("Expected one live control matching the CSS selector")
+                .into()));
+            return;
+        };
+        if document(selected.channel.tab) == Some(revision) {
+            done(Ok(Control {
+                page: selected,
+                object,
+                revision,
+            }));
+        } else {
+            done(Err(EXPIRED.into()));
+        }
+    });
+    if let Some(selector) = selector {
+        frame.call_selector(selector, SELECT_CONTROL, call, receive);
+    } else {
+        frame.call(call, receive);
+    }
 }
 
 pub(in crate::browser) fn scroll(tab: i32, args: &Json, horizontal: bool, done: Reply) {

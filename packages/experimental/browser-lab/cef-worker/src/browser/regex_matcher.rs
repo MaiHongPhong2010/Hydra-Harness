@@ -31,19 +31,31 @@ pub(super) fn validate(pattern: &str) -> Result<(), String> {
 }
 
 pub(super) fn evaluate(tab: i32, pattern: &str, subjects: Vec<String>, done: MatchReply) {
+    if let Err(error) = validate(pattern) {
+        done(Err(error));
+        return;
+    }
+    let count = subjects.len();
+    request(tab, count, json!({"pattern":pattern,"subjects":subjects}), done);
+}
+
+pub(super) fn evaluate_selector(tab: i32, groups: &[Vec<String>], done: MatchReply) {
+    if groups.iter().any(|group| group.len() < 3 || group[0].len() > 2_048 || group[1].len() > 8) {
+        done(Err("Invalid Browser CSS regular expression request".into()));
+        return;
+    }
+    request(tab, groups.len(), json!({"selectorGroups":groups}), done);
+}
+
+fn request(tab: i32, count: usize, mut frame: Json, done: MatchReply) {
     let Some(revision) = assigned_document(tab) else {
         done(Err("The Browser task no longer owns the tab".into()));
         return;
     };
-    let count = subjects.len();
     if count > MAX_SUBJECTS || PENDING.with_borrow(|pending| pending.len() >= MAX_PENDING) {
         done(Err(
             "The Browser regular expression request exceeds its input or concurrency limit".into(),
         ));
-        return;
-    }
-    if let Err(error) = validate(pattern) {
-        done(Err(error));
         return;
     }
     let id = NEXT.with(|counter| {
@@ -51,8 +63,9 @@ pub(super) fn evaluate(tab: i32, pattern: &str, subjects: Vec<String>, done: Mat
         counter.set(id);
         id
     });
-    let frame =
-        json!({"type":"regex-evaluate","tabId":tab,"id":id,"pattern":pattern,"subjects":subjects});
+    frame["type"] = json!("regex-evaluate");
+    frame["tabId"] = json!(tab);
+    frame["id"] = json!(id);
     let Ok(frame) = serde_json::to_vec(&frame) else {
         done(Err(
             "CEF could not encode the Browser regular expression request".into(),
@@ -130,7 +143,7 @@ pub(super) fn cancel(tab: Option<i32>, reason: &str) {
     }
 }
 
-fn assigned_document(tab: i32) -> Option<u64> {
+pub(super) fn assigned_document(tab: i32) -> Option<u64> {
     if STATE.with_borrow(|state| !state.closing && state.agent_tab == Some(tab)) {
         document(tab)
     } else {

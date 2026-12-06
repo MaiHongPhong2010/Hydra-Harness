@@ -14,6 +14,7 @@ mod coordinates;
 mod input;
 mod inspection;
 mod selection;
+mod selector;
 mod standard;
 mod target;
 pub(super) use coordinates::{click as click_at, click_checked as click_at_checked};
@@ -30,7 +31,6 @@ pub(super) fn is_iframe_role(role: &str) -> bool {
 const WORLD: &str = "Hydra browser controls";
 const MAX_VIEWS: usize = 16;
 const EXPIRED: &str = "Browser iframe reference expired. Observe its parent again.";
-const OPEN_SELECTOR: &str = include_str!(concat!(env!("OUT_DIR"), "/browser/selectors.iife.js"));
 const SELECT_FRAME: &str = "function(selector) {
     const frame = uniqueOpenSelector(selector).element;
     if (!frame?.matches('iframe,frame') || !frame.isConnected ||
@@ -48,12 +48,6 @@ pub(super) const SELECT_CONTROL: &str = "function(selector, url) {
     const control = uniqueOpenSelector(selector).element;
     return control?.isConnected ? control : null;
 }";
-
-pub(super) fn with_open_selector(body: &str) -> String {
-    format!(
-        "function() {{\n{OPEN_SELECTOR}\nconst {{ uniqueOpenSelector }} = hydraCss;\nreturn ({body}).apply(this, arguments);\n}}"
-    )
-}
 
 pub(super) fn main_document(tab: i32, page: upload::Page, done: FrameReply) {
     upload::in_main_world(
@@ -482,12 +476,14 @@ impl Document {
 
     pub(super) fn child(self: Rc<Self>, selector: &str, done: FrameReply) {
         let parent = self.clone();
-        self.call(
-            json!({"functionDeclaration":with_open_selector(SELECT_FRAME), "arguments":[{"value":selector}]}),
+        self.call_selector(
+            selector, SELECT_FRAME, json!({"arguments":[{"value":selector}]}),
             Box::new(move |result| {
-                let object = result
-                    .ok()
-                    .and_then(|reply| RemoteObject::from_reply(parent.channel.clone(), &reply));
+                let reply = match result {
+                    Ok(reply) => reply,
+                    Err(error) => return done(Err(error)),
+                };
+                let object = RemoteObject::from_reply(parent.channel.clone(), &reply);
                 let Some(object) = object else {
                     done(Err(
                         "Expected one visible iframe for each frame selector".into()

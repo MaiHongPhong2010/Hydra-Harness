@@ -729,7 +729,7 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   assert.ok(performance.now() - started >= 900, 'The timed Browser wait replied before its deadline')
 
   const localFrame = '#local-component > iframe#local-frame'
-  const localPointer = `${localFrame} >> #open-component #pointer`
+  const localPointer = `${localFrame} >> #open-component #pointer:text-matches("^local iframe pointer$", "i")`
   assert.equal((await call('hover_element', { target: localPointer })).success, true)
   await waitFor(() => receipts.get('local:hover'), 'The same-origin iframe did not receive a trusted hover')
   assert.equal((await call('click_element', { target: localPointer })).success, true)
@@ -744,7 +744,7 @@ async function verifyFrameForms(child, browserPanel, initial, userTabId, remoteO
   const localSnapshot = await call('get_browser_state', { snapshot: { target: localPointer } })
   assert.match(localSnapshot.content, /Local iframe pointer/u)
   assert.doesNotMatch(localSnapshot.content, /Closed iframe pointer/u)
-  const inputTarget = `${localFrame} >> #open-component #order > label > #entry`
+  const inputTarget = `${localFrame} >> #open-component #order > label:text-matches("^Local recipient[ ]*$") > #entry`
   const local = await call('input_text', { target: inputTarget, text: 'Đơn nội bộ' })
   assert.equal(local.success, true, JSON.stringify(local))
   assert.deepEqual(await waitFor(() => receipts.get('local'), 'The local iframe did not receive text'),
@@ -2010,12 +2010,17 @@ async function verifyCssSelectors(child, address, tabId, userTabId) {
     await receipt('Trusted alternate click')
     await click('click_element', `${visibleButtons}:text("confirm selector"):above(.alternative)`)
     await receipt('Trusted selector click')
+    await click('click_element', `${visibleButtons}:text-matches("again$")`)
+    await receipt('Trusted alternate click')
+    await click('click_element', `${visibleButtons}:not(:text-matches("again$")):text-matches("^confirm selector$|unused >> text", "i")`)
+    await receipt('Trusted selector click')
     if (userTabId !== undefined) {
       await assert.rejects(child.call('click_element', { target: visibleButtons }), /one live control/)
       await assert.rejects(child.call('click_element', { target: `:light(${visibleButtons})` }), /one live control/)
-      await assert.rejects(child.call('click_element', { target: `${visibleButtons}:text-matches("^Confirm")` }), /CSS selector|reference expired/i)
+      await assert.rejects(child.call('click_element', { target: `${visibleButtons}:text-matches("^Confirm")` }), /one live control/)
+      await assert.rejects(child.call('click_element', { target: `${visibleButtons}:text-matches("[")` }), /Invalid Browser regular expression/)
     }
-    return { visible: true, exactText: true, ordinal: true, layout: true }
+    return { visible: true, exactText: true, ordinal: true, layout: true, regularExpression: true }
   }
   await click('hover_element', target)
   await receipt('Trusted selector hover')

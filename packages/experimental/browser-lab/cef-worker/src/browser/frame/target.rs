@@ -45,10 +45,7 @@ impl Target {
             {
                 return Ok(Self::Framed { view, node });
             }
-            let mut segments: Vec<_> = target
-                .split(">>")
-                .map(|part| part.trim().to_owned())
-                .collect();
+            let mut segments = split_selectors(target);
             if segments.iter().any(String::is_empty) || segments.len() > MAX_FRAME_DEPTH + 1 {
                 return Err(
                     "Expected a CSS selector and at most eight valid iframe selectors".into(),
@@ -64,6 +61,35 @@ impl Target {
             .map(|name| Self::Name(name.to_owned()))
             .ok_or_else(|| "Expected an observed index, name, or unique CSS selector".into())
     }
+}
+
+fn split_selectors(target: &str) -> Vec<String> {
+    let mut segments = Vec::new();
+    let mut start = 0;
+    let mut quote = None;
+    let mut chars = target.char_indices().peekable();
+    while let Some((index, character)) = chars.next() {
+        if character == '\\' {
+            chars.next();
+        } else if let Some(delimiter) = quote {
+            if character == delimiter {
+                quote = None;
+            }
+        } else if matches!(character, '"' | '\'') {
+            quote = Some(character);
+        } else if character == '/' && chars.next_if(|&(_, next)| next == '*').is_some() {
+            while let Some((_, comment)) = chars.next() {
+                if comment == '*' && chars.next_if(|&(_, next)| next == '/').is_some() {
+                    break;
+                }
+            }
+        } else if character == '>' && chars.next_if(|&(_, next)| next == '>').is_some() {
+            segments.push(target[start..index].trim().to_owned());
+            start = index + 2;
+        }
+    }
+    segments.push(target[start..].trim().to_owned());
+    segments
 }
 
 fn bounded_text(value: &Json) -> Option<&str> {

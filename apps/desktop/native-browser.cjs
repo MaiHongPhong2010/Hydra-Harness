@@ -18,27 +18,43 @@ const REGEX_TIMEOUT_MS = 500
 const AUTOFILL_UNAVAILABLE = 'Secure autofill storage is unavailable'
 const REGEX_WORKER_SOURCE = String.raw`
   const { parentPort, workerData } = require('node:worker_threads')
-  const { pattern, subjects } = workerData
-  const literal = /^\/(.*)\/([imsu]*)$/su.exec(pattern)
-  let expression
-  try { expression = new RegExp(literal?.[1] ?? pattern, literal?.[2]) }
+  const { pattern, subjects, selectorGroups } = workerData
+  function matchSelector([source, flags, ownText, ...childTexts], expressions) {
+    const key = JSON.stringify([source, flags])
+    let expression = expressions.get(key)
+    if (!expression) {
+      expression = new RegExp(source, flags)
+      expressions.set(key, expression)
+    }
+    expression.lastIndex = 0
+    return expression.test(ownText) && !childTexts.some(text => expression.test(text))
+  }
+  try {
+    const matches = []
+    if (selectorGroups !== undefined) {
+      const expressions = new Map()
+      for (const [index, group] of selectorGroups.entries()) {
+        if (matchSelector(group, expressions)) matches.push(index)
+      }
+    } else {
+      const literal = /^\/(.*)\/([imsu]*)$/su.exec(pattern)
+      const expression = new RegExp(literal?.[1] ?? pattern, literal?.[2])
+      for (const [index, text] of subjects.entries()) {
+        if (expression.test(text)) matches.push(index)
+      }
+    }
+    parentPort.postMessage({ matches })
+  }
   catch (error) {
     if (!(error instanceof SyntaxError)) throw error
     parentPort.postMessage({ error: 'Invalid Browser regular expression' })
   }
-  if (expression !== undefined) {
-    const matches = []
-    for (let index = 0; index < subjects.length; index++) {
-      if (expression.test(subjects[index])) matches.push(index)
-    }
-    parentPort.postMessage({ matches })
-  }
 `
 
-async function matchBrowserRegex(pattern, subjects, signal) {
+async function matchBrowserRegex(data, signal) {
   signal.throwIfAborted()
   const regexWorker = new Worker(REGEX_WORKER_SOURCE, {
-    eval: true, workerData: { pattern, subjects }, env: {}, execArgv: [],
+    eval: true, workerData: data, env: {}, execArgv: [],
     resourceLimits: { maxOldGenerationSizeMb: 64, maxYoungGenerationSizeMb: 16, stackSizeMb: 4 },
   })
   const result = Promise.withResolvers()
@@ -518,7 +534,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   }
 
   function evaluateRegex(child, frame) {
-    const { id, tabId, pattern, subjects } = frame
+    const { id, tabId, pattern, subjects, selectorGroups } = frame
     if (!Number.isSafeInteger(id) || id < 1 || child.regexJobs.has(id)) return
     const connectionId = owner
     const reply = value => {
@@ -529,9 +545,13 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       reply({ error: 'The Browser task no longer owns the tab' })
       return
     }
-    if (typeof pattern !== 'string' || pattern.trim().length === 0 || Buffer.byteLength(pattern) > 2_048
-      || !Array.isArray(subjects) || subjects.length > 4_000 || subjects.some(text => typeof text !== 'string')
-      || child.regexJobs.size >= 4) {
+    const validInput = selectorGroups === undefined
+      ? typeof pattern === 'string' && pattern.trim().length !== 0 && Buffer.byteLength(pattern) <= 2_048
+        && Array.isArray(subjects) && subjects.length <= 4_000 && subjects.every(text => typeof text === 'string')
+      : Array.isArray(selectorGroups) && selectorGroups.length <= 4_000 && selectorGroups.every(group =>
+        Array.isArray(group) && group.length >= 3 && group.every(text => typeof text === 'string')
+        && Buffer.byteLength(group[0]) <= 2_048 && group[1].length <= 8)
+    if (!validInput || child.regexJobs.size >= 4) {
       reply({ error: 'The Browser regular expression request exceeds its input or concurrency limit' })
       return
     }
@@ -539,7 +559,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     const complete = value => {
       if (!controller.signal.aborted && owner === connectionId && labTabId === tabId) reply(value)
     }
-    const result = matchBrowserRegex(pattern, subjects, controller.signal)
+    const result = matchBrowserRegex({ pattern, subjects, selectorGroups }, controller.signal)
       .then(complete, error => complete({ error: error.message }))
       .finally(() => child.regexJobs.delete(id))
     child.regexJobs.set(id, { controller, result })

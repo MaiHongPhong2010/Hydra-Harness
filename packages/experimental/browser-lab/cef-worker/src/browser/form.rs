@@ -289,37 +289,36 @@ impl Fill {
             self.fail("The assigned form page changed");
             return;
         }
-        let function = if selector.is_some() {
-            frame::with_open_selector(FORM_ACTION)
-        } else {
-            FORM_ACTION.to_owned()
-        };
-        let mut args = json!({"functionDeclaration":function, "returnByValue":true,
+        let mut args = json!({"returnByValue":true,
             "arguments":[{"value":self.mode.name()}, {"value":value}, {"value":name}, {"value":selector}, {"value":document.url()}]});
         if let Some(object) = &object {
             args["objectId"] = json!(object.id());
         }
-        document.clone().call(
-            args,
-            Box::new(move |result| {
-                drop(document);
-                drop(object);
-                let mut fill = self;
-                match result {
-                    Ok(reply) if reply["dialogOpen"] == true => (fill.done)(Ok(reply)),
-                    Ok(reply) if reply["result"]["subtype"] == "null" => {
-                        fill.completed += 1;
-                        fill.next();
-                    }
-                    Ok(reply) => fill.fail(
-                        reply["result"]["value"]
-                            .as_str()
-                            .unwrap_or("CEF could not apply the browser field"),
-                    ),
-                    Err(error) => fill.fail(error),
+        let selected = document.clone();
+        let receive: Reply = Box::new(move |result| {
+            drop(document);
+            drop(object);
+            let mut fill = self;
+            match result {
+                Ok(reply) if reply["dialogOpen"] == true => (fill.done)(Ok(reply)),
+                Ok(reply) if reply["result"]["subtype"] == "null" => {
+                    fill.completed += 1;
+                    fill.next();
                 }
-            }),
-        );
+                Ok(reply) => fill.fail(
+                    reply["result"]["value"]
+                        .as_str()
+                        .unwrap_or("CEF could not apply the browser field"),
+                ),
+                Err(error) => fill.fail(error),
+            }
+        });
+        if let Some(selector) = selector {
+            selected.call_selector(&selector, FORM_ACTION, args, receive);
+        } else {
+            args["functionDeclaration"] = json!(FORM_ACTION);
+            selected.call(args, receive);
+        }
     }
 }
 

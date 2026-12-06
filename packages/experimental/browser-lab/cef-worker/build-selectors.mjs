@@ -27,11 +27,46 @@ const start = renderer.indexOf(exportsLine)
 if (start < 0) throw new Error('The generated Playwright renderer exports changed')
 const entry = join(output, 'selectors.mjs')
 await writeFile(entry, renderer.slice(start + exportsLine.length) + `
-const selectorFunctions = new Set(customCSSNames);
-selectorFunctions.delete('text-matches');
-export function uniqueOpenSelector(css) {
-  const { selector } = parseCSS(css, selectorFunctions);
-  const matches = new SelectorEvaluatorImpl().query({ scope: document, pierceShadow: true }, selector);
+function queryOpenSelector(css, decisions) {
+  const { selector } = parseCSS(css, customCSSNames);
+  const evaluator = new SelectorEvaluatorImpl();
+  const known = new Map(decisions.map(([group, match]) => [JSON.stringify(group), match]));
+  const pending = new Map();
+  let bytes = 0;
+  for (const key of known.keys()) bytes += key.length;
+  evaluator._engines.set('text-matches', {
+    matches(element, args) {
+      if (args.length < 1 || args.length > 2 || args.some(arg => typeof arg !== 'string')) {
+        throw new Error('text-matches expects a pattern and optional flags');
+      }
+      const group = [args[0], args[1] ?? ''];
+      // Playwright tests the element first, then its children with the same expression.
+      elementMatchesText(evaluator._cacheText, element, entry => {
+        group.push(entry.full);
+        return group.length === 3;
+      });
+      if (group.length === 2) return false;
+      const key = JSON.stringify(group);
+      if (known.has(key)) return known.get(key);
+      if (!pending.has(key)) {
+        bytes += key.length;
+        if (known.size + pending.size >= 4000 || bytes > 1000000) {
+          throw new Error('The Browser CSS regular expression input exceeds its limit');
+        }
+        pending.set(key, group);
+      }
+      return false;
+    },
+  });
+  const matches = evaluator.query({ scope: document, pierceShadow: true }, selector);
+  return { matches, groups: [...pending.values()] };
+}
+export function planOpenSelector(css, decisions) {
+  return queryOpenSelector(css, decisions).groups;
+}
+export function uniqueOpenSelector(css, decisions) {
+  const { matches, groups } = queryOpenSelector(css, decisions);
+  if (groups.length) throw new Error('The Browser selector text changed during matching');
   return { ambiguous: matches.length > 1, element: matches.length === 1 ? matches[0] : null };
 }
 `)

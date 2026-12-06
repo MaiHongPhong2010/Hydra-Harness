@@ -19,7 +19,7 @@ import {
   DEFAULT_MAX_TOKENS,
   DEFAULT_STREAM_IDLE_TIMEOUT_MS,
 } from '@hydraharness/harness-llm-pi-ai'
-import { attributionHeaders, inferModelEndpoints, LlmError, resolveRetryPolicy, type LlmDiscoveredModel, type MediaGenerationOptions } from '@hydraharness/harness-llm'
+import { attributionHeaders, inferModelEndpoints, LlmError, resolveRetryPolicy, supportsConversation, type LlmDiscoveredModel, type MediaGenerationOptions } from '@hydraharness/harness-llm'
 import type { ResolvedPiAiProviderProfile } from '@hydraharness/harness-llm-pi-ai'
 
 /** One model row returned by ChatGPT's account-scoped model endpoint. */
@@ -70,6 +70,7 @@ export async function discoverChatGptModels(request: {
       `${baseURL.replace(/\/+$/u, '')}/codex/models?client_version=${CHATGPT_MODELS_CLIENT_VERSION}`,
       {
         method: 'GET',
+        redirect: 'error',
         headers: {
           accept: 'application/json',
           authorization: `Bearer ${request.accessToken}`,
@@ -222,18 +223,22 @@ function routeProvider(
 /**
  * Build a validated pi-ai profile for one ChatGPT account route.
  * @param source - current account-route settings.
+ * @param pool - connected accounts for recovering missing input metadata on configured models absent from the SDK catalog.
  * @returns the resolved profile used by the pi-ai adapter.
  */
 export async function buildChatGptProfile(
   source: AccountProviderProfile,
+  pool?: AccountPool,
 ): Promise<ResolvedPiAiProviderProfile> {
   const base = await loadProvider()
   const catalog = base.getModels()
   const byId = new Map(catalog.map(model => [model.id, model]))
   const entries: readonly AccountModelProfile[] = source.models ?? [...catalog.map(model => ({ id: model.id })),
     ...CHATGPT_IMAGE_MODELS.map(model => ({ ...model, endpoints: [...model.endpoints] }))]
+  const baseURL = source.endpoint ?? base.baseUrl
   const models = entries.map((entry) => {
-    const template = byId.get(entry.id) ?? catalog[0]
+    const known = byId.get(entry.id)
+    const template = known ?? catalog[0]
     const model = template === undefined
       ? fallbackModel(
         entry.id,
@@ -241,15 +246,14 @@ export async function buildChatGptProfile(
         entry.contextWindow ?? source.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
         entry.maxTokens ?? source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
       )
-      : cloneModel(template, entry.id, entry.name ?? (byId.has(entry.id) ? undefined : entry.id), entry.contextWindow, entry.maxTokens)
-    return entry.inputModalities?.length ? { ...model, input: [...entry.inputModalities] } : model
+      : cloneModel(template, entry.id, entry.name ?? (known === undefined ? entry.id : undefined), entry.contextWindow, entry.maxTokens)
+    const input = entry.inputModalities?.length ? [...entry.inputModalities] : known === undefined ? ['text' as const] : model.input
+    return { ...model, input, ...baseURL === undefined ? {} : { baseUrl: baseURL } }
   })
   const configuredMaxTokens = new Map(
     entries.flatMap(entry => entry.maxTokens === undefined ? [] : [[entry.id, entry.maxTokens] as const]),
   )
-  const baseURL = source.endpoint ?? base.baseUrl
-  const piProvider = routeProvider(base, models.map(model => ({ ...model, ...baseURL === undefined ? {} : { baseUrl: baseURL } })))
-  return {
+  const profile: ResolvedPiAiProviderProfile = {
     provider: CHATGPT_PROVIDER,
     displayName: CHATGPT_LABEL,
     api: 'openai-codex-responses',
@@ -271,8 +275,53 @@ export async function buildChatGptProfile(
       const endpoints = entry.endpoints ?? inferModelEndpoints(entry.id)
       return endpoints === undefined ? [] : [[entry.id, [...endpoints]] as const]
     })),
-    piProvider,
+    piProvider: routeProvider(base, models),
   }
+
+  if (pool === undefined || source.models === undefined) return profile
+  const missing = new Set(entries.filter(entry => !entry.inputModalities?.length && !byId.has(entry.id)
+    && supportsConversation(profile.modelEndpoints.get(entry.id))).map(entry => entry.id))
+  if (missing.size === 0) return profile
+
+  const signal = AbortSignal.timeout(source.timeoutMs ?? 30_000)
+  let discovered: LlmDiscoveredModel[]
+  try {
+    discovered = await discoverConnectedChatGptModels(pool, profile, signal)
+  } catch (error: unknown) {
+    if (error instanceof LlmError || signal.aborted) return profile
+    throw error
+  }
+  const inputs = new Map(discovered.flatMap(model => missing.has(model.id) && model.inputModalities?.length
+    ? [[model.id, model.inputModalities] as const] : []))
+  if (inputs.size === 0) return profile
+  return { ...profile, piProvider: routeProvider(base, models.map((model) => {
+    const input = inputs.get(model.id)
+    return input === undefined ? model : { ...model, input: [...input] }
+  })) }
+}
+
+/**
+ * Read the model catalog using the first connected ChatGPT account.
+ * @param pool - account selection and credential store.
+ * @param profile - native ChatGPT endpoint and OAuth implementation.
+ * @param signal - caller cancellation for credential refresh and discovery.
+ * @returns detached model metadata for the selected account.
+ */
+export async function discoverConnectedChatGptModels(
+  pool: AccountPool, profile: ResolvedPiAiProviderProfile, signal?: AbortSignal,
+): Promise<LlmDiscoveredModel[]> {
+  signal?.throwIfAborted()
+  const account = (await pool.accounts.list())[0]
+  if (account === undefined) throw new LlmError('chatgpt has no connected account', 'MISSING_CREDENTIAL')
+  return pool.withAccount(account.id, async () => {
+    const stored = await chatGptCredential(pool, profile, signal)
+    return discoverChatGptModels({
+      accessToken: stored.access,
+      accountId: stored.accountId,
+      ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
+      ...(signal === undefined ? {} : { signal }),
+    })
+  })
 }
 
 /**

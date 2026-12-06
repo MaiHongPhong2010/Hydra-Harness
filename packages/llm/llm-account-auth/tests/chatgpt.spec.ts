@@ -94,6 +94,38 @@ it('carries pi-ai performance controls into the ChatGPT route', async () => {
   })
 })
 
+it('recovers only the missing input modalities from the exact connected model', async () => {
+  const pool = await poolFixture()
+  await pool.add('Connected', { ...grant, expires: Date.now() + 60_000, accountId: 'fixture-account' })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ models: [
+    { slug: 'fixture-vision', display_name: 'Remote label', context_window: 64_000, input_modalities: ['text', 'image'] },
+    { slug: 'fixture-explicit', input_modalities: ['text', 'image'] },
+    { slug: 'fixture-other', input_modalities: ['text', 'image'] },
+  ] }))
+  const profile = await buildChatGptProfile({ models: [
+    { id: 'fixture-vision', name: 'Saved label', contextWindow: 272_000, maxTokens: 2048 },
+    { id: 'fixture-explicit', inputModalities: ['text'] },
+    { id: 'fixture-unlisted' },
+  ] }, pool)
+  expect(profile.piProvider.getModels()).toMatchObject([
+    { id: 'fixture-vision', name: 'Saved label', contextWindow: 272_000, maxTokens: 2048, input: ['text', 'image'] },
+    { id: 'fixture-explicit', input: ['text'] },
+    { id: 'fixture-unlisted', input: ['text'] },
+  ])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  await buildChatGptProfile({ models: [{ id: 'fixture-explicit', inputModalities: ['text'] }] }, pool)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('retains the text fallback when the connected catalog is unavailable', async () => {
+  const pool = await poolFixture()
+  await pool.add('Connected', { ...grant, expires: Date.now() + 60_000, accountId: 'fixture-account' })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }))
+  const profile = await buildChatGptProfile({ models: [{ id: 'fixture-offline', contextWindow: 128_000 }] }, pool)
+  expect(profile.piProvider.getModels()).toMatchObject([{ id: 'fixture-offline', contextWindow: 128_000, input: ['text'] }])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
 it('asks for the account model catalog with a client version the endpoint accepts', async () => {
   // A partial version ("0.85") is refused outright and a stale one is answered
   // with an empty catalog, so the value has to be a full release version.

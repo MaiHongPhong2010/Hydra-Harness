@@ -176,6 +176,7 @@ describe.skipIf(webSnapshotMode() === 'record').each(['OpenAI', 'Google', 'OpenA
         ...codex ? { saved: await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), catalog: await scaffold.ctx.llm.listModels('chatgpt') } : {} })
     })
     if (codex) {
+      expect((await scaffold.ctx.llm.resolveModelInfo('chatgpt', 'chat-fixture')).inputModalities).toEqual(['text', 'image'])
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const settings = page.getByRole('dialog', { name: 'Settings' })
       await settings.getByRole('button', { name: 'Models', exact: true }).click()

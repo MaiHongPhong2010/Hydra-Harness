@@ -74,7 +74,7 @@ class AccountAdapter extends LlmAdapter {
     }
     if (this.provider !== 'chatgpt') throw new LlmError(`${this.provider} native transport is unavailable.`, 'NO_ADAPTER')
     const { buildChatGptProfile } = await import('./chatgpt.ts')
-    const resolved = await buildChatGptProfile(profile)
+    const resolved = await buildChatGptProfile(profile, this.pool)
     return new runtime.PiAiAccountAdapter({ ...common, provider: this.provider, profile: () => resolved })
   }
 
@@ -99,6 +99,10 @@ class AccountAdapter extends LlmAdapter {
 
   async discover(signal?: AbortSignal): Promise<LlmDiscoveredModel[]> {
     signal?.throwIfAborted()
+    if (this.provider === 'chatgpt') {
+      const { buildChatGptProfile, discoverConnectedChatGptModels } = await import('./chatgpt.ts')
+      return discoverConnectedChatGptModels(this.pool, await buildChatGptProfile(this.profile()), signal)
+    }
     const delegate = await this.load()
     return delegate.discoverModels(signal)
   }

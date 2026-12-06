@@ -1,4 +1,4 @@
-type ImportedCounts = { history: number; sites: number; bookmarks: number }
+type ImportedCounts = { history: number; sites: number; bookmarks: number; downloads: number }
 
 /** Copy compatible history, site rules and bookmarks into the CEF profile.
  * @param sourceDirectory - absolute Electron profile directory.

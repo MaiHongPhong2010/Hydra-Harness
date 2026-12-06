@@ -168,6 +168,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   let labTabId
   const labDownloadReceipts = new Map()
   let labTabs = { activeTabId: null, tabs: [] }
+  let tabRecovery
   let presentation = { visible: false, present: false }
   let annotation
   const annotationSessions = new Map()
@@ -181,6 +182,46 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   let profileWrite = Promise.resolve()
   let siteWrite = Promise.resolve()
   let autofill
+
+  function labTabsForRenderer() {
+    return tabRecovery === undefined ? labTabs : { ...labTabs, recoverableTabs: tabRecovery.urls.length }
+  }
+
+  function publishLabTabs() {
+    post({ type: 'desktop-native-event', event: 'hydra-desktop:browser-lab-tabs', value: labTabsForRenderer() })
+  }
+
+  function rememberCrashedTabs() {
+    if (tabRecovery?.restoring) return
+    const urls = []
+    let selected = 0
+    for (const tab of labTabs.tabs) {
+      if (tab.id === labTabs.agentTabId || tab.id === labTabId || tab.source) continue
+      const url = URL.parse(tab.url)
+      if (!url || !['http:', 'https:'].includes(url.protocol) || url.username || url.password) continue
+      if (tab.id === labTabs.activeTabId) selected = urls.length
+      urls.push(url.href)
+    }
+    if (urls.length > 0) tabRecovery = { urls, selected, restoring: false }
+  }
+
+  async function restoreCrashedTabs(tabId, windowKey) {
+    requireVisibleTab(tabId, windowKey)
+    const recovery = tabRecovery
+    if (recovery === undefined || recovery.restoring || tabId === labTabId) {
+      throw new Error('Browser tabs are unavailable for restoration')
+    }
+    recovery.restoring = true
+    try {
+      await request({ type: 'command', method: 'lab_tab_action', args: {
+        tabId, windowKey, action: 'restore', urls: recovery.urls, selected: recovery.selected,
+      } })
+      if (tabRecovery === recovery) tabRecovery = undefined
+    } finally {
+      recovery.restoring = false
+      publishLabTabs()
+    }
+  }
 
   function publishBookmarks(entries) {
     const { windowKey } = presentation
@@ -639,11 +680,12 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       worker = undefined
       if (annotation?.child === child) clearAnnotation(annotation)
       attachment = undefined
+      if (labExecutable !== undefined && !stopped && code !== 0) rememberCrashedTabs()
       labTabs = { activeTabId: null, tabs: [] }
       bookmarkIconTicket = undefined
       historyVisits.clear()
       interruptLabDownloads(child.downloadIds)
-      if (labExecutable !== undefined) post({ type: 'desktop-native-event', event: 'hydra-desktop:browser-lab-tabs', value: labTabs })
+      if (labExecutable !== undefined) publishLabTabs()
       setLabRunning(false)
       post({ type: 'desktop-native-browser-detached', pid: child.pid })
       if (owner !== undefined) toAgent(owner, 'hydra-browser-close')
@@ -745,6 +787,8 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
           if (owner !== undefined && Number.isSafeInteger(tabId)) setLabRunning(true, tabId)
           else setLabRunning(false)
           fillOpenedBookmarkIcon()
+          publishLabTabs()
+          return
         }
         if (frame.event === 'hydra-desktop:cef-renderer-exited' && frame.value?.tabId === labTabId) {
           void fromRenderer('lab-stop').catch(error => process.stderr.write(`controlled browser: ${error.message}\n`))
@@ -1007,10 +1051,11 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
         return await request({ type: 'command', method: 'lab_annotation_start', args: { tabId } })
       }
       if (operation.startsWith('autofill-')) return await autofillSettings(operation, value)
-      if (operation === 'lab-tabs') return labTabs
+      if (operation === 'lab-tabs') return labTabsForRenderer()
       if (operation === 'lab-new-tab') return await request({ type: 'command', method: 'lab_new_tab' })
       if (operation === 'lab-tab-action') {
         const { tabId, action } = value ?? {}
+        if (action === 'restore') return await restoreCrashedTabs(tabId, windowKey)
         if (!Number.isSafeInteger(tabId) || tabId < 1 || !Number.isSafeInteger(windowKey)
           || windowKey !== presentation.windowKey || !presentation.visible
           || !['duplicate', 'mute', 'close-others', 'close-right'].includes(action)) throw new Error('Invalid Browser tab action')

@@ -2,7 +2,7 @@
 
 use super::{
     Json, Reply, STATE, State, browser_for, close_tab, document_tools, http_url, json, navigate,
-    navigation, new_tab, publish_tabs, select_tab, tab_argument,
+    navigation, new_tab, publish_tabs, select_tab, tab_argument, tab_url,
 };
 use cef::rc::Rc;
 use cef::{
@@ -31,8 +31,75 @@ pub(super) fn run(args: &Json, done: Reply) {
         Some("mute") => done(toggle_audio(tab).map(|()| Json::Null)),
         Some("close-others") => done(close_group(tab, false).map(|()| Json::Null)),
         Some("close-right") => done(close_group(tab, true).map(|()| Json::Null)),
+        Some("restore") => done(restore_group(tab, args).map(|()| Json::Null)),
         _ => done(Err("Unsupported Browser tab action".into())),
     }
+}
+
+fn restore_group(tab: i32, args: &Json) -> Result<(), String> {
+    let placeholder = STATE.with_borrow(|state| {
+        let page = state
+            .visible_user_tab(tab)
+            .ok_or("Select a tab under your control to restore Browser tabs")?;
+        if page.dialog.is_some() {
+            return Err("Respond to the open Browser dialog before restoring tabs");
+        }
+        Ok(state.tabs.len() == 1
+            && page.source.is_none()
+            && page.browser.is_loading() == 0
+            && tab_url(page) == "about:blank")
+    })?;
+    let urls = args["urls"]
+        .as_array()
+        .and_then(|urls| {
+            urls.iter()
+                .map(|entry| entry.as_str().and_then(http_url))
+                .collect::<Option<Vec<_>>>()
+        })
+        .ok_or("Invalid Browser recovery addresses")?;
+    let selected = args["selected"]
+        .as_u64()
+        .and_then(|index| usize::try_from(index).ok())
+        .filter(|index| *index < urls.len())
+        .ok_or("Invalid Browser recovery selection")?;
+    let mut created = Vec::with_capacity(urls.len());
+    for _ in &urls {
+        let id = match new_tab(false) {
+            Ok(id) => id,
+            Err(error) => {
+                for (id, _) in created {
+                    let _ = close_tab(Some(id));
+                }
+                return Err(error);
+            }
+        };
+        let Some(browser) = browser_for(id).filter(|browser| browser.main_frame().is_some()) else {
+            let _ = close_tab(Some(id));
+            for (id, _) in created {
+                let _ = close_tab(Some(id));
+            }
+            return Err("A new Browser tab could not be restored".into());
+        };
+        created.push((id, browser));
+    }
+    if let Err(error) = select_tab(Some(created[selected].0)) {
+        for (id, _) in created {
+            let _ = close_tab(Some(id));
+        }
+        return Err(error);
+    }
+    if placeholder {
+        let _ = close_tab(Some(tab));
+    }
+    for ((_, browser), url) in created.into_iter().zip(urls) {
+        navigate(
+            &browser,
+            Some(url.as_str()),
+            navigation::Actor::User,
+            Box::new(|_| {}),
+        );
+    }
+    Ok(())
 }
 
 fn duplicate(tab: i32, done: Reply) {

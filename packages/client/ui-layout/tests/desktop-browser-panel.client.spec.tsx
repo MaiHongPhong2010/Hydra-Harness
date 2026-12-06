@@ -955,6 +955,31 @@ describe('DesktopBrowserPanel', () => {
     expect(await view.findByRole('dialog', { name: 'Download history' })).toBeTruthy()
   })
 
+  it('restores saved user tabs after the replacement Browser opens', async () => {
+    stubPanelObservers()
+    const blank = { id: 1, title: 'New Tab', url: 'about:blank' }
+    const notes = { id: 2, title: 'Notes', url: 'https://notes.test/' }
+    const tasks = { id: 3, title: 'Tasks', url: 'https://tasks.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const actOnLabTab = vi.fn(async () => {
+      publish?.({ activeTabId: tasks.id, tabs: [notes, tasks] })
+    })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: false }),
+      labTabs: async () => ({ activeTabId: null, tabs: [], recoverableTabs: 2 }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      actOnLabTab,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const restore = await view.findByRole('button', { name: 'Restore tabs' })
+    expect(restore.matches(':disabled')).toBe(true)
+    act(() => publish?.({ activeTabId: blank.id, tabs: [blank], recoverableTabs: 2 }))
+    fireEvent.click(restore)
+    await view.findByRole('tab', { name: /Tasks/u, selected: true })
+    expect(actOnLabTab).toHaveBeenCalledExactlyOnceWith(blank.id, 'restore')
+    expect(view.queryByRole('button', { name: 'Restore tabs' })).toBeNull()
+  })
+
   it('sends document actions for the displayed page and offers find in a source tab', async () => {
     stubPanelObservers()
     const original = { id: 18, title: 'Notes', url: 'https://notes.test/', origin: 'https://notes.test' }

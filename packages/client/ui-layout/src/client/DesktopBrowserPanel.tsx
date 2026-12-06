@@ -177,6 +177,7 @@ export interface DesktopBrowserLabStatus {
 /** Browser tabs and the one selected for display. */
 export interface DesktopBrowserLabTabs {
   activeTabId: number | null
+  recoverableTabs?: number
   tabs: {
     id: number
     title: string
@@ -196,7 +197,7 @@ export interface DesktopBrowserLabTabs {
 }
 
 type DesktopBrowserLabNavigation = 'back' | 'forward' | 'reload' | 'stop'
-type LabTabAction = 'duplicate' | 'mute' | 'close-others' | 'close-right'
+type LabTabAction = 'duplicate' | 'mute' | 'close-others' | 'close-right' | 'restore'
 type LabFindAction = 'search' | 'next' | 'previous' | 'clear'
 type LabZoomAction = 'in' | 'out' | 'reset'
 interface LabFindResult { count: number; ordinal: number }
@@ -231,7 +232,7 @@ export interface DesktopBrowserApi {
   newLabTab?(): Promise<void>
   selectLabTab?(tabId: number): Promise<void>
   closeLabTab?(tabId: number): Promise<void>
-  /** Apply a contextual action to the selected menu target. Bulk actions preserve the agent tab. */
+  /** Apply a tab action. Bulk actions and crash recovery preserve the agent assignment. */
   actOnLabTab?(tabId: number, action: LabTabAction): Promise<void>
   navigateLabTab?(tabId: number, action: DesktopBrowserLabNavigation): Promise<void>
   respondLabDialog?(response: LabDialogResponse): Promise<void>
@@ -1336,6 +1337,16 @@ export function DesktopBrowserPanel(props: {
             }} />
         )}
         {creating && <div className={css.panelStatus} role="status">Creating side chat…</div>}
+        {lab.active && activeTab?.kind === 'browser' && (labTabs?.recoverableTabs ?? 0) > 0 && api?.actOnLabTab && (
+          <div className={css.labToolbar} role="group" aria-label="Browser recovery">
+            <span role="status">Browser restarted.</span>
+            <button type="button" className={css.labAction}
+              disabled={labSubmitting || visibleLabTab === undefined || visibleLabTab.id === lab.tabId}
+              onClick={() => {
+                if (visibleLabTab !== undefined) void runLabCommand(() => api.actOnLabTab?.(visibleLabTab.id, 'restore') ?? Promise.resolve())
+              }}>Restore tabs</button>
+          </div>
+        )}
         {panelError !== undefined && <div className={css.panelError}>
           <span role="alert">{panelError}</span>
           <button type="button" className={css.tabClose} aria-label="Dismiss panel error" onClick={() => { setPanelError(undefined) }}><IconCloseOutline16 size={14} /></button>

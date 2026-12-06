@@ -254,11 +254,11 @@ class ApprovalModel(MockModel):
                   "Rejecting the URL changed the assigned tab")
             return ("structured_output", {"status": "blocked", "summary": "URL not opened", "evidenceIds": []}), None
         receipt = json.loads(results[-1])
-        check(receipt["tabId"] == json.loads(results[0])["tabId"] and receipt["action"]["success"],
-              "Same-document navigation did not confirm the assigned tab")
+        check(receipt["tabId"] == json.loads(results[0])["tabId"], "Fragment navigation changed the assigned tab")
         if len(results) == 4:
+            check(receipt["action"]["success"], "Fragment navigation did not succeed")
             return ("browser_tab", {"operation": "wait_for", "text": "Fixture section reached", "seconds": 3}), None
-        check("Fixture section reached" in results[-1], "The browser did not reach the requested section")
+        check(receipt["action"]["success"], "The assigned tab did not reach the requested section")
         return ("structured_output", {"status": "completed", "summary": "Opened the assigned URL", "evidenceIds": []}), None
 
     def upload(self, results, path):

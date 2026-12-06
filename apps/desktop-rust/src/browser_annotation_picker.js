@@ -18,7 +18,17 @@ function pickAnnotation(ticket, point) {
     }
     return true
   }
-  const frameHit = (element, x, y, depth) => {
+  const shadowHit = (element, x, y) => {
+    while (element.shadowRoot) {
+      const root = element.shadowRoot
+      const inner = root.elementsFromPoint(x, y).find(candidate => candidate.getRootNode() === root)
+      if (!inner) break
+      element = inner
+    }
+    return element
+  }
+  const frameHit = (target, x, y, depth) => {
+    const element = shadowHit(target, x, y)
     const bounds = element.getBoundingClientRect()
     const frame = { element, bounds }
     if (depth === 8 || element.localName !== 'iframe') return frame
@@ -75,7 +85,7 @@ function pickAnnotation(ticket, point) {
     const { element, rect } = hit
     const text = preview(element)
     const value = { kind: 'browser-element', rect, preview: clean('<' + element.localName + '>' + text, 1024) }
-    if (element.ownerDocument !== document) {
+    if (element.getRootNode() !== document) {
       Object.defineProperty(value, 'current', { value: () => {
         const hit = boundsAt(x, y)
         return hit?.element === element && Object.keys(rect).every(key => rect[key] === hit.rect[key])

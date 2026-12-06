@@ -16,6 +16,10 @@ const visited = new Set()
 let cachedResource = 0
 let unsolicitedRequests = 0
 const permissionOutcomes = []
+const annotationWidget = `<div id="widget" style="position:absolute;inset:0"></div>
+  <script>document.getElementById('widget').attachShadow({ mode: 'open' }).innerHTML =
+    '<button style="position:absolute;left:8px;top:10px;width:110px;height:35px">Invoice status</button>' +
+    '<input style="position:absolute;top:60px" value="Fixture outside the crop">'</script>`
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
   if (url.searchParams.has('unsolicited')) unsolicitedRequests++
@@ -57,9 +61,7 @@ const server = createServer((req, res) => {
     return
   }
   if (url.pathname === '/annotation-target') {
-    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
-      '<!doctype html><button style="position:absolute;left:8px;top:10px;width:110px;height:35px">Invoice status</button>',
-    )
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(`<!doctype html>${annotationWidget}`)
     return
   }
   if (url.pathname !== '/first' && url.pathname !== '/second') {
@@ -148,6 +150,7 @@ const server = createServer((req, res) => {
       if (${resource}) fetch('http://localhost:${hostPort}/').catch(() => {})
       else if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
     </script>
+    ${url.searchParams.has('annotation-shadow') ? annotationWidget : ''}
     ${url.searchParams.has('annotation-frame') ? `<iframe title="Annotation fixture" src="${url.searchParams.get('annotation-frame') === 'same' ? '/annotation-target' : `http://localhost:${server.address().port}/second`}"
       style="position:fixed;left:0;top:0;width:240px;height:160px;border:0"
       onload="if (document.title === 'Hydra fixture first') document.title = 'Hydra fixture iframe ready'"></iframe>` : ''}`)

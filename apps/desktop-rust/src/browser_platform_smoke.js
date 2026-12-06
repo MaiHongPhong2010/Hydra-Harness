@@ -866,11 +866,16 @@
       const invoke = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
       const ask = async action => invoke({ kind: 'smokeAnnotationAsk', tab: (await snapshot()).active, action })
       const start = async (quick = false) => {
-        await until('finished annotation Ask page', async () => {
+        const url = address().value
+        return until('finished annotation Ask page ' + url, async () => {
           const state = await snapshot()
-          return state.tabs.some(tab => tab.id === state.active && !tab.loading)
+          if (!state.tabs.some(tab => tab.id === state.active && tab.url === url && !tab.loading)) return
+          try {
+            return (await ask({ operation: 'start', quick })).ticket
+          } catch (error) {
+            if (String(error) !== 'Open a finished website to annotate it') throw error
+          }
         })
-        return (await ask({ operation: 'start', quick })).ticket
       }
       const poll = (ticket, decision, invalid = null) => ask({ operation: 'poll', ticket, decision, invalid })
       const complete = (ticket, decision, invalid) => until('injected Ask ' + decision, async () => {
@@ -911,16 +916,21 @@
           await active(first + '?private=fixture#fragment', 'Hydra fixture first')
         }
       }
-      const sameOriginFrame = first + '?annotation-frame=same'
-      await enter(sameOriginFrame)
-      await active(sameOriginFrame, 'Hydra fixture iframe ready')
-      const innerTicket = await start()
-      await gesture(false)
-      const inner = await complete(innerTicket, 'yes')
-      verify(inner, true)
-      const { preview, rect } = inner.result.annotation
-      if (preview !== '<button>Invoice status' || rect.x !== 8 || rect.y !== 10 || rect.width !== 110 || rect.height !== 35) {
-        throw new Error('The picker did not crop the same-origin iframe button ' + JSON.stringify({ preview, rect }))
+      for (const [query, title] of [
+        ['?annotation-shadow', 'Hydra fixture first'],
+        ['?annotation-frame=same', 'Hydra fixture iframe ready'],
+      ]) {
+        const target = first + query
+        await enter(target)
+        await active(target, title)
+        const ticket = await start()
+        await gesture(false)
+        const reply = await complete(ticket, 'yes')
+        verify(reply, true)
+        const { preview, rect } = reply.result.annotation
+        if (preview !== '<button>Invoice status' || rect.x !== 8 || rect.y !== 10 || rect.width !== 110 || rect.height !== 35) {
+          throw new Error('The picker did not crop the Web Component button ' + JSON.stringify({ query, preview, rect }))
+        }
       }
       await enter(first + '?private=fixture#fragment')
       await active(first + '?private=fixture#fragment', 'Hydra fixture first')

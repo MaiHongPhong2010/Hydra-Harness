@@ -323,6 +323,8 @@ class PageAgentModel(MockModel):
             action = {"click_element_by_index": {"index": int(target[1])}}
             if "/work?provider-json" in page:
                 return None, "```json\n" + json.dumps({"action": action}) + "\n```"
+            if "/work?provider-correction" in page:
+                return ("AgentOutput", {"action": {"click_element_by_index": int(target[1])}}), None
             if "/work?provider-ambiguous" in page:
                 return None, json.dumps({"action": {**action, "done": {"text": "Ambiguous response"}}})
             return ("AgentOutput", {"action": action}), None

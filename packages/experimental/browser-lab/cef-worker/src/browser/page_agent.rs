@@ -8,6 +8,7 @@ use cef::rc::Rc;
 use cef::{ImplBrowser, ImplTask, Task, ThreadId, WrapTask, post_delayed_task, wrap_task};
 use serde::{Deserialize, Serialize};
 use std::{
+    borrow::Cow,
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
     time::{Duration, Instant},
@@ -528,9 +529,25 @@ fn action_output(message: &Json) -> Option<Json> {
     Some(output)
 }
 
+fn action_fields(value: &Json) -> Option<(&str, Cow<'_, Json>)> {
+    let action = value.get("action").unwrap_or(value).as_object()?;
+    if action.len() != 1 {
+        return None;
+    }
+    let (name, payload) = action.iter().next()?;
+    if payload.is_object() {
+        return Some((name, Cow::Borrowed(payload)));
+    }
+    if name == "click_element_by_index" {
+        let index = payload.as_i64().filter(|index| *index > 0)?;
+        return Some((name, Cow::Owned(json!({"index":index}))));
+    }
+    None
+}
+
 #[cfg(test)]
 mod output_tests {
-    use super::{MAX_ACTION_OUTPUT_BYTES, action_output, json};
+    use super::{MAX_ACTION_OUTPUT_BYTES, action_fields, action_output, json};
 
     #[test]
     fn accepts_native_calls_and_complete_json_content() {
@@ -564,6 +581,22 @@ mod output_tests {
         );
         let oversized = format!("{}{}", " ".repeat(MAX_ACTION_OUTPUT_BYTES), action);
         assert!(action_output(&json!({"content":oversized})).is_none());
+    }
+
+    #[test]
+    fn normalizes_only_positive_integer_click_indexes() {
+        let value = json!({"action":{"click_element_by_index":20}});
+        let (name, payload) = action_fields(&value).unwrap();
+        assert_eq!(name, "click_element_by_index");
+        assert_eq!(*payload, json!({"index":20}));
+        for invalid in [
+            json!({"action":{"click_element_by_index":0}}),
+            json!({"action":{"click_element_by_index":1.5}}),
+            json!({"action":{"select_dropdown_option":20}}),
+            json!({"action":{"click_element_by_index":20,"done":{"text":"finished"}}}),
+        ] {
+            assert!(action_fields(&invalid).is_none());
+        }
     }
 }
 
@@ -601,14 +634,7 @@ pub(super) fn model_result(args: &Json) {
         correct_action(id, "The selected model did not return a PageAgent action.");
         return;
     };
-    let Some((name, payload)) = value
-        .get("action")
-        .unwrap_or(&value)
-        .as_object()
-        .filter(|action| action.len() == 1)
-        .and_then(|action| action.iter().next())
-        .filter(|(_, payload)| payload.is_object())
-    else {
+    let Some((name, payload)) = action_fields(&value) else {
         correct_action(id, "The selected model returned an invalid PageAgent action.");
         return;
     };
@@ -617,7 +643,7 @@ pub(super) fn model_result(args: &Json) {
             run.correcting_action = false;
         }
     });
-    act(id, observed, name, payload);
+    act(id, observed, name, payload.as_ref());
 }
 
 fn correct_action(id: u64, error: &str) {

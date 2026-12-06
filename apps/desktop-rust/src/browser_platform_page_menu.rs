@@ -10,11 +10,11 @@ use webview2_com::{
     CustomItemSelectedEventHandler,
     Microsoft::Web::WebView2::Win32::{
         ICoreWebView2ContextMenuItem, ICoreWebView2ContextMenuTarget, ICoreWebView2Environment9,
-        ICoreWebView2_11, ICoreWebView2_16, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
+        ICoreWebView2_11, ICoreWebView2_16, ICoreWebView2_7, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND,
         COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND, COREWEBVIEW2_CONTEXT_MENU_TARGET_KIND_IMAGE,
         COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER,
     },
-    NewWindowRequestedEventHandler,
+    NewWindowRequestedEventHandler, PrintToPdfCompletedHandler,
 };
 use windows::core::{w, Interface, BOOL, HSTRING, PCWSTR, PWSTR};
 use wry::WebViewExtWindows;
@@ -37,6 +37,7 @@ pub(super) struct Pending {
 enum Action {
     Open(Url),
     Print,
+    SavePdf,
     Source,
     DeveloperTools,
 }
@@ -312,6 +313,7 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
                 }
                 for (label, action) in [
                     (w!("Print…"), Action::Print),
+                    (w!("Save as PDF…"), Action::SavePdf),
                     (w!("View page source"), Action::Source),
                     (w!("Developer tools"), Action::DeveloperTools),
                 ] {
@@ -341,6 +343,82 @@ pub(super) fn install(page: &Page, owner: &tauri::WebviewWindow) -> windows::cor
     }
 }
 
+fn selected_personal_page<'a>(
+    tabs: &'a Tabs,
+    owner: &tauri::WebviewWindow,
+    tab: u32,
+    document: u32,
+) -> Result<Option<&'a Page>, String> {
+    if tabs.active != Some(tab)
+        || tabs
+            .bounds
+            .rect(owner)
+            .map_err(|error| error.to_string())?
+            .is_none()
+    {
+        return Ok(None);
+    }
+    let page = &tabs.pages[tabs.index(tab)?];
+    Ok((page.agent_session.is_none() && page.signals.document.get() == document).then_some(page))
+}
+
+fn show_pdf_error(owner: &tauri::WebviewWindow, detail: &str) {
+    if owner.get_webview_window(owner.label()).is_none() {
+        return;
+    }
+    let dialog = rfd::AsyncMessageDialog::new()
+        .set_parent(owner)
+        .set_level(rfd::MessageLevel::Error)
+        .set_title("Could not save PDF")
+        .set_description(detail)
+        .show();
+    tauri::async_runtime::spawn(dialog);
+}
+
+fn save_pdf(owner: &tauri::WebviewWindow, tab: u32, document: u32) {
+    let picker = rfd::AsyncFileDialog::new()
+        .set_parent(owner)
+        .set_title("Save page as PDF")
+        .add_filter("PDF document", &["pdf"])
+        .set_file_name("page.pdf")
+        .save_file();
+    let owner = owner.clone();
+    tauri::async_runtime::spawn(async move {
+        let Some(file) = picker.await else { return };
+        let window = owner.clone();
+        let _ = owner.run_on_main_thread(move || {
+            let result = with_tabs(&window, |tabs, _| {
+                let Some(page) = selected_personal_page(tabs, &window, tab, document)? else {
+                    return Err(
+                        "The selected Browser page changed. Choose Save as PDF again.".into()
+                    );
+                };
+                let callback_window = window.clone();
+                let completed = PrintToPdfCompletedHandler::create(Box::new(move |status, saved| {
+                    if status.is_err() || !saved {
+                        show_pdf_error(
+                            &callback_window,
+                            "WebView2 could not write the PDF. Check the destination and any active print job.",
+                        );
+                    }
+                    Ok(())
+                }));
+                let path = HSTRING::from(file.path().as_os_str());
+                unsafe {
+                    page.view.controller().CoreWebView2().and_then(|core| {
+                        core.cast::<ICoreWebView2_7>()?
+                            .PrintToPdf(PCWSTR(path.as_ptr()), None, &completed)
+                    })
+                }
+                .map_err(|error| error.to_string())
+            });
+            if let Err(error) = result {
+                show_pdf_error(&window, &error);
+            }
+        });
+    });
+}
+
 pub(super) fn drain(
     tabs: &mut Tabs,
     owner: &tauri::WebviewWindow,
@@ -356,19 +434,9 @@ pub(super) fn drain(
     let Some((tab, command)) = pending else {
         return Ok(());
     };
-    let index = tabs.index(tab)?;
-    let page = &tabs.pages[index];
-    if tabs.active != Some(tab)
-        || tabs
-            .bounds
-            .rect(owner)
-            .map_err(|e| e.to_string())?
-            .is_none()
-        || page.agent_session.is_some()
-        || page.signals.document.get() != command.document
-    {
+    let Some(page) = selected_personal_page(tabs, owner, tab, command.document)? else {
         return Ok(());
-    }
+    };
     match command.action {
         Action::DeveloperTools => {
             developer_tools(page)?;
@@ -392,6 +460,7 @@ pub(super) fn drain(
                 })
                 .map_err(|e| e.to_string())?;
         },
+        Action::SavePdf => save_pdf(owner, tab, command.document),
         Action::Source => {
             let url = page.view.url().map_err(|e| e.to_string())?;
             let mut resource = browser.address(&url)?;

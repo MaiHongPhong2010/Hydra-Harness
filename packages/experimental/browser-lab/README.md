@@ -2,6 +2,8 @@
 
 The Windows x64 lab embeds a sandboxed Rust/CEF browser in the Hydra Desktop Browser panel. Each `browser_task` creates a fresh child linked to the Hydra session that delegated it and reports the assigned tab ID. Only that child receives `browser_tab`, which reads versioned accessibility observations, accepts references issued in the child session, and checks recalled evidence against the live page. The user can select or open another tab while the child works on the assigned page. Hydra logs tool results in their respective sessions.
 
+The Windows CEF worker enables Chromium's Network Service sandbox and grants read and execute access to its shipped runtime assets for restricted AppContainers. The CEF files must already allow that access or be in a location where the launching user can update their permissions. After repairing runtime permissions, the worker lets Chromium retry a sandbox launch from a profile with a recorded startup failure.
+
 ## Windows preview archive
 
 Extract the Windows x64 preview to a writable folder with a short path. With Node.js 24 x64 on PATH and the Microsoft Edge WebView2 Runtime installed, open **Hydra.exe** in the extracted folder. It starts the CEF preview as a Windows application. The preview uses its own profile inside the extracted application. Sign in to model providers from Accounts for that profile.

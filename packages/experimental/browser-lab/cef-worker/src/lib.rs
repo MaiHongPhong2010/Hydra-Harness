@@ -1,6 +1,7 @@
 #![cfg(all(windows, target_arch = "x86_64"))]
 
 mod browser;
+mod network_sandbox;
 mod process_tree;
 
 use cef::{
@@ -40,6 +41,13 @@ unsafe extern "C" fn RunWinMain(
         eprintln!("CEF lab could not contain its helper processes: {error}");
         return 1;
     }
+    let retry_network_sandbox = match network_sandbox::prepare_runtime() {
+        Ok(permissions_changed) => permissions_changed,
+        Err(error) => {
+            eprintln!("CEF lab network sandbox: {error}");
+            return 1;
+        }
+    };
     let Some(profile) = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
@@ -62,7 +70,7 @@ unsafe extern "C" fn RunWinMain(
         log_severity: cef::LogSeverity::ERROR,
         ..Default::default()
     };
-    let mut app = browser::WorkerApp::new();
+    let mut app = browser::WorkerApp::new(retry_network_sandbox);
     if initialize(Some(&args), Some(&settings), Some(&mut app), sandbox_info) != 1 {
         eprintln!("CEF lab could not initialize the sandboxed browser");
         return 1;

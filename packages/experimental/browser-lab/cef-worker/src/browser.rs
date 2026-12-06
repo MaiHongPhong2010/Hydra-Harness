@@ -176,13 +176,26 @@ impl State {
     }
 }
 
+fn append_feature(command_line: &CommandLine, switch: &str, feature: &str) {
+    let switch = CefString::from(switch);
+    let mut features = CefString::from(&command_line.switch_value(Some(&switch))).to_string();
+    if features.split(',').any(|value| value == feature) { return; }
+    if !features.is_empty() { features.push(','); }
+    features.push_str(feature);
+    command_line.append_switch_with_value(Some(&switch), Some(&CefString::from(features.as_str())));
+}
+
 wrap_app! {
-    pub(crate) struct WorkerApp;
+    pub(crate) struct WorkerApp { retry_network_sandbox: bool }
     impl App {
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> { Some(Startup::new()) }
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let Some(command_line) = command_line.filter(|_| process_type.is_none_or(|process| process.to_string().is_empty())) else { return; };
             command_line.append_switch(Some(&CefString::from("disable-default-apps")));
+            append_feature(command_line, "enable-features", "NetworkServiceSandbox");
+            if self.retry_network_sandbox {
+                append_feature(command_line, "disable-features", "PersistFailedLaunchState");
+            }
             if std::env::var("HYDRA_CEF_LAB_TEST_MEDIA_DEVICES").is_ok_and(|value| value == "1") {
                 command_line.append_switch(Some(&CefString::from("use-fake-device-for-media-stream")));
             }

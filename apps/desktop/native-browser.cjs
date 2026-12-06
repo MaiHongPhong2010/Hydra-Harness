@@ -176,6 +176,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   const profileFile = join(profile, 'cef-hydra-profile.json')
   const bookmarks = labExecutable === undefined ? undefined : createBookmarkStore(profile)
   let bookmarkRevision = 0
+  let bookmarkIconTicket
   let profileRead
   let profileWrite = Promise.resolve()
   let siteWrite = Promise.resolve()
@@ -203,6 +204,23 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     const entries = await bookmarks.toggle(page)
     bookmarkRevision += 1
     publishBookmarks(entries)
+  }
+
+  function fillOpenedBookmarkIcon() {
+    const ticket = bookmarkIconTicket
+    if (stopped || ticket?.tabId === undefined) return
+    const tab = labTabs.tabs.find(item => item.id === labTabs.activeTabId)
+    if (!presentation.visible || presentation.windowKey !== ticket.windowKey || tab?.id !== ticket.tabId
+      || tab.controlled || labTabId === ticket.tabId) {
+      bookmarkIconTicket = undefined
+      return
+    }
+    if (tab.loading || tab.url !== ticket.url || typeof tab.favicon !== 'string') return
+    bookmarkIconTicket = undefined
+    void bookmarks.fillFavicon(ticket.id, ticket.url, tab.favicon).then(entries => {
+      bookmarkRevision += 1
+      if (!stopped) publishBookmarks(entries)
+    }).catch(error => process.stderr.write(`CEF bookmark icon: ${error.message}\n`))
   }
 
   function annotationEvent(windowKey, event, value) {
@@ -622,6 +640,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       if (annotation?.child === child) clearAnnotation(annotation)
       attachment = undefined
       labTabs = { activeTabId: null, tabs: [] }
+      bookmarkIconTicket = undefined
       historyVisits.clear()
       interruptLabDownloads(child.downloadIds)
       if (labExecutable !== undefined) post({ type: 'desktop-native-event', event: 'hydra-desktop:browser-lab-tabs', value: labTabs })
@@ -725,6 +744,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
           const tabId = labTabs.agentTabId
           if (owner !== undefined && Number.isSafeInteger(tabId)) setLabRunning(true, tabId)
           else setLabRunning(false)
+          fillOpenedBookmarkIcon()
         }
         if (frame.event === 'hydra-desktop:cef-renderer-exited' && frame.value?.tabId === labTabId) {
           void fromRenderer('lab-stop').catch(error => process.stderr.write(`controlled browser: ${error.message}\n`))
@@ -934,9 +954,21 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
         requireVisibleTab(tabId, windowKey)
         const entry = (await bookmarks.list()).find(bookmark => bookmark.id === id)
         if (entry === undefined) throw new Error('The Browser bookmark is unavailable')
-        const result = await request({ type: 'command', method: 'lab_bookmark_open', args: { url: entry.url, tabId, windowKey } })
-        if (result?.success) await profileWrite
-        return result
+        const ticket = entry.favicon === undefined ? { id: entry.id, url: entry.url, windowKey, tabId: undefined } : undefined
+        bookmarkIconTicket = ticket
+        try {
+          const result = await request({ type: 'command', method: 'lab_bookmark_open', args: { url: entry.url, tabId, windowKey } })
+          if (result?.success) {
+            if (ticket !== undefined && bookmarkIconTicket === ticket && result.url === ticket.url) {
+              ticket.tabId = result.tabId
+              fillOpenedBookmarkIcon()
+            }
+            await profileWrite
+          }
+          return result
+        } finally {
+          if (bookmarkIconTicket === ticket && ticket?.tabId === undefined) bookmarkIconTicket = undefined
+        }
       }
       if (operation === 'lab-page-find' || operation === 'lab-page-zoom') {
         const { tabId, action, text } = value ?? {}
@@ -1084,6 +1116,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   function present(value) {
     const wasPresent = presentation.present
     const changedWindow = value.visible && presentation.windowKey !== value.windowKey
+    if (!value.visible || changedWindow) bookmarkIconTicket = undefined
     presentation = value
     if (changedWindow && bookmarks !== undefined) {
       const revision = bookmarkRevision

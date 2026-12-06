@@ -125,6 +125,15 @@ function createBookmarkStore(profile) {
     })
   }
 
+  function fillFavicon(id, url, value) {
+    const favicon = bookmarkFavicon(value)
+    if (favicon === undefined) return list()
+    return update(bookmarks => {
+      const index = bookmarks.findIndex(bookmark => bookmark.id === id && bookmark.url === url && bookmark.favicon === undefined)
+      return index < 0 ? bookmarks : bookmarks.with(index, { ...bookmarks[index], favicon })
+    })
+  }
+
   function remove(id) {
     return update(bookmarks => bookmarks.some(bookmark => bookmark.id === id)
       ? bookmarks.filter(bookmark => bookmark.id !== id) : bookmarks)
@@ -149,7 +158,7 @@ function createBookmarkStore(profile) {
     })
   }
 
-  return { list, toggle, remove, flush: () => writes, hasElectronImport, mergeElectronImport }
+  return { list, toggle, fillFavicon, remove, flush: () => writes, hasElectronImport, mergeElectronImport }
 }
 
 module.exports = { createBookmarkStore, importBookmarks, initializeBrowserProfileFile, normalizeBookmarks }

@@ -13,6 +13,7 @@ const { createBookmarkStore } = createRequire(import.meta.url)('../../../../apps
   createBookmarkStore: (profile: string) => {
     list(): Promise<{ title: string }[]>
     toggle(bookmark: { url: string; title: string }): Promise<unknown>
+    fillFavicon(id: string, url: string, value: string): Promise<unknown>
     remove(id: string): Promise<unknown>
   }
 }
@@ -121,10 +122,15 @@ it('imports bookmarks into an existing CEF profile and preserves them through la
     expect(await readFile(historyPath, 'utf8')).toBe(originalHistory)
     const store = createBookmarkStore(cef)
     expect((await store.list())[0]).not.toHaveProperty('favicon')
+    await store.fillFavicon('saved', 'https://example.com/redirect', favicon)
+    expect((await store.list())[0]).not.toHaveProperty('favicon')
+    await store.fillFavicon('saved', 'https://example.com/', favicon)
+    expect((await createBookmarkStore(cef).list())[0]).toMatchObject({ id: 'saved', title: 'Imported', favicon })
     await Promise.all([
       store.toggle({ url: 'https://example.net/notes', title: 'Notes' }),
       createBookmarkStore(cef).toggle({ url: 'https://example.net/library', title: 'Library' }),
       store.remove('saved'),
+      store.fillFavicon('saved', 'https://example.com/', favicon),
     ])
     expect(await importProfile(electron, cef)).toBeUndefined()
     expect((await createBookmarkStore(cef).list()).map(entry => entry.title).sort()).toEqual(['Library', 'Notes'])

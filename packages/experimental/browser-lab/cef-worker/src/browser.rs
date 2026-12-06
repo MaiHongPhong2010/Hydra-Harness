@@ -89,6 +89,7 @@ struct Tab {
     last_observation: Option<(u64, Instant)>,
     last_visit: Option<String>,
     viewport_overridden: bool,
+    renderer_lost: bool,
     history_reset: bool,
     navigation: Option<Navigation>,
     dialog: Option<dialog::ActiveDialog>,
@@ -381,8 +382,9 @@ wrap_load_handler! {
                 let id = browser.identifier();
                 let url = CefString::from(&frame.url()).to_string();
                 let origin = http_url(&url).map(|url| url.origin().ascii_serialization());
-                let (cleared_icon, continuation) = STATE.with_borrow_mut(|state| {
-                    if state.agent_tab == Some(id) { state.pointer.clear(); }
+                let (cleared_icon, continuation, recovered, assigned) = STATE.with_borrow_mut(|state| {
+                    let assigned = state.agent_tab == Some(id);
+                    if assigned { state.pointer.clear(); }
                     if let Some(tab) = state.tabs.get_mut(&id) {
                         tab.origin = origin;
                         tab.document += 1;
@@ -395,9 +397,10 @@ wrap_load_handler! {
                                 && nav.accepted_origin == tab.origin && navigation::same_network_url(&nav.target_url, &url) => Some((operation, tab.document_instance)),
                             _ => None,
                         });
-                        return (std::mem::take(&mut tab.favicon).png.is_some(), continuation);
+                        return (std::mem::take(&mut tab.favicon).png.is_some(), continuation,
+                            std::mem::take(&mut tab.renderer_lost), assigned);
                     }
-                    (false, None)
+                    (false, None, false, false)
                 });
                 regex_matcher::cancel(Some(id), "The Browser tab navigated during regular expression evaluation");
                 page_agent::document_changed(id, continuation);
@@ -407,6 +410,10 @@ wrap_load_handler! {
                 file_picker::cancel_tab(id);
                 navigation::cancel_pending(Some(id));
                 frame::clear(id);
+                if recovered {
+                    restore_viewport(id, Box::new(|_| {}));
+                    if assigned { diagnostics::start(id, Box::new(|_| {})); }
+                }
                 if cleared_icon { publish_tabs(); }
             }
         }
@@ -488,6 +495,7 @@ wrap_request_handler! {
                     tab.document += 1;
                     tab.document_instance += 1;
                     tab.favicon = favicon::Favicon::default();
+                    tab.renderer_lost = true;
                 }
             });
             fail_requests(Some(tab_id), "CEF renderer exited");
@@ -953,6 +961,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
                 last_observation: None,
                 last_visit: None,
                 viewport_overridden: false,
+                renderer_lost: false,
                 history_reset: false,
                 navigation: None,
                 dialog: None,
@@ -1008,7 +1017,9 @@ fn close_tab(id: Option<i32>) -> Result<Json, String> {
 
 fn clear_agent_tab_state(tab_id: i32, cancel_loading: bool) {
     fail_requests(Some(tab_id), "Browser task no longer owns the tab");
-    diagnostics::stop(tab_id);
+    if STATE.with_borrow(|state| state.tabs.get(&tab_id).is_some_and(|tab| !tab.renderer_lost)) {
+        diagnostics::stop(tab_id);
+    }
     if cancel_loading && let Some(browser) = browser_for(tab_id) { browser.stop_load(); }
 }
 
@@ -1504,6 +1515,11 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
         done(Err("Close the file picker before assigning this Browser tab to an agent".into()));
         return;
     }
+    let renderer_lost = STATE.with_borrow(|state| state.tabs.get(&tab_id).is_some_and(|tab| tab.renderer_lost));
+    if agent && renderer_lost && method != "navigate" {
+        done(Err("The Browser renderer exited. Navigate this tab to recover.".into()));
+        return;
+    }
     let claim_only = method == "lab_claim_tab" && agent;
     if claim_only
         && browser
@@ -1541,6 +1557,11 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
     if claimed {
         cancel_stale_user_interactions();
         publish_tabs();
+        // A navigation must create the replacement renderer before its DevTools domains can reply.
+        if renderer_lost {
+            run_tab_command(browser, method, args, agent, done);
+            return;
+        }
         let method = method.to_owned();
         let args = args.clone();
         diagnostics::start(tab_id, Box::new(move |result| {
@@ -2102,7 +2123,7 @@ fn restore_viewport(tab_id: i32, done: Reply) {
     let revision = STATE.with_borrow_mut(|state| {
         state.pointer.clear();
         let tab = state.tabs.get_mut(&tab_id)?;
-        if !std::mem::take(&mut tab.viewport_overridden) { return None; }
+        if tab.renderer_lost || !std::mem::take(&mut tab.viewport_overridden) { return None; }
         tab.document += 1;
         Some(tab.document)
     });

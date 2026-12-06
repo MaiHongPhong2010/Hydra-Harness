@@ -288,6 +288,8 @@ The Host allows four seconds for the worker to close its browsers and leave the 
 
 The CEF browser process binds itself to a private Windows Job Object before starting Chromium. Its helpers inherit the job and are terminated if the browser process crashes. The approval smoke checks renderer job membership, restricted tokens, and Low or Untrusted integrity. It holds Windows process handles through renderer failure, worker failure, and normal shutdown to verify the observed processes have exited.
 
+After renderer failure, the current Browser task releases its tab. A subsequent `browser_navigate` on that tab starts the replacement renderer in the same worker. The worker restores the viewport and starts diagnostics when the main document begins loading.
+
 The Windows `--smoke-browser` result includes the actual WebView2 scale before and after Desktop Zoom In. It checks the native Browser panel's physical dimensions against the renderer bounds after zoom and reset. Set `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--force-device-scale-factor=1.5` for a test run at 150 percent.
 
 ## Model Experience

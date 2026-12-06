@@ -132,11 +132,13 @@ class Fixture(BaseHTTPRequestHandler):
         form = """<form id="order">
             <label>Order name<input id="customer" value="Original name"></label>
             <label>Order size<select id="size"><option>Small</option><option>Large</option></select></label>
+            <label>Order materials<select id="materials" multiple><option>Copper</option><option>Tin</option><option>Steel</option></select></label>
             <label>Order confirmed<input id="confirmed" type="checkbox"></label>
             <output id="receipt">Order is untouched</output>
             </form><script>
             document.querySelector('#order').oninput = () => {
-                if (customer.value === 'Cobalt customer' && size.value === 'Large' && confirmed.checked) {
+                const selected = Array.from(materials.selectedOptions, option => option.label).join(',');
+                if (customer.value === 'Cobalt customer' && size.value === 'Large' && selected === 'Copper,Tin' && confirmed.checked) {
                     document.querySelector('#receipt').textContent = 'Scoped order verified';
                 } else document.querySelector('#receipt').textContent = 'Order partially edited';
             };
@@ -175,6 +177,7 @@ class EmbeddedFixture(BaseHTTPRequestHandler):
             <label>Keyboard target<input id="keyboard"></label><output id="keyReceipt">Keyboard waiting</output>
             <label>Embedded name<input id="name" value="Original recipient"></label>
             <label>Embedded parcel<select id="parcel"><option>Small</option><option>Large</option></select></label>
+            <label>Embedded materials<select id="materials" multiple><option>Copper</option><option>Tin</option><option>Steel</option></select></label>
             <label>Embedded dialog<select onchange="alert('Review this order')"><option>Skip</option><option>Review</option></select></label>
             <output id="receipt">Embedded form is untouched</output>
             <output id="scrollReceipt">Scroll waiting</output>
@@ -207,7 +210,8 @@ class EmbeddedFixture(BaseHTTPRequestHandler):
             document.querySelector('form').oninput = () => {
                 const name = document.querySelector('#name').value;
                 const parcel = document.querySelector('#parcel').value;
-                document.querySelector('#receipt').textContent = name === 'Cobalt recipient' && parcel === 'Large'
+                const selected = Array.from(document.querySelector('#materials').selectedOptions, option => option.label).join(',');
+                document.querySelector('#receipt').textContent = name === 'Cobalt recipient' && parcel === 'Large' && selected === 'Copper,Tin'
                   ? 'Frame order verified' : 'Embedded form partially edited';
             };
         </script>""")
@@ -485,6 +489,7 @@ class ContextModel(MockModel):
             return ("browser_tab", {"operation": "fill", "fields": [
                 {"ref": control(observation, "Order name"), "value": "Cobalt customer"},
                 {"ref": size, "value": "Large"},
+                {"ref": control(observation, "Order materials"), "optionLabels": ["Copper", "Tin"]},
                 {"ref": control(observation, "Order confirmed"), "value": "true"},
             ]}), None
         if step == 2:
@@ -527,6 +532,7 @@ class ContextModel(MockModel):
             return ("browser_tab", {"operation": "fill", "frame": observation["frame"], "fields": [
                 {"ref": control(observation, "Embedded name"), "value": "Cobalt recipient"},
                 {"ref": parcel, "value": "Large"},
+                {"ref": control(observation, "Embedded materials"), "optionLabels": ["Copper", "Tin"]},
             ]}), None
         if step == 4:
             check("Browser reference expired" in results[-1], "A parent document ref was accepted in the iframe")
@@ -543,7 +549,7 @@ class ContextModel(MockModel):
             return ("browser_tab", {"operation": "observe", "region": region}), None
         if step == 11:
             result = json.loads(results[-1])
-            check(result["action"]["success"] and "Frame order verified" in results[-1], "The iframe did not receive both values")
+            check(result["action"]["success"] and "Frame order verified" in results[-1], "The iframe form missed a field or selection")
             region = next(region["key"] for region in json.loads(results[9])["regions"]
                           if any(item["text"] == "Embedded dialog" for item in region["text"]))
             return ("browser_tab", {"operation": "observe", "frame": result["frame"], "region": region}), None

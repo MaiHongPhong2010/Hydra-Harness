@@ -5,15 +5,19 @@ use super::{
     frame::{self, Document, RemoteObject, Target},
     get_tree, json, upload,
 };
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 const MAX_FIELDS: usize = 16;
+const MAX_OPTION_LABELS: usize = 32;
 const MAX_VALUE_BYTES: usize = 8192;
 const FORM_ACTION: &str = include_str!("form.js");
 
 struct Field {
     target: Target,
-    value: String,
+    value: Json,
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +68,7 @@ pub(super) fn scoped(tab: i32, args: &Json, done: Reply) {
                     .ok_or("Expected an observed field reference")?;
                 Ok(Field {
                     target: Target::Observed(node),
-                    value: value(row, "value")?,
+                    value: scoped_value(row)?,
                 })
             })
             .collect()
@@ -96,12 +100,40 @@ fn rows(args: &Json) -> Result<&[Json], String> {
         .ok_or_else(|| format!("Expected 1 to {MAX_FIELDS} browser fields"))
 }
 
-fn value(row: &Json, key: &str) -> Result<String, String> {
+fn value(row: &Json, key: &str) -> Result<Json, String> {
     row[key]
         .as_str()
         .filter(|value| value.len() <= MAX_VALUE_BYTES)
-        .map(str::to_owned)
+        .map(|value| json!(value))
         .ok_or_else(|| "Expected a bounded string for the browser field".into())
+}
+
+fn scoped_value(row: &Json) -> Result<Json, String> {
+    match (row.get("value"), row.get("optionLabels")) {
+        (Some(_), None) => value(row, "value"),
+        (None, Some(labels)) => {
+            let items = labels
+                .as_array()
+                .filter(|items| items.len() <= MAX_OPTION_LABELS)
+                .ok_or("Expected at most 32 browser option labels")?;
+            let mut unique = BTreeSet::new();
+            let mut bytes = 0;
+            for item in items {
+                let label = item
+                    .as_str()
+                    .ok_or("Expected a string for each browser option label")?;
+                bytes += label.len();
+                if bytes > MAX_VALUE_BYTES || !unique.insert(label) {
+                    return Err(
+                        "Expected distinct browser option labels within the field size limit"
+                            .into(),
+                    );
+                }
+            }
+            Ok(labels.clone())
+        }
+        _ => Err("Each browser field needs either value or optionLabels".into()),
+    }
 }
 
 struct Fill {
@@ -231,7 +263,7 @@ impl Fill {
         }
     }
 
-    fn locate(self, path: Vec<String>, selector: String, value: String) {
+    fn locate(self, path: Vec<String>, selector: String, value: Json) {
         let mut matched = self.main.clone();
         let mut depth = 0;
         for (index, _) in path.iter().enumerate() {
@@ -261,7 +293,7 @@ impl Fill {
         );
     }
 
-    fn resolve(self, page: Rc<Document>, id: i64, value: String, name: Option<String>) {
+    fn resolve(self, page: Rc<Document>, id: i64, value: Json, name: Option<String>) {
         if !self.current() {
             self.fail("The assigned form page changed");
             return;
@@ -281,7 +313,7 @@ impl Fill {
         self,
         document: Rc<Document>,
         object: Option<RemoteObject>,
-        value: String,
+        value: Json,
         name: Option<String>,
         selector: Option<String>,
     ) {

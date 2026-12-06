@@ -332,10 +332,12 @@ export function apply(ctx: Context, config: Config): void {
       seconds: { type: 'number', description: 'Positive wait limit of up to ten seconds for wait_for, download, or downloads. Defaults to ten for wait_for and download. Omit for an immediate downloads read.' },
       text: { type: 'string', description: 'Case-sensitive text that wait_for must find in the assigned document.' },
       textGone: { type: 'string', description: 'Case-sensitive text that must disappear from the assigned document for wait_for.' },
-      fields: { type: 'array', description: 'Fields for fill in execution order. Use option labels and true or false for checkboxes.',
+      fields: { type: 'array', description: 'Fields for fill in execution order. Give each field a value or optionLabels.',
         items: { type: 'object', additionalProperties: false, properties: {
           ref: { type: 'string', required: true, description: 'Field reference from the current observation.' },
-          value: { type: 'string', required: true, description: 'Replacement text, option label, or checked state.' },
+          value: { type: 'string', description: 'Replacement text, one option label, or true or false for a checkbox.' },
+          optionLabels: { type: 'array', items: { type: 'string' },
+            description: 'Up to 32 exact enabled labels to select in a native multi-select. Use an empty array to clear it.' },
         } } },
       level: { type: 'string', enum: ['error', 'warning', 'info', 'debug'], description: 'Minimum severity for console_messages. Defaults to error.' },
       filter: { type: 'string', description: 'URL regular expression for network_requests, optionally /pattern/i.' },
@@ -518,7 +520,10 @@ export function apply(ctx: Context, config: Config): void {
       }
       if (args.operation === 'fill') {
         if (!args.fields || args.fields.length < 1 || args.fields.length > 16) throw new Error('Provide 1 to 16 form fields')
-        const fields = args.fields.map(({ ref, value }) => ({ node: observations.target(ref, page), value }))
+        const fields = args.fields.map(({ ref, value, optionLabels }) => {
+          if ((value === undefined) === (optionLabels === undefined)) throw new Error('Each browser field needs either value or optionLabels')
+          return { node: observations.target(ref, page), value, optionLabels }
+        })
         await lease.authorize(signal)
         const result = await lease.browser.call('lab_act', { tabId: lease.tabId, document: page.document, frame, action: 'fill', fields }, signal)
         const action = actionResponse(result)

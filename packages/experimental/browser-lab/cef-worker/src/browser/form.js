@@ -28,15 +28,27 @@
 
   const type = control instanceof HTMLInputElement ? control.type : null
   if (mode === 'scoped' && type === 'password') return 'Use the Browser panel to fill a password field'
+  const optionList = Array.isArray(value)
+  if (optionList && !(control instanceof HTMLSelectElement && control.multiple)) return 'Expected a native multi-select control'
   if (mode !== 'text' && control instanceof HTMLSelectElement) {
-    const options = Array.from(control.options).filter(option => option.label === value && !option.matches(':disabled'))
-    if (options.length === 0) return 'No enabled select option has that label'
+    const options = Array.from(control.options)
+    const selected = new Set()
+    for (const label of optionList ? value : [value]) {
+      const matches = options.filter(option => option.label === label && !option.matches(':disabled'))
+      if (matches.length === 0) return 'No enabled select option has that label'
+      if (optionList && matches.length !== 1) return 'The select option label is ambiguous'
+      for (const option of matches) selected.add(option)
+    }
     if (control.multiple) {
-      const selected = new Set(options)
-      for (const option of control.options) option.selected = selected.has(option)
-    } else control.selectedIndex = options[0].index
+      for (const option of options) option.selected = selected.has(option)
+    } else control.selectedIndex = selected.values().next().value.index
     control.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
     control.dispatchEvent(new Event('change', { bubbles: true }))
+    if (optionList) {
+      const actual = Array.from(control.selectedOptions)
+      if (!control.isConnected || control.ownerDocument !== document || actual.length !== selected.size ||
+          actual.some(option => !selected.has(option))) return 'The browser field did not retain the requested options'
+    }
     return null
   }
   if (mode === 'select') return 'Expected a native select control'

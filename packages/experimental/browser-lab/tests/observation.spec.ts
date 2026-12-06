@@ -160,7 +160,7 @@ describe('Browser lab observation', () => {
     expect(state.publish(page('17', 10, true, 3)).status).toBe('full')
   })
 
-  it('marks output truncation and never publishes an unbounded Unicode snapshot', () => {
+  it('delivers the rest of a large Unicode region without repeating previously delivered entries', () => {
     const state = new Observations()
     const raw = {
       tabId: 1, document: 2, url: 'http://shop.test/', title: 'Page', settled: true,
@@ -169,9 +169,37 @@ describe('Browser lab observation', () => {
         name: { value: `${index} ${'界'.repeat(210)}` },
       })),
     }
-    const result = state.publish(projectPage(raw, 'Read'))
-    expect(result.truncated).toBe(true)
-    expect(Buffer.byteLength(JSON.stringify(result))).toBeLessThanOrEqual(8_000)
+    const capture = projectPage(raw, 'Read')
+    let batch = state.publish(capture)
+    expect(batch).toMatchObject({ status: 'full', truncated: true, hasMore: true })
+    const delivered: string[] = []
+    for (let read = 0; read < raw.nodes.length; read++) {
+      expect(Buffer.byteLength(JSON.stringify(batch))).toBeLessThanOrEqual(8_000)
+      expect(batch.regions[0]?.offset ?? 0).toBe(delivered.length)
+      delivered.push(...(batch.regions[0]?.text.map(entry => entry.text) ?? []))
+      if (!batch.hasMore) break
+      batch = state.publish(capture)
+      expect(batch.status).toBe('changed')
+    }
+    expect(delivered).toEqual(raw.nodes.map(node => node.name.value))
+    expect(batch.truncated).toBe(false)
+    expect(state.publish(capture)).toMatchObject({ status: 'unchanged', regions: [] })
+    expect(state.publish(capture, { full: true })).not.toHaveProperty('hasMore')
+  })
+
+  it('delivers removals for previously shown regions across bounded observations', () => {
+    const state = new Observations()
+    const view = { tabId: 1, document: 2, url: 'http://shop.test/', settled: true }
+    const nodes = Array.from({ length: 40 }, (_, index) => ({ nodeId: `${index}`, role: { value: 'status' }, name: { value: `Order ${index}` } }))
+    const first = state.publish(projectPage({ ...view, nodes }, 'Read'))
+    const empty = projectPage({ ...view, nodes: [] }, 'Read')
+    const removals = state.publish(empty)
+    expect(removals).toMatchObject({ status: 'changed', hasMore: true })
+    expect(removals.removed).toHaveLength(24)
+    const rest = state.publish(empty)
+    expect([...removals.removed, ...rest.removed]).toEqual(first.regions.map(region => region.key))
+    expect(rest.truncated).toBe(false)
+    expect(state.publish(empty).status).toBe('unchanged')
   })
 
   it('budgets replacement refs with the delta and renews only previously delivered refs', () => {
@@ -198,6 +226,11 @@ describe('Browser lab observation', () => {
     expect(updated.every(([old, replacement]) => emitted.has(old) && old !== replacement)).toBe(true)
     expect(second.truncated).toBe(true)
     expect(Buffer.byteLength(JSON.stringify(second))).toBeLessThanOrEqual(8_000)
+    const withoutRef = [...emitted].find(ref => second.refUpdates?.[ref] === undefined)!
+    expect(() => state.target(withoutRef, capture('Settled'))).toThrow('expired')
+    const continuation = state.publish(capture('Settled'))
+    expect(continuation.refUpdates?.[withoutRef]).toBeDefined()
+    expect(state.target(continuation.refUpdates![withoutRef]!, capture('Settled'))).toBeGreaterThanOrEqual(20)
     expect(state.publish(capture('Partial', true)).refUpdates).toBeUndefined()
   })
 })

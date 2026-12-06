@@ -65,7 +65,13 @@ interface PageDialog {
 }
 
 interface DisplayEntry { readonly ref?: string; readonly selectionRef?: string; readonly role: string; readonly text: string }
-interface DisplayRegion { readonly key: string; readonly label: string; readonly text: readonly DisplayEntry[] }
+interface DisplayRegion {
+  readonly key: string
+  readonly label: string
+  /** Zero-based position of a continuation within this region's priority-ordered entries. */
+  readonly offset?: number
+  readonly text: readonly DisplayEntry[]
+}
 
 /** Exact page material delivered to a browser child. */
 export interface Observation {
@@ -80,6 +86,8 @@ export interface Observation {
   /** Old to current refs for already displayed controls in unchanged regions. */
   readonly refUpdates?: Readonly<Record<string, string>>
   readonly truncated: boolean
+  /** More regions, removals, or reference updates can be read with another observe. */
+  readonly hasMore?: true
   readonly matches?: number
   readonly dialog?: Omit<PageDialog, 'id'> & { readonly ref: string }
   readonly blocker?: string
@@ -237,6 +245,12 @@ function identities(page: Page): string {
 }
 
 interface IssuedRef { readonly node: number; readonly region: string; readonly selectionOnly: boolean }
+interface RefUpdate { readonly stale: string; readonly entry: IssuedRef }
+
+function regionChanged(previous: Region | undefined, region: Region): boolean {
+  return previous === undefined || previous.label !== region.label || previous.fingerprint !== region.fingerprint
+    || previous.entries.some((entry, index) => entryIdentity(entry) !== entryIdentity(region.entries[index]))
+}
 
 /** Tracks one child session's captures and issued references for its assigned tab. */
 export class Observations {
@@ -245,6 +259,15 @@ export class Observations {
   private dialogRef?: string
   private revision = 0
   private refs = new Map<string, IssuedRef>()
+  private readonly delivered = new Map<string, number>()
+  private readonly pendingRemovals = new Set<string>()
+  private readonly pendingRefs = new Map<string, RefUpdate>()
+
+  private resetDelivery(): void {
+    this.delivered.clear()
+    this.pendingRemovals.clear()
+    this.pendingRefs.clear()
+  }
 
   /** Publish the page after an acknowledged action, retiring refs if the read fails.
    * @param capture - read the currently assigned page.
@@ -264,6 +287,7 @@ export class Observations {
       delete this.previous
       delete this.dialogRef
       this.refs.clear()
+      this.resetDelivery()
       const observationError = pageText(error instanceof Error ? error.message : '') || 'The Browser could not read the page after the action.'
       return { ...target, revision: ++this.revision, url: '', title: '', status: 'pending', regions: [], removed: [],
         truncated: false, observationError }
@@ -293,6 +317,7 @@ export class Observations {
       ...(page.blocker === undefined ? {} : { blocker: page.blocker }) }
     if (page.dialog !== undefined) {
       delete this.previous
+      this.resetDelivery()
       const { id, ...details } = page.dialog
       this.dialogRef = `${this.sessionTag}.d${id}`
       return { ...header, status: 'dialog', regions: [], truncated: false, dialog: { ...details, ref: this.dialogRef } }
@@ -300,66 +325,102 @@ export class Observations {
     delete this.dialogRef
     if (!page.settled) {
       delete this.previous
+      this.resetDelivery()
       return { ...header, status: 'pending', regions: [], truncated: page.truncated }
     }
     const prior = new Map(sameDocument ? previous.regions.map(region => [region.key, region]) : [])
     const keys = new Set(page.regions.map(region => region.key))
-    const full = mode?.full === true || mode?.region !== undefined || !sameDocument || previous.truncated || page.truncated
-    const unchanged = new Set<string>()
-    const changed = page.regions.filter((region) => {
-      if (mode?.region !== undefined) return region.key === mode.region
-      if (full) return true
-      const old = prior.get(region.key)
-      if (old === undefined || old.label !== region.label || old.fingerprint !== region.fingerprint
-        || old.entries.some((entry, index) => entryIdentity(entry) !== entryIdentity(region.entries[index]))) return true
-      unchanged.add(region.key)
-      return false
-    })
-    const removed = full ? [] : [...prior.keys()].filter(key => !keys.has(key)).slice(0, 24)
+    const scope = mode?.region
+    const full = mode?.full === true || !sameDocument || previous.truncated || page.truncated
+    const changed = new Set(page.regions.filter(region => regionChanged(prior.get(region.key), region)).map(region => region.key))
+    if (full) {
+      this.resetDelivery()
+    } else {
+      for (const key of this.delivered.keys()) {
+        if (!keys.has(key)) this.pendingRemovals.add(key)
+        if (!keys.has(key) || changed.has(key)) this.delivered.delete(key)
+      }
+      for (const key of changed) this.pendingRemovals.delete(key)
+      for (const [control, { entry }] of this.pendingRefs) {
+        if (!keys.has(entry.region) || changed.has(entry.region)) this.pendingRefs.delete(control)
+      }
+      if (retired !== undefined) {
+        for (const [stale, entry] of retired) {
+          if (keys.has(entry.region) && !changed.has(entry.region)) {
+            const control = `${entry.region}:${entry.selectionOnly ? 's' : ''}${entry.node}`
+            this.pendingRefs.set(control, { stale, entry })
+          }
+        }
+      }
+    }
     const results: DisplayRegion[] = []
-    let truncated = page.truncated
-    let bytes = Buffer.byteLength(JSON.stringify({ ...header, status: 'changed', regions: [], removed, truncated })) + 32
+    const removed: string[] = []
+    let bytes = Buffer.byteLength(JSON.stringify({ ...header, status: 'unchanged', regions: [], removed, truncated: false, hasMore: true }))
+    if (scope === undefined) {
+      for (const key of this.pendingRemovals) {
+        if (removed.length === 24) break
+        bytes += Buffer.byteLength(JSON.stringify(key)) + 1
+        removed.push(key)
+        this.pendingRemovals.delete(key)
+      }
+    }
     const reference = (identity: string | number) => `${this.sessionTag}.${this.revision}.${identity}`
     const priority = (region: Region) => Math.max(...region.entries.map(entry => entry.priority))
-    for (const region of [...changed].sort((a, b) => priority(b) - priority(a))) {
+    const selected = page.regions.filter(region => scope === undefined || region.key === scope)
+    const queued = selected.filter(region => scope !== undefined || (this.delivered.get(region.key) ?? 0) < region.entries.length)
+      .sort((a, b) => priority(b) - priority(a))
+    function immediate(region: Region): boolean { return full || scope !== undefined || changed.has(region.key) }
+    const append = (region: Region): void => {
+      const received = this.delivered.get(region.key) ?? 0
+      const offset = scope !== undefined && received === region.entries.length ? 0 : received
+      if (offset === region.entries.length) return
       const text: DisplayEntry[] = []
-      const display = { key: region.key, label: region.label, text }
-      const regionBytes = Buffer.byteLength(JSON.stringify(display)) + 2
-      if (bytes + regionBytes >= MAX_OBSERVATION_BYTES) { truncated = true; break }
-      bytes += regionBytes
-      for (const entry of [...region.entries].sort((a, b) => b.priority - a.priority)) {
+      const display = { key: region.key, label: region.label, ...(offset ? { offset } : {}), text }
+      let regionBytes = Buffer.byteLength(JSON.stringify(display)) + 1
+      for (const entry of [...region.entries].sort((a, b) => b.priority - a.priority).slice(offset)) {
         const identity = entryIdentity(entry)
         const ref = identity === null ? undefined : reference(identity)
         const item = { ...(ref === undefined ? {} : entry.selectionOnly ? { selectionRef: ref } : { ref }),
           role: entry.role, text: [entry.text, ...entry.flags].filter(Boolean).join(' · ') }
         const itemBytes = Buffer.byteLength(JSON.stringify(item)) + 1
-        if (bytes + itemBytes >= MAX_OBSERVATION_BYTES) { truncated = true; break }
-        bytes += itemBytes
+        if (bytes + regionBytes + itemBytes > MAX_OBSERVATION_BYTES) break
+        regionBytes += itemBytes
         text.push(item)
         if (ref !== undefined && entry.node !== undefined) {
           this.refs.set(ref, { node: entry.node, region: region.key, selectionOnly: entry.selectionOnly === true })
         }
       }
-      if (text.length > 0) results.push(display)
-      if (bytes >= MAX_OBSERVATION_BYTES - 90) break
-    }
-    const refUpdates: Record<string, string> = {}
-    if (!full && retired !== undefined) {
-      bytes += ',"refUpdates":{}'.length
-      for (const [stale, entry] of retired) {
-        if (!unchanged.has(entry.region)) continue
-        const fresh = reference(entry.selectionOnly ? `s${entry.node}` : entry.node)
-        const updateBytes = Buffer.byteLength(JSON.stringify({ [stale]: fresh })) - 1
-        if (bytes + updateBytes >= MAX_OBSERVATION_BYTES) { truncated = true; break }
-        bytes += updateBytes
-        refUpdates[stale] = fresh
-        this.refs.set(fresh, entry)
+      if (text.length > 0) {
+        bytes += regionBytes
+        results.push(display)
+        this.delivered.set(region.key, offset + text.length)
       }
     }
+    for (const region of queued.filter(immediate)) append(region)
+    const refUpdates: Record<string, string> = {}
+    if (scope === undefined) {
+      let headerBytes = ',"refUpdates":{}'.length
+      for (const [control, { stale, entry }] of this.pendingRefs) {
+        const fresh = reference(entry.selectionOnly ? `s${entry.node}` : entry.node)
+        const updateBytes = headerBytes + Buffer.byteLength(JSON.stringify({ [stale]: fresh })) - 1
+        if (bytes + updateBytes > MAX_OBSERVATION_BYTES) break
+        bytes += updateBytes
+        headerBytes = 0
+        refUpdates[stale] = fresh
+        this.refs.set(fresh, entry)
+        this.pendingRefs.delete(control)
+      }
+    }
+    for (const region of queued.filter(region => !immediate(region))) append(region)
+    const remaining = selected.some(region => (this.delivered.get(region.key) ?? 0) < region.entries.length)
+      || (scope === undefined && (this.pendingRemovals.size > 0 || this.pendingRefs.size > 0))
+    const hasMore = remaining && mode?.full !== true && !page.truncated
     const refreshed = Object.keys(refUpdates).length !== 0
+    const initial = full || (scope !== undefined && results[0]?.offset === undefined)
     this.previous = page
-    return { ...header, status: full ? 'full' : changed.length || removed.length || refreshed ? 'changed' : 'unchanged',
-      regions: results, removed, truncated, ...(refreshed ? { refUpdates } : {}) }
+    return { ...header, status: initial ? 'full' : results.length || removed.length || refreshed ? 'changed' : 'unchanged',
+      regions: results, removed, truncated: page.truncated || remaining, ...(hasMore ? { hasMore: true } : {}),
+      ...(refreshed ? { refUpdates } : {}) }
   }
 
   /** Resolve an issued ref against a fresh capture at the point of execution.
@@ -372,6 +433,7 @@ export class Observations {
     if (!page.settled) {
       delete this.previous
       this.refs.clear()
+      this.resetDelivery()
     }
     const previous = this.previous
     const entry = this.refs.get(ref)

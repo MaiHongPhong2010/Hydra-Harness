@@ -98,7 +98,7 @@ Scoped `observe` and `find` return `pending` without page content while the assi
 
 Click, hover, type, and press results include an `action` receipt from the worker. Read the accompanying observation to verify the effect. If the post-action read fails, the result retains the receipt and returns `status: 'pending'` with `observationError`. Observe the assigned tab again before issuing another action. Use the live dialog ref if the result reports `action.dialogOpen`.
 
-A changed observation issues current refs in the changed regions. Its optional `refUpdates` object maps an earlier ref to the current ref for a previously displayed control in an unchanged region. Use the replacement before acting. If the output budget omits a replacement you need, observe that region again.
+A changed observation issues current refs in the changed regions. Its optional `refUpdates` object maps an earlier ref to the current ref for a previously displayed control in an unchanged region. Use the replacement before acting. When `hasMore` is true, another `observe` can deliver regions, removals, or ref updates that reached the output limit. A region with `offset` continues that region's earlier text at the indicated entry. A region without `offset` replaces its earlier text. Use `find` or observe a named region when you need a narrower view.
 
 The browser child uses the delegating session's provider and model by default. To select another model from the same provider, set `HYDRA_CEF_LAB_MODEL` to its Hydra model ID before starting Desktop with `--cef-lab`. Desktop writes the value to the `browser-lab` plugin's `model` field.
 

@@ -45,6 +45,7 @@ mod pointer_scope;
 mod pointer_window;
 mod profile_data;
 mod print_dialog;
+mod raw_cdp;
 mod readiness;
 mod regex_matcher;
 mod screenshot;
@@ -93,6 +94,7 @@ struct PendingCommand {
     done: Reply,
     reports_dialog: bool,
     session: Option<String>,
+    attach: bool,
 }
 
 struct Tab {
@@ -420,6 +422,7 @@ wrap_load_handler! {
                     (false, None, false, false)
                 });
                 regex_matcher::cancel(Some(id), "The Browser tab navigated during regular expression evaluation");
+                raw_cdp::release(Some(id));
                 page_agent::document_changed(id, continuation);
                 page_script::cancel(Some(id), "The Browser document changed during JavaScript execution");
                 page_controls::cancel(Some(id));
@@ -480,7 +483,10 @@ wrap_request_handler! {
             if url == "about:blank" {
                 if let Some(frame) = frame {
                     media::replacing(browser, frame);
-                    if frame.is_main() == 1 { site_permissions::cancel_tab(Some(browser.identifier())); }
+                    if frame.is_main() == 1 {
+                        raw_cdp::release(Some(browser.identifier()));
+                        site_permissions::cancel_tab(Some(browser.identifier()));
+                    }
                 }
                 return 0;
             }
@@ -493,6 +499,7 @@ wrap_request_handler! {
                     page_agent::form_requested(browser.identifier(), destination, &CefString::from(&request.method()).to_string());
                 }
                 if origin.as_ref().is_none_or(|origin| navigation::blocked_browse(browser.identifier(), origin)) { return 1; }
+                raw_cdp::release(Some(browser.identifier()));
                 if let Some(frame) = frame { media::replacing(browser, frame); }
                 site_permissions::cancel_tab(Some(browser.identifier()));
                 if let Some(origin) = &origin { site_permissions::prepare(origin); }
@@ -521,7 +528,7 @@ wrap_request_handler! {
                     tab.renderer_lost = true;
                 }
             });
-            fail_requests(Some(tab_id), "CEF renderer exited");
+            fail_requests(Some(tab_id), "CEF renderer exited", false);
             media::clear(tab_id);
             send(json!({"type":"event","event":"hydra-desktop:cef-renderer-exited","value":{"tabId":tab_id}}));
             publish_tabs();
@@ -537,8 +544,10 @@ wrap_dev_tools_message_observer! {
             let tab = browser.identifier();
             let has_scoped_reply = STATE.with_borrow(|state| state.pending.range((tab, i32::MIN)..=(tab, i32::MAX))
                 .any(|(_, pending)| pending.session.is_some()));
-            if !has_scoped_reply && !(message.starts_with(b"{\"method\":\"Target.") && frame::tracking(tab)) { return 0; }
+            if !has_scoped_reply && !raw_cdp::attached(tab)
+                && !(message.starts_with(b"{\"method\":\"Target.") && frame::tracking(tab)) { return 0; }
             let Ok(value) = serde_json::from_slice::<Json>(message) else { return 0 };
+            if raw_cdp::event(tab, &value, message.len()) { return 1; }
             if frame::event(tab, &value) { return 1; }
             let Some(id) = value["id"].as_i64().and_then(|id| i32::try_from(id).ok()) else {
                 return i32::from(value["sessionId"].is_string());
@@ -548,7 +557,7 @@ wrap_dev_tools_message_observer! {
             let result = if value["sessionId"] == session && value["result"].is_object() {
                 Ok(value["result"].clone())
             } else {
-                Err("CEF could not complete the frame command".into())
+                Err("CEF could not complete the scoped browser command".into())
             };
             let _ = post_task(ThreadId::UI, Some(&mut DevToolsReply::new(tab, id, RefCell::new(Some(result)))));
             1
@@ -688,7 +697,7 @@ fn close() {
     download::shutdown();
     navigation::stop_resource_dispatch();
     file_picker::shutdown();
-    fail_requests(None, "CEF browser is closing");
+    fail_requests(None, "CEF browser is closing", false);
     devtools::close_all();
     if browsers.is_empty() {
         if profile_data::active() { profile_data::shutdown(); } else { finish_close(); }
@@ -703,7 +712,8 @@ fn close() {
     }
 }
 
-fn fail_requests(tab_id: Option<i32>, reason: &str) {
+fn fail_requests(tab_id: Option<i32>, reason: &str, renderer_survives: bool) {
+    raw_cdp::release(tab_id);
     STATE.with_borrow_mut(|state| state.pointer.clear());
     page_agent::cancel(tab_id, reason);
     readiness::cancel_tab(tab_id, reason);
@@ -725,9 +735,10 @@ fn fail_requests(tab_id: Option<i32>, reason: &str) {
         let owns = |id| tab_id.is_none_or(|target| target == id);
         let keys: Vec<_> = state
             .pending
-            .keys()
-            .filter(|(id, _)| owns(*id))
-            .copied()
+            .iter()
+            // Keep a pending attach reply so it can detach after control was released.
+            .filter(|((id, _), command)| owns(*id) && !(renderer_survives && command.attach))
+            .map(|(key, _)| *key)
             .collect();
         let mut pending: Vec<_> = keys
             .into_iter()
@@ -1042,7 +1053,7 @@ fn close_tab(id: Option<i32>) -> Result<Json, String> {
 }
 
 fn clear_agent_tab_state(tab_id: i32, cancel_loading: bool) {
-    fail_requests(Some(tab_id), "Browser task no longer owns the tab");
+    fail_requests(Some(tab_id), "Browser task no longer owns the tab", true);
     if STATE.with_borrow(|state| state.tabs.get(&tab_id).is_some_and(|tab| !tab.renderer_lost)) {
         diagnostics::stop(tab_id);
     }
@@ -1067,7 +1078,7 @@ fn release_pinned_tab(tab: i32, cancel_loading: bool, done: Reply) {
 
 fn remove_tab(id: i32) {
     dialog::reset(id);
-    fail_requests(Some(id), "The Browser tab closed");
+    fail_requests(Some(id), "The Browser tab closed", false);
     devtools::close_tab(id);
     media::clear(id);
     let (parent, closing, empty, reply) = STATE.with_borrow_mut(|state| {
@@ -1196,10 +1207,12 @@ fn handle(frame: &Json) {
             let method = request["method"].as_str().unwrap_or_default();
             let script = (agent && page_script::handles(method)).then(|| page_script::arm(&request["args"], &request_id)).flatten();
             let observation = agent && method == "get_browser_state" && request["args"]["waitForReady"] == true;
+            let raw_cdp_call = agent && method == "cdp_command";
             let owned_args;
-            let args = if agent && (page_script::handles(method) || observation) {
+            let args = if agent && (page_script::handles(method) || observation || raw_cdp_call) {
                 let mut args = request["args"].as_object().cloned().unwrap_or_default();
                 if observation { args.insert("readinessCallId".into(), request_id.clone()); }
+                else if raw_cdp_call { args.insert("cdpCallId".into(), request_id.clone()); }
                 else { args.insert("scriptId".into(), json!(script)); }
                 owned_args = Json::Object(args);
                 &owned_args
@@ -1338,18 +1351,20 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
                 readiness::configure(args["readinessTimeoutMs"].as_u64());
             }
             done(download::configure(args, from_host).and_then(|()| navigation::configure(args, from_host))
-                .map(|()| json!({"fullCdpAccessAllowed":false,"extendedSitePermissions":true})));
+                .map(|()| json!({"fullCdpAccessAllowed":raw_cdp::configure(args, from_host),"extendedSitePermissions":true})));
             return;
         }
         "cancel_browser_call" if agent => {
             if let Some(id) = args["id"].as_u64() {
                 page_script::cancel_call(id);
                 readiness::cancel_call(id);
+                raw_cdp::cancel_call(id);
             }
             done(Ok(Json::Null));
             return;
         }
         "page_agent_run" if agent => {
+            raw_cdp::release(None);
             page_agent::start(args, done);
             return;
         }
@@ -1370,8 +1385,8 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
             done(Err("Experimental browser JavaScript is disabled by the host".into()));
             return;
         }
-        "get_cdp_target" | "cdp_command" | "cdp_read_events" if agent => {
-            done(Err("Full CDP access is unavailable on the current Browser backend".into()));
+        "get_cdp_target" | "cdp_command" | "cdp_read_events" if agent && !raw_cdp::enabled() => {
+            done(Err("Full CDP access is disabled by settings or organization policy".into()));
             return;
         }
         "open_new_tab" | "switch_to_tab" | "close_tab" if agent => {
@@ -1380,7 +1395,10 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
         }
         "lab_configure_sites" if !agent => {
             match navigation::configure_sites(&args["access"]).and_then(|()| site_permissions::configure(args)) {
-                Ok(()) => media::configure_sites(&args["media"], done),
+                Ok(()) => {
+                    raw_cdp::revoke_blocked();
+                    media::configure_sites(&args["media"], done);
+                }
                 Err(error) => done(Err(error)),
             }
             return;
@@ -1610,6 +1628,10 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
     }
     if agent && matches!(method, "console_messages" | "network_requests" | "network_request") {
         diagnostics::read(tab_id, method, args, done);
+        return;
+    }
+    if agent && matches!(method, "get_cdp_target" | "cdp_command" | "cdp_read_events") {
+        raw_cdp::run(tab_id, method, args, done);
         return;
     }
     if dialog::is_open(tab_id)
@@ -2043,6 +2065,7 @@ fn cdp_session(tab_id: i32, session: Option<&str>, method: &str, args: Json, don
                 done,
                 reports_dialog,
                 session: session.map(str::to_owned),
+                attach: method == "Target.attachToTarget",
             },
         );
         state.next_message

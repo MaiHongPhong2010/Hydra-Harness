@@ -22,7 +22,6 @@ pub(crate) struct Host {
     input: ChildStdin,
     token: String,
     prepared: Receiver<bool>,
-    cef: bool,
 }
 
 impl Host {
@@ -114,12 +113,7 @@ impl Host {
             input,
             token,
             prepared,
-            cef,
         })
-    }
-
-    pub(crate) fn uses_cef(&self) -> bool {
-        self.cef
     }
 
     pub(crate) fn send(&mut self, message: Value) -> io::Result<()> {

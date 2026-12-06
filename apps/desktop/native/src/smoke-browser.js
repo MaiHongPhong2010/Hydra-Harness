@@ -926,26 +926,22 @@ void (async () => {
       dismissSetupDialog()
     }
     if (acted.consoleAndNetwork === true) {
-      if (await window.hydraDesktop.browser.confirmFullCdpAccess() !== false) {
-        throw new Error('The CEF backend accepted Full CDP confirmation')
-      }
+      await openBrowserSettings()
+      const cdpToggle = () => [...(document.querySelector('[aria-labelledby="settings-browser-title"]')?.querySelectorAll('button[role="switch"]') ?? [])]
+        .find(button => button.getAttribute('aria-label') === 'Enable full CDP access' ||
+          document.getElementById(button.getAttribute('aria-labelledby'))?.textContent === 'Enable full CDP access')
+      await waitFor(async () => cdpToggle()?.disabled === false && cdpToggle()?.getAttribute('aria-checked') === 'false',
+        'The CEF Full CDP switch must be available and off by default')
       const response = await fetch('/api/settings.update', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ type: 'client-request', rpcId: crypto.randomUUID(), method: 'settings.update',
           payload: { ns: 'browser-electron', patch: { fullCdpAccess: true } } }),
       })
       if (!response.ok || (await response.json()).result?.ok !== true) throw new Error('The fixture Full CDP preference was not saved')
-      await openBrowserSettings()
-      await waitFor(async () => {
-        const section = document.querySelector('[aria-labelledby="settings-browser-title"]')
-        const toggle = [...(section?.querySelectorAll('button[role="switch"]') ?? [])].find(button =>
-          button.getAttribute('aria-label') === 'Enable full CDP access' ||
-          document.getElementById(button.getAttribute('aria-labelledby'))?.textContent === 'Enable full CDP access')
-        return toggle?.disabled && toggle.getAttribute('aria-checked') === 'false'
-          && section.textContent.includes('Full CDP access is unavailable with this Browser configuration.')
-      }, 'Browser settings did not show the saved Full CDP preference as inactive')
+      await waitFor(async () => cdpToggle()?.disabled === false && cdpToggle()?.getAttribute('aria-checked') === 'true',
+        'Browser Settings did not show the saved Full CDP preference')
       dismissSetupDialog()
-      acted.fullCdpUnavailable = true
+      acted.fullCdpOptIn = true
     }
     if (acted.saveAsOpenAtShutdown) {
       window.ipc.postMessage(JSON.stringify({ channel: 'hydra-desktop:smoke-browser-result', ok: true, evidence: { ...acted, ...shown } }))

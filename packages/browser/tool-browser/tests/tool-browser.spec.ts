@@ -567,18 +567,24 @@ describe('tool-browser registration', () => {
     expect(ctx.tools.get('browser_cdp_read_events')).toBeUndefined()
   })
 
-  it('keeps saved Full CDP consent inactive on the CEF backend', async () => {
+  it('requires CEF to identify the document before an approved CDP call', async () => {
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
     try {
-      const { ctx, agent, children } = await harness()
-      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
+      const { ctx, call, children } = await harness()
       expect(ctx.tools.get('browser_cdp_command')).toBeUndefined()
-      expect(ctx.tools.get('browser_cdp_read_events')).toBeUndefined()
-      await expect(ctx.browsers.sendCdpCommand(agent, 'Page.getLayoutMetrics', {}, undefined))
-        .rejects.toThrow('Full CDP access is unavailable on the current Browser backend')
-      await expect(ctx.browsers.readCdpEvents(agent, {}))
-        .rejects.toThrow('Full CDP access is unavailable on the current Browser backend')
-      expect(children).toHaveLength(0)
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
+      expect(ctx.tools.get('browser_cdp_read_events')).toBeDefined()
+      const input = { method: 'Page.getLayoutMetrics', tab_id: 2 }
+      const missingScope = await call('browser_cdp_command', input)
+      expect(text(missingScope.content)).toContain('browser CDP target is unavailable')
+      const child = children[0]!
+      expect(child.requests.some(request => request.method === 'cdp_command')).toBe(false)
+      child.responses.set('get_cdp_target', { origin: 'https://shop.test', tabId: 2, cdpScope: 74 })
+      expect((await call('browser_cdp_command', input)).isError).toBe(false)
+      expect(child.requests.at(-1)).toEqual({ method: 'cdp_command', args: {
+        method: 'Page.getLayoutMetrics', params: {}, expectedOrigin: 'https://shop.test', tabId: 2, cdpScope: 74,
+      } })
+      await ctx.fiber.dispose()
     } finally {
       vi.unstubAllEnvs()
     }

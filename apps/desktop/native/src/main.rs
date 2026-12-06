@@ -861,8 +861,7 @@ fn dispatch_renderer(host: &mut Host, key: u64, desktop: &DesktopWindow, message
     if let Some(operation) = channel.strip_prefix("hydra-desktop:browser-") {
         if operation == "confirm-full-cdp" {
             if let Some(id) = id {
-                let allowed =
-                    !host.uses_cef() && native_actions::confirm_browser_cdp(&desktop.window);
+                let allowed = native_actions::confirm_browser_cdp(&desktop.window);
                 send_renderer(
                     view,
                     &json!({"requestId":id,"value":allowed}),

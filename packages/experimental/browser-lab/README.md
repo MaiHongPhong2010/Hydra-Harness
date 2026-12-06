@@ -213,7 +213,7 @@ Set `HYDRA_CEF_LAB_SMOKE_DIALOGS=1` for a `--smoke-browser` run that exercises p
 
 Use `browser_tab` with `page_metrics` for the assigned tab's main document. The result contains viewport and scrollable document dimensions in CSS pixels, plus elapsed milliseconds from navigation start to the end of DOMContentLoaded and load. A milestone that has not occurred is null. The read does not take an accessibility snapshot. It fails if the document or tab assignment changes during the read.
 
-Full CDP tools require a backend that exposes raw DevTools commands. The CEF lab reports Full CDP as unavailable and retains the Browser profile's saved Electron preference. The page's Developer Tools and the scoped diagnostics remain available.
+Full CDP is available in **Settings > Browser > Developer mode**. Every approved raw command and event read targets the assigned HTTP(S) page. CEF invalidates the DevTools session on navigation, takeover, or revocation. The diagnostics smoke checks that a second tab and an expired approval stay out of reach. See the [CDP session decision](../../../.agents/notes/implemented/architecture/2026-12-06-cef-assigned-page-cdp.md).
 
 The standard `browser_upload_file` tool selects an approved local file for an observed file input in the assigned tab's main HTTP(S) document. Hydra applies its upload policy before sending the path to CEF. Each approval applies once to the observed input, document and URL. Navigation or replacement of the input invalidates it. The page handles the selected file and any subsequent form submission.
 

@@ -409,7 +409,7 @@ function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean
     askWhereToSave: settings.askWhereToSave,
     navigationPolicy: settings.browserPermissions?.browsing ?? settings.navigationPolicy,
     downloadPolicy: settings.browserPermissions?.downloads ?? settings.downloadPolicy,
-    fullCdpAccess: fullCdpAccessAllowed && settings.fullCdpAccess,
+    fullCdpAccess: fullCdpAccessAllowed && settings.controlEnabled && settings.fullCdpAccess,
     fullCdpAccessAllowed,
   }
 }
@@ -442,7 +442,7 @@ export class BrowserSessionService extends Service {
   private readonly queues = new WeakMap<Agent, OwnerQueue>()
   private readonly ownerCleanups = new Map<Agent, () => Promise<void> | void>()
   private readonly settings: ResolvedSettings
-  private readonly supportsFullCdpAccess = process.env.HYDRA_DESKTOP_BROWSER_BACKEND !== 'cef'
+  private readonly isCefBackend = process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef'
   /* v8 ignore start -- The constructor installs the settings source before publishing this service. */
   private browserSettings: () => BrowserSettings = () => DEFAULT_BROWSER_SETTINGS
   /* v8 ignore stop */
@@ -459,11 +459,12 @@ export class BrowserSessionService extends Service {
 
   /** Whether the backend, organization policy, and user opt-in allow elevated CDP. */
   get fullCdpAccess(): boolean {
-    return this.fullCdpAccessAllowed && this.browserSettings().fullCdpAccess
+    const settings = this.browserSettings()
+    return this.fullCdpAccessAllowed && settings.controlEnabled && settings.fullCdpAccess
   }
 
   private get fullCdpAccessAllowed(): boolean {
-    return this.supportsFullCdpAccess && this.settings.allowFullCdpAccess
+    return this.settings.allowFullCdpAccess
   }
 
   constructor(ctx: Context, config: Config) {
@@ -723,7 +724,7 @@ export class BrowserSessionService extends Service {
       }
       const child = await this.session(owner, execution.signal)
       const { method, ...args } = prepared
-      const cefPageAgent = !this.supportsFullCdpAccess && (method === 'page_agent_run' || method === 'page_agent_status' || method === 'page_agent_stop')
+      const cefPageAgent = this.isCefBackend && (method === 'page_agent_run' || method === 'page_agent_status' || method === 'page_agent_stop')
       if (cefPageAgent && method === 'page_agent_run') {
         Object.assign(args, { modelSelection: selectPageAgentModel(owner) })
       }
@@ -738,7 +739,7 @@ export class BrowserSessionService extends Service {
         if (method !== 'page_agent_stop') this.checkPermission('browsing')
         if (method !== 'get_browser_state') {
           const reply = await child.call(method, args, execution.signal)
-          if (method === 'navigate' && !this.supportsFullCdpAccess) {
+          if (method === 'navigate' && this.isCefBackend) {
             if (typeof reply !== 'object' || reply === null || !('success' in reply)) {
               throw new Error('CEF did not report a navigation result')
             }
@@ -964,27 +965,23 @@ export class BrowserSessionService extends Service {
       }
       execution.signal?.throwIfAborted()
       const child = await this.session(owner, execution.signal)
-      const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }) as {
-        origin?: unknown
-        tabId?: unknown
-      }
-      if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-        throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-      }
+      const target = await this.cdpTarget(child, tabId, execution.signal)
       await this.approveCdpAccess(
         owner,
         'browser_cdp_command',
-        `Run CDP ${method} on ${target.origin} in tab [${target.tabId as number}].`,
+        `Run CDP ${method} on ${target.origin} in tab [${target.tabId}].`,
         execution,
       )
       execution.signal?.throwIfAborted()
+      this.assertCdpAccess()
       this.checkPermission('browsing')
       return boundedCdpResult(method, await child.call('cdp_command', {
         method,
         params: boundedParams,
         expectedOrigin: target.origin,
         tabId: target.tabId,
-      }))
+        ...target.cdpScope === undefined ? {} : { cdpScope: target.cdpScope },
+      }, execution.signal))
     })
   }
 
@@ -1019,20 +1016,15 @@ export class BrowserSessionService extends Service {
       await this.approveBrowserPermission(owner, 'browsing', 'browser_cdp_read_events', undefined, execution)
       execution.signal?.throwIfAborted()
       const child = await this.session(owner, execution.signal)
-      const target = await child.call('get_cdp_target', options.tabId === undefined ? {} : { tabId: options.tabId }) as {
-        origin?: unknown
-        tabId?: unknown
-      }
-      if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-        throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-      }
+      const target = await this.cdpTarget(child, options.tabId, execution.signal)
       await this.approveCdpAccess(
         owner,
         'browser_cdp_read_events',
-        `Read CDP events from ${target.origin} in tab [${target.tabId as number}].`,
+        `Read CDP events from ${target.origin} in tab [${target.tabId}].`,
         execution,
       )
       execution.signal?.throwIfAborted()
+      this.assertCdpAccess()
       this.checkPermission('browsing')
       return boundedCdpEventPage(await child.call('cdp_read_events', {
         afterSequence,
@@ -1040,7 +1032,8 @@ export class BrowserSessionService extends Service {
         ...options.method === undefined ? {} : { method: options.method },
         expectedOrigin: target.origin,
         tabId: target.tabId,
-      }))
+        ...target.cdpScope === undefined ? {} : { cdpScope: target.cdpScope },
+      }, execution.signal))
     })
   }
 
@@ -1074,8 +1067,25 @@ export class BrowserSessionService extends Service {
     if (!this.browserSettings().controlEnabled) {
       throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
     }
-    if (!this.supportsFullCdpAccess) throw new BrowserError('Full CDP access is unavailable on the current Browser backend', 'BROWSER_POLICY_DENIED')
     if (!this.fullCdpAccess) throw new BrowserError('full browser CDP access is disabled by settings or organization policy', 'BROWSER_POLICY_DENIED')
+  }
+
+  private async cdpTarget(child: BrowserChild, tabId: number | undefined, signal?: AbortSignal): Promise<{
+    origin: string
+    tabId: number
+    cdpScope: number | undefined
+  }> {
+    const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }, signal) as {
+      origin?: unknown
+      tabId?: unknown
+      cdpScope?: unknown
+    } | null
+    if (typeof target?.origin !== 'string' || typeof target.tabId !== 'number' || !Number.isSafeInteger(target.tabId)
+      || target.tabId < 1 || (tabId !== undefined && target.tabId !== tabId)
+      || (this.isCefBackend && (typeof target.cdpScope !== 'number' || !Number.isSafeInteger(target.cdpScope) || target.cdpScope < 1))) {
+      throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
+    }
+    return { origin: target.origin, tabId: target.tabId, cdpScope: this.isCefBackend ? target.cdpScope as number : undefined }
   }
 
   /** Serialize one tab while letting different explicit tab targets overlap. */
@@ -1119,7 +1129,7 @@ export class BrowserSessionService extends Service {
       signal: signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]),
       ...this.settings,
       ...settingsAtLaunch,
-      ...this.supportsFullCdpAccess ? {} : { pageAgentSession: owner.session.id },
+      ...this.isCefBackend ? { pageAgentSession: owner.session.id } : {},
       spawnChild: this.spawnChild,
       onPermission: async ({ kind, origin, filename, scope, tabId }, signal) => {
         if (kind === 'media') return await this.authorizeMedia(owner, origin, signal)
@@ -1148,12 +1158,12 @@ export class BrowserSessionService extends Service {
             'BROWSER_DISABLED',
           ))
         }
-        if (this.supportsFullCdpAccess) {
+        if (!this.isCefBackend) {
           await this.approveBrowserPermission(owner, 'browsing', 'page_agent_run', undefined, { signal })
         } else {
           this.checkPermission('browsing')
         }
-        const result = await executePageAgentLlm(owner, request, { signal, retainRequest: !this.supportsFullCdpAccess })
+        const result = await executePageAgentLlm(owner, request, { signal, retainRequest: this.isCefBackend })
         this.checkPermission('browsing')
         return result
       },
@@ -1187,7 +1197,7 @@ export class BrowserSessionService extends Service {
   /** Revoke detached PageAgent loops when the user disables browser control. */
   private stopPageAgents(): void {
     for (const child of new Set(this.sessions.values())) {
-      void child.call('get_browser_state', this.supportsFullCdpAccess ? {} : { inventoryOnly: true })
+      void child.call('get_browser_state', this.isCefBackend ? { inventoryOnly: true } : {})
         .then(async (state) => {
           await Promise.all((state as BrowserState).tabs.map(async (tab) => {
             await child.call('page_agent_stop', { tabId: tab.id })

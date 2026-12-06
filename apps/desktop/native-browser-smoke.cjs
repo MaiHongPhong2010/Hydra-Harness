@@ -1082,6 +1082,31 @@ async function verifyDiagnostics(child, browserPanel, tabId, userTabId, launch) 
   }
 }
 
+async function verifyCdp(child, tabId, userTabId) {
+  const configure = fullCdpAccess => child.call('configure_browser', { fullCdpAccessAllowed: true, fullCdpAccess })
+  assert.equal((await configure(true)).fullCdpAccessAllowed, true)
+  try {
+    const target = await child.call('get_cdp_target', { tabId })
+    assert.equal(target.tabId, tabId)
+    await assert.rejects(child.call('get_cdp_target', { tabId: userTabId }), /tab is unavailable/u)
+    const scope = { tabId, expectedOrigin: target.origin, cdpScope: target.cdpScope }
+    const command = (method, params = {}) => child.call('cdp_command', { ...scope, method, params })
+    await assert.rejects(command('Browser.getVersion'), /outside the assigned page/u)
+    await assert.rejects(command('Network.getAllCookies'), /outside the assigned page/u)
+    await command('Runtime.enable')
+    assert.equal((await command('Runtime.evaluate', { expression: 'location.origin', returnByValue: true })).result.value, target.origin)
+    const events = await child.call('cdp_read_events', { ...scope, afterSequence: 0, limit: 10, method: 'Runtime.executionContextCreated' })
+    assert.ok(events.events.some(event => event.params.context.origin === target.origin))
+    await configure(false)
+    await assert.rejects(command('Runtime.evaluate', { expression: 'location.origin' }), /disabled by settings/u)
+    await configure(true)
+    assert.notEqual((await child.call('get_cdp_target', { tabId })).cdpScope, target.cdpScope)
+    await assert.rejects(command('Runtime.evaluate', { expression: 'location.origin' }), /approved CDP tab or document changed/u)
+  } finally {
+    await configure(false)
+  }
+}
+
 async function verifyNavigation(child, browserPanel, tabId, userTabId, fixture, remote, final, received, permissions) {
   const inventory = () => child.call('get_browser_state', { inventoryOnly: true })
   async function expectPermission(action, origin = remote) {
@@ -1257,7 +1282,7 @@ async function verifyDownload(child, browserPanel, url, directory, permissions, 
 
   const blocked = await click('Request blocked download')
   const settings = { downloadDirectory: directory, askWhereToSave: false, navigationPolicy: 'ask', downloadPolicy: 'block' }
-  assert.equal((await browserPanel('configure', settings)).fullCdpAccessAllowed, false)
+  assert.equal((await browserPanel('configure', settings)).fullCdpAccessAllowed, true)
   await waitFor(() => blocked.signal.aborted, 'Changing Browser policy did not cancel the download approval')
   blocked.decide.resolve('once')
   await record('blocked', 'cancelled')
@@ -3038,7 +3063,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         assert.equal(inventory.tabs.some(tab => tab.controlled), false)
         if (diagnostics) {
           for (const method of ['get_cdp_target', 'cdp_command', 'cdp_read_events']) {
-            await assert.rejects(child.call(method, { tabId: inventory.activeTabId }), /Full CDP access is unavailable/u)
+            await assert.rejects(child.call(method, { tabId: inventory.activeTabId }), /Full CDP access is disabled/u)
           }
           assert.equal((await browserPanel('lab-status')).running, false)
         }
@@ -3242,6 +3267,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         await verifyAgentTabs(launch, browserPanel, assignedTabId, otherTabId, url, remoteOrigin, received, permissions)
       }
       if (diagnostics) {
+        await verifyCdp(child, assignedTabId, otherTabId)
         await verifyDiagnostics(child, browserPanel, assignedTabId, otherTabId, launch)
         await child.close()
         await verifyPageScripts(launch, browserPanel, assignedTabId, otherTabId)

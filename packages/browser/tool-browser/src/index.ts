@@ -1089,13 +1089,13 @@ export function apply(ctx: Context, config: Config = {}): void {
   register(defineTool({
     name: 'browser_find',
     description: nativeFind
-      ? 'Search visible text in the assigned tab. By default searches the top document and supported same-origin iframes. Set frame to search one iframe, with one-use approval if the path crosses origins. Returns up to 20 snippets. Scoped refs support type, select-option and form fill.'
+      ? 'Search visible text in the assigned tab. By default searches the top document and supported same-origin iframes. Set frame to search one iframe, with one-use approval if the path crosses origins. Returns up to 20 snippets. Scoped refs support click, hover and applicable form actions.'
       : 'Search the accessibility tree for text or regex. Returns each matched node with observed ref and its own contents, plus its enclosing iframe (labeled with origin) when nested inside one, without a trailing page snapshot.',
     parameters: {
       text: { type: 'string', description: 'Case-insensitive text to find; provide text or regex.' },
       regex: { type: 'string', description: 'Regular expression, optionally /pattern/i.' },
       query: { type: 'string', description: 'Alias for text.' },
-      ...nativeFind ? { frame: { type: 'string', description: 'CSS selector for the iframe to search. Join up to four iframe selectors with >> for nested frames. Supported form controls can be targeted by their scoped refs.' } as const } : {},
+      ...nativeFind ? { frame: { type: 'string', description: 'CSS selector for the iframe to search. Join up to four iframe selectors with >> for nested frames. Use returned refs to target supported controls.' } as const } : {},
       tab_id: TAB_ID_PARAMETER,
     },
     output,

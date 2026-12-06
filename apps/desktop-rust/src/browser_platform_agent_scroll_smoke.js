@@ -56,14 +56,13 @@
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'SCROLL ' + phase }] })
       await until('scroll ' + phase, async () => {
         const approval = [...document.querySelectorAll('[data-approval-key]')]
-          .find(node => node.innerText.includes('Use the iframe form at ')
-            || node.innerText.includes('Search visible text in the iframe at '))
+          .find(node => /(?:Use the iframe form|Search visible text in the iframe|Click the observed target in the iframe|Hover over the observed target in the iframe) at /u.test(node.innerText))
         const key = approval?.getAttribute('data-approval-key')
         if (key && !approvalKeys.has(key)) {
           approvalKeys.add(key)
           const { action } = await site('scroll/frame-approval', { phase, text: approval.innerText })
           const button = [...approval.querySelectorAll('button')].find(candidate => candidate.textContent.trim() === action)
-          if (!button) throw new Error('Iframe form approval lacked the expected decision')
+          if (!button) throw new Error('Iframe approval lacked the expected decision')
           button.click()
         }
         return document.body.innerText.includes('Scroll ' + phase + ' complete')

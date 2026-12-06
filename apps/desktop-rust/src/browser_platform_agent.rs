@@ -166,7 +166,7 @@ pub(super) fn console_messages(page: &super::Page, level: &str) -> Result<Value,
 pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method: &str, args: &Value,
     fixture: Option<&super::Url>, frame: Option<cross_frame::Authorization<'_>>) -> Result<Value, String> {
     if !matches!(method,"click_element"|"click_at"|"fill_fields"|"fill_field")
-        && !(method == "hover_element" && frame_pointer::observed_ref(args).is_some()) {
+        && !(method == "hover_element" && (frame_pointer::observed_ref(args).is_some() || cross_frame::has_refs(args))) {
         return perform_in_document(page,method,args,fixture,frame);
     }
     let browser = unsafe {page.view.controller().CoreWebView2()}.map_err(|error|error.to_string())?;
@@ -190,7 +190,7 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
         return cross_frame::find(page, frame.ok_or("Iframe search is unavailable")?, args);
     }
     if cross_frame::has_refs(args) {
-        return cross_frame::perform_refs(page, method, frame.ok_or("Iframe field is unavailable")?, args);
+        return cross_frame::perform_refs(page, method, frame.ok_or("Iframe target is unavailable")?, args);
     }
     if method == "find_element" { page.signals.scoped_find.borrow_mut().take(); }
     if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan, frame, args); }

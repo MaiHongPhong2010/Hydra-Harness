@@ -167,7 +167,7 @@
       if (found < 0) continue
       if (frame) iframeMatch = true
       let ref
-      if (scoped && field && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true') {
+      if (scoped && control && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true') {
         ref = `${command.refPrefix}r${scopedRefs.size + 1}`
         scopedRefs.set(ref, element)
       } else if (control && !scoped) {
@@ -203,7 +203,7 @@
   }
   const scope = scoped ? `Selected iframe at ${globalThis.origin}` : frames.length ? 'Document and same-origin iframes' : 'Top document'
   const refs = scoped
-    ? scopedRefs.size ? 'Use scoped refs for supported form actions. Find again after the page changes.' : 'These scoped matches are read-only.'
+    ? scopedRefs.size ? 'Use scoped refs for click, hover or supported form actions. Find again after the page changes.' : 'These scoped matches are read-only.'
     : 'Use observed refs as targets. Find again after the page changes.'
   const guidance = iframeMatch
     ? ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.'

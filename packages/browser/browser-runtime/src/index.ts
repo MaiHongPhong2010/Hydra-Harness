@@ -823,8 +823,10 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (nativeTarget !== undefined) Object.assign(args, { expectedControlRevision: nativeTarget.controlRevision })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
-      const frameTarget = (target: string | undefined) => target?.includes('>>') || /^e\d+s\d+r\d+$/u.test(target ?? '')
-      const explicitFrame = this.rustDesktop && (scopedFind ||
+      const scopedRef = (target: string | undefined) => /^e\d+s\d+r\d+$/u.test(target ?? '')
+      const frameTarget = (target: string | undefined) => target?.includes('>>') || scopedRef(target)
+      const pointer = (prepared.method === 'click_element' || prepared.method === 'hover_element') && scopedRef(prepared.target)
+      const explicitFrame = this.rustDesktop && (scopedFind || pointer ||
         ((prepared.method === 'input_text' || prepared.method === 'select_option') && frameTarget(prepared.target))
         || (prepared.method === 'fill_fields' && prepared.fields.some(field => frameTarget(field.target))))
       if (explicitFrame) Object.assign(args, { frameApprovalSupported: true })
@@ -848,13 +850,15 @@ export class BrowserSessionService extends Service implements BrowserService {
           throw new BrowserError('Browser permissions changed before iframe approval.', 'BROWSER_POLICY_DENIED')
         }
         const approval = this.ctx.get('approval')
-        const operation = scopedFind ? 'search' : 'form'
+        const operation = scopedFind ? 'search' : pointer ? 'pointer action' : 'form'
         if (approval === undefined) throw new BrowserError(`Cross-origin iframe ${operation} requires one-use approval.`, 'BROWSER_POLICY_DENIED')
-        const toolName = scopedFind ? 'browser_find' : method === 'select_option' ? 'browser_select_option' : method === 'fill_fields' ? 'browser_fill_form' : 'browser_type'
+        const toolName = scopedFind ? 'browser_find' : method === 'click_element' ? 'browser_click' : method === 'hover_element' ? 'browser_hover'
+          : method === 'select_option' ? 'browser_select_option' : method === 'fill_fields' ? 'browser_fill_form' : 'browser_type'
+        const purpose = scopedFind ? 'Search visible text in the iframe' : method === 'click_element' ? 'Click the observed target in the iframe'
+          : method === 'hover_element' ? 'Hover over the observed target in the iframe' : 'Use the iframe form'
         const outcome = await approval.request({
           agent: owner, toolName,
-          reason: scopedFind ? `Search visible text in the iframe at ${target.origin} in Browser tab [${target.tabId}].`
-            : `Use the iframe form at ${target.origin} in Browser tab [${target.tabId}].`,
+          reason: `${purpose} at ${target.origin} in Browser tab [${target.tabId}].`,
           ...execution,
         })
         execution.signal?.throwIfAborted()

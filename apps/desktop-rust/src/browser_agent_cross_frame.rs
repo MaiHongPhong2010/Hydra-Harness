@@ -5,6 +5,9 @@ use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use wry::WebViewExtWindows;
 
+#[path = "browser_agent_scoped_pointer.rs"]
+mod pointer;
+
 const GROUP: &str = "Hydra Agent iframe action";
 const STALE: &str = "The approved iframe target changed. Observe the page again.";
 const STALE_REF: &str = "The iframe field changed. Find it again before acting.";
@@ -110,7 +113,8 @@ impl Scope<'_> {
     fn read(&self, session: Option<usize>, method: &str, args: Value) -> Result<Value, String> {
         self.check()?;
         let session = session.map(|index| self.sessions[index].as_str());
-        let value = cdp_with_session(self.browser, session, method, args, Some(&self.page.signals), Some(128 * 1024))?;
+        let value = cdp_with_session(self.browser, session, method, args, Some(&self.page.signals), Some(128 * 1024))
+            .map_err(|error| format!("{method} failed: {error}"))?;
         self.check()?;
         Ok(value)
     }
@@ -224,6 +228,7 @@ fn object_id(value: &Value, kind: &str) -> Result<String, String> {
 enum Operation {
     Form { plan: frame_forms::Plan, observation: Option<Observation> },
     Find { frames: Vec<String>, query: Value },
+    Pointer { kind: pointer::Kind, target: String, observation: Observation },
 }
 
 impl Operation {
@@ -231,6 +236,7 @@ impl Operation {
         match self {
             Self::Form { plan, .. } => &plan.frames,
             Self::Find { frames, .. } => frames,
+            Self::Pointer { observation, .. } => &observation.frames,
         }
     }
 
@@ -239,8 +245,10 @@ impl Operation {
             Self::Form { plan, .. } => json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
                 "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>() }),
             Self::Find { frames, query } => json!({"frames":frames,"method":"find_frame_element","query":query}),
+            Self::Pointer { kind, target, .. } => json!({"method":kind.method(),"target":target}),
         }
     }
+
 }
 
 pub(super) fn perform(
@@ -261,10 +269,17 @@ pub(super) fn has_refs(args: &Value) -> bool {
 }
 
 pub(super) fn perform_refs(page: &Page, method: &str, authorization: Authorization<'_>, args: &Value) -> Result<Value, String> {
-    let mut plan = frame_forms::prepared_fields(method, args)
-        .ok_or("Scoped iframe refs support type, select-option and form fill.")?;
     let observation = page.signals.scoped_find.borrow().clone()
         .filter(|value| value.connection == authorization.connection).ok_or(STALE_REF)?;
+    if let Some(kind) = pointer::Kind::for_method(method) {
+        if ref_prefix(args) != Some(observation.prefix.as_str()) || args.get("index").is_some() || args.get("name").is_some() {
+            return Err(STALE_REF.into());
+        }
+        let target = args["target"].as_str().ok_or(STALE_REF)?.to_owned();
+        return execute(page, Operation::Pointer { kind, target, observation }, authorization, args);
+    }
+    let mut plan = frame_forms::prepared_fields(method, args)
+        .ok_or("Scoped iframe refs support click, hover, type, select-option and form fill.")?;
     if plan.fields.iter().any(|field| ref_prefix(field) != Some(observation.prefix.as_str())
         || field.get("index").is_some() || field.get("name").is_some()) {
         return Err("Use refs from the latest scoped iframe Find for every field. Find them again before acting.".into());
@@ -327,6 +342,12 @@ fn execute(page: &Page, operation: Operation, authorization: Authorization<'_>, 
         if checked.pointer("/result/value") != Some(&Value::Bool(true)) { return Err(STALE_REF.into()); }
         validate(false)?;
     }
+    let pointer_target = if let Operation::Pointer { target: reference, observation, .. } = &operation {
+        if observation.target != target { return Err(STALE_REF.into()); }
+        let resolved = pointer::observed(&scope, leaf, reference)?;
+        validate(false)?;
+        Some(resolved)
+    } else { None };
     if chain.iter().any(|hop| hop.child.frame.origin != root.frame.origin) {
         if args["frameApprovalSupported"] != true { return Err("This iframe requires separate approval.".into()); }
         let action = operation.permit_action();
@@ -342,6 +363,9 @@ fn execute(page: &Page, operation: Operation, authorization: Authorization<'_>, 
         }
     } else if approved.is_some() {
         return Err(STALE.into());
+    }
+    if let Operation::Pointer { kind, .. } = &operation {
+        return pointer::perform(&scope, &root, &chain, frames, *kind, pointer_target.as_deref().ok_or(STALE_REF)?);
     }
     if let Operation::Find { query, .. } = &operation {
         page.signals.scoped_find.borrow_mut().take();

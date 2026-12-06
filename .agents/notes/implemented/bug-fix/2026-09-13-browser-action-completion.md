@@ -12,6 +12,8 @@ Each protocol request owns an AbortController and its completion promise. Cancel
 
 Full observations require page content and retry interrupted document reads. A settled observation may skip another quiet period only when the URL and content still match; actions and document navigation invalidate that observation. Metadata-only reads do not traverse the page, replace its captured state, or refresh numeric refs. They report native loading and dialogs, not application-content readiness.
 
+Windows marks a cross-document Agent navigation as loading when it submits the request. WebView2 can deliver its content-loading notification after the request returns. When a full observation requests readiness, Rust reports a pending document during loading or when navigation crosses the snapshot. The owning Host pins the tab and polls between native calls, so takeover can revoke the wait. A deadline returns transient metadata without indexes. Dialogs and explicit waits retain their own completion conditions.
+
 Native text selection temporarily disables renderer throttling. Browser chrome preserves tab focus during updates only while its document has focus, and uses native buttons for keyboard activation. Desktop panel shortcuts apply only to the app renderer.
 
 ## Alternatives considered

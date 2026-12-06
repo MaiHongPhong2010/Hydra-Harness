@@ -90,15 +90,20 @@ pub(super) struct Guard {
     active: Rc<Active>,
 }
 impl Guard {
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check_control(&self) -> Result<(), String> {
         if let Some(reason) = self.authority.reason() {
             return Err(message(reason).into());
         }
-        if self.authority.identity.document != self.active.signals.document.get() {
-            return Err("Browser document changed; observe the page again".into());
-        }
         if self.active.signals.paused.get() {
             return Err(message(Revoked::Takeover).into());
+        }
+        Ok(())
+    }
+
+    pub fn check(&self) -> Result<(), String> {
+        self.check_control()?;
+        if self.authority.identity.document != self.active.signals.document.get() {
+            return Err("Browser document changed; observe the page again".into());
         }
         Ok(())
     }

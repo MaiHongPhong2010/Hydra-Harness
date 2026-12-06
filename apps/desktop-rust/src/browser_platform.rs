@@ -763,8 +763,14 @@ impl Tabs {
             }
         } else {None};
         if let Some(url) = url {
-            view.load_url(url.as_str())
-                .map_err(|error| error.to_string())?;
+            #[cfg(windows)]
+            if agent {
+                control::load_agent_url(&view, &signals, &url)?;
+            } else {
+                view.load_url(url.as_str()).map_err(|error| error.to_string())?;
+            }
+            #[cfg(not(windows))]
+            view.load_url(url.as_str()).map_err(|error| error.to_string())?;
         }
         let page = Page { id, view, signals, agent_session: session.map(str::to_owned),
             #[cfg(windows)]

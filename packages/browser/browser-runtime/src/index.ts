@@ -17,7 +17,7 @@ import '@hydraharness/harness-user-questions'
 import { launchManagedBrowser } from './child.ts'
 import type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
 import { launchChromium } from './chromium.ts'
-import { waitForDesktopPage } from './desktop-wait.ts'
+import { readReadyDesktopState, waitForDesktopPage } from './desktop-wait.ts'
 import type {
   ActionResult, BrowserAction, BrowserCdpCommandResult, BrowserCdpEventPage, BrowserHistorySearchEntry,
   BrowserExecutionContext, BrowserJsonValue, BrowserOutcome, BrowserPageIdentity, BrowserScreenshot,
@@ -852,16 +852,23 @@ export class BrowserSessionService extends Service implements BrowserService {
       const tabId = networkBodyTabId ?? historyTabId ?? dropTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
-        state = await child.call('get_browser_state', {
-          ...execution.captureState === false || nativeBody ? { metadataOnly: true } : {},
+        const metadataOnly = execution.captureState === false || nativeBody
+        const desktopReadiness = this.rustDesktop && waitForReady && !metadataOnly && desktopWait === undefined
+        const observation = {
+          ...metadataOnly ? { metadataOnly: true } : {},
           ...prepared.method === 'get_browser_state' && prepared.snapshot !== undefined ? { snapshot: prepared.snapshot } : {},
-          waitForReady,
+          waitForReady: waitForReady && desktopWait === undefined,
           ...tabId === undefined ? {} : { tabId },
           ...bodyStateTarget,
-        }, execution.signal) as BrowserState
+        }
+        state = desktopReadiness
+          ? await readReadyDesktopState(child, observation, this.settings.readinessTimeoutMs, execution.signal,
+            () => this.checkPermission('browsing'))
+          : await child.call('get_browser_state', observation, execution.signal) as BrowserState
       } catch (error) {
         execution.signal?.throwIfAborted()
         if (nativeBody || result === undefined || execution.captureState === false) throw error
+        this.checkPermission(uploads ? 'uploads' : 'browsing')
         // Native metadata does not require the preload and cannot verify page content.
         state = await child.call('get_browser_state', {
           metadataOnly: true,

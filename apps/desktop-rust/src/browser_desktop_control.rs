@@ -298,8 +298,8 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         return Err("Agent Browser tab has closed".into());
     }
     super::inflight::bind(window.label(),session,connection,call,target,Rc::clone(&page.signals))?;
-    let current_url = Url::parse(&page.view.url().map_err(|error| error.to_string())?)
-        .map_err(|error| error.to_string())?;
+    let current_address = page.view.url().map_err(|error| error.to_string())?;
+    let current_url = Url::parse(&current_address).map_err(|error| error.to_string())?;
     if !matches!(method, "navigate" | "close_tab") && !browser.site_allowed(&current_url) {
         return Err("The site is blocked in Browser settings".into());
     }
@@ -368,9 +368,26 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                 page.signals.network.borrow().check_body_receipt(connection,target,page.signals.document.get(),
                     page.signals.control_revision.get(),&current_url.origin().ascii_serialization(),args)?;
             }
-            let snapshot = if args["metadataOnly"] == true || page.signals.dialog.is_pending() { Value::Null }
-                else { agent::perform(page, window, "snapshot", &Value::Null, None)? };
+            let metadata_only = args["metadataOnly"] == true;
+            let wait_for_document = !metadata_only && args["waitForReady"] == true;
+            let loading = page.signals.loading.get();
+            let document = page.signals.document.get();
+            let snapshot = if metadata_only || page.signals.dialog.is_pending() || (wait_for_document && loading) {
+                Ok(Value::Null)
+            } else {
+                agent::perform(page, window, "snapshot", &Value::Null, None)
+            };
             let dialog = super::dialog::summary(page)?;
+            let address = page.view.url().map_err(|error| error.to_string())?;
+            let document_pending = wait_for_document && dialog.is_none()
+                && (loading || page.signals.loading.get() || document != page.signals.document.get()
+                    || current_address != address);
+            let snapshot = if document_pending {
+                super::inflight::guard(&page.signals)?.check_control()?;
+                Value::Null
+            } else {
+                snapshot?
+            };
             let notice = CONNECTIONS.with_borrow(|connections| connections.get(connection)
                 .filter(|connection| connection.window == window.label() && connection.session == session)
                 .and_then(|connection| connection.downloads.observation(target, page.signals.document.get())));
@@ -382,14 +399,15 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                     "active": Some(page.id) == selected,
                 }))
             }).collect::<Result<Vec<_>, wry::Error>>().map_err(|error| error.to_string())?;
-            let state = json!({
-                "url": page.view.url().map_err(|error| error.to_string())?,
+            let mut state = json!({
+                "url": address,
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
-                "tabs": rows, "settled": !page.signals.loading.get() && dialog.is_none(),
+                "tabs": rows, "settled": !document_pending && !page.signals.loading.get() && dialog.is_none(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
                 "header": snapshot["text"].as_str().unwrap_or_default(), "footer": footer,
                 "capturedAt": agent::timestamp(),
             });
+            if document_pending { state["documentPending"] = json!(true); }
             if args.get("bodyPermit").is_some() {
                 super::agent_network::read_fixture::wait_body(page,browser)?;
                 super::inflight::check(&page.signals)?;
@@ -404,7 +422,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             let url = agent_url(browser, args["url"].as_str().ok_or("Enter an absolute page URL")?)?;
             page.signals.dialog.cancel();
             *page.signals.agent_origin.borrow_mut() = Some(url.origin().ascii_serialization());
-            page.view.load_url(url.as_str()).map_err(|error| error.to_string())?;
+            load_agent_url(&page.view, &page.signals, &url)?;
             success("Navigated")
         }
         "click_element" | "click_at" | "input_text" | "fill_fields" | "scroll" | "scroll_horizontally"
@@ -448,6 +466,19 @@ fn personal_selected(tabs: &Tabs) -> bool {
 fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
     Url::parse(address).ok().filter(|url|browser.destination_allowed(url))
         .ok_or_else(|| "This address cannot be opened in the embedded browser".into())
+}
+
+pub(super) fn load_agent_url(view: &wry::WebView, signals: &super::Signals, url: &Url) -> Result<(), String> {
+    let current = view.url().map_err(|error| error.to_string())?;
+    let was_loading = signals.loading.get();
+    // Opening another document returns before WebView2 delivers ContentLoading.
+    if current.split('#').next() != url.as_str().split('#').next() {
+        signals.loading.set(true);
+    }
+    view.load_url(url.as_str()).map_err(|error| {
+        signals.loading.set(was_loading);
+        error.to_string()
+    })
 }
 
 #[cfg(test)]

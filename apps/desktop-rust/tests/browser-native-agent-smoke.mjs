@@ -23,6 +23,7 @@ const popups = pagePopups ? popupFixture({ policy: popupPolicy }) : undefined
 const formFill = process.argv.includes('--form-fill')
 const dialogs = process.argv.includes('--dialogs')
 const hidden = process.argv.includes('--hidden')
+const checkNavigationReadiness = surface === 'desktop' && hidden && !pageActions && !dialogs && !formFill
 assert.ok(['desktop', 'web', 'headless'].includes(surface))
 if (pageActions) assert.equal(surface, 'desktop')
 if (pageKeys) { assert.equal(pageActions, true); assert.equal(hidden, true) }
@@ -79,6 +80,7 @@ const server = createServer(async (request, response) => {
       return
     }
     if (request.method === 'GET' && ['/agent', '/agent?new-document'].includes(request.url)) {
+      if (checkNavigationReadiness && request.url === '/agent') await delay(500)
       const controls = formFill ? '<form id="form"><input id="value" aria-label="Value">'
         + '<input id="check" aria-label="Agree" type="checkbox"><input id="radio" aria-label="Plan" type="radio">'
         + '<select id="choice" aria-label="Choice"><option>First</option><option>Second</option></select>'
@@ -212,6 +214,11 @@ const server = createServer(async (request, response) => {
     const action = toolTurn ? actions[seq] : undefined
     if (toolTurn) {
       if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
+      if (checkNavigationReadiness && seq === 1) {
+        assert.match(result.content, /^Navigated/u)
+        assert.match(result.content, /\[\d+\]<button> Apply/u, result.content)
+        assert.doesNotMatch(result.content, /Page observation failed|readiness timed out/u)
+      }
       if (pageKeys && ['browser_press', 'browser_press_key'].includes(actions[seq - 1]?.[0])) {
         assert.equal(result.tool_call_id, 'agent-fixture-' + (seq - 1))
         const invalid = ['Control++', 'Control+Ctrl+/'].includes(actions[seq - 1][1].key)

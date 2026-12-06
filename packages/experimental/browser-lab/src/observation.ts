@@ -68,6 +68,8 @@ export interface Observation {
   readonly matches?: number
   readonly dialog?: Omit<PageDialog, 'id'> & { readonly ref: string }
   readonly blocker?: string
+  /** A read failure after an acknowledged action. A new observation is required before acting. */
+  readonly observationError?: string
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -228,6 +230,32 @@ export class Observations {
   private dialogRef?: string
   private revision = 0
   private refs = new Map<string, IssuedRef>()
+
+  /** Publish the page after an acknowledged action, retiring refs if the read fails.
+   * @param capture - read the currently assigned page.
+   * @param target - tab and optional frame that received the action.
+   * @param signal - cancellation for the active assignment.
+   * @param full - request a full observation.
+   * @returns the fresh observation or pending status without page content.
+   */
+  async publishAfterAction(
+    capture: () => Promise<Page>, target: Pick<Page, 'tabId' | 'frame'>, signal: AbortSignal, full: boolean,
+  ): Promise<Observation> {
+    let page: Page
+    try {
+      page = await capture()
+    } catch (error) {
+      signal.throwIfAborted()
+      delete this.previous
+      delete this.dialogRef
+      this.refs.clear()
+      const observationError = pageText(error instanceof Error ? error.message : '') || 'The Browser could not read the page after the action.'
+      return { ...target, revision: ++this.revision, url: '', title: '', status: 'pending', regions: [], removed: [],
+        truncated: false, observationError }
+    }
+    signal.throwIfAborted()
+    return this.publish(page, { full })
+  }
 
   /** Publish a full view, bounded delta, or pending status for the current tab.
    * @param page - newly projected page capture.

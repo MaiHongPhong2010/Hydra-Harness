@@ -71,6 +71,30 @@ describe('Browser lab observation', () => {
     expect(state.target(fresh!, ready)).toBe(10)
   })
 
+  it('requires a fresh observation after a document changes during the post-action read', async () => {
+    const state = new Observations()
+    const ready = page()
+    const original = state.publish(ready)
+    const ref = original.regions.flatMap(region => region.text).find(entry => entry.ref)?.ref
+    const error = new Error('The document changed during observation')
+    const pending = await state.publishAfterAction(() => Promise.reject(error), { tabId: 1 }, new AbortController().signal, false)
+    expect(pending).toMatchObject({ status: 'pending', tabId: 1, revision: original.revision + 1, url: '', regions: [],
+      observationError: error.message })
+    expect(() => state.target(ref!, ready)).toThrow('expired')
+    expect(state.publish(ready).status).toBe('full')
+  })
+
+  it('propagates cancellation during a post-action read', async () => {
+    const state = new Observations()
+    const controller = new AbortController()
+    const reason = new Error('Browser task stopped')
+    const read = state.publishAfterAction(async () => {
+      controller.abort(reason)
+      return page()
+    }, { tabId: 1 }, controller.signal, false)
+    await expect(read).rejects.toBe(reason)
+  })
+
   it('issues selection-only refs for matched text and expires one when its backing node is replaced', () => {
     const state = new Observations()
     const capture = (id: number, scope?: string) => projectPage({ tabId: 1, document: 2, url: 'http://shop.test/', settled: true, nodes: [

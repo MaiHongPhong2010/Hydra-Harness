@@ -250,6 +250,8 @@ wrap_keyboard_handler! {
                 0x54 if !shifted => Some(ShortcutAction::Open),
                 0x57 if !shifted => Some(ShortcutAction::Close),
                 0x4c if os_event.is_some() && !shifted => Some(ShortcutAction::Address),
+                0x48 if os_event.is_some() && !shifted => Some(ShortcutAction::History),
+                0x4a if os_event.is_some() && !shifted => Some(ShortcutAction::Downloads),
                 0x09 if os_event.is_some() => Some(if shifted {
                     ShortcutAction::Previous
                 } else {

@@ -11,6 +11,7 @@ import {
   IconNewChatOutline16,
   IconSearchOutline16,
 } from '@hydraharness/harness-client-ui-primitives'
+import { BrowserRecordsDialog, type BrowserRecordsKind } from './BrowserRecordsDialog.tsx'
 import { DesktopFilesPanel, type DesktopFilesApi } from './DesktopFilesPanel.tsx'
 import { DesktopTerminalPanel } from './DesktopTerminalPanel.tsx'
 import css from './DesktopBrowserPanel.module.css'
@@ -204,7 +205,8 @@ interface LabSiteInfo {
   origin?: string
   connection: 'http' | 'https' | 'internal' | 'unavailable'
 }
-type LabPageEvent = { action: 'find' | 'address'; tabId: number } | { action: 'error'; tabId: number; message: string }
+type LabPageEvent = { action: 'find' | 'address' | BrowserRecordsKind; tabId: number }
+  | { action: 'error'; tabId: number; message: string }
 interface LabPageDialog {
   id: number
   kind: 'alert' | 'confirm' | 'prompt' | 'before-unload'
@@ -667,6 +669,8 @@ export function DesktopBrowserPanel(props: {
   const bookmarksButton = useRef<HTMLButtonElement>(null)
   const [findPage, setFindPage] = useState<string>()
   const [documentMenuPage, setDocumentMenuPage] = useState<string>()
+  const [records, setRecords] = useState<BrowserRecordsKind>()
+  const actionsButton = useRef<HTMLButtonElement>(null)
   const [zoomTabId, setZoomTabId] = useState<number>()
   const [findFocus, setFindFocus] = useState(0)
   const findButton = useRef<HTMLButtonElement>(null)
@@ -688,7 +692,11 @@ export function DesktopBrowserPanel(props: {
   const pageKey = operablePage === undefined ? undefined : `${operablePage.id}:${operablePage.zoomPercent}:${operablePage.url}`
   const findPageKey = findablePage === undefined ? undefined : `${findablePage.id}:${findablePage.zoomPercent}:${findablePage.url}`
   const findOpen = findPageKey !== undefined && findPage === findPageKey
-  const documentMenuOpen = pageKey !== undefined && documentMenuPage === pageKey
+  const hasHistory = api?.history !== undefined
+  const hasDownloads = api?.downloads !== undefined
+  const actionsKey = pageKey ?? (visibleLabTab !== undefined && (hasHistory || hasDownloads)
+    ? `${visibleLabTab.id}:${visibleLabTab.url}` : undefined)
+  const documentMenuOpen = actionsKey !== undefined && documentMenuPage === actionsKey
   const zoomOpen = operablePage !== undefined && zoomTabId === operablePage.id
   const selectionRevision = useRef(0)
   const creatingRef = useRef(false)
@@ -738,16 +746,24 @@ export function DesktopBrowserPanel(props: {
   }, [findPageKey])
 
   useEffect(() => {
-    setDocumentMenuPage(previous => previous === pageKey ? previous : undefined)
-  }, [pageKey])
+    setDocumentMenuPage(previous => previous === actionsKey ? previous : undefined)
+  }, [actionsKey])
 
   useEffect(() => {
     setZoomTabId(previous => previous === operablePage?.id ? previous : undefined)
   }, [operablePage?.id])
 
+  const openRecords = useCallback((kind: BrowserRecordsKind) => {
+    if (!props.open || activeTab?.kind !== 'browser' || !(kind === 'history' ? hasHistory : hasDownloads)) return
+    actionsButton.current?.focus()
+    setDocumentMenuPage(undefined)
+    setRecords(kind)
+  }, [props.open, activeTab?.kind, hasHistory, hasDownloads])
+
   useEffect(() => api?.onLabPageEvent?.((event) => {
     if (event.tabId !== visibleLabTab?.id) return
     if (event.action === 'error') { setPanelError(event.message); return }
+    if (event.action === 'history' || event.action === 'downloads') { openRecords(event.action); return }
     if (event.action === 'address') {
       const address = labAddressInput.current
       if (address && !address.disabled && props.open && activeTab?.kind === 'browser') {
@@ -760,7 +776,7 @@ export function DesktopBrowserPanel(props: {
     setFindPage(findPageKey)
     setZoomTabId(undefined)
     setFindFocus(version => version + 1)
-  }), [api, visibleLabTab?.id, findPageKey, props.open, activeTab?.kind])
+  }), [api, visibleLabTab?.id, findPageKey, props.open, activeTab?.kind, openRecords])
 
   useEffect(() => {
     if (!lab.active || !api?.setLabAnnotationSession) return undefined
@@ -1056,6 +1072,17 @@ export function DesktopBrowserPanel(props: {
       aria-label={terminalGroup === undefined ? 'Right panel' : 'Terminal'}
       data-desktop-panel={terminalGroup === undefined ? 'browser' : 'terminal'}
       hidden={!props.open}
+      onKeyDown={(event) => {
+        if (!lab.active || !props.open || activeTab?.kind !== 'browser' || records !== undefined || !event.ctrlKey
+          || event.altKey || event.shiftKey || event.metaKey
+          || !(event.target instanceof Node && panelRef.current?.contains(event.target))) return
+        const key = event.key.toLowerCase()
+        const kind = key === 'h' && hasHistory ? 'history' : key === 'j' && hasDownloads ? 'downloads' : undefined
+        if (!kind) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) openRecords(kind)
+      }}
     >
       <header className={css.header} onKeyDown={(event) => {
         if (!lab.active || !props.open || activeTab?.kind !== 'browser' || event.altKey) return
@@ -1219,9 +1246,10 @@ export function DesktopBrowserPanel(props: {
           </button>}
           {api?.labBookmarks !== undefined && <button type="button" ref={bookmarksButton} className={css.labAction} aria-expanded={bookmarksOpen}
             onClick={() => setBookmarksOpen(open => !open)}>Bookmarks</button>}
-          {(api?.printLabPage !== undefined || api?.saveLabPdf !== undefined || api?.viewLabSource !== undefined || api?.toggleLabDevTools !== undefined) && <button type="button" className={css.labAction}
-            aria-label="Page actions" title="Page actions" aria-expanded={documentMenuOpen} disabled={pageKey === undefined}
-            onClick={() => setDocumentMenuPage(documentMenuOpen ? undefined : pageKey)}>
+          {(hasHistory || hasDownloads || api?.printLabPage !== undefined || api?.saveLabPdf !== undefined
+            || api?.viewLabSource !== undefined || api?.toggleLabDevTools !== undefined) && <button type="button" className={css.labAction}
+            ref={actionsButton} aria-label="Page actions" title="Page actions" aria-expanded={documentMenuOpen} disabled={actionsKey === undefined}
+            onClick={() => setDocumentMenuPage(documentMenuOpen ? undefined : actionsKey)}>
             <span aria-hidden="true">⋯</span>
           </button>}
           {api?.findLabPage !== undefined && <button type="button" ref={findButton} className={css.labAction}
@@ -1248,16 +1276,25 @@ export function DesktopBrowserPanel(props: {
           </>}
         </form>}
         {documentMenuOpen && <div className={css.labToolbar} role="group" aria-label="Page actions">
-          {api?.printLabPage !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting}
+          {hasHistory && <button type="button" className={css.labAction} title="History (Ctrl+H)" onClick={() => openRecords('history')}>
+            History
+          </button>}
+          {hasDownloads && <button type="button" className={css.labAction} title="Downloads (Ctrl+J)" onClick={() => openRecords('downloads')}>
+            Downloads
+          </button>}
+          {api?.printLabPage !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
             onClick={() => documentCommand(api.printLabPage)}>Print…</button>}
-          {api?.saveLabPdf !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting}
+          {api?.saveLabPdf !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
             onClick={() => documentCommand(api.saveLabPdf)}>Save as PDF…</button>}
-          {api?.viewLabSource !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting}
+          {api?.viewLabSource !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
             onClick={() => documentCommand(api.viewLabSource)}>View page source</button>}
-          {api?.toggleLabDevTools !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting}
+          {api?.toggleLabDevTools !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
             title="Developer Tools (F12)" aria-pressed={visibleLabTab?.devToolsOpen === true}
             onClick={() => documentCommand(api.toggleLabDevTools)}>Developer Tools</button>}
         </div>}
+        {records !== undefined && api && (
+          <BrowserRecordsDialog key={records} kind={records} source={api} close={() => setRecords(undefined)} />
+        )}
         {lab.active && activeTab?.kind === 'browser' && bookmarksOpen && <div className={css.labBookmarks} role="region" aria-label="Saved bookmarks">
           {labBookmarks.length === 0 ? <span>No bookmarks yet</span> : labBookmarks.map(bookmark => (
             <div key={bookmark.id} className={css.labBookmark}>

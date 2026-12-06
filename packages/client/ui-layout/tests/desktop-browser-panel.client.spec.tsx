@@ -927,6 +927,34 @@ describe('DesktopBrowserPanel', () => {
     expect(respondLabDialog).toHaveBeenCalledWith({ tabId: 17, dialogId: 6, accept: true, promptText: 'new reference' })
   })
 
+  it('opens profile records while the agent owns the selected tab', async () => {
+    stubPanelObservers()
+    const tab = { id: 17, title: 'Order', url: 'https://order.test/', origin: 'https://order.test' }
+    const visited = { id: 'visit', title: 'Example visit', url: 'https://notes.test/', visitedAt: '2026-12-06T00:00:00Z' }
+    let pageEvent: Parameters<NonNullable<DesktopBrowserApi['onLabPageEvent']>>[0] | undefined
+    const openUrl = vi.fn(async () => {})
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: true, tabId: tab.id }),
+      labTabs: async () => ({ activeTabId: tab.id, tabs: [tab] }),
+      onLabPageEvent: (listener) => { pageEvent = listener; return () => { pageEvent = undefined } },
+      history: async () => [visited], downloads: async () => [], openUrl, printLabPage: async () => {},
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const actions = await view.findByRole('button', { name: 'Page actions' })
+    await waitFor(() => expect(actions.matches(':disabled')).toBe(false))
+    act(() => pageEvent?.({ action: 'history', tabId: 18 }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    fireEvent.click(actions)
+    expect(view.getByRole('button', { name: 'Print…' }).matches(':disabled')).toBe(true)
+    fireEvent.click(view.getByRole('button', { name: /^History$/u }))
+    const entry = await view.findByRole('button', { name: 'Open Example visit' })
+    fireEvent.click(entry)
+    await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+    expect(openUrl).toHaveBeenCalledWith(visited.url)
+    expect(fireEvent.keyDown(actions, { key: 'j', ctrlKey: true })).toBe(false)
+    expect(await view.findByRole('dialog', { name: 'Download history' })).toBeTruthy()
+  })
+
   it('sends document actions for the displayed page and offers find in a source tab', async () => {
     stubPanelObservers()
     const original = { id: 18, title: 'Notes', url: 'https://notes.test/', origin: 'https://notes.test' }

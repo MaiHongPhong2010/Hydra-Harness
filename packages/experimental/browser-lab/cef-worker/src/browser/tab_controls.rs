@@ -111,12 +111,16 @@ pub(super) enum ShortcutAction {
     Select(usize),
     Reload { ignore_cache: bool },
     Address,
+    History,
+    Downloads,
 }
 
 impl ShortcutAction {
     fn available(self, state: &State, tab: i32) -> bool {
         match self {
-            Self::Open | Self::Close | Self::Reload { .. } => state.visible_user_tab(tab).is_some(),
+            Self::Open | Self::Close | Self::Reload { .. } | Self::History | Self::Downloads => {
+                state.visible_user_tab(tab).is_some()
+            }
             Self::Next | Self::Previous | Self::Address => state.displayed_tab(tab).is_some(),
             Self::Select(position) => {
                 state.displayed_tab(tab).is_some() && position < state.tabs.len()
@@ -133,8 +137,14 @@ impl ShortcutAction {
                 super::tab_navigation(tab, command, true, done);
                 return;
             }
-            Self::Address => {
-                super::send(json!({"type":"event","event":"hydra-desktop:cef-focus-address","value":{"windowKey":window,"tabId":tab}}));
+            Self::Address | Self::History | Self::Downloads => {
+                let event = match self {
+                    Self::Address => "hydra-desktop:cef-focus-address",
+                    Self::History => "hydra-desktop:cef-show-history",
+                    Self::Downloads => "hydra-desktop:cef-show-downloads",
+                    _ => unreachable!(),
+                };
+                super::send(json!({"type":"event","event":event,"value":{"windowKey":window,"tabId":tab}}));
                 Ok(())
             }
             _ => self.select(tab),

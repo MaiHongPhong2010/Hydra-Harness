@@ -84,6 +84,12 @@ const rendererCommands = new Map([
   ['autofill-save-contact', 'autofill_save_contact'], ['autofill-remove-contact', 'autofill_remove_contact'],
 ])
 
+const cefPageActions = new Map([
+  ['hydra-desktop:cef-show-find', 'find'], ['hydra-desktop:cef-page-error', 'error'],
+  ['hydra-desktop:cef-focus-address', 'address'], ['hydra-desktop:cef-show-history', 'history'],
+  ['hydra-desktop:cef-show-downloads', 'downloads'],
+])
+
 async function openAutofillVault(profile, crypt) {
   const { createAutofillVault } = require(join(
     require.resolve('@hydraharness/harness-browser-electron/package.json'), '..', 'electron-app', 'autofill-vault.cjs',
@@ -677,11 +683,9 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
           })
           return
         }
-        if (labExecutable !== undefined && ['hydra-desktop:cef-show-find', 'hydra-desktop:cef-page-error',
-          'hydra-desktop:cef-focus-address'].includes(frame.event)) {
+        const action = cefPageActions.get(frame.event)
+        if (labExecutable !== undefined && action !== undefined) {
           const { windowKey, tabId, message } = frame.value
-          const action = frame.event === 'hydra-desktop:cef-focus-address' ? 'address'
-            : frame.event === 'hydra-desktop:cef-show-find' ? 'find' : 'error'
           if (presentation.visible && presentation.windowKey === windowKey && labTabs.activeTabId === tabId
             && (action === 'address' || labTabId !== tabId)) {
             post({ type: 'desktop-native-event', windowKey, event: 'hydra-desktop:browser-lab-page-event',

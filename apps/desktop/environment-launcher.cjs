@@ -3,7 +3,7 @@ const { execFile } = require('node:child_process')
 const { randomBytes, randomUUID } = require('node:crypto')
 const { mkdir, readFile, rename, unlink, writeFile } = require('node:fs/promises')
 const { dirname, posix } = require('node:path')
-const { EventEmitter } = require('node:events')
+const { EventEmitter, once } = require('node:events')
 const { createInterface } = require('node:readline')
 
 const PREFIX = 'HYDRA_DESKTOP_BRIDGE:'
@@ -19,7 +19,20 @@ const probeCode = `const fs=require('node:fs'),path=require('node:path'),{create
 const binary=fs.realpathSync(process.argv[1]); const req=createRequire(binary); const bridge=req.resolve('@hydraharness/harness-native-command/desktop-bridge');
 import(require('node:url').pathToFileURL(bridge).href).then(module=>{if(module.DESKTOP_BRIDGE_VERSION!==1)throw Error('incompatible bridge');
 console.log('HYDRA_PREFLIGHT:'+JSON.stringify({node:process.execPath,nodeVersion:process.versions.node,entry:binary,home:require('node:os').homedir()+'/.hydra/desktop-host',bridgeVersion:module.DESKTOP_BRIDGE_VERSION}));});`
-function bootstrapWslHost() {
+function removeWslBrowserLab(directory) {
+  const { lstatSync, rmSync, rmdirSync } = require('node:fs')
+  const { join } = require('node:path')
+  try {
+    if (!lstatSync(directory).isDirectory()) throw new Error('Invalid WSL CEF Browser lab directory')
+    rmSync(join(directory, 'browser-lab.mjs'), { force: true })
+    rmSync(join(directory, 'browser-lab.patch.json'), { force: true })
+    rmdirSync(directory)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+}
+
+function bootstrapWslHost(removeBrowserLab) {
   const { createInterface } = require('node:readline')
   const { join, posix } = require('node:path')
   const { pathToFileURL } = require('node:url')
@@ -38,16 +51,17 @@ function bootstrapWslHost() {
     if (patch === undefined && spec.browserLab !== undefined) {
       const { rows, source } = spec.browserLab
       const plugin = rows?.[0]?.insert?.[0]
-      if (spec.browserBackend !== 'cef' || typeof source !== 'string' || !Array.isArray(rows)
+      if (spec.browserBackend !== 'cef' || typeof source !== 'string' || !Array.isArray(rows) || !/^[a-f0-9]{32}$/.test(spec.browserLabId)
         || plugin?.id !== 'browser-lab' || !plugin.config || typeof plugin.config !== 'object' || Array.isArray(plugin.config)) {
         throw new Error('Invalid WSL CEF Browser lab')
       }
-      const { mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs')
+      const { mkdirSync, writeFileSync } = require('node:fs')
       const { registerHooks } = require('node:module')
       mkdirSync(spec.home, { recursive: true, mode: 0o700 })
-      const directory = mkdtempSync(join(spec.home, '.cef-bootstrap-'))
+      const directory = join(spec.home, `.cef-bootstrap-${spec.browserLabId}`)
+      mkdirSync(directory, { mode: 0o700 })
       process.once('exit', () => {
-        try { rmSync(directory, { recursive: true, force: true }) }
+        try { removeBrowserLab(directory) }
         catch (error) { console.error(`WSL CEF Browser lab cleanup: ${error.message}`) }
       })
       const modulePath = join(directory, 'browser-lab.mjs')
@@ -77,7 +91,8 @@ function bootstrapWslHost() {
   })
 }
 
-const bootstrapCode = `(${bootstrapWslHost.toString()})()`
+const bootstrapCode = `(${bootstrapWslHost.toString()})(${removeWslBrowserLab.toString()})`
+const cleanupCode = `(${removeWslBrowserLab.toString()})(process.argv[1])`
 
 function resolveCefLabWslScope(value) {
   if (value === undefined) return undefined
@@ -190,11 +205,12 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
 }
 
-/** Exposes authenticated Host pipe messages; a CEF lab scope must match its distro and is refused for other backends. */
+/** Exposes authenticated Host pipe messages and cleanup for the launcher-owned CEF overlay after a failed exit. */
 function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron', browserLab, cefLabWslScope } = {}) {
   const scope = resolveCefLabWslScope(cefLabWslScope)
   if (scope !== undefined && browserBackend !== 'cef') throw new Error('The WSL scope requires the CEF lab backend')
   const token = randomBytes(32).toString('hex')
+  const browserLabId = patch === undefined && browserLab !== undefined ? randomBytes(16).toString('hex') : undefined
   const child = spawn('wsl.exe', wslArguments(selection.distro, [selection.node, '--expose-internals', '-e', bootstrapCode], scope), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const messages = new EventEmitter()
   const lines = createInterface({ input: child.stdout })
@@ -205,7 +221,15 @@ function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'elec
     try { frame = JSON.parse(line.slice(PREFIX.length)) } catch { return }
     if (frame?.token === token && typeof frame.message === 'object' && frame.message !== null) messages.emit('message', frame.message)
   })
-  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token, patch, browserBackend, browserLab }) + '\n')
+  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token, patch, browserBackend, browserLab, browserLabId }) + '\n')
+  child.cleanupBrowserLab = async () => {
+    if (browserLabId === undefined) return
+    const directory = posix.join(selection.home, `.cef-bootstrap-${browserLabId}`)
+    const cleanup = spawn('wsl.exe', wslArguments(selection.distro, [selection.node, '-e', cleanupCode, directory], scope),
+      { windowsHide: true, stdio: 'ignore', signal: AbortSignal.timeout(2_000) })
+    const [code] = await once(cleanup, 'close')
+    if (code !== 0) throw new Error(`WSL CEF Browser lab cleanup exited with code ${code}`)
+  }
   child.postMessage = message => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify({ token, message }) + '\n') }
   const originalOn = child.on.bind(child)
   child.on = (event, listener) => { if (event === 'message') messages.on(event, listener); else originalOn(event, listener); return child }

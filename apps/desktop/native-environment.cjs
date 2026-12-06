@@ -56,8 +56,12 @@ async function createNativeEnvironment(post, { cefLabWslScope } = {}) {
     remote.stderr.pipe(process.stderr, { end: false })
     const closed = Promise.withResolvers()
     remote.once('error', error => process.stderr.write(`desktop WSL Host: ${error.message}\n`))
-    remote.once('close', code => {
+    remote.once('close', async code => {
       remoteBrowserConnections.clear()
+      if (code !== 0) {
+        try { await remote.cleanupBrowserLab() }
+        catch (error) { process.stderr.write(`desktop WSL Host: ${error.message}\n`) }
+      }
       closed.resolve(code)
       if (!closing) process.exit(code || 1)
     })
@@ -107,7 +111,7 @@ async function createNativeEnvironment(post, { cefLabWslScope } = {}) {
         if (result === undefined) {
           remote.stdin.end()
           remote.kill()
-          await Promise.race([exited, delay(750, undefined, { ref: false })])
+          await Promise.race([exited, delay(2_250, undefined, { ref: false })])
         }
         throw new Error('The WSL Host did not shut down gracefully')
       }

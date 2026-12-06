@@ -27,7 +27,7 @@ const { createEnvironmentLauncher, launchWslHost } = createRequire(import.meta.u
       browserBackend?: 'cef' | 'electron'
       browserLab?: { rows: unknown[]; source: string }
       cefLabWslScope?: object
-    }) => EventEmitter
+    }) => EventEmitter & { cleanupBrowserLab(): Promise<void> }
 }
 const roots: string[] = []
 afterEach(async () => { for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true }) })
@@ -201,22 +201,26 @@ describe('Desktop environment launcher', () => {
       ? [JSON.stringify({ args: ['web', '--patch', patch, '--no-open', '--host', '127.0.0.1', '--port', '0'], browserBackend: 'cef' })] : [])
   })
 
-  it('loads the staged CEF plugin with the installed CLI peers and retains only profile data', async () => {
+  it.each([false, true])('removes the staged CEF plugin after Host exit (interrupted: %s)', async (interrupted) => {
     const root = await mkdtemp(join(tmpdir(), 'hydra-environment-'))
     roots.push(root)
     const cli = join(root, 'consumer')
     const peer = join(cli, 'node_modules', '@hydraharness', 'test-peer')
     const home = join(root, 'profile')
+    const sibling = '.cef-bootstrap-other-launch'
     const fixture = join(cli, 'web.mjs')
     await mkdir(peer, { recursive: true })
+    await mkdir(join(home, sibling), { recursive: true })
     await writeFile(join(peer, 'package.json'), '{"type":"module","exports":"./index.js"}')
     await writeFile(join(peer, 'index.js'), 'export const peer = "installed CLI peer";\n')
-    await writeFile(fixture, `import { readFile, writeFile } from 'node:fs/promises'
+    await writeFile(fixture, `import { writeSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 const rows = JSON.parse(await readFile(process.argv[process.argv.indexOf('--patch') + 1], 'utf8'))
 const entry = rows[0].insert[0]
 const { peer } = await import(entry.name)
 await writeFile(entry.config.database, 'memory')
-console.log(JSON.stringify({ config: entry.config, peer, browser: rows[1].config }))
+writeSync(1, JSON.stringify({ config: entry.config, peer, browser: rows[1].config }) + '\\n')
+${interrupted ? "process.kill(process.pid, 'SIGKILL')" : ''}
 process.stdin.destroy()
 `)
     const posixPath = (path: string) => process.platform === 'win32' ? path.slice(2).replaceAll('\\', '/') : path
@@ -230,12 +234,18 @@ process.stdin.destroy()
           { id: 'browser-electron', config: browser }],
         source: 'export { peer } from "@hydraharness/test-peer";\n',
       } })
-    expect(await once(port, 'close')).toEqual([0, null])
+    const [code, signal] = await once(port, 'close') as [number | null, NodeJS.Signals | null]
+    expect(code !== 0 || signal !== null).toBe(interrupted)
+    if (interrupted) {
+      expect(await readdir(home)).toHaveLength(3)
+      await port.cleanupBrowserLab()
+      await port.cleanupBrowserLab()
+    }
     expect(lines.map(line => JSON.parse(line) as unknown)).toEqual([{
       config: { ...config, database: join(posixPath(home), 'browser-memory.sqlite') },
       peer: 'installed CLI peer',
       browser,
     }])
-    expect(await readdir(home)).toEqual(['browser-memory.sqlite'])
+    expect((await readdir(home)).sort()).toEqual([sibling, 'browser-memory.sqlite'])
   })
 })

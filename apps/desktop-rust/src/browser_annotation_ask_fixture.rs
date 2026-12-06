@@ -1,5 +1,5 @@
 //! Inject only the screenshot decision in the hidden, disposable annotation Ask fixture.
-use super::{evaluate, controller, Pending, QuickSelection, ScreenshotPolicy, Tabs};
+use super::{evaluate, controller, MenuSelection, Pending, ScreenshotPolicy, Tabs};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use tauri::{Url, WebviewWindow};
@@ -52,7 +52,7 @@ pub(crate) fn run(
             tabs.clear_annotation();
             let session = tabs.bound_session().ok_or("Open the fixture conversation first")?.to_owned();
             let ticket = if quick {
-                QuickSelection::capture(tabs, owner, tab, POINT { x: 26, y: 25 })?
+                MenuSelection::capture(tabs, owner, tab, POINT { x: 26, y: 25 })?
                     .start(tabs, owner, ScreenshotPolicy::Ask)?
             } else {
                 let pending = Pending::start(&tabs.pages[tabs.index(tab)?], &session, ScreenshotPolicy::Ask)?;

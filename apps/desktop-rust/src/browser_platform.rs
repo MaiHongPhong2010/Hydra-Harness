@@ -427,7 +427,7 @@ struct Tabs {
     #[cfg(windows)]
     annotation: Option<annotation::Pending>,
     #[cfg(windows)]
-    quick_annotation: Option<annotation::QuickSelection>,
+    menu_annotation: Option<annotation::MenuSelection>,
     #[cfg(windows)]
     downloads: Rc<downloads::Ui>,
 }
@@ -1199,8 +1199,7 @@ impl Tabs {
             }
             #[cfg(windows)]
             Request::QuickAnnotation { ticket } => {
-                let source = self.quick_annotation.take()
-                    .filter(|source| source.ticket() == ticket)
+                let source = self.menu_annotation.take_if(|source| source.ticket() == ticket)
                     .ok_or("The Browser context selection has expired")?;
                 let policy = policy.ok_or("The Browser annotation setting is unavailable")?;
                 return source.start(self, window, policy).map(|ticket| json!(ticket)).map_err(Into::into);
@@ -1319,8 +1318,8 @@ impl Tabs {
 
     #[cfg(windows)]
     fn cancel_stale_annotation(&mut self) {
-        if self.quick_annotation.as_ref().is_some_and(|selection| !selection.current(self)) {
-            self.quick_annotation = None;
+        if self.menu_annotation.as_ref().is_some_and(|selection| !selection.current(self)) {
+            self.menu_annotation = None;
         }
         if self.annotation.as_ref().is_some_and(|pending| {
             self.active != Some(pending.tab) || self.bound_session() != Some(pending.session.as_str())

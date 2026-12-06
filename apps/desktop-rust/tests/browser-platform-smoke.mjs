@@ -150,6 +150,7 @@ const server = createServer((req, res) => {
       if (${resource}) fetch('http://localhost:${hostPort}/').catch(() => {})
       else if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
     </script>
+    ${url.searchParams.has('annotation-menu') ? '<p style="position:absolute;top:8px;left:8px;width:180px;height:40px;margin:0;background:white">Native Browser fixture</p>' : ''}
     ${url.searchParams.has('annotation-shadow') ? annotationWidget : ''}
     ${url.searchParams.has('annotation-frame') ? `<iframe title="Annotation fixture" src="${url.searchParams.get('annotation-frame') === 'same' ? '/annotation-target' : `http://localhost:${server.address().port}/second`}"
       style="position:fixed;left:0;top:0;width:240px;height:160px;border:0"

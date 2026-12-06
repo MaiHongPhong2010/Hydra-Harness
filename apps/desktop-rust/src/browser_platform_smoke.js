@@ -965,14 +965,22 @@
       await api.bindSession(owner.searchParams.get('session'))
       const selected = []
       window.addEventListener('hydra:native-browser-annotation', event => { selected.push(event.detail) })
-      await enter(first + '?private=fixture#fragment')
-      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
       await rpc('settings.update', { ns: 'browser-electron', patch: { annotationScreenshots: 'include' } })
+      const openMenuPage = async mode => {
+        const url = first + '?private=fixture&annotation-menu=' + mode + '#fragment'
+        await enter(url)
+        await active(url, 'Hydra fixture first')
+        await until('loaded annotation menu page', async () => {
+          const state = await snapshot()
+          return state.tabs.some(tab => tab.id === state.active && tab.url === url && !tab.loading)
+        })
+      }
+      const invoke = request => window.__TAURI_INTERNALS__.invoke('native_browser', { request })
+      const openMenu = async zoom => invoke({ kind: 'smokeQuickAnnotation', tab: (await snapshot()).active, zoom })
+      await openMenuPage('quick')
       for (const zoom of [false, true]) {
         const before = selected.length
-        await window.__TAURI_INTERNALS__.invoke('native_browser', {
-          request: { kind: 'smokeQuickAnnotation', tab: (await snapshot()).active, zoom },
-        })
+        await openMenu(zoom)
         await until('Quick annotate draft at ' + (zoom ? '150%' : '100%'), () => selected.length === before + 1)
         const annotation = selected.at(-1)
         if (annotation.preview !== '<p>Native Browser fixture' || annotation.url !== first
@@ -981,10 +989,23 @@
           throw new Error('Quick annotate selected an incorrect element, chat or screenshot')
         }
       }
+      await openMenuPage('picker')
+      await openMenu(false)
+      await until('Annotate menu picker', () => [...document.querySelectorAll('button[aria-pressed="true"]')]
+        .some(button => button.textContent.trim() === 'Cancel annotation'))
+      if (selected.length !== 2) throw new Error('Opening the picker created an annotation before selection')
+      await invoke({ kind: 'smokeAnnotationGesture', region: true })
+      await until('region annotation draft', () => selected.length === 3)
+      const region = selected.at(-1)
+      if (region.kind !== 'browser-region' || region.rect.width !== 118 || region.rect.height !== 49
+        || region.url !== first || region.sessionId !== owner.searchParams.get('session')
+        || !region.screenshot?.data?.startsWith('iVBORw0KGgo')) {
+        throw new Error('Annotate menu picker attached the wrong region, chat or screenshot')
+      }
       await enter(second)
       await active(second, 'Hydra fixture second')
-      if (document.querySelectorAll('[aria-label="Pending browser annotations"] button[aria-label^="Remove"]').length !== 2) {
-        throw new Error('Quick annotate did not attach both drafts')
+      if (document.querySelectorAll('[aria-label="Pending browser annotations"] button[aria-label^="Remove"]').length !== 3) {
+        throw new Error('The Browser annotation menu did not attach all three drafts')
       }
       finish('ok')
       return

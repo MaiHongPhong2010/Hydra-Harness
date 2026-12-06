@@ -80,17 +80,17 @@ pub(super) struct Pending {
 }
 
 #[derive(Clone)]
-pub(super) struct QuickSelection {
+pub(super) struct MenuSelection {
     tab: u32,
     document: u32,
     session: String,
     url: String,
-    point: [f64; 2],
+    point: Option<[f64; 2]>,
     scale: f64,
     ticket: String,
 }
 
-impl QuickSelection {
+impl MenuSelection {
     pub(super) fn ticket(&self) -> &str {
         &self.ticket
     }
@@ -134,22 +134,8 @@ impl QuickSelection {
         if !matches!(parsed.scheme(), "http" | "https") || page.signals.loading.get() {
             return Err("Open a finished website to annotate it".into());
         }
-        let mut zoom = 1.0;
-        let mut scale = 1.0;
-        unsafe {
-            page.view
-                .controller()
-                .ZoomFactor(&mut zoom)
-                .map_err(|error| error.to_string())?;
-            page.view
-                .controller()
-                .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3>()
-                .map_err(|error| error.to_string())?
-                .RasterizationScale(&mut scale)
-                .map_err(|error| error.to_string())?;
-        }
-        let factor = scale * zoom;
-        if !factor.is_finite() || factor <= 0.0 || point.x < 0 || point.y < 0 {
+        let factor = css_scale(page)?;
+        if point.x < 0 || point.y < 0 {
             return Err("The Browser annotation point is unavailable".into());
         }
         Ok(Self {
@@ -157,7 +143,7 @@ impl QuickSelection {
             document: page.signals.document.get(),
             session: session.into(),
             url,
-            point: [f64::from(point.x) / factor, f64::from(point.y) / factor],
+            point: Some([f64::from(point.x) / factor, f64::from(point.y) / factor]),
             scale: factor,
             ticket: uuid::Uuid::new_v4().simple().to_string(),
         })
@@ -187,30 +173,38 @@ impl QuickSelection {
         {
             return Err("The Browser annotation document has changed".into());
         }
-        let mut zoom = 1.0;
-        let mut scale = 1.0;
-        unsafe {
-            page.view
-                .controller()
-                .ZoomFactor(&mut zoom)
-                .map_err(|error| error.to_string())?;
-            page.view
-                .controller()
-                .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3>()
-                .map_err(|error| error.to_string())?
-                .RasterizationScale(&mut scale)
-                .map_err(|error| error.to_string())?;
-        }
-        if (zoom * scale - self.scale).abs() > 0.001 {
+        if self.point.is_some() && (css_scale(page)? - self.scale).abs() > 0.001 {
             return Err("The Browser annotation viewport has changed".into());
         }
         tabs.clear_annotation();
-        let pending =
-            Pending::start_at(&tabs.pages[index], &self.session, policy, Some(self.point))?;
+        let page = &tabs.pages[index];
+        if self.point.is_none() {
+            page.view.focus().map_err(|error| error.to_string())?;
+        }
+        let pending = Pending::start_at(page, &self.session, policy, self.point)?;
         let ticket = pending.ticket.clone();
         tabs.annotation = Some(pending);
         Ok(ticket)
     }
+}
+
+fn css_scale(page: &Page) -> Result<f64, String> {
+    let mut zoom = 1.0;
+    let mut scale = 1.0;
+    let controller = page.view.controller();
+    unsafe {
+        controller.ZoomFactor(&mut zoom).map_err(|error| error.to_string())?;
+        controller
+            .cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller3>()
+            .map_err(|error| error.to_string())?
+            .RasterizationScale(&mut scale)
+            .map_err(|error| error.to_string())?;
+    }
+    let factor = scale * zoom;
+    if !factor.is_finite() || factor <= 0.0 {
+        return Err("The Browser annotation point is unavailable".into());
+    }
+    Ok(factor)
 }
 
 pub(super) fn install_menu(page: &Page, owner: &tauri::WebviewWindow) -> windows::core::Result<()> {
@@ -230,46 +224,58 @@ pub(super) fn install_menu(page: &Page, owner: &tauri::WebviewWindow) -> windows
                 let mut point = POINT::default();
                 args.Location(&mut point)?;
                 let source = with_tabs(&owner, |tabs, browser| {
-                    let source = QuickSelection::capture(tabs, &owner, tab, point)?;
+                    let source = MenuSelection::capture(tabs, &owner, tab, point)?;
                     let fixture = browser.fixture.is_some()
                         && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("quick-annotation");
                     Ok((source, fixture))
                 });
                 let Ok((source, fixture)) = source else { return Ok(()) };
-                let item = environment.CreateContextMenuItem(w!("Quick annotate"), None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
-                let target = owner.clone();
-                item.add_CustomItemSelected(
-                    &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
-                        let ticket = source.ticket.clone();
-                        let result = with_tabs(&target, |tabs, _| {
-                            tabs.quick_annotation = Some(source.clone());
-                            Ok(())
-                        });
-                        if result.is_ok() {
-                            let script = format!("window.dispatchEvent(new CustomEvent('hydra:quick-annotation',{{detail:{}}}))", json!(ticket));
-                            if let Err(error) = target.eval(&script) {
-                                eprintln!("Browser Quick annotate: {error}");
-                            }
-                        }
-                        Ok(())
-                    })),
-                    &mut 0,
-                )?;
+                let fixture_command = fixture.then(|| usize::from(
+                    Url::parse(&source.url).is_ok_and(|url| {
+                        url.query_pairs().any(|(key, value)| key == "annotation-menu" && value == "picker")
+                    }),
+                ));
                 let items = args.MenuItems()?;
                 let mut count = 0;
                 items.Count(&mut count)?;
-                items.InsertValueAtIndex(count, &item)?;
-                if fixture {
-                    if count == 0 {
-                        return Err(windows::core::Error::new(
-                            windows::core::HRESULT(0x80004005_u32 as i32),
-                            "The native fixture context menu has no standard commands",
-                        ));
+                for (offset, (label, selection)) in [
+                    (w!("Quick annotate"), source.clone()),
+                    (w!("Annotate"), MenuSelection { point: None, ..source }),
+                ].into_iter().enumerate() {
+                    let item = environment.CreateContextMenuItem(label, None, COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND)?;
+                    let target = owner.clone();
+                    item.add_CustomItemSelected(
+                        &CustomItemSelectedEventHandler::create(Box::new(move |_, _| {
+                            let result = with_tabs(&target, |tabs, _| {
+                                if !selection.current(tabs) {
+                                    return Err("The Browser context selection has expired".into());
+                                }
+                                tabs.menu_annotation = Some(selection.clone());
+                                Ok(())
+                            });
+                            if result.is_ok() {
+                                let script = format!("window.dispatchEvent(new CustomEvent('hydra:quick-annotation',{{detail:{}}}))", json!(selection.ticket));
+                                if let Err(error) = target.eval(&script) {
+                                    eprintln!("Browser context annotation: {error}");
+                                }
+                            }
+                            Ok(())
+                        })),
+                        &mut 0,
+                    )?;
+                    items.InsertValueAtIndex(count + offset as u32, &item)?;
+                    if fixture_command == Some(offset) {
+                        if count == 0 {
+                            return Err(windows::core::Error::new(
+                                windows::core::HRESULT(0x80004005_u32 as i32),
+                                "The native fixture context menu has no standard commands",
+                            ));
+                        }
+                        let mut command = 0;
+                        item.CommandId(&mut command)?;
+                        args.SetHandled(true)?;
+                        args.SetSelectedCommandId(command)?;
                     }
-                    let mut command = 0;
-                    item.CommandId(&mut command)?;
-                    args.SetHandled(true)?;
-                    args.SetSelectedCommandId(command)?;
                 }
                 Ok(())
             })),

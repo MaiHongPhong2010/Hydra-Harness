@@ -59,10 +59,13 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
-        self.send_header('Content-Length', str(len(PAGE)))
-        self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; worker-src 'none'")
+        frame = self.path == '/capture-frame'
+        page = b'<!doctype html><script>parent.postMessage("fixture frame ready", "*")</script>' if frame else PAGE
+        self.send_header('Content-Length', str(len(page)))
+        self.send_header('Content-Security-Policy',
+                         f"default-src 'none'; script-src 'unsafe-inline'; frame-src http://localhost:{self.server.server_port}; worker-src 'none'")
         self.end_headers()
-        self.wfile.write(PAGE)
+        self.wfile.write(page)
 
     def log_message(self, *_args):
         pass
@@ -123,6 +126,50 @@ class Protocol:
                 rules[key][self.origin] = value
         self.call('lab_configure_sites', rules)
 
+    def check_capture_policy(self):
+        url = self.origin + '/permissions'
+        embedded = self.origin.replace('127.0.0.1', 'localhost', 1)
+        script = f"""(() => {{
+            const child = document.createElement('iframe');
+            const loaded = event => {{
+                if (event.source !== child.contentWindow || event.origin !== {json.dumps(embedded)} || event.data !== 'fixture frame ready') return;
+                window.screenshotFixtureFrameReady = true;
+                window.removeEventListener('message', loaded);
+            }};
+            window.addEventListener('message', loaded);
+            child.src = {json.dumps(embedded + '/capture-frame')};
+            document.body.append(child);
+            return true;
+        }})()"""
+        self.call('lab_fixture_evaluate', {'url': url, 'source': script})
+        deadline = time.monotonic() + 5
+        while self.call('lab_fixture_evaluate', {'url': url, 'source': 'window.screenshotFixtureFrameReady === true'}) is not True:
+            if time.monotonic() >= deadline:
+                raise RuntimeError('The cross-origin screenshot fixture did not load')
+            time.sleep(.05)
+        self.call('lab_configure_sites', {'access': {embedded: 'block'}, 'media': {}, 'geolocation': {}, 'notifications': {}})
+
+        def capture():
+            tab_id = self.call('lab_tabs')['agentTabId']
+            page = self.call('lab_observe', {'tabId': tab_id, 'metadataOnly': True}, agent=True)
+            return self.call('lab_screenshot', {'tabId': tab_id, 'document': page['document'],
+                             'clip': {'x': 0, 'y': 0, 'width': 256, 'height': 80}}, agent=True)
+
+        try:
+            capture()
+        except RuntimeError as error:
+            if 'A loaded Browser frame is blocked by browsing permissions' not in str(error):
+                raise
+        else:
+            raise RuntimeError('A Browser screenshot included a tab with a blocked frame')
+        self.call('navigate', {'url': url, 'navigationApproved': True}, agent=True)
+        self.expect('capture-control-doc-ready', 'prompt', 'prompt')
+        image = capture()
+        if image.get('mediaType') != 'image/png' or not image.get('data', '').startswith('iVBOR'):
+            raise RuntimeError('Browser screenshot failed on a tab with no blocked frame')
+        self.report['capturePolicy'] = {'loadedFrameBlocked': True, 'allowedCaptureBytes': image['bytes']}
+        self.configure()
+
     def prompt(self, kind):
         state = self.state()
         if state[kind] != 'prompt':
@@ -171,6 +218,7 @@ def exercise(executable, temporary_root, windows, origin, report):
         protocol.call('configure_browser', {'navigationPolicy': 'allow', 'cefAgentSettings': True})
         protocol.call('navigate', {'url': origin + '/permissions', 'navigationApproved': True}, agent=True)
         protocol.expect('initial-defaults', 'prompt', 'prompt')
+        protocol.check_capture_policy()
         protocol.configure('allow', 'allow')
         allowed = protocol.expect('configured-allow-query-only', 'granted', 'granted')
         if allowed['counters']['locationRequests']:

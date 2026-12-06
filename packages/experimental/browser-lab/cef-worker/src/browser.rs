@@ -104,6 +104,7 @@ struct Tab {
     origin: Option<String>,
     document: u64,
     document_instance: u64,
+    capture_frame_revision: u64,
     isolated_zoom_document: Option<u64>,
     last_observation: Option<(u64, Instant)>,
     last_visit: Option<String>,
@@ -242,7 +243,7 @@ wrap_client! {
         fn drag_handler(&self) -> Option<DragHandler> { Some(UserFileDrop::new()) }
         fn jsdialog_handler(&self) -> Option<JsdialogHandler> { Some(dialog::Handler::new()) }
         fn permission_handler(&self) -> Option<PermissionHandler> { Some(Permissions::new()) }
-        fn frame_handler(&self) -> Option<FrameHandler> { Some(MediaFrames::new()) }
+        fn frame_handler(&self) -> Option<FrameHandler> { Some(TabFrames::new()) }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> { Some(autofill::Handler::new()) }
         fn find_handler(&self) -> Option<FindHandler> { Some(page_controls::FindHandlerImpl::new()) }
         fn keyboard_handler(&self) -> Option<KeyboardHandler> { Some(page_controls::Keys::new()) }
@@ -365,10 +366,16 @@ wrap_permission_handler! {
 }
 
 wrap_frame_handler! {
-    struct MediaFrames;
+    struct TabFrames;
     impl FrameHandler {
+        fn on_frame_created(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>) {
+            if let Some(browser) = browser { screenshot::frames_changed(browser.identifier()); }
+        }
         fn on_frame_detached(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>) {
-            if let Some((browser, frame)) = browser.zip(frame) { media::detached(browser, frame); }
+            if let Some((browser, frame)) = browser.zip(frame) {
+                screenshot::frames_changed(browser.identifier());
+                media::detached(browser, frame);
+            }
         }
     }
 }
@@ -409,7 +416,10 @@ wrap_load_handler! {
 
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
             if browser.as_deref().is_some_and(|browser| document_tools::is_source(browser.identifier())) { return; }
-            if let Some((browser, frame)) = browser.as_deref().zip(frame.as_deref()) { media::changed(browser, frame); }
+            if let Some((browser, frame)) = browser.as_deref().zip(frame.as_deref()) {
+                screenshot::frames_changed(browser.identifier());
+                media::changed(browser, frame);
+            }
             if let Some((browser, frame)) = browser.zip(frame.filter(|frame| frame.is_main() == 1)) {
                 let id = browser.identifier();
                 let url = CefString::from(&frame.url()).to_string();
@@ -1006,6 +1016,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
                 origin: None,
                 document: 1,
                 document_instance: 1,
+                capture_frame_revision: 0,
                 isolated_zoom_document: None,
                 last_observation: None,
                 last_visit: None,
@@ -1700,7 +1711,7 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
         "drag_element" if agent => gesture::drag_element(tab_id, args, false, done),
         "input_text" | "select_option" | "fill_fields" if agent => form::run(tab_id, method, args, done),
         "handle_dialog" if agent => done(dialog::respond(Some(tab_id), args, false)),
-        "browser_screenshot" if agent => screenshot::capture(tab_id, args, done),
+        "browser_screenshot" if agent => screenshot::capture_agent(tab_id, args, done),
         "lab_screenshot" if agent => screenshot::capture_assigned(tab_id, args, done),
         "lab_visual_click" if agent => screenshot::click_assigned(tab_id, args, done),
         "lab_visual_select" if agent => screenshot::select_assigned(tab_id, args, done),

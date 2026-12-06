@@ -127,7 +127,8 @@ if child.returncode: raise RuntimeError(child.stderr)
         while job.members() and time.monotonic() < deadline:
             time.sleep(.05)
         remaining = job.members()
-        if code != 0 or len(records) != 2 or any(item['desktop'] != windows.desktop_name or item['elevated'] for item in records) or remaining:
+        if code != 0 or len(records) != 2 or any(item['desktop'] != windows.desktop_name or item['elevated']
+                                               or item['integrity'] != 0x2000 for item in records) or remaining:
             raise RuntimeError(f'Benign private job chain failed: {code} {output} {error} remaining={remaining}')
         return {'exitCode': code, 'identities': records, 'remainingProcesses': [],
                 'standardUser': process.standard_user, 'privilegesReduced': process.privileges_reduced}

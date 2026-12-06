@@ -20,6 +20,8 @@ Before builds, a standard-user preflight creates and reads a file in that home a
 
 The private desktop grants access explicitly to its creating user's SID and SYSTEM at medium integrity. Its access is independent of inherited window-station permissions. The input desktop and window-station permissions are unchanged. Preflight identities include token elevation and integrity for both Python processes.
 
+The restricted token also uses medium integrity and a default object ACL granting its user and SYSTEM access. This ACL applies to its process, thread and IPC objects. The [process creation API](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-createprocessasuserw) takes default object security from the supplied token. Administrator-group and maximum-privilege filtering remain enforced. Both preflight processes must report non-elevated tokens at medium integrity.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered

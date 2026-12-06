@@ -28,6 +28,22 @@ def current_user_sid():
     return next(csv.reader(result.stdout.splitlines()))[1]
 
 
+def user_security_descriptor():
+    """Return a LocalFree-owned descriptor for the fixture user and SYSTEM at medium integrity."""
+    security = ctypes.WinDLL('advapi32', use_last_error=True)
+    security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+    descriptor = ctypes.c_void_p()
+    sddl = f'D:P(A;;GA;;;{current_user_sid()})(A;;GA;;;SY)S:(ML;;NW;;;ME)'
+    if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return descriptor
+
+
+class MandatoryLabel(ctypes.Structure):
+    _fields_ = [('sid', ctypes.c_void_p), ('attributes', wintypes.DWORD)]
+
+
 class SecurityAttributes(ctypes.Structure):
     _fields_ = [("length", wintypes.DWORD), ("descriptor", ctypes.c_void_p), ("inherit", wintypes.BOOL)]
 
@@ -59,6 +75,8 @@ class PrivateProcess:
                                           wintypes.BOOL, wintypes.DWORD, ctypes.c_void_p, wintypes.LPCWSTR,
                                           ctypes.POINTER(StartupInfo), ctypes.POINTER(ProcessInfo)]
         self.api.CloseHandle.argtypes = [wintypes.HANDLE]
+        self.api.LocalFree.argtypes = [ctypes.c_void_p]
+        self.api.LocalFree.restype = ctypes.c_void_p
         self.api.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
         self.api.WaitForSingleObject.restype = wintypes.DWORD
         self.api.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
@@ -95,8 +113,8 @@ class PrivateProcess:
                     security.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
                                                              wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
                     source_token = wintypes.HANDLE()
-                    # TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY.
-                    if not security.OpenProcessToken(self.api.GetCurrentProcess(), 0xb, ctypes.byref(source_token)):
+                    # TOKEN_ADJUST_DEFAULT | TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY.
+                    if not security.OpenProcessToken(self.api.GetCurrentProcess(), 0x8b, ctypes.byref(source_token)):
                         raise ctypes.WinError(ctypes.get_last_error())
                     try:
                         # LUA_TOKEN | DISABLE_MAX_PRIVILEGE; retain Windows policy checks.
@@ -104,6 +122,31 @@ class PrivateProcess:
                             raise ctypes.WinError(ctypes.get_last_error())
                     finally:
                         self.api.CloseHandle(source_token)
+                    security.SetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+                    security.GetSecurityDescriptorDacl.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.BOOL),
+                                                                  ctypes.POINTER(ctypes.c_void_p), ctypes.POINTER(wintypes.BOOL)]
+                    descriptor = user_security_descriptor()
+                    try:
+                        present, defaulted, acl = wintypes.BOOL(), wintypes.BOOL(), ctypes.c_void_p()
+                        if not security.GetSecurityDescriptorDacl(descriptor, ctypes.byref(present), ctypes.byref(acl), ctypes.byref(defaulted)):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                        # TOKEN_DEFAULT_DACL: new process, thread and IPC objects must allow this user.
+                        if not security.SetTokenInformation(access_token, 6, ctypes.byref(acl), ctypes.sizeof(acl)):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                    finally:
+                        self.api.LocalFree(descriptor)
+                    security.ConvertStringSidToSidW.argtypes = [wintypes.LPCWSTR, ctypes.POINTER(ctypes.c_void_p)]
+                    security.GetLengthSid.argtypes = [ctypes.c_void_p]
+                    security.GetLengthSid.restype = wintypes.DWORD
+                    sid = ctypes.c_void_p()
+                    if not security.ConvertStringSidToSidW('S-1-16-8192', ctypes.byref(sid)):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    try:
+                        label = MandatoryLabel(sid, 0x20)  # SE_GROUP_INTEGRITY, medium integrity RID.
+                        if not security.SetTokenInformation(access_token, 25, ctypes.byref(label), ctypes.sizeof(label) + security.GetLengthSid(sid)):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                    finally:
+                        self.api.LocalFree(sid)
                     elevation, size = wintypes.DWORD(), wintypes.DWORD()
                     if not security.GetTokenInformation(access_token, 20, ctypes.byref(elevation), ctypes.sizeof(elevation), ctypes.byref(size)):
                         raise ctypes.WinError(ctypes.get_last_error())
@@ -211,17 +254,11 @@ class Windows:
         self.api.CloseDesktop.argtypes = [wintypes.HANDLE]
         self.api.CloseDesktop.restype = wintypes.BOOL
         self.desktop_name = "HydraCefShutdown-" + uuid4().hex
-        security = ctypes.WinDLL('advapi32', use_last_error=True)
-        security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
-            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.LocalFree.argtypes = [ctypes.c_void_p]
         kernel.LocalFree.restype = ctypes.c_void_p
-        descriptor = ctypes.c_void_p()
         # The inherited window-station ACL can grant only Administrators on hosted runners.
-        sddl = f'D:P(A;;GA;;;{current_user_sid()})(A;;GA;;;SY)S:(ML;;NW;;;ME)'
-        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
-            raise ctypes.WinError(ctypes.get_last_error())
+        descriptor = user_security_descriptor()
         try:
             attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
             self.desktop = self.api.CreateDesktopW(self.desktop_name, None, None, 0, 0x10000000, ctypes.byref(attributes))

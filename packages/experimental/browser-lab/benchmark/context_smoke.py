@@ -148,7 +148,8 @@ class Fixture(BaseHTTPRequestHandler):
             <iframe id="wrapper" title="Order wrapper" src="/order-frame"
               onload="document.getElementById('order-frame-status').textContent = 'Order frame ready'"></iframe>""" if self.path == "/b" else ""
         self.wfile.write(f"""<title>{label}</title><main><h1>{label}</h1>
-            <button onclick="console.warn('Amber diagnostic'); fetch('/amber-data').then(response => response.text())">Fixture action</button>
+            <button onclick="this.closest('main').style.minHeight = '1400px';
+              console.warn('Amber diagnostic'); fetch('/amber-data').then(response => response.text())">Fixture action</button>
             {form}{actions}</main>""".encode())
 
     def log_message(self, _format, *args):
@@ -695,7 +696,14 @@ class ContextModel(MockModel):
             return ("browser_tab", {"operation": "console_messages", "level": "warning"}), None
         console = json.loads(results[2])
         check(console == {"success": True, "message": "[warning] Amber diagnostic"}, "Wrong scoped console output")
-        if step > 3:
+        if step == 3:
+            return ("browser_tab", {"operation": "page_metrics"}), None
+        receipt = json.loads(results[3])
+        metrics = receipt["metrics"]
+        check(set(receipt) == {"tabId", "metrics"} and receipt["tabId"] == tab
+              and 0 < metrics["viewport"]["height"] < 1400 <= metrics["documentSize"]["height"],
+              "Metrics did not describe the expanded document on the assigned tab")
+        if step > 4:
             latest = json.loads(results[-1])
             check(latest["success"], "The scoped diagnostic read failed")
             message = latest["message"]
@@ -704,7 +712,7 @@ class ContextModel(MockModel):
                 return ("structured_output", {"status": "completed", "evidenceIds": [], "summary": "Read AmberAgain"}), None
             if match := re.search(r"\[(\d+)\] GET .*?/amber-data 200", message):
                 return ("browser_tab", {"operation": "network_request", "index": int(match[1]), "part": "response-body"}), None
-        check(step < 9, "The scoped network request did not finish")
+        check(step < 10, "The scoped network request did not finish")
         return ("browser_tab", {"operation": "network_requests", "filter": "/amber-data$/"}), None
 
 

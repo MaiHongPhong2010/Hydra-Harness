@@ -1,6 +1,6 @@
 //! Bounded DevTools diagnostics for the tab assigned to the current Browser task.
 
-use super::{Reply, STATE, cdp, http_url, regex_matcher};
+use super::{Reply, STATE, cdp, frame, http_url, regex_matcher, upload};
 use serde_json::{Value as Json, json};
 use std::{
     collections::VecDeque,
@@ -13,6 +13,20 @@ const MAX_REQUESTS: usize = 1_000;
 const MAX_CONSOLE: usize = 256;
 const MAX_CONSOLE_BYTES: usize = 2_048;
 static NEXT_INDEX: AtomicU64 = AtomicU64::new(1);
+const PAGE_METRICS: &str = "function() {
+    const root = document.scrollingElement ?? document.documentElement;
+    if (!root) return null;
+    const [navigation] = performance.getEntriesByType('navigation');
+    const milestone = time => Number.isFinite(time) && time > 0 ? Math.round(time) : null;
+    return {
+        viewport: { width: innerWidth, height: innerHeight },
+        documentSize: { width: root.scrollWidth, height: root.scrollHeight },
+        navigationMs: {
+            domContentLoaded: milestone(navigation?.domContentLoadedEventEnd),
+            load: milestone(navigation?.loadEventEnd),
+        },
+    };
+}";
 
 #[derive(Default)]
 pub(super) struct Diagnostics {
@@ -278,6 +292,37 @@ pub(super) fn start(tab_id: i32, done: Reply) {
 pub(super) fn stop(tab_id: i32) {
     cdp(tab_id, "Network.disable", json!({}), Box::new(|_| {}));
     cdp(tab_id, "Runtime.disable", json!({}), Box::new(|_| {}));
+}
+
+pub(super) fn read_page_metrics(tab_id: i32, done: Reply) {
+    const CHANGED: &str = "The assigned Browser document is unavailable or changed";
+    let (Some(lease), Ok(page)) = (generation(tab_id), upload::page(tab_id)) else {
+        done(Err(CHANGED.into()));
+        return;
+    };
+    frame::main_document(tab_id, page, Box::new(move |result| {
+        let document = match result {
+            Ok(document) if generation(tab_id) == Some(lease) && document.current() => document,
+            _ => {
+                done(Err(CHANGED.into()));
+                return;
+            }
+        };
+        let current = document.clone();
+        document.call(json!({"functionDeclaration": PAGE_METRICS, "returnByValue": true}), Box::new(move |reply| {
+            if generation(tab_id) != Some(lease) || !current.current() {
+                done(Err(CHANGED.into()));
+                return;
+            }
+            done(reply.and_then(|reply| {
+                let metrics = &reply["result"]["value"];
+                if !metrics.is_object() || reply.get("exceptionDetails").is_some() {
+                    return Err("The Browser could not read page metrics".into());
+                }
+                Ok(json!({"tabId": tab_id, "metrics": metrics}))
+            }));
+        }));
+    }));
 }
 
 fn message(success: bool, text: &str) -> Json {

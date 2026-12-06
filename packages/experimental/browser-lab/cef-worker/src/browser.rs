@@ -1576,6 +1576,7 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
         return;
     }
     match method {
+        "lab_page_metrics" if agent => diagnostics::read_page_metrics(tab_id, done),
         _ if page_script::handles(method) && agent => page_script::run(tab_id, method, args, done),
         "navigate" => navigate(&browser, args["url"].as_str(), navigation::Actor::Agent(args["navigationApproved"] == true), done),
         "back" | "forward" | "reload" | "stop" => tab_navigation(tab_id, method, false, done),

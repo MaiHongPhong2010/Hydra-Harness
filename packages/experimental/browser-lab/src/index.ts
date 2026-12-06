@@ -284,9 +284,9 @@ export function apply(ctx: Context, config: Config): void {
     description: 'Read or act on the browser tab assigned to this browser task.',
     parameters: {
       operation: {
-        type: 'string', required: true, description: 'Tab operation.',
+        type: 'string', required: true, description: 'Tab operation. Use page_metrics for CSS viewport and document sizes and navigation timings without reading page contents.',
         enum: ['observe', 'find', 'inspect_frame', 'click', 'click_at', 'hover', 'drag', 'drop', 'type', 'fill', 'select_text', 'upload', 'download', 'downloads', 'screenshot', 'press', 'scroll', 'resize', 'navigate', 'back', 'forward', 'reload', 'stop',
-          'wait_for', 'accept_dialog', 'dismiss_dialog', 'evidence', 'recall', 'console_messages', 'network_requests', 'network_request'],
+          'wait_for', 'accept_dialog', 'dismiss_dialog', 'evidence', 'recall', 'console_messages', 'network_requests', 'network_request', 'page_metrics'],
       },
       ref: { type: 'string', description: 'Current reference from the observation or its refUpdates map of old refs to replacements. With press, focus this control before sending the key. With select_text, use a control ref or a selectionRef from find. With scroll, use a control within the scrollable area.' },
       targetRef: { type: 'string', description: 'Drop target reference from the same observation and frame as the source ref for drag.' },
@@ -455,6 +455,16 @@ export function apply(ctx: Context, config: Config): void {
           ? assignedPage(lease, view, result.observation) : await readView(lease, signal, view)
         view.query = undefined
         return JSON.stringify({ ...view.observations.publish(page, { full: config.observationMode === 'full' }), action })
+      }
+      if (args.operation === 'page_metrics') {
+        await lease.authorize(signal)
+        const result = await lease.browser.call('lab_page_metrics', { tabId: lease.tabId }, signal)
+        signal.throwIfAborted()
+        if (result === null || typeof result !== 'object' || !('tabId' in result) || result.tabId !== lease.tabId
+          || !('metrics' in result) || result.metrics === null || typeof result.metrics !== 'object') {
+          throw new Error('CEF did not return page metrics for the assigned tab')
+        }
+        return JSON.stringify({ tabId: result.tabId, metrics: result.metrics })
       }
       if (args.operation === 'console_messages' || args.operation === 'network_requests' || args.operation === 'network_request') {
         await lease.authorize(signal)

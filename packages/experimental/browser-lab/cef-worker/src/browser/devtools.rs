@@ -11,7 +11,8 @@ use windows_sys::Win32::{
     Foundation::HWND,
     System::LibraryLoader::GetModuleHandleW,
     UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
+        CreateWindowExW, DestroyWindow, GA_ROOT, GetAncestor, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_POPUP,
     },
 };
 
@@ -148,7 +149,7 @@ fn open_window(
     };
     host.show_dev_tools(
         Some(&info),
-        Some(&mut ToolsClient::new(tab, token)),
+        Some(&mut ToolsClient::new(tab, token, private_surface.is_some())),
         Some(&BrowserSettings::default()),
         point.as_ref(),
     );
@@ -170,6 +171,7 @@ fn open_window(
 
 fn private_zoom_surface() -> Result<HWND, String> {
     // Chrome-style DevTools closes its root HWND when its last tab closes.
+    let panel = STATE.with_borrow(|state| state.parent);
     let surface = unsafe {
         CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
@@ -180,7 +182,7 @@ fn private_zoom_surface() -> Result<HWND, String> {
             0,
             1,
             1,
-            ptr::null_mut(),
+            GetAncestor(panel, GA_ROOT),
             ptr::null_mut(),
             GetModuleHandleW(ptr::null()),
             ptr::null(),
@@ -433,10 +435,11 @@ fn window_closed(tab: i32, token: u64) {
 }
 
 wrap_client! {
-    struct ToolsClient { tab: i32, token: u64 }
+    struct ToolsClient { tab: i32, token: u64, hidden: bool }
     impl Client {
         fn life_span_handler(&self) -> Option<LifeSpanHandler> { Some(ToolsWindow::new(self.tab, self.token)) }
         fn load_handler(&self) -> Option<LoadHandler> { Some(ToolsLoads::new(self.tab, self.token)) }
+        fn focus_handler(&self) -> Option<FocusHandler> { self.hidden.then(super::focus::Handler::new) }
     }
 }
 

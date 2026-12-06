@@ -806,7 +806,8 @@ void (async () => {
           await typeSearch('Other user tab', '1 of 1')
           await typeSearch('hydra quartz', 'No matches')
           const otherScale = await waitFor(() => readScale('/other'), 'The second tab did not report its baseline scale')
-          await browser.zoomLabPage(other.tabId, 'in')
+          if (shown.keyboardSmoke) await invoke('hydra-desktop:smoke-browser-agent', { menu: 'Zoom in shortcut' })
+          else await browser.zoomLabPage(other.tabId, 'in')
           await waitFor(async () => (await active())?.zoomPercent === 110
             && Math.abs((await readScale('/other')) / otherScale - 1.1) < 0.025,
           'The second tab did not zoom independently at the shared hostname')
@@ -814,7 +815,7 @@ void (async () => {
           if (!find.includes('visible page')) throw new Error('Find sent a user query to the assigned agent tab')
           if ((await browser.labStatus()).tabId !== tabId || (await readScale()) !== scale) throw new Error('User page controls changed the assigned agent tab')
           if (shown.keyboardSmoke) {
-            await invoke('hydra-desktop:smoke-browser-agent', { menu: 'Reset zoom shortcut' })
+            await invoke('hydra-desktop:smoke-browser-agent', { menu: 'Reset zoom shortcut', keepPageFocus: true })
             await waitFor(async () => (await active())?.zoomPercent === 100 && (await readScale('/other')) === otherScale,
               'The reset shortcut did not restore the second tab zoom')
           }

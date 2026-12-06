@@ -10,7 +10,7 @@ Chromium's site zoom changes every default-mode tab at the same hostname. That c
 
 When a user zooms a page at the same hostname as the assigned agent tab, a private DevTools extension frame selects Chromium's automatic per-tab zoom mode using `chrome.devtools.inspectedWindow.tabId`. The CEF UI thread then applies native page zoom after checking that the visible user document is still current. The worker scopes its record of isolation to that document and retains normal site zoom elsewhere.
 
-The Browser recognizes replies only from the extension frame in the DevTools window bound to the requested tab. The private extension requires neither host permissions nor an external messaging handler. The temporary DevTools window has its own hidden Windows root because closing the last tab of a Chrome-style window closes its root. An existing visible DevTools window can serve the same request and stays open.
+The Browser recognizes replies only from the extension frame in the DevTools window bound to the requested tab. The extension uses its existing permission and reports through a private frame. The temporary DevTools window is an owned, hidden popup with its own native root and refuses CEF focus requests. Closing its last Chrome-style tab closes that root while the Desktop keeps keyboard focus. An existing visible DevTools window can serve the same request and stays open.
 
 ## Alternatives considered
 

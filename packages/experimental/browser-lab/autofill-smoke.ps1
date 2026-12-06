@@ -8,6 +8,7 @@ param(
     [string] $PreviousPrintWindows,
     [string] $PrintDestination,
     [switch] $LeavePrintOutputOpen,
+    [switch] $KeepPageFocus,
     [long] $PrintWindow
 )
 
@@ -313,6 +314,12 @@ public static class HydraAutofillSmoke {
 '@
 
 $shortcuts = @{ 'Find shortcut' = '^f'; 'Zoom in shortcut' = '^='; 'Reset zoom shortcut' = '^0'; 'Bookmark shortcut' = '^d'; 'Source shortcut' = '^u'; 'Print shortcut' = '^p'; 'DevTools shortcut' = '{F12}' }
+if ($KeepPageFocus -and $Menu -eq 'Reset zoom shortcut') {
+    $surface = [HydraAutofillSmoke]::FindSurface($DesktopProcessId, $BrowserProcessId)
+    if (![HydraAutofillSmoke]::HasKeyboardSurfaceFocus($surface)) { throw 'Browser zoom moved keyboard focus out of the page.' }
+    [HydraAutofillSmoke]::SendFixtureShortcut(0x30, $true, $false)
+    exit 0
+}
 $browserShortcuts = @{ 'New tab shortcut' = 0x54; 'Close tab shortcut' = 0x57; 'Next tab shortcut' = 0x09;
     'Previous tab shortcut' = 0x09; 'First tab shortcut' = 0x31; 'Second tab shortcut' = 0x32; 'Third tab shortcut' = 0x33;
     'F5 shortcut' = 0x74; 'Ctrl+R shortcut' = 0x52; 'Shift+F5 shortcut' = 0x74; 'Ctrl+Shift+R shortcut' = 0x52; 'Address shortcut' = 0x4c }

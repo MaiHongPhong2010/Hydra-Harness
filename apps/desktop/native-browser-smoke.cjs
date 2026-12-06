@@ -2880,6 +2880,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         '-BrowserProcessId', String(pid), '-DesktopProcessId', String(process.ppid), '-Menu', menu,
         ...menu.startsWith('Verify ') ? ['-ExpectedUrl', expectedUrl] : [],
         ...(pendingPrint && previousPrintWindows ? ['-PreviousPrintWindows', previousPrintWindows] : []),
+        ...(pageControls && menu === 'Reset zoom shortcut' && fixtureAction?.keepPageFocus === true ? ['-KeepPageFocus'] : []),
         ...(output ? ['-PrintDestination', output] : []),
         ...(leavePrintOutputOpen ? ['-LeavePrintOutputOpen'] : [])],
       { timeout, windowsHide: true })

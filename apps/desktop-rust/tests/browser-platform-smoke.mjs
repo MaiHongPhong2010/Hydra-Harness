@@ -15,6 +15,7 @@ const profile = mkdtempSync(join(tmpdir(), 'Hydra Browser # '))
 const visited = new Set()
 let cachedResource = 0
 let unsolicitedRequests = 0
+let connectionRestored = false
 const permissionOutcomes = []
 const annotationWidget = `<div id="widget" style="position:absolute;inset:0"></div>
   <script>document.getElementById('widget').attachShadow({ mode: 'open' }).innerHTML =
@@ -22,6 +23,11 @@ const annotationWidget = `<div id="widget" style="position:absolute;inset:0"></d
     '<input style="position:absolute;top:60px" value="Fixture outside the crop">'</script>`
 const server = createServer((req, res) => {
   const url = new URL(req.url, 'http://127.0.0.1')
+  if (req.method === 'POST' && url.pathname === '/restore-connection') {
+    connectionRestored = true
+    res.writeHead(204).end()
+    return
+  }
   if (url.searchParams.has('unsolicited')) unsolicitedRequests++
   if (url.pathname === '/permission-outcome') {
     permissionOutcomes.push(url.searchParams.get('value'))
@@ -69,6 +75,10 @@ const server = createServer((req, res) => {
     return
   }
   visited.add(url.pathname)
+  if (url.searchParams.has('retry') && !connectionRestored) {
+    req.socket.destroy()
+    return
+  }
   const permission = url.searchParams.get('permission')
   if (['camera', 'microphone', 'frame'].includes(permission)) {
     res.writeHead(200, { 'Content-Type': 'text/html', 'Cache-Control': 'no-store' }).end(`

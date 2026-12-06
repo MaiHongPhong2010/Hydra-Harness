@@ -505,10 +505,28 @@
     }
     if (cookiePhase === 'page-controls') {
       if (!api.pageControls) throw new Error('Native page controls are unavailable')
-      await enter(first)
-      await active(first, 'Hydra fixture first')
       const source = (await snapshot()).active
       const row = async id => (await snapshot()).tabs.find(tab => tab.id === id)
+      const retry = first + '?retry'
+      await enter(retry)
+      await until('WebView2 load failure', async () => {
+        const page = await row(source)
+        return page.url === retry && page.loadFailed && !page.loading
+          && document.querySelector('[role="alert"]')?.textContent.includes('Page could not load.')
+      })
+      if (select('Find in page') || select('Bookmark this page')
+        || (await api.history.list()).some(visit => visit.url === retry)) {
+        throw new Error('The failed page exposed website actions or added a visit')
+      }
+      await fetch(new URL('restore-connection', fixture), { method: 'POST', mode: 'no-cors' })
+      await click('Reload browser page')
+      await until('recovered page and saved visit', async () => {
+        const page = await row(source)
+        return page.url === retry && page.title === 'Hydra fixture first' && !page.loadFailed && !page.loading
+          && (await api.history.list()).filter(visit => visit.url === retry).length === 1
+      })
+      await enter(first)
+      await active(first, 'Hydra fixture first')
       await until('Chromium PNG favicon', async () => (await row(source)).favicon?.startsWith('data:image/png;base64,'))
       await click('Zoom in browser page')
       await until('page zoom acknowledgement', async () => (await row(source)).zoomPercent === 110)

@@ -372,7 +372,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             let wait_for_document = !metadata_only && args["waitForReady"] == true;
             let loading = page.signals.loading.get();
             let document = page.signals.document.get();
-            let snapshot = if metadata_only || page.signals.dialog.is_pending() || (wait_for_document && loading) {
+            let snapshot = if metadata_only || page.signals.load_failed.get() || page.signals.dialog.is_pending() || (wait_for_document && loading) {
                 Ok(Value::Null)
             } else {
                 agent::perform(page, window, "snapshot", &Value::Null, None, None)
@@ -399,12 +399,17 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
                     "active": Some(page.id) == selected,
                 }))
             }).collect::<Result<Vec<_>, wry::Error>>().map_err(|error| error.to_string())?;
+            let header = if !page.signals.loading.get() && page.signals.load_failed.get() {
+                super::navigation::FAILED_PAGE
+            } else {
+                snapshot["text"].as_str().unwrap_or_default()
+            };
             let mut state = json!({
                 "url": address,
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
                 "tabs": rows, "settled": !document_pending && !page.signals.loading.get() && dialog.is_none(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
-                "header": snapshot["text"].as_str().unwrap_or_default(), "footer": footer,
+                "header": header, "footer": footer,
                 "capturedAt": agent::timestamp(),
             });
             if document_pending { state["documentPending"] = json!(true); }
@@ -430,6 +435,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             if page.signals.loading.get() {
                 return Err("The page is still loading. Read the page again before acting.".into());
             }
+            if page.signals.load_failed.get() { return Err(super::navigation::FAILED_PAGE.into()); }
             let fixture = browser.fixture.as_ref().filter(|_| method == "click_at"
                 && std::env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("agent-coordinate"));
             agent::perform(page, window, method, args, fixture,
@@ -473,7 +479,7 @@ pub(super) fn load_agent_url(view: &wry::WebView, signals: &super::Signals, url:
     let current = view.url().map_err(|error| error.to_string())?;
     let was_loading = signals.loading.get();
     // Opening another document returns before WebView2 delivers ContentLoading.
-    if current.split('#').next() != url.as_str().split('#').next() {
+    if signals.load_failed.get() || current.split('#').next() != url.as_str().split('#').next() {
         signals.loading.set(true);
     }
     view.load_url(url.as_str()).map_err(|error| {

@@ -60,6 +60,9 @@ mod agent_network;
 #[path = "browser_platform_history.rs"]
 mod history;
 #[cfg(windows)]
+#[path = "browser_platform_navigation.rs"]
+mod navigation;
+#[cfg(windows)]
 #[path = "browser_platform_store.rs"]
 mod store;
 #[cfg(windows)]
@@ -455,6 +458,7 @@ struct Signals {
     find_serial: Cell<u32>,
     feedback_context: Cell<Option<i64>>,
     loading: Cell<bool>,
+    load_failed: Cell<bool>,
     blocked_host: Cell<bool>,
     blocked_host_request: Cell<bool>,
     document: Cell<u32>,
@@ -669,8 +673,6 @@ impl Tabs {
         let agent = session.is_some();
         #[cfg(windows)]
         let visits = (!agent).then(|| browser.visits.clone());
-        #[cfg(windows)]
-        let visit_title = Rc::clone(&signals);
         let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
         #[cfg(windows)]
         let download_ui = Rc::clone(&self.downloads);
@@ -707,7 +709,8 @@ impl Tabs {
             .with_permission_handler(|_| PermissionResponse::Deny)
             .with_download_started_handler(|_, _| cfg!(windows))
             .with_document_title_changed_handler(move |value| *title.title.borrow_mut() = value)
-            .with_on_page_load_handler(move |event, url| {
+            .with_on_page_load_handler(move |event, _url| {
+                #[cfg(not(windows))]
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
                     #[cfg(windows)]
@@ -725,20 +728,14 @@ impl Tabs {
                     #[cfg(windows)]
                     if agent { download_ui.cancel_agent(id); }
                 }
-                #[cfg(windows)]
-                if matches!(event, PageLoadEvent::Finished) {
-                    if let Some(visits) = &visits {
-                        if let Err(error) = visits.record(&url, &visit_title.title.borrow()) {
-                            eprintln!("hydra desktop: could not save Browser history ({:?})", error.kind());
-                        }
-                    }
-                }
             })
             .build_as_child(window)
             .map_err(|error| error.to_string())?;
         #[cfg(windows)]
         protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        navigation::attach(&view, Rc::clone(&signals), visits).map_err(|error| error.to_string())?;
         #[cfg(windows)]
         dialog::attach(&view, id, session, Rc::clone(&signals))?;
         #[cfg(windows)]
@@ -839,7 +836,7 @@ impl Tabs {
             Ok(json!({
                 "id": page.id, "url": if url == "about:blank" { "" } else { &url },
                 "title": page.signals.title.borrow().as_str(),
-                "loading": page.signals.loading.get(), "loadFailed": false,
+                "loading": page.signals.loading.get(), "loadFailed": page.signals.load_failed.get(),
                 "favicon":page.signals.favicon.borrow().as_deref(),
                 "zoomPercent":controls["zoomPercent"],"muted":controls["muted"],"playingAudio":controls["playingAudio"],
                 "canGoBack": page.view.can_go_back()?, "canGoForward": page.view.can_go_forward()?,
@@ -865,7 +862,9 @@ impl Tabs {
         let download_status: Option<String> = None;
         let revision = self.snapshot_revision.get() + 1;
         self.snapshot_revision.set(revision);
-        Ok(json!({ "revision": revision, "active": self.active, "tabs": rows, "placement": placement, "downloadStatus":download_status, "canAnnotate": cfg!(windows) && self.bound_session().is_some() }))
+        let can_annotate = cfg!(windows) && self.bound_session().is_some()
+            && !self.pages.iter().any(|page| Some(page.id) == self.active && page.signals.load_failed.get());
+        Ok(json!({ "revision": revision, "active": self.active, "tabs": rows, "placement": placement, "downloadStatus":download_status, "canAnnotate": can_annotate }))
     }
 
     fn is_visible(&self, page: &Page) -> bool {
@@ -972,12 +971,17 @@ impl Tabs {
             Request::Find { tab, query } => {
                 self.require_manual(tab)?;
                 let page = &self.pages[self.index(tab)?];
+                if !query.is_empty() && page.signals.load_failed.get() {
+                    return Err(navigation::FAILED_PAGE.into());
+                }
                 page_controls::find(&page.view, Rc::clone(&page.signals), query)?;
             }
             #[cfg(windows)]
             Request::FindStep { tab, backwards } => {
                 self.require_manual(tab)?;
-                page_controls::step(self.view(tab)?, backwards)?;
+                let page = &self.pages[self.index(tab)?];
+                if page.signals.load_failed.get() { return Err(navigation::FAILED_PAGE.into()); }
+                page_controls::step(&page.view, backwards)?;
             }
             #[cfg(windows)]
             Request::PageZoom { tab, action } => {
@@ -1034,7 +1038,7 @@ impl Tabs {
             Request::SetBookmark { tab, url, saved } => {
                 self.require_manual(tab)?;
                 let page = &self.pages[self.index(tab)?];
-                if page.view.url()? != url || page.signals.loading.get() {
+                if page.view.url()? != url || page.signals.loading.get() || page.signals.load_failed.get() {
                     return Err("The page changed before the bookmark was saved".into());
                 }
                 browser.bookmarks.set(&url, &page.signals.title.borrow(), saved, page.signals.favicon.borrow().clone())?;
@@ -1507,6 +1511,9 @@ fn apply_shortcut(window: &WebviewWindow, target: shortcut::Target, action: shor
         if !target.current(&current, tabs.bounds.rect(window).map_err(|error| error.to_string())?.is_some(), manual)
             || !action.allowed(manual, page.agent_session.is_none()) {
             return Err("The Browser shortcut tab, document or conversation changed".into());
+        }
+        if page.signals.load_failed.get() && matches!(action, Action::Find | Action::Bookmark) {
+            return Ok(());
         }
         let request = match action {
             Action::New => {

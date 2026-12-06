@@ -131,7 +131,7 @@ impl MenuSelection {
         let page = &tabs.pages[tabs.index(tab)?];
         let url = page.view.url().map_err(|error| error.to_string())?;
         let parsed = Url::parse(&url).map_err(|_| "Open a website to annotate it")?;
-        if !matches!(parsed.scheme(), "http" | "https") || page.signals.loading.get() {
+        if !matches!(parsed.scheme(), "http" | "https") || page.signals.loading.get() || page.signals.load_failed.get() {
             return Err("Open a finished website to annotate it".into());
         }
         let factor = css_scale(page)?;
@@ -384,6 +384,7 @@ impl Pending {
         if !matches!(parsed.scheme(), "http" | "https")
             || url.len() > 2_048
             || page.signals.loading.get()
+            || page.signals.load_failed.get()
         {
             return Err("Open a finished website to annotate it".into());
         }

@@ -823,9 +823,10 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (nativeTarget !== undefined) Object.assign(args, { expectedControlRevision: nativeTarget.controlRevision })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
+      const frameTarget = (target: string | undefined) => target?.includes('>>') || /^e\d+s\d+r\d+$/u.test(target ?? '')
       const explicitFrame = this.rustDesktop && (scopedFind ||
-        ((prepared.method === 'input_text' || prepared.method === 'select_option') && prepared.target?.includes('>>'))
-        || (prepared.method === 'fill_fields' && prepared.fields.some(field => field.target?.includes('>>'))))
+        ((prepared.method === 'input_text' || prepared.method === 'select_option') && frameTarget(prepared.target))
+        || (prepared.method === 'fill_fields' && prepared.fields.some(field => frameTarget(field.target))))
       if (explicitFrame) Object.assign(args, { frameApprovalSupported: true })
       const desktopWait = this.rustDesktop && (prepared.method === 'wait' || prepared.method === 'wait_for')
         ? await waitForDesktopPage(child, prepared, execution.signal, () => this.checkPermission('browsing'))

@@ -1,4 +1,4 @@
-((execute, expectedUrl, expectedOrigin) => {
+((execute, expectedUrl, expectedOrigin, find) => {
   const owned = document
   const root = document.documentElement
   const editorState = {}
@@ -9,6 +9,6 @@
     if (!current()) {
       return { success: false, message: 'The iframe document changed. Observe the page again.' }
     }
-    return execute({ ...command, editorState, frameCurrent: current })
+    return execute({ ...command, editorState, frameCurrent: current, find })
   }
 })

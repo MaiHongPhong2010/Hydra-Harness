@@ -189,6 +189,10 @@ fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: 
     if method == "find_frame_element" {
         return cross_frame::find(page, frame.ok_or("Iframe search is unavailable")?, args);
     }
+    if cross_frame::has_refs(args) {
+        return cross_frame::perform_refs(page, method, frame.ok_or("Iframe field is unavailable")?, args);
+    }
+    if method == "find_element" { page.signals.scoped_find.borrow_mut().take(); }
     if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan, frame, args); }
     if args.get("framePermit").is_some() { return Err("The approved iframe form target changed.".into()); }
     if method == "fill_fields" {

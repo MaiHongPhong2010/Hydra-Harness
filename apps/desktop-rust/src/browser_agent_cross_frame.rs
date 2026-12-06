@@ -7,6 +7,7 @@ use wry::WebViewExtWindows;
 
 const GROUP: &str = "Hydra Agent iframe action";
 const STALE: &str = "The approved iframe target changed. Observe the page again.";
+const STALE_REF: &str = "The iframe field changed. Find it again before acting.";
 const DENIED: &str = "Choose one visible, loaded HTTP(S) iframe with an eligible origin.";
 
 #[derive(Clone, Copy)]
@@ -39,12 +40,20 @@ impl Frame {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 struct Target {
     root: Frame,
     chain: Vec<(Frame, i64)>,
     document: u32,
     control: u32,
+}
+
+#[derive(Clone)]
+pub(crate) struct Observation {
+    prefix: String,
+    frames: Vec<String>,
+    connection: String,
+    target: Target,
 }
 
 struct World {
@@ -213,21 +222,21 @@ fn object_id(value: &Value, kind: &str) -> Result<String, String> {
 }
 
 enum Operation {
-    Form(frame_forms::Plan),
+    Form { plan: frame_forms::Plan, observation: Option<Observation> },
     Find { frames: Vec<String>, query: Value },
 }
 
 impl Operation {
     fn frames(&self) -> &[String] {
         match self {
-            Self::Form(plan) => &plan.frames,
+            Self::Form { plan, .. } => &plan.frames,
             Self::Find { frames, .. } => frames,
         }
     }
 
     fn permit_action(&self) -> Value {
         match self {
-            Self::Form(plan) => json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
+            Self::Form { plan, .. } => json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
                 "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>() }),
             Self::Find { frames, query } => json!({"frames":frames,"method":"find_frame_element","query":query}),
         }
@@ -237,7 +246,31 @@ impl Operation {
 pub(super) fn perform(
     page: &Page, plan: frame_forms::Plan, authorization: Authorization<'_>, args: &Value,
 ) -> Result<Value, String> {
-    execute(page, Operation::Form(plan), authorization, args)
+    execute(page, Operation::Form { plan, observation: None }, authorization, args)
+}
+
+fn ref_prefix(args: &Value) -> Option<&str> {
+    let (prefix, ordinal) = args["target"].as_str()?.split_once('r')?;
+    let (document, serial) = prefix.strip_prefix('e')?.split_once('s')?;
+    [document, serial, ordinal].into_iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())).then_some(prefix)
+}
+
+pub(super) fn has_refs(args: &Value) -> bool {
+    ref_prefix(args).is_some() || args["fields"].as_array().is_some_and(|fields| fields.iter().any(|field| ref_prefix(field).is_some()))
+}
+
+pub(super) fn perform_refs(page: &Page, method: &str, authorization: Authorization<'_>, args: &Value) -> Result<Value, String> {
+    let mut plan = frame_forms::prepared_fields(method, args)
+        .ok_or("Scoped iframe refs support type, select-option and form fill.")?;
+    let observation = page.signals.scoped_find.borrow().clone()
+        .filter(|value| value.connection == authorization.connection).ok_or(STALE_REF)?;
+    if plan.fields.iter().any(|field| ref_prefix(field) != Some(observation.prefix.as_str())
+        || field.get("index").is_some() || field.get("name").is_some()) {
+        return Err("Use refs from the latest scoped iframe Find for every field. Find them again before acting.".into());
+    }
+    plan.frames.clone_from(&observation.frames);
+    execute(page, Operation::Form { plan, observation: Some(observation) }, authorization, args)
 }
 
 pub(super) fn find(page: &Page, authorization: Authorization<'_>, args: &Value) -> Result<Value, String> {
@@ -281,10 +314,21 @@ fn execute(page: &Page, operation: Operation, authorization: Authorization<'_>, 
     let leaf = &chain.last().ok_or(DENIED)?.child;
     let validate = |focused| scope.validate(&root, &chain, frames, focused);
     validate(false)?;
+    let target = Target { root: root.frame.clone(), chain: chain.iter().map(|hop| (hop.child.frame.clone(), hop.node)).collect(),
+        document: scope.document, control: scope.control };
+    if let Operation::Form { plan, observation: Some(observation) } = &operation {
+        if observation.target != target { return Err(STALE_REF.into()); }
+        let refs = plan.fields.iter().map(|field| &field["target"]).collect::<Vec<_>>();
+        let source = include_str!("browser_agent_find.js");
+        let checked = scope.read(leaf.session, "Runtime.evaluate", json!({
+            "contextId":leaf.context,"returnByValue":true,"timeout":1000,
+            "expression":format!("{}.every(target => Boolean({source}({{method:'resolve_scoped_find',target}})))",json!(refs)),
+        }))?;
+        if checked.pointer("/result/value") != Some(&Value::Bool(true)) { return Err(STALE_REF.into()); }
+        validate(false)?;
+    }
     if chain.iter().any(|hop| hop.child.frame.origin != root.frame.origin) {
         if args["frameApprovalSupported"] != true { return Err("This iframe requires separate approval.".into()); }
-        let target = Target { root: root.frame.clone(), chain: chain.iter().map(|hop| (hop.child.frame.clone(), hop.node)).collect(),
-            document: scope.document, control: scope.control };
         let action = operation.permit_action();
         if let Some(approved) = approved {
             if approved.target != target || approved.action != action { return Err(STALE.into()); }
@@ -300,18 +344,28 @@ fn execute(page: &Page, operation: Operation, authorization: Authorization<'_>, 
         return Err(STALE.into());
     }
     if let Operation::Find { query, .. } = &operation {
-        let expression = format!("location.href === {} && globalThis.origin === {} && document.readyState === 'complete' ? {}(Object.assign({}, {{ method: 'find_frame_text', document: {} }})) : null",
-            json!(leaf.frame.url.as_str()), json!(leaf.frame.origin), include_str!("browser_agent_find.js"), query, scope.document);
+        page.signals.scoped_find.borrow_mut().take();
+        let serial = page.signals.scoped_find_serial.get().checked_add(1).ok_or("Too many scoped searches in this Browser tab")?;
+        page.signals.scoped_find_serial.set(serial);
+        let prefix = format!("e{}s{serial}", scope.document);
+        let expression = format!("location.href === {} && globalThis.origin === {} && document.readyState === 'complete' ? {}(Object.assign({}, {{ method: 'find_frame_text', document: {}, refPrefix: {} }})) : null",
+            json!(leaf.frame.url.as_str()), json!(leaf.frame.origin), include_str!("browser_agent_find.js"), query, scope.document, json!(prefix));
         let result = scope.read(leaf.session, "Runtime.evaluate", json!({
             "contextId":leaf.context,"returnByValue":true,"expression":expression,"timeout":1000,
         }))?;
         validate(false)?;
-        return result.pointer("/result/value").filter(|value| value.is_object()).cloned().ok_or(STALE.into());
+        let result = result.pointer("/result/value").filter(|value| value.is_object()).cloned().ok_or(STALE)?;
+        if result["success"] == true {
+            *page.signals.scoped_find.borrow_mut() = Some(Observation { prefix, frames: frames.to_vec(),
+                connection: authorization.connection.to_owned(), target });
+        }
+        return Ok(result);
     }
-    let Operation::Form(plan) = &operation else { unreachable!("scoped searches returned above") };
+    let Operation::Form { plan, observation } = &operation else { unreachable!("scoped searches returned above") };
+    let find = if observation.is_some() { include_str!("browser_agent_find.js") } else { "undefined" };
     let retained = scope.read(leaf.session, "Runtime.evaluate", json!({
         "contextId":leaf.context,"objectGroup":GROUP,
-        "expression":format!("{}({}, {}, {})", include_str!("browser_agent_frame_action.js"),
+        "expression":format!("{}({}, {}, {}, {find})", include_str!("browser_agent_frame_action.js"),
             include_str!("browser_agent_page.js"), json!(leaf.frame.url.as_str()), json!(leaf.frame.origin)),
     }))?;
     let retained = object_id(&retained, "function")?;

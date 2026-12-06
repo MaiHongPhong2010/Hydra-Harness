@@ -1,6 +1,7 @@
 (command => {
-  const scoped = command.method === 'find_frame_text'
+  const scoped = command.method === 'find_frame_text' || command.method === 'resolve_scoped_find'
   const key = '__hydraBrowserFind'
+  const scopedKey = '__hydraScopedFrameFind'
   let state = globalThis[key]
   const clear = () => {
     state.refs.clear()
@@ -46,6 +47,21 @@
     const rect = element.getBoundingClientRect()
     return rect.width > 0 && rect.height > 0
   }
+  if (command.method === 'resolve_scoped_find') {
+    const observation = globalThis[scopedKey]
+    const element = observation?.refs.get(command.target)
+    if (!element) return undefined
+    const current = beforeWrite => {
+      if (globalThis[scopedKey] !== observation || observation.root !== document.documentElement
+        || observation.url !== location.href || element.ownerDocument !== document || !element.isConnected) return false
+      if (beforeWrite && observation.observer.takeRecords().length) {
+        observation.changed = true
+        observation.observer.disconnect()
+      }
+      return !beforeWrite || !observation.changed && visible(element)
+    }
+    return current(true) ? { element, current } : undefined
+  }
   if (command.method === 'resolve_find') {
     const element = state.refs.get(command.target)
     return element?.isConnected ? element : undefined
@@ -90,6 +106,7 @@
   let truncated = false
   let iframeMatch = false
   const frames = scoped ? [] : state.frames
+  const scopedRefs = scoped ? new Map() : undefined
   const editors = '[contenteditable=""],[contenteditable=true i],[contenteditable=plaintext-only i]'
   const frameField = element => element.localName === 'textarea' || element.localName === 'select'
     || element.localName === 'input' && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
@@ -150,7 +167,10 @@
       if (found < 0) continue
       if (frame) iframeMatch = true
       let ref
-      if (control && !scoped) {
+      if (scoped && field && !element.matches(':disabled') && !element.readOnly && element.getAttribute('aria-disabled') !== 'true') {
+        ref = `${command.refPrefix}r${scopedRefs.size + 1}`
+        scopedRefs.set(ref, element)
+      } else if (control && !scoped) {
         ref = `e${command.document}i${++state.next}`
         state.refs.set(ref, { frame, element, control: command.controlRevision })
       } else if (!iframe) {
@@ -168,8 +188,23 @@
     if (matches.length >= 20 || scanned >= 5000 || characters >= 100_000) { truncated = true; break }
     search(frame.scope.child, frame)
   }
+  if (scopedRefs) {
+    globalThis[scopedKey]?.observer.disconnect()
+    delete globalThis[scopedKey]
+    if (scopedRefs.size) {
+      const observation = { refs: scopedRefs, root: document.documentElement, url: location.href, changed: false }
+      observation.observer = new MutationObserver(() => {
+        observation.changed = true
+        observation.observer.disconnect()
+      })
+      observation.observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
+      globalThis[scopedKey] = observation
+    }
+  }
   const scope = scoped ? `Selected iframe at ${globalThis.origin}` : frames.length ? 'Document and same-origin iframes' : 'Top document'
-  const refs = scoped ? 'Scoped matches are read-only.' : 'Use observed refs as targets. Find again after the page changes.'
+  const refs = scoped
+    ? scopedRefs.size ? 'Use scoped refs for supported form actions. Find again after the page changes.' : 'These scoped matches are read-only.'
+    : 'Use observed refs as targets. Find again after the page changes.'
   const guidance = iframeMatch
     ? ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.'
     : ''

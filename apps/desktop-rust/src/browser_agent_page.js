@@ -18,12 +18,13 @@
   const ok = message => ({ success: true, message })
   if (command.method === 'find_element') return command.find(command)
   let frameField
-  if (typeof command.target === 'string' && /^e\d+i\d+$/.test(command.target)) {
+  const scopedRef = typeof command.target === 'string' && /^e\d+s\d+r\d+$/.test(command.target)
+  if (scopedRef || typeof command.target === 'string' && /^e\d+i\d+$/.test(command.target)) {
     if (!['input_text', 'fill_field', 'select_option'].includes(command.method)
       || command.index !== undefined || command.name !== undefined) {
       return fail('Iframe find refs support type, select-option and form fill.')
     }
-    frameField = command.find?.({ ...command, method: 'resolve_frame_find' })
+    frameField = command.find?.({ ...command, method: scopedRef ? 'resolve_scoped_find' : 'resolve_frame_find' })
     if (!frameField) return fail('The iframe field changed. Find it again before acting.')
     command.frameForm = true
   }

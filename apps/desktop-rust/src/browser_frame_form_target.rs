@@ -66,18 +66,22 @@ fn split(value: &str) -> Result<Option<(Vec<&str>, &str)>, String> {
     Ok(Some((frames, field)))
 }
 
-pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
+pub(crate) fn prepared_fields(method: &str, args: &Value) -> Option<Plan> {
     let batch = method == "fill_fields";
-    let method = match method { "input_text" => "input_text", "fill_field" | "fill_fields" => "fill_field", "select_option" => "select_option", _ => return Ok(None) };
+    let method = match method { "input_text" => "input_text", "fill_field" | "fill_fields" => "fill_field", "select_option" => "select_option", _ => return None };
     let fields = if batch {
-        let Some(fields) = args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len() <= 32) else { return Ok(None) };
-        fields.clone()
+        args["fields"].as_array().filter(|fields| !fields.is_empty() && fields.len() <= 32)?.clone()
     } else { vec![args.clone()] };
-    let parsed = fields.iter().map(|field| field["target"].as_str().map(split).transpose().map(Option::flatten)).collect::<Result<Vec<_>, _>>()?;
+    Some(Plan { frames: Vec::new(), fields, method, batch })
+}
+
+pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
+    let Some(mut plan) = prepared_fields(method, args) else { return Ok(None) };
+    let parsed = plan.fields.iter().map(|field| field["target"].as_str().map(split).transpose().map(Option::flatten)).collect::<Result<Vec<_>, _>>()?;
     let Some((frames, _)) = parsed.iter().flatten().next() else { return Ok(None) };
     let frames: Vec<String> = frames.iter().map(|frame| (*frame).to_owned()).collect();
     let mut resolved = Vec::new();
-    for (field, target) in fields.iter().zip(parsed) {
+    for (field, target) in plan.fields.iter().zip(parsed) {
         let Some((owner, target)) = target else { return Err("An iframe form batch requires explicit selectors in one iframe for every field".into()); };
         if owner != frames || field.get("index").is_some() || field.get("name").is_some() {
             return Err("An iframe form batch requires CSS targets in one iframe".into());
@@ -86,7 +90,9 @@ pub(crate) fn plan(method: &str, args: &Value) -> Result<Option<Plan>, String> {
         field["target"] = Value::String(target.to_owned());
         resolved.push(field);
     }
-    Ok(Some(Plan { frames, fields: resolved, method, batch }))
+    plan.frames = frames;
+    plan.fields = resolved;
+    Ok(Some(plan))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

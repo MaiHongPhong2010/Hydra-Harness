@@ -55,6 +55,7 @@ export function frameFormsFixture() {
   const interruptedEvidence = []
   const observed = new Map()
   const nestedRefs = new Map()
+  const scopedRefs = new Map()
   const nestedEvents = []
   const editorEvents = []
   const crossEvents = []
@@ -182,9 +183,10 @@ export function frameFormsFixture() {
         assert.equal(data.trusted, true)
         assert.ok(data.id === 'editor' && data.event === 'input' && data.value === 'Direct edited draft'
           || data.id === 'nested-editor' && data.event === 'input' && data.value === '<b>literal</b>'
-          || !foreign && data.id === 'nested-editor' && data.event === 'input' && data.value === 'Nested same-origin form'
+          || !foreign && data.id === 'nested-editor' && data.event === 'input'
+            && ['Nested same-origin form', 'Observed same-origin form'].includes(data.value)
           || foreign && request.headers.host === new URL(foreignOrigin).host && data.id === 'nested-editor'
-            && data.event === 'input' && data.value === 'Approved nested form'
+            && data.event === 'input' && ['Approved nested form', 'Observed cross-origin form'].includes(data.value)
           || data.id === 'remote-editor' && data.event === 'input' && data.value === 'Approved cross-site editor'
           || data.id === 'nested-replace' && data.event === 'focus' && data.value === 'original'
           || data.id === 'nested-cancel' && data.event === 'beforeinput' && data.value === 'protected', 'Unexpected editor input')
@@ -210,8 +212,8 @@ export function frameFormsFixture() {
         assert.equal(data.phase, 'edges')
         const index = frameApprovals.length
         const origin = index === 2 ? remoteOrigin : foreignOrigin
-        const search = index >= 5
-        assert.ok(index < 8 && binding?.tabId && origin)
+        const search = [5, 6, 8].includes(index)
+        assert.ok(index < 9 && binding?.tabId && origin)
         assert.ok(data.text.includes(`${search ? 'Search visible text in the iframe' : 'Use the iframe form'} at ${origin} in Browser tab [${binding.tabId}].`))
         const action = index === 0 || index === 5 ? 'Reject' : 'Allow once'
         frameApprovals.push({ origin, action, search })
@@ -220,7 +222,7 @@ export function frameFormsFixture() {
           for (let attempt = 0; !rotatedForeignReady && attempt < 120; attempt++) await delay(50)
           assert.equal(rotatedForeignReady, true, 'The cross-origin document changed before approval')
         }
-        if (index === 7) {
+        if (index === 8) {
           rotateRemote = true
           for (let attempt = 0; !rotatedRemoteReady && attempt < 120; attempt++) await delay(50)
           assert.equal(rotatedRemoteReady, true, 'The enclosing search document changed before approval')
@@ -268,6 +270,7 @@ export function frameFormsFixture() {
         ...action('browser_find', { frame, regex: '/marker/i' }, expect, error), scopedSearch: true,
       })
       const foreignSearch = '#remote >> iframe >> #nested-origin'
+      const useScopedRef = (frame, text, expect, error) => ({ ...type('', text, expect, error), scopedRef: frame })
       const pointer = (tool, nested, expect, durableError = false) => ({ ...action(tool, {}, expect, durableError), nested })
       const denied = /Action failed|Choose one visible|same-origin|same HTTP\(S\) origin|Iframe forms|iframe form batch/u
       const changed = interruptedFieldError
@@ -293,8 +296,11 @@ export function frameFormsFixture() {
           type('#remote >> iframe >> #nested-origin >> #nested-editor', 'Approved nested form'),
           type('#foreign >> iframe >> #nested-editor', 'must-never', /approved iframe target changed/i, true),
           scopedFind('#form >> iframe', /Selected iframe at .*Nested draft marker/su),
+          useScopedRef('#form >> iframe', 'Observed same-origin form'),
           scopedFind(foreignSearch, /Cross-origin iframe search was not approved/u, true),
           scopedFind(foreignSearch, /Selected iframe at .*Scoped foreign marker/su),
+          useScopedRef(foreignSearch, 'Observed cross-origin form'),
+          useScopedRef(foreignSearch, 'must-never', /iframe field changed/i, true),
           scopedFind(foreignSearch, /approved iframe target changed/i, true)],
         page: [interrupted('replace-root', 'notes'), type('#form >> #text', 'fresh-root')],
         'page-edge': [interrupted('replace-owner', ''), wait('Frame replacement ready'), type('#form >> #text', 'fresh-owner')],
@@ -321,8 +327,14 @@ export function frameFormsFixture() {
         modelEvidence.push({ phase, seq, callId: result.tool_call_id, providerMessage: provider, expected: String(previous.expect), expectedDurableFlag: previous.durableError })
         assert.match(result.content, previous.expect)
         if (previous.scopedSearch) {
-          assert.doesNotMatch(result.content, /\[ref=|draft-secret|Approved nested form|Agent frame marker main|Personal form fixture|Snapshot captured at:/u)
-          if (previous.durableError) assert.doesNotMatch(result.content, /Scoped foreign marker|Nested draft marker/u)
+          assert.doesNotMatch(result.content, /draft-secret|Approved nested form|Agent frame marker main|Personal form fixture|Snapshot captured at:/u)
+          if (previous.durableError) {
+            assert.doesNotMatch(result.content, /\[ref=|Scoped foreign marker|Nested draft marker/u)
+          } else {
+            const editor = /^\[ref=(e\d+s\d+r\d+)\]<div> Nested draft marker$/mu.exec(result.content)
+            assert.ok(editor, 'The scoped result must include the observed editor ref')
+            scopedRefs.set(previous.args.frame, editor[1])
+          }
           scopedSearches.push({ frame: previous.args.frame, isError: previous.durableError })
         }
         if (previous.generation) {
@@ -366,6 +378,10 @@ export function frameFormsFixture() {
         assert.ok(nestedRefs.has(next.editor))
         next.args.fields[0].target = nestedRefs.get(next.editor)
       }
+      if (next?.scopedRef) {
+        assert.ok(scopedRefs.has(next.scopedRef))
+        next.args.target = scopedRefs.get(next.scopedRef)
+      }
       if (toolTurn) turns.set(phase, seq + 1)
       response.writeHead(200, { 'content-type': 'text/event-stream' })
       const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({ id: 'frame-forms-fixture', model: data.model, object: 'chat.completion.chunk', created: 0, choices: [{ index: 0, delta, finish_reason }] }) + '\n\n')
@@ -397,8 +413,8 @@ export function frameFormsFixture() {
         assert.ok(names.length === 1 || names.length === 2 && names[1] === 'change')
       }
       assert.ok(events.length >= 25 && events.length <= 28, 'Unexpected child event beyond the three interrupted fields')
-      assert.equal(results.size, 52, 'Missing durable tool-result candidates')
-      assert.equal(providerResults.size, 52, 'Missing raw provider messages')
+      assert.equal(results.size, 55, 'Missing durable tool-result candidates')
+      assert.equal(providerResults.size, 55, 'Missing raw provider messages')
       assert.equal(observed.size, 2)
       assert.notEqual(observed.get('initial'), observed.get('navigated'))
       assert.equal(interruptedEvidence.length, 3)
@@ -407,9 +423,11 @@ export function frameFormsFixture() {
       assert.equal(nestedEvents.filter(event => event.event === 'click').length, 1)
       assert.deepEqual(nestedEvents.filter(event => event.event === 'input'),
         [{ event: 'input', id: 'nested-key', trusted: true, value: '!' }])
-      assert.deepEqual(editorEvents.map(event => event.id).sort(), ['editor', 'nested-cancel', 'nested-editor', 'nested-editor', 'nested-editor', 'nested-replace', 'remote-editor'])
+      assert.deepEqual(editorEvents.map(event => event.id).sort(), ['editor', 'nested-cancel', ...Array(5).fill('nested-editor'), 'nested-replace', 'remote-editor'])
+      assert.deepEqual(editorEvents.filter(event => event.value.startsWith('Observed ')).map(event => event.value),
+        ['Observed same-origin form', 'Observed cross-origin form'])
       assert.deepEqual(crossEvents.map(event => event.name).sort(), ['change', 'input'])
-      assert.deepEqual(frameApprovals.filter(approval => !approval.search).map(approval => approval.action), ['Reject', 'Allow once', 'Allow once', 'Allow once', 'Allow once'])
+      assert.deepEqual(frameApprovals.filter(approval => !approval.search).map(approval => approval.action), ['Reject', ...Array(5).fill('Allow once')])
       assert.deepEqual(frameApprovals.filter(approval => approval.search).map(approval => approval.action), ['Reject', 'Allow once', 'Allow once'])
       assert.deepEqual(scopedSearches.map(search => search.isError), [false, true, false, true])
       assert.equal(rotatedForeignReady, true)

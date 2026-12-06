@@ -442,6 +442,10 @@ struct Signals {
     network: Rc<RefCell<agent_network::State>>,
     #[cfg(windows)]
     frame_permit: RefCell<Option<agent::cross_frame::Permit>>,
+    #[cfg(windows)]
+    scoped_find: RefCell<Option<agent::cross_frame::Observation>>,
+    #[cfg(windows)]
+    scoped_find_serial: Cell<u64>,
     title: RefCell<String>,
     favicon: RefCell<Option<String>>,
     favicon_serial: Cell<u32>,
@@ -483,6 +487,7 @@ impl Signals {
         self.console.borrow_mut().clear();
         self.network.borrow_mut().suspend();
         self.frame_permit.borrow_mut().take();
+        self.scoped_find.borrow_mut().take();
     }
 }
 

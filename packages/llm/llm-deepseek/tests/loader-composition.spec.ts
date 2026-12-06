@@ -114,7 +114,7 @@ describe('llm-deepseek real dynamic composition', () => {
     const serverB = await mockServer([{ kind: 'sse', events: textEvents }])
     const { ctx, settingsPath, credentialsPath } = await loadComposition({ withDynamic: true, baseURL: serverA.url })
 
-    expect(ctx.get('settings')!.describe().map(entry => entry.ns)).toEqual([NS])
+    expect(ctx.get('settings')!.describe().map(entry => entry.ns)).toEqual([settingsNamespace('llm-speed'), NS])
     await assemble(ctx, { model: 'deepseek-v4-flash', messages: [] })
     expect(serverA.headers[0]?.authorization).toBe('Bearer boot-key')
     expect(serverA.headers[0]?.['x-hydra-harness-user-id']).toBe(getOrCreateAnonymousUserId())

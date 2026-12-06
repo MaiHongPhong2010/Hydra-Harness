@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hydraharness/cordis'
 import Loader from '@hydraharness/cordis-plugin-loader'
 import { agentEvents, type Agent } from '@hydraharness/harness-agent'
@@ -78,8 +78,7 @@ describe('session-checkpoint-policy request boundary', () => {
     const pending = drain(ctx.llm.stream({
       provider: 'mock', model: 'mock', messages: [], sessionId: session.id,
     }))
-    await Promise.resolve()
-    expect(order).toEqual(['flush:start'])
+    await vi.waitFor(() => { expect(order).toEqual(['flush:start']) })
     gate.resolve(undefined)
     await pending
     expect(order).toEqual(['flush:start', 'flush:end', 'adapter'])
@@ -140,8 +139,7 @@ describe('session-checkpoint-policy tool and step boundaries', () => {
       callId: CallId('write-1'), name: 'write', arguments: {}, agent,
       signal: new AbortController().signal,
     })
-    await Promise.resolve()
-    expect(order).toEqual(['flush:start'])
+    await vi.waitFor(() => { expect(order).toEqual(['flush:start']) })
     gate.resolve(undefined)
     await expect(pending).resolves.toMatchObject({ isError: false })
     expect(order).toEqual(['flush:start', 'flush:end', 'tool'])
@@ -169,8 +167,7 @@ describe('session-checkpoint-policy tool and step boundaries', () => {
       callId: CallId('write-cancelled'), name: 'write', arguments: {}, agent,
       signal: controller.signal,
     })
-    await Promise.resolve()
-    expect(order).toEqual(['flush:start'])
+    await vi.waitFor(() => { expect(order).toEqual(['flush:start']) })
     controller.abort('cancelled during checkpoint')
     gate.resolve(undefined)
 

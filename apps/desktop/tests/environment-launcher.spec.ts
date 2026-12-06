@@ -109,7 +109,7 @@ describe('Desktop environment launcher', () => {
     }> } } = { exports: {} }
     runInNewContext(await readFile(new URL('../native-environment.cjs', import.meta.url), 'utf8'), {
       module: exported, Promise, process: { env: { HYDRA_HOME: '/fixture' }, stdout: { write: vi.fn() }, stderr: new PassThrough() },
-      require: (name: string) => name === './environment-launcher.cjs'
+      require: (name: string): unknown => name === './environment-launcher.cjs'
         ? { createEnvironmentLauncher: create, launchWslHost: launch } : local(name),
     })
     const environment = await exported.exports.createNativeEnvironment!(vi.fn(), { cefLabWslScope: scope })
@@ -129,7 +129,7 @@ describe('Desktop environment launcher', () => {
     const stopped = Promise.withResolvers<number>()
     const errors: string[] = []
     runInNewContext(await readFile(new URL('../native-host.cjs', import.meta.url), 'utf8'), {
-      require: (name: string) => name === 'node:module' ? { createRequire: imports }
+      require: (name: string): unknown => name === 'node:module' ? { createRequire: imports }
         : name.startsWith('.') ? {} : local(name),
       process: { argv: ['node', 'native-host.cjs', '/fixture/bin.js'], platform: 'win32', arch: 'x64',
         env: { HYDRA_DESKTOP_CEF_LAB_WORKER: worker, HYDRA_DESKTOP_CEF_LAB_WSL_SCOPE: scope },

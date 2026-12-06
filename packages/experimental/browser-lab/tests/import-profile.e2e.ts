@@ -6,8 +6,10 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { expect, it } from 'vitest'
+import { expect, it as test } from 'vitest'
 import { importProfile } from '../import-profile.mjs'
+
+const it = test.skipIf(process.env.HYDRA_EXAMPLE_MODE !== 'lib')
 
 const { createBookmarkStore } = createRequire(import.meta.url)('../../../../apps/desktop/native-bookmarks.cjs') as {
   createBookmarkStore: (profile: string) => {
@@ -18,7 +20,7 @@ const { createBookmarkStore } = createRequire(import.meta.url)('../../../../apps
   }
 }
 const { applyPendingElectronImport } = createRequire(import.meta.url)('../../../../apps/desktop/native-profile-import.cjs') as {
-  applyPendingElectronImport(profile: string): Promise<void>
+  applyPendingElectronImport: (profile: string) => Promise<void>
 }
 
 const favicon = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAFElEQVR4nGOUzj/OgA0wYRUdtBIACxEBYdJR1C4AAAAASUVORK5CYII='
@@ -171,7 +173,7 @@ it('merges the staged snapshot once and retains CEF history, site choices, and b
     expect(JSON.parse(await readFile(historyPath, 'utf8'))).toEqual(original)
     await Promise.all([applyPendingElectronImport(cef), applyPendingElectronImport(cef)])
     await expect(readFile(pendingPath)).rejects.toMatchObject({ code: 'ENOENT' })
-    const merged = JSON.parse(await readFile(historyPath, 'utf8'))
+    const merged = JSON.parse(await readFile(historyPath, 'utf8')) as Record<string, unknown>
     expect(merged).toEqual({ ...original, electronImported: true, electronDownloadsImported: true, history: [incoming, oldVisit], sites: {
       'https://cef.example': userRule, 'https://electron.example': { access: 'allow', media: 'block' },
     } })
@@ -180,7 +182,7 @@ it('merges the staged snapshot once and retains CEF history, site choices, and b
     await writeFile(historyPath, JSON.stringify({ ...merged, history: [oldVisit], sites: original.sites }))
     expect(await importProfile(electron, cef, { mergeExisting: true })).toBeUndefined()
     expect((await bookmarks.list()).map(item => item.title)).toEqual(['CEF bookmark'])
-    expect(JSON.parse(await readFile(historyPath, 'utf8')).history).toEqual([oldVisit])
+    expect(JSON.parse(await readFile(historyPath, 'utf8'))).toHaveProperty('history', [oldVisit])
     expect(await readFile(sourcePath, 'utf8')).toBe(source)
   } finally { await rm(root, { recursive: true, force: true }) }
 })
@@ -209,7 +211,7 @@ it('adds downloads once after an older Electron import and keeps the CEF ledger 
 
     expect(await importProfile(electron, cef, { mergeExisting: true })).toEqual({ pending: true })
     await applyPendingElectronImport(cef)
-    const merged = JSON.parse(await readFile(profile, 'utf8'))
+    const merged = JSON.parse(await readFile(profile, 'utf8')) as Record<string, unknown>
     expect(merged).toEqual({ ...original, electronDownloadsImported: true, downloads: [
       retained, completedDownload,
       { ...completedDownload, id: 'active', state: 'interrupted', path: '' },
@@ -218,7 +220,7 @@ it('adds downloads once after an older Electron import and keeps the CEF ledger 
     ] })
     await writeFile(profile, JSON.stringify({ ...merged, downloads: [retained] }))
     expect(await importProfile(electron, cef, { mergeExisting: true })).toBeUndefined()
-    expect(JSON.parse(await readFile(profile, 'utf8')).downloads).toEqual([retained])
+    expect(JSON.parse(await readFile(profile, 'utf8'))).toHaveProperty('downloads', [retained])
   } finally { await rm(root, { recursive: true, force: true }) }
 })
 

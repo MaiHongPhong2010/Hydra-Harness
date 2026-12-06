@@ -49,11 +49,21 @@
     "apps/desktop": {
       "entry": [
         "preload.cjs",
-        "windows-identity.cjs"
+        "windows-identity.cjs",
+        "native-browser-worker.cjs",
+        "native/src/{benchmark-browser,renderer-ready,renderer-transport,smoke-browser,smoke-files,smoke-windows-main,smoke-windows-popout}.js"
       ],
       "ignoreBinaries": [
         "electron"
       ]
+    },
+    "packages/browser/{browser,browser-runtime}": {
+      "entry": [],
+      "project": ["src/**/*.ts"]
+    },
+    "packages/experimental/browser-lab": {
+      "entry": ["tests/**/*.spec.ts", "tests/**/*.e2e.ts"],
+      "project": ["src/**/*.ts", "tests/**/*.ts"]
     },
     "packages/browser/browser-electron": {
       "entry": [

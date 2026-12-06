@@ -81,8 +81,10 @@ flowchart TD
     pkg_web_search_perplexity["web-search-perplexity"]
   end
   subgraph group_browser["packages/browser"]
+    pkg_browser["browser"]
     pkg_browser_decisions["browser-decisions"]
     pkg_browser_electron["browser-electron"]
+    pkg_browser_runtime["browser-runtime"]
     pkg_tool_browser["tool-browser"]
   end
   subgraph group_spill["packages/spill"]
@@ -212,6 +214,7 @@ flowchart TD
   end
   subgraph group_experimental["packages/experimental"]
     pkg_experimental_agent_team["experimental-agent-team"]
+    pkg_experimental_browser_lab["experimental-browser-lab"]
     pkg_experimental_tool_agent_team["experimental-tool-agent-team"]
   end
   subgraph group_extensions["packages/extensions"]
@@ -711,13 +714,9 @@ flowchart TD
   pkg_fs_local --> pkg_invariants
   pkg_fs_observation_policy --> pkg_fs
   pkg_fs_observation_policy --> pkg_invariants
-  pkg_browser_electron --> pkg_agent
-  pkg_browser_electron --> pkg_home_paths
-  pkg_browser_electron --> pkg_invariants
-  pkg_browser_electron --> pkg_native_command
-  pkg_browser_electron --> pkg_settings
-  pkg_browser_electron --> pkg_user_approval
-  pkg_browser_electron --> pkg_user_questions
+  pkg_browser --> pkg_agent
+  pkg_browser --> pkg_invariants
+  pkg_browser --> pkg_user_approval
   pkg_hook_protocol --> pkg_invariants
   pkg_hook_protocol --> pkg_session
   pkg_hook_protocol --> pkg_shell
@@ -883,9 +882,26 @@ flowchart TD
   pkg_browser_decisions --> pkg_jev
   pkg_browser_decisions --> pkg_settings
   pkg_browser_decisions --> pkg_tools
+  pkg_browser_electron --> pkg_agent
+  pkg_browser_electron --> pkg_browser
+  pkg_browser_electron --> pkg_home_paths
+  pkg_browser_electron --> pkg_invariants
+  pkg_browser_electron --> pkg_native_command
+  pkg_browser_electron --> pkg_session
+  pkg_browser_electron --> pkg_settings
+  pkg_browser_electron --> pkg_user_approval
+  pkg_browser_electron --> pkg_user_questions
+  pkg_browser_runtime --> pkg_agent
+  pkg_browser_runtime --> pkg_browser
+  pkg_browser_runtime --> pkg_home_paths
+  pkg_browser_runtime --> pkg_invariants
+  pkg_browser_runtime --> pkg_native_command
+  pkg_browser_runtime --> pkg_settings
+  pkg_browser_runtime --> pkg_user_approval
+  pkg_browser_runtime --> pkg_user_questions
   pkg_tool_browser --> pkg_agent
   pkg_tool_browser --> pkg_attachment
-  pkg_tool_browser --> pkg_browser_electron
+  pkg_tool_browser --> pkg_browser
   pkg_tool_browser --> pkg_invariants
   pkg_tool_browser --> pkg_llm
   pkg_tool_browser --> pkg_system_prompt
@@ -971,7 +987,7 @@ flowchart TD
   pkg_obsidian_knowledge --> pkg_settings
   pkg_obsidian_knowledge --> pkg_tools
   pkg_page_memory --> pkg_agent
-  pkg_page_memory --> pkg_browser_electron
+  pkg_page_memory --> pkg_browser
   pkg_page_memory --> pkg_home_paths
   pkg_page_memory --> pkg_invariants
   pkg_page_memory --> pkg_llm
@@ -1159,6 +1175,14 @@ flowchart TD
   pkg_experimental_agent_team --> pkg_session
   pkg_experimental_agent_team --> pkg_session_persistence
   pkg_experimental_agent_team --> pkg_subagent
+  pkg_experimental_browser_lab --> pkg_agent
+  pkg_experimental_browser_lab --> pkg_attachment
+  pkg_experimental_browser_lab --> pkg_browser_electron
+  pkg_experimental_browser_lab --> pkg_invariants
+  pkg_experimental_browser_lab --> pkg_llm
+  pkg_experimental_browser_lab --> pkg_session_reference
+  pkg_experimental_browser_lab --> pkg_subagent
+  pkg_experimental_browser_lab --> pkg_tools
   pkg_tool_cordis --> pkg_agent
   pkg_tool_cordis --> pkg_cordis_host_runner
   pkg_tool_cordis --> pkg_invariants
@@ -1831,7 +1855,7 @@ flowchart TD
 | [`goal-round-driver`](../packages/goal/goal-round-driver) | `goal` | [`agent`](../packages/core/agent), [`goal`](../packages/goal/goal), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
 | [`fs-local`](../packages/fs/fs-local) | `fs` | [`fs`](../packages/fs/fs), [`invariants`](../packages/runtime-diagnostics/invariants) |
 | [`fs-observation-policy`](../packages/fs/fs-observation-policy) | `fs` | [`fs`](../packages/fs/fs), [`invariants`](../packages/runtime-diagnostics/invariants) |
-| [`browser-electron`](../packages/browser/browser-electron) | `browser` | [`agent`](../packages/core/agent), [`home-paths`](../packages/util/home-paths), [`invariants`](../packages/runtime-diagnostics/invariants), [`native-command`](../packages/util/native-command), [`settings`](../packages/settings/settings), [`user-approval`](../packages/interaction/user-approval), [`user-questions`](../packages/interaction/user-questions) |
+| [`browser`](../packages/browser/browser) | `browser` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`user-approval`](../packages/interaction/user-approval) |
 | [`hook-protocol`](../packages/hooks/hook-protocol) | `hooks` | [`invariants`](../packages/runtime-diagnostics/invariants), [`session`](../packages/core/session), [`shell`](../packages/shell/shell) |
 | [`session-query`](../packages/session-query/session-query) | `session-query` | [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence), [`session-title`](../packages/session/session-title) |
 | [`compaction`](../packages/compaction/compaction) | `compaction` | [`brand`](../packages/util/brand), [`commands`](../packages/interaction/commands), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session) |
@@ -1859,7 +1883,9 @@ flowchart TD
 | [`subagent`](../packages/subagent/subagent) | `subagent` | [`agent`](../packages/core/agent), [`agent-presets`](../packages/preset/agent-presets), [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`sandbox`](../packages/sandbox/sandbox), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`scope`](../packages/core/scope), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence), [`session-projection`](../packages/session/session-projection), [`session-projection-cache`](../packages/session/session-projection-cache), [`tools`](../packages/core/tools), [`user-approval`](../packages/interaction/user-approval) |
 | [`tool-web`](../packages/web/tool-web) | `web` | [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools), [`web`](../packages/web/web) |
 | [`browser-decisions`](../packages/browser/browser-decisions) | `browser` | [`invariants`](../packages/runtime-diagnostics/invariants), [`jev`](../packages/llm/jev), [`settings`](../packages/settings/settings), [`tools`](../packages/core/tools) |
-| [`tool-browser`](../packages/browser/tool-browser) | `browser` | [`agent`](../packages/core/agent), [`attachment`](../packages/attachment/attachment), [`browser-electron`](../packages/browser/browser-electron), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
+| [`browser-electron`](../packages/browser/browser-electron) | `browser` | [`agent`](../packages/core/agent), [`browser`](../packages/browser/browser), [`home-paths`](../packages/util/home-paths), [`invariants`](../packages/runtime-diagnostics/invariants), [`native-command`](../packages/util/native-command), [`session`](../packages/core/session), [`settings`](../packages/settings/settings), [`user-approval`](../packages/interaction/user-approval), [`user-questions`](../packages/interaction/user-questions) |
+| [`browser-runtime`](../packages/browser/browser-runtime) | `browser` | [`agent`](../packages/core/agent), [`browser`](../packages/browser/browser), [`home-paths`](../packages/util/home-paths), [`invariants`](../packages/runtime-diagnostics/invariants), [`native-command`](../packages/util/native-command), [`settings`](../packages/settings/settings), [`user-approval`](../packages/interaction/user-approval), [`user-questions`](../packages/interaction/user-questions) |
+| [`tool-browser`](../packages/browser/tool-browser) | `browser` | [`agent`](../packages/core/agent), [`attachment`](../packages/attachment/attachment), [`browser`](../packages/browser/browser), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
 | [`spill-policy`](../packages/spill/spill-policy) | `spill` | [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`output-retention`](../packages/util/output-retention), [`session`](../packages/core/session), [`spill`](../packages/spill/spill), [`tools`](../packages/core/tools) |
 | [`tool-todo`](../packages/todo/tool-todo) | `todo` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`tools`](../packages/core/tools) |
 | [`plan-mode`](../packages/plan/plan-mode) | `plan` | [`agent`](../packages/core/agent), [`commands`](../packages/interaction/commands), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools), [`user-questions`](../packages/interaction/user-questions) |
@@ -1874,7 +1900,7 @@ flowchart TD
 | [`tool-ask-user`](../packages/interaction/tool-ask-user) | `interaction` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`tools`](../packages/core/tools), [`user-questions`](../packages/interaction/user-questions) |
 | [`tool-jobs`](../packages/jobs/tool-jobs) | `jobs` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`jobs`](../packages/jobs/jobs), [`llm`](../packages/llm/llm), [`output-retention`](../packages/util/output-retention), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
 | [`obsidian-knowledge`](../packages/knowledge/obsidian-knowledge) | `knowledge` | [`agent`](../packages/core/agent), [`atomic-write`](../packages/util/atomic-write), [`credentials`](../packages/credentials/credentials), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`settings`](../packages/settings/settings), [`tools`](../packages/core/tools) |
-| [`page-memory`](../packages/knowledge/page-memory) | `knowledge` | [`agent`](../packages/core/agent), [`browser-electron`](../packages/browser/browser-electron), [`home-paths`](../packages/util/home-paths), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`settings`](../packages/settings/settings), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
+| [`page-memory`](../packages/knowledge/page-memory) | `knowledge` | [`agent`](../packages/core/agent), [`browser`](../packages/browser/browser), [`home-paths`](../packages/util/home-paths), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`settings`](../packages/settings/settings), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
 | [`tool-lsp`](../packages/lsp/tool-lsp) | `lsp` | [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`lsp`](../packages/lsp/lsp), [`system-prompt`](../packages/core/system-prompt), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
 | [`mcp-client`](../packages/mcp/mcp-client) | `mcp` | [`attachment`](../packages/attachment/attachment), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`scope`](../packages/core/scope), [`subprocess`](../packages/subprocess/subprocess), [`suggested-prompts`](../packages/interaction/suggested-prompts), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
 | [`tool-media`](../packages/media/tool-media) | `media` | [`attachment`](../packages/attachment/attachment), [`credentials`](../packages/credentials/credentials), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`tools`](../packages/core/tools) |
@@ -1905,6 +1931,7 @@ flowchart TD
 | [`web-app`](../packages/bundle/web-app) | `bundle` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`shell-env`](../packages/shell/shell-env), [`system-prompt`](../packages/core/system-prompt) |
 | [`compaction-tool-result-pruner`](../packages/compaction/compaction-tool-result-pruner) | `compaction` | [`compaction`](../packages/compaction/compaction), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`token-meter`](../packages/llm/token-meter) |
 | [`experimental-agent-team`](../packages/experimental/agent-team) | `experimental` | [`agent`](../packages/core/agent), [`brand`](../packages/util/brand), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-persistence`](../packages/session/session-persistence), [`subagent`](../packages/subagent/subagent) |
+| [`experimental-browser-lab`](../packages/experimental/browser-lab) | `experimental` | [`agent`](../packages/core/agent), [`attachment`](../packages/attachment/attachment), [`browser-electron`](../packages/browser/browser-electron), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session-reference`](../packages/context/session-reference), [`subagent`](../packages/subagent/subagent), [`tools`](../packages/core/tools) |
 | [`tool-cordis`](../packages/extensions/tool-cordis) | `extensions` | [`agent`](../packages/core/agent), [`cordis-host-runner`](../packages/extensions/cordis-host-runner), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`scope`](../packages/core/scope), [`session`](../packages/core/session), [`system-prompt`](../packages/core/system-prompt), [`tools`](../packages/core/tools) |
 | [`research-policy`](../packages/guard/research-policy) | `guard` | [`agent`](../packages/core/agent), [`invariants`](../packages/runtime-diagnostics/invariants), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`subagent`](../packages/subagent/subagent), [`timeout`](../packages/util/timeout), [`tools`](../packages/core/tools) |
 | [`mcp-registry`](../packages/mcp/mcp-registry) | `mcp` | [`invariants`](../packages/runtime-diagnostics/invariants), [`mcp-client`](../packages/mcp/mcp-client), [`optional-plugins`](../packages/host/optional-plugins), [`scope`](../packages/core/scope), [`settings`](../packages/settings/settings), [`tools`](../packages/core/tools) |

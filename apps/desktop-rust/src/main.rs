@@ -322,7 +322,7 @@ fn open_window(
                 eprintln!("hydra desktop: {error}");
             }
             session_windows::initialize(app, &url, smoke == Some(WindowSmoke::General),
-                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance))?;
+                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance), smoke == Some(WindowSmoke::Session))?;
             popout_hotkey::initialize(app.handle());
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             notifications::initialize(app.handle())?;
@@ -519,7 +519,7 @@ fn open_window(
                                 window.app_handle().exit(1);
                             }
                         } else if smoke_popout {
-                            if let Err(error) = window.eval("window.open('/?session=session-desktop-popout-fixture', '_blank')") {
+                            if let Err(error) = window.eval("window.hydraOpenSessionWindow('session-desktop-popout-fixture')") {
                                 eprintln!("hydra desktop rust: cannot request session smoke window: {error}");
                                 window.app_handle().exit(1);
                             }

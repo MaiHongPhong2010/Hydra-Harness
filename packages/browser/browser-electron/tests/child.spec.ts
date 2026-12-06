@@ -530,7 +530,7 @@ describe('launchBrowser requests', () => {
     fake.say({ event: 'page-agent:llm', id: 71, tabId: 3, request: { messages: [] } })
     const signal = await startedRequest.promise
     fake.say({ event: 'page-agent:llm-cancelled', id: 71 })
-    await vi.waitFor(() => expect(signal.aborted).toBe(true))
+    await vi.waitFor(() => { expect(signal.aborted).toBe(true) })
     answer.resolve({ choices: [] })
     await answer.promise
     expect(writes).not.toHaveBeenCalled()

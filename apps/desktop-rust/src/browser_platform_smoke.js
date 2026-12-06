@@ -50,7 +50,7 @@
       if (dialog) {
         const title = dialog.getAttribute('aria-label') ?? document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent
         const action = title === 'Internal Testing Notice' ? 'Continue' : title === 'Settings' ? 'Close' : ''
-        if (action) [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === action)?.click()
+        if (action) [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === action || button.getAttribute('aria-label') === action)?.click()
         return false
       }
       if (address()) return true

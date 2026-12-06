@@ -1,0 +1,25 @@
+# Agent Note: Windows CEF preview CI
+
+Status: implemented
+
+## Problem
+
+The regular Rust Desktop matrix builds the Tauri launcher. It cannot establish that the separate Windows x64 CEF preview compiles, cleans up its workers or retains assigned-tab authority. Profile migration also imports built workspace libraries and cannot run in the unbuilt source coverage lane.
+
+## Decision
+
+A separate Windows job builds the Host, renderer, preview shell and locked sandboxed CEF worker. It runs the startup callback regression and the existing private-desktop fixtures for shutdown, assigned-tab input and site permissions. Every native command propagates its failure, and fixture receipts are retained on failure. Profiles and build outputs live in the job's temporary directory. The [hidden worker decision](2026-12-05-hidden-cef-worker-shutdown.md) continues to own fixture isolation and acceptance limits.
+
+The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
+
+## Alternatives considered
+
+Replacing the Tauri matrix with the CEF job would drop supported platform checks. Running profile migration tests before building their dependencies makes a clean checkout fail module resolution. Relaxing coverage or treating smoke failures as success would hide incomplete integration.
+
+## Consequences
+
+CEF validation adds a Windows x64 job and a Chromium build/download cost. It needs no provider credentials, user profile or model. It does not prove physical input, user-desktop focus, real-model completion or the BrowserGym cutover thresholds. CEF remains opt-in until the separate benchmark acceptance criteria pass.
+
+## Verification
+
+Workflow tests execute the repository-identity resolution against upstream and fork names, retain the trusted checkout and require native CEF fixtures with propagated exit codes. Seven profile-import tests pass against built artifacts. Fresh Windows release builds pass the worker shutdown, assigned-tab input/takeover and site-permission persistence fixtures; the regular WebView2 Browser and native session-window smokes also pass. The full integration coverage result and native Linux/macOS results remain separate requirements; configuration and Windows fixture checks do not certify them. The separate related-window route failed a local WebView2 bridge check and is not certified by the native-API smoke.

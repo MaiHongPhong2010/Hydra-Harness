@@ -833,7 +833,9 @@ describe('completion notices', () => {
     const p = producer({ owner, kind: 'subagent' })
     ctx.jobs.start(p.spec)
 
+    const waiting = vi.spyOn(ctx.jobs, 'wait')
     const pending = call(ctx, 'job_output', { job_id: 'subagent-1', wait: true }, owner)
+    await vi.waitFor(() => { expect(waiting).toHaveBeenCalledOnce() })
     p.settle({ status: 'completed', output: 'answer' })
     expect(text(await pending)).toContain('answer')
     expect(inject).not.toHaveBeenCalled()

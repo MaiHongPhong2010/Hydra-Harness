@@ -136,7 +136,7 @@ async function settleCompleted(
   value: unknown,
   agentsStarted = 1,
 ): Promise<ToolExecutionResult> {
-  await vi.waitFor(() => { expect(engine.requests.length).toBeGreaterThan(0) })
+  await vi.waitFor(() => { expect(engine.requests).toHaveLength(engine.disposed + 1) })
   engine.settle({ value, stopReason: 'completed', agentsStarted })
   return pending
 }

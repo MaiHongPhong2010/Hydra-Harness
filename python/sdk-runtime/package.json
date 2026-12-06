@@ -24,6 +24,7 @@
     "@hydraharness/harness-shell-env": "workspace:^",
     "@hydraharness/harness-bash-local": "workspace:^",
     "@hydraharness/harness-brand": "workspace:^",
+    "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-browser-electron": "workspace:^",
     "@hydraharness/harness-code-runtime": "workspace:^",
     "@hydraharness/harness-code-runtime-worker-thread": "workspace:^",

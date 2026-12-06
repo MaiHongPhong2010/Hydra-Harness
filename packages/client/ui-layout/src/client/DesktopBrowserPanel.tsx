@@ -251,16 +251,16 @@ export interface DesktopBrowserApi {
   toggleLabAnnotation?(tabId: number): Promise<void>
   onLabAnnotation?(listener: (tabId: number | null) => void): () => void
   /** Search the visible page or step through its matches. A cleared or canceled search resolves to null. */
-  findLabPage?(tabId: number, action: LabFindAction, text?: string): Promise<LabFindResult | null>
+  findLabPage?(this: void, tabId: number, action: LabFindAction, text?: string): Promise<LabFindResult | null>
   /** Adjust the selected website's zoom and return its resulting percentage. */
   zoomLabPage?(tabId: number, action: LabZoomAction): Promise<number>
   /** Read connection information for the displayed tab at the given address. */
-  readLabSiteInfo?(tabId: number, url: string): Promise<LabSiteInfo>
-  printLabPage?(tabId: number, url: string): Promise<void>
-  saveLabPdf?(tabId: number, url: string): Promise<void>
-  viewLabSource?(tabId: number, url: string): Promise<void>
+  readLabSiteInfo?(this: void, tabId: number, url: string): Promise<LabSiteInfo>
+  printLabPage?(this: void, tabId: number, url: string): Promise<void>
+  saveLabPdf?(this: void, tabId: number, url: string): Promise<void>
+  viewLabSource?(this: void, tabId: number, url: string): Promise<void>
   /** Toggle the detached inspector for the displayed user document. */
-  toggleLabDevTools?(tabId: number, url: string): Promise<void>
+  toggleLabDevTools?(this: void, tabId: number, url: string): Promise<void>
   labBookmarks?(): Promise<readonly LabBookmark[]>
   /** Toggle the bookmark for the selected page if its address still matches. */
   toggleLabBookmark?(tabId: number, url: string): Promise<void>
@@ -307,7 +307,7 @@ function WebsiteIcon({ favicon }: { favicon: string | undefined }) {
   const [failed, setFailed] = useState<string>()
   return favicon === undefined || favicon === failed
     ? <IconGlobeOutline14 className={css.websiteFavicon} />
-    : <img className={css.websiteFavicon} alt="" src={favicon} onError={() => setFailed(favicon)} />
+    : <img className={css.websiteFavicon} alt="" src={favicon} onError={() => { setFailed(favicon) }} />
 }
 
 const SITE_CONNECTION_LABEL = {
@@ -473,12 +473,12 @@ function LabSitePermissionForm({ prompt, busy, respond }: {
     <span className={css.labDialogOrigin}>{prompt.origin}</span>
     <p id={description}>{message}</p>
     <div className={css.labDialogActions}>
-      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('dismiss')}>Dismiss</button>
-      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('block')}>Block this site</button>
-      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('always')}>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => { respond('dismiss') }}>Dismiss</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => { respond('block') }}>Block this site</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => { respond('always') }}>
         {media ? 'Always allow camera and microphone' : 'Allow this site'}
       </button>
-      {media && <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('once')}>Allow once</button>}
+      {media && <button type="button" className={css.labAction} disabled={disabled} onClick={() => { respond('once') }}>Allow once</button>}
     </div>
   </div>
 }
@@ -1224,7 +1224,7 @@ export function DesktopBrowserPanel(props: {
           || event.key.toLowerCase() === 'i' && event.ctrlKey && event.shiftKey
         if (devToolsKey && pageKey !== undefined && api?.toggleLabDevTools !== undefined) {
           event.preventDefault()
-          if (!event.repeat) documentCommand(api?.toggleLabDevTools)
+          if (!event.repeat) documentCommand(api.toggleLabDevTools)
           return
         }
         if (!event.ctrlKey) return
@@ -1336,18 +1336,18 @@ export function DesktopBrowserPanel(props: {
         {lab.active && activeTab?.kind === 'browser' && tabMenu !== undefined && api?.actOnLabTab !== undefined && <div
           className={css.labToolbar} role="group" aria-label={`Actions for tab ${tabMenu.id}`}
           onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeTabMenu() } }}>
-          <button type="button" ref={tabMenuFirst} className={css.labAction} onClick={() => closeTabMenu(async () => { await api.newLabTab?.() })}>New tab</button>
+          <button type="button" ref={tabMenuFirst} className={css.labAction} onClick={() => { closeTabMenu(async () => { await api.newLabTab?.() }) }}>New tab</button>
           <button type="button" className={css.labAction} disabled={tabMenu.id === lab.tabId || tabMenu.source === true}
-            onClick={() => closeTabMenu(async () => { await api.navigateLabTab?.(tabMenu.id, 'reload') })}>Reload tab</button>
-          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'duplicate') })}>Duplicate tab</button>
-          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'mute') })}>
+            onClick={() => { closeTabMenu(async () => { await api.navigateLabTab?.(tabMenu.id, 'reload') }) }}>Reload tab</button>
+          <button type="button" className={css.labAction} onClick={() => { closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'duplicate') }) }}>Duplicate tab</button>
+          <button type="button" className={css.labAction} onClick={() => { closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'mute') }) }}>
             {tabMenu.muted ? 'Unmute tab' : 'Mute tab'}
           </button>
-          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.closeLabTab?.(tabMenu.id) })}>Close tab</button>
+          <button type="button" className={css.labAction} onClick={() => { closeTabMenu(async () => { await api.closeLabTab?.(tabMenu.id) }) }}>Close tab</button>
           <button type="button" className={css.labAction} disabled={!labTabs?.tabs.some(tab => tab.id !== tabMenu.id && tab.id !== lab.tabId)}
-            onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-others') })}>Close other tabs</button>
+            onClick={() => { closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-others') }) }}>Close other tabs</button>
           <button type="button" className={css.labAction} disabled={!labTabs?.tabs.some(tab => tab.id > tabMenu.id && tab.id !== lab.tabId)}
-            onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-right') })}>Close tabs to the right</button>
+            onClick={() => { closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-right') }) }}>Close tabs to the right</button>
         </div>}
         {lab.active && activeTab?.kind === 'browser' && <form className={css.labToolbar} onSubmit={(event) => {
           event.preventDefault()
@@ -1381,11 +1381,11 @@ export function DesktopBrowserPanel(props: {
             <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
           </button>}
           {api?.labBookmarks !== undefined && <button type="button" ref={bookmarksButton} className={css.labAction} aria-expanded={bookmarksOpen}
-            onClick={() => setBookmarksOpen(open => !open)}>Bookmarks</button>}
+            onClick={() => { setBookmarksOpen(open => !open) }}>Bookmarks</button>}
           {(hasHistory || hasDownloads || api?.printLabPage !== undefined || api?.saveLabPdf !== undefined
             || api?.viewLabSource !== undefined || api?.toggleLabDevTools !== undefined) && <button type="button" className={css.labAction}
             ref={actionsButton} aria-label="Page actions" title="Page actions" aria-expanded={documentMenuOpen} disabled={actionsKey === undefined}
-            onClick={() => setDocumentMenuPage(documentMenuOpen ? undefined : actionsKey)}>
+            onClick={() => { setDocumentMenuPage(documentMenuOpen ? undefined : actionsKey) }}>
             <span aria-hidden="true">⋯</span>
           </button>}
           {api?.findLabPage !== undefined && <button type="button" ref={findButton} className={css.labAction}
@@ -1412,24 +1412,24 @@ export function DesktopBrowserPanel(props: {
           </>}
         </form>}
         {documentMenuOpen && <div className={css.labToolbar} role="group" aria-label="Page actions">
-          {hasHistory && <button type="button" className={css.labAction} title="History (Ctrl+H)" onClick={() => openRecords('history')}>
+          {hasHistory && <button type="button" className={css.labAction} title="History (Ctrl+H)" onClick={() => { openRecords('history') }}>
             History
           </button>}
-          {hasDownloads && <button type="button" className={css.labAction} title="Downloads (Ctrl+J)" onClick={() => openRecords('downloads')}>
+          {hasDownloads && <button type="button" className={css.labAction} title="Downloads (Ctrl+J)" onClick={() => { openRecords('downloads') }}>
             Downloads
           </button>}
           {api?.printLabPage !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
-            onClick={() => documentCommand(api.printLabPage)}>Print…</button>}
+            onClick={() => { documentCommand(api.printLabPage) }}>Print…</button>}
           {api?.saveLabPdf !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
-            onClick={() => documentCommand(api.saveLabPdf)}>Save as PDF…</button>}
+            onClick={() => { documentCommand(api.saveLabPdf) }}>Save as PDF…</button>}
           {api?.viewLabSource !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
-            onClick={() => documentCommand(api.viewLabSource)}>View page source</button>}
+            onClick={() => { documentCommand(api.viewLabSource) }}>View page source</button>}
           {api?.toggleLabDevTools !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
             title="Developer Tools (F12)" aria-pressed={visibleLabTab?.devToolsOpen === true}
-            onClick={() => documentCommand(api.toggleLabDevTools)}>Developer Tools</button>}
+            onClick={() => { documentCommand(api.toggleLabDevTools) }}>Developer Tools</button>}
         </div>}
         {records !== undefined && api && (
-          <BrowserRecordsDialog key={records} kind={records} source={api} close={() => setRecords(undefined)} />
+          <BrowserRecordsDialog key={records} kind={records} source={api} close={() => { setRecords(undefined) }} />
         )}
         {lab.active && activeTab?.kind === 'browser' && bookmarksOpen && <div className={css.labBookmarks} role="region" aria-label="Saved bookmarks">
           {labBookmarks.length === 0 ? <span>No bookmarks yet</span> : labBookmarks.map(bookmark => (
@@ -1455,13 +1455,13 @@ export function DesktopBrowserPanel(props: {
         </div>}
         {findOpen && findablePage !== undefined && api?.findLabPage !== undefined &&
           <LabFindBar tabId={findablePage.id} find={api.findLabPage} close={closeFind} error={setPanelError} focusVersion={findFocus} />}
-        {zoomOpen && operablePage !== undefined && <div className={css.labToolbar} role="group" aria-label="Page zoom">
+        {zoomOpen && <div className={css.labToolbar} role="group" aria-label="Page zoom">
           <button type="button" className={css.labAction} aria-label="Zoom page out" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) <= 30}
-            onClick={() => zoomPage('out')}>−</button>
+            onClick={() => { zoomPage('out') }}>−</button>
           <button type="button" className={css.labAction} aria-label="Reset page zoom" disabled={labSubmitting || operablePage.zoomPercent === 100}
-            onClick={() => zoomPage('reset')}>Reset to 100%</button>
+            onClick={() => { zoomPage('reset') }}>Reset to 100%</button>
           <button type="button" className={css.labAction} aria-label="Zoom page in" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) >= 300}
-            onClick={() => zoomPage('in')}>+</button>
+            onClick={() => { zoomPage('in') }}>+</button>
         </div>}
         {lab.active && activeTab?.kind === 'browser' && visibleLabTab !== undefined && visibleDialog !== undefined && api?.respondLabDialog !== undefined && (
           <LabDialogForm key={`${visibleLabTab.id}:${visibleDialog.id}`} dialog={visibleDialog}

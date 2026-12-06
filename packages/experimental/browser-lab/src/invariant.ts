@@ -15,6 +15,5 @@ const install: InvariantInstaller = () => {}
  * @param ctx - Cordis context with the invariant registry.
  * @returns the registry disposer.
  */
-export function apply(ctx: Context): Promise<() => void> {
-  return Promise.resolve(ctx.invariants.register('@hydraharness/harness-experimental-browser-lab', install))
-}
+export const apply = (ctx: Context): Promise<() => void> =>
+  Promise.resolve(ctx.invariants.register('@hydraharness/harness-experimental-browser-lab', install))

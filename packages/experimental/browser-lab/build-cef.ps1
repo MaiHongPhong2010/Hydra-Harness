@@ -1,4 +1,4 @@
-param([switch] $Release)
+param([switch] $Release, [string] $TargetDir)
 
 $ErrorActionPreference = 'Stop'
 if ($env:PROCESSOR_ARCHITECTURE -ne 'AMD64') { throw 'This worker builds on Windows x64.' }
@@ -7,7 +7,7 @@ foreach ($tool in 'cargo', 'cl', 'cmake', 'ninja', 'node') {
 }
 
 $checkout = (Resolve-Path (Join-Path $PSScriptRoot '../../..')).Path
-$target = Join-Path $checkout '.hydra-build/cef-lab'
+$target = if ($TargetDir) { [System.IO.Path]::GetFullPath($TargetDir) } else { Join-Path $checkout '.hydra-build/cef-lab' }
 $cargoProfile = if ($Release) { 'release' } else { 'dev' }
 cargo build --locked --profile $cargoProfile --manifest-path (Join-Path $PSScriptRoot 'cef-worker/Cargo.toml') --target-dir $target
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

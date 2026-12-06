@@ -31,7 +31,7 @@ describe('native preference acceptance', () => {
   it('applies only the native fields advertised by the window owner', async () => {
     const settings = stubSettingsScope<DesktopPreferences>()
     settings.publish({ value: { ...defaults, popoutHotkey: 'Control+Alt+H' }, writable: true, status: 'ready' })
-    settings.set.mockImplementation(async (field, value) => {
+    settings.set.mockImplementation((field: string, value: unknown) => {
       settings.publish({ value: { ...defaults, popoutHotkey: 'Control+Alt+H', [field]: value }, writable: true, status: 'ready' })
     })
     const configure = vi.fn(async () => ({ terminalShell: '' }))
@@ -51,7 +51,7 @@ describe('native preference acceptance', () => {
   it('lets a secondary window save without replaying its Host snapshot', async () => {
     const settings = stubSettingsScope<DesktopPreferences>()
     settings.publish({ value: defaults, writable: true, status: 'ready' })
-    settings.set.mockImplementation(async (field, value) => {
+    settings.set.mockImplementation((field: string, value: unknown) => {
       settings.publish({ value: { ...defaults, [field]: value }, writable: true, status: 'ready' })
     })
     const configure = vi.fn(async () => ({ popoutStandalone: true }))

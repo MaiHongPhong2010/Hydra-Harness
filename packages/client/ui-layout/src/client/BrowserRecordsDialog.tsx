@@ -52,11 +52,11 @@ export function BrowserRecordsDialog({ kind, source, close, t = key => en[key] }
       closeLabel={t('browser.close')} className={css.managerDialog ?? ''} contentClassName={css.managerContent ?? ''}>
       <label className={css.search}>
         <span>{t(history ? 'browser.searchHistory' : 'browser.searchDownloads')}</span>
-        <input data-hydra-control="field" type="search" value={query} onChange={event => setQuery(event.currentTarget.value)} />
+        <input data-hydra-control="field" type="search" value={query} onChange={(event) => { setQuery(event.currentTarget.value) }} />
       </label>
       {error !== undefined ? <div className={css.managerError}>
         <p role="alert">{error}</p>
-        <button type="button" onClick={() => setReload(value => value + 1)}>{t('browser.retry')}</button>
+        <button type="button" onClick={() => { setReload(value => value + 1) }}>{t('browser.retry')}</button>
       </div> : filtered === undefined ? <p className={css.managerStatus}>{t('browser.loading')}</p>
         : filtered.length === 0 ? <p className={css.managerStatus}>{t(history ? 'browser.noHistory' : 'browser.noDownloads')}</p>
           : <ul className={css.managerList}>

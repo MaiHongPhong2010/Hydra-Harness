@@ -1,0 +1,111 @@
+name: Windows CEF Browser
+
+on:
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/cli/**'
+      - 'packages/browser/**'
+      - 'packages/client/ui-layout/**'
+      - 'packages/client/ui-settings-*/**'
+      - 'packages/experimental/browser-lab/**'
+      - 'packages/bundle/**'
+      - 'scripts/ci-workflow.spec.ts'
+      - '.github/workflows/browser-cef.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/cli/**'
+      - 'packages/browser/**'
+      - 'packages/client/ui-layout/**'
+      - 'packages/client/ui-settings-*/**'
+      - 'packages/experimental/browser-lab/**'
+      - 'packages/bundle/**'
+      - 'scripts/ci-workflow.spec.ts'
+      - '.github/workflows/browser-cef.yml'
+      - 'pnpm-lock.yaml'
+      - 'package.json'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cef-windows:
+    name: CEF preview / Windows x64
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      HYDRA_TELEMETRY_DISABLED: '1'
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      CARGO_TARGET_DIR: ${{ runner.temp }}/hydra-cef-ci/worker
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: x64
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Build Host and renderer
+        run: |
+          pnpm install --frozen-lockfile
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build and test Rust Desktop and sandboxed CEF worker
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$installation) { throw 'The Windows x64 C++ toolchain is missing' }
+          Import-Module "$installation/Common7/Tools/Microsoft.VisualStudio.DevShell.dll"
+          Enter-VsDevShell -VsInstallPath $installation -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
+          New-Item -ItemType Directory -Path "$scratch/receipts", "$scratch/profiles" -Force | Out-Null
+          cargo test --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./packages/experimental/browser-lab/build-cef.ps1 -Release -TargetDir $env:CARGO_TARGET_DIR
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --release --locked --manifest-path packages/experimental/browser-lab/cef-worker/Cargo.toml
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B packages/experimental/browser-lab/tests/cef-startup-config.py --output "$scratch/startup"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Verify worker lifecycle and assigned-tab input on a private desktop
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
+          $worker = @("$env:CARGO_TARGET_DIR/release/hydra_cef_worker.exe", "$env:CARGO_TARGET_DIR/release/build/hydra_cef_worker.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
+          if (!$worker) { throw 'The sandboxed CEF executable is missing' }
+          $node = (Get-Command node.exe).Source
+          python -B packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/worker-shutdown.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B packages/experimental/browser-lab/tests/cef-desktop-agent-input.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/assigned-tab-input.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python -B packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/site-permissions.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Upload native fixture receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cef-windows-x64-receipts
+          path: ${{ runner.temp }}/hydra-cef-ci/receipts
+          if-no-files-found: warn
+          retention-days: 7

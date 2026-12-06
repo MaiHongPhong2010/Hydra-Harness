@@ -58,12 +58,12 @@ async function inspect(tab: Tab): Promise<{ content: string; header: string }> {
   }))
   const header = (await tab.page.locator('body').innerText()).slice(0, 5000)
   if (tab.document !== document) {
-    await Promise.all(handles.map(element => element?.dispose()))
+    await Promise.all(handles.filter(element => element !== null).map(element => element.dispose()))
     throw new Error('Browser document changed. Observe the page again.')
   }
   const previous = tab.elements
   tab.elements = handles
-  await Promise.all(previous.map(element => element?.dispose()))
+  await Promise.all(previous.filter(element => element !== null).map(element => element.dispose()))
   return { header, content: lines.filter(Boolean).join('\n') }
 }
 
@@ -170,7 +170,7 @@ export async function launchChromium(options: LaunchOptions, hostPort?: number):
       case 'input_text': await operation(tab, args, 'fill'); break
       case 'fill_fields':
         if (!Array.isArray(args.fields) || args.fields.length > 32) throw new Error('Too many Browser fields.')
-        for (const field of args.fields) await operation(tab, field, 'fill')
+        for (const field of args.fields as Record<string, unknown>[]) await operation(tab, field, 'fill')
         break
       case 'scroll':
         await page.mouse.wheel(0, (args.down === false ? -1 : 1) *

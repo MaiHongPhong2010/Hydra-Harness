@@ -6,7 +6,7 @@ import type { PiAiAdapterOptions } from '@hydraharness/harness-llm-pi-ai'
 import { MemoryCredentials } from '../../../credentials/authorization/tests/memory.ts'
 import { accountRecordKey, createAccountPool } from '../src/accounts.ts'
 import { PiAiAccountAdapter } from '../src/adapter.ts'
-import { buildChatGptProfile } from '../src/chatgpt.ts'
+import { buildChatGptProfile, CHATGPT_IMAGE_MODELS, CHATGPT_MODELS_CLIENT_VERSION } from '../src/chatgpt.ts'
 
 const sdk = vi.hoisted(() => ({ create: vi.fn(), discover: vi.fn(), nativeDiscover: vi.fn() }))
 vi.mock('../src/sdk-accounts.ts', async load => ({
@@ -15,10 +15,6 @@ vi.mock('../src/sdk-accounts.ts', async load => ({
 vi.mock('@hydraharness/harness-llm-pi-ai', async load => ({
   ...await load<typeof import('@hydraharness/harness-llm-pi-ai')>(),
   PiAiAdapter: sdk.create,
-}))
-vi.mock('../src/chatgpt.ts', async load => ({
-  ...await load<typeof import('../src/chatgpt.ts')>(),
-  discoverChatGptModels: sdk.discover,
 }))
 
 const contexts: Context[] = []
@@ -33,12 +29,14 @@ const delegate = {
 beforeEach(() => {
   vi.clearAllMocks()
   sdk.create.mockImplementation(function() { return delegate })
-  sdk.discover.mockResolvedValue([{ id: 'discovered' }])
+  sdk.discover.mockImplementation(async () => Response.json({ models: [{ id: 'discovered' }] }))
+  vi.stubGlobal('fetch', sdk.discover)
   sdk.nativeDiscover.mockResolvedValue([{ id: 'native' }])
 })
 afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
   vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 async function poolFixture(credential?: Credential) {
@@ -109,8 +107,15 @@ it('discovers with account-scoped credentials and forwards cancellation', async 
   const profile = await buildChatGptProfile({})
   const adapter = new PiAiAccountAdapter({ provider: 'chatgpt', pool, profile: () => profile })
   for (const signal of [undefined, new AbortController().signal]) {
-    expect(await adapter.discoverModels(signal)).toEqual([{ id: 'discovered' }])
-    expect(sdk.discover).toHaveBeenLastCalledWith({ accessToken: 'access', accountId: 'fixture-account', baseURL: 'https://chatgpt.com/backend-api', ...signal ? { signal } : {} })
+    expect(await adapter.discoverModels(signal)).toEqual([{ id: 'discovered' }, ...CHATGPT_IMAGE_MODELS])
+    expect(sdk.discover).toHaveBeenLastCalledWith(
+      `https://chatgpt.com/backend-api/codex/models?client_version=${CHATGPT_MODELS_CLIENT_VERSION}`,
+      expect.anything(),
+    )
+    expect(sdk.discover.mock.lastCall?.[1]).toMatchObject({
+      headers: { authorization: 'Bearer access', 'chatgpt-account-id': 'fixture-account' },
+      ...signal ? { signal } : {},
+    })
   }
   await expect(adapter.discoverModels(AbortSignal.abort(new Error('before discovery')))).rejects.toThrow('before discovery')
   const controller = new AbortController()
@@ -136,7 +141,11 @@ it('lets ChatGPT discovery use its default endpoint when the profile omits one',
   const { baseURL: _endpoint, ...profile } = await buildChatGptProfile({})
   const adapter = new PiAiAccountAdapter({ provider: 'chatgpt', pool, profile: () => profile })
   await adapter.discoverModels()
-  expect(sdk.discover).toHaveBeenCalledWith({ accessToken: 'access', accountId: 'fixture-account' })
+  expect(sdk.discover).toHaveBeenCalledWith(
+    `https://chatgpt.com/backend-api/codex/models?client_version=${CHATGPT_MODELS_CLIENT_VERSION}`,
+    expect.anything(),
+  )
+  expect(sdk.discover.mock.lastCall?.[1]).toMatchObject({ headers: { authorization: 'Bearer access', 'chatgpt-account-id': 'fixture-account' } })
 })
 
 it('reports missing generation accounts and preserves an account credential failure', async () => {

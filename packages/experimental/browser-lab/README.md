@@ -14,6 +14,12 @@ To pack a preview, build the lab plugin and run `cargo build --release --locked 
 
 The worker passes `--disable-default-apps` only to its Chromium browser process. This excludes unmanaged Windows registry and preinstalled extension providers while retaining mandatory/recommended policy providers and the explicitly loaded Hydra data-clear helper. See the [isolation proposal](../../../.agents/notes/proposed/architecture/2026-12-05-cef-unmanaged-extension-isolation.md) for pinned upstream behavior and pending native coverage. Run `python tests/cef-startup-config.py --output <scratch-directory>` from this lab directory for the std-only callback configuration regression; it does not start CEF.
 
+## Continuous integration
+
+The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the preview shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. The regular Rust Desktop keeps its separate platform matrix.
+
+`build-cef.ps1 -Release -TargetDir <directory>` places Cargo output and the staged CEF runtime in the selected directory; without `-TargetDir`, it uses `.hydra-build/cef-lab`. The profile-import tests run after the Host build through the built-bin smoke, because the migration scripts load workspace libraries through their published exports.
+
 ## Verify worker shutdown without Desktop
 
 Use Python 3.11 or newer on Windows x64 with an extracted or built sandboxed CEF worker and a short existing temporary directory. The fixture verifies private-desktop assignment with a benign child before starting the unpresented worker there. The user's desktop is never switched. It checks the hidden root, absence of worker foreground activation, and native focus at startup, after opening another tab, after clearing the disposable profile's cache, and during a pending prompt. It closes an idle tab, a private profile-data browser, a cancelled location prompt, and a pending prompt, without granting location access. Its JSON output includes artifact hashes, protocol frames, native focus samples, process exit, pipe EOF, profile cleanup and unrelated foreground changes.

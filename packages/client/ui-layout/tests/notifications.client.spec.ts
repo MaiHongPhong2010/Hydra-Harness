@@ -32,7 +32,7 @@ describe('live notifications', () => {
     scope.publish({ status: 'ready', value: policy, writable: true })
     const prompt = vi.fn(async () => {})
     const controller = new NotificationsController(scope.scope, { open: vi.fn() } as unknown as ISessions,
-      { notify: async () => { throw new Error('OS refused') }, openNotificationSettings: prompt } as unknown as NativePreferencesApi)
+      { notify: async () => { throw new Error('OS refused') }, openNotificationSettings: prompt })
     await controller.deliver(request)
     expect(controller.permission.getSnapshot().error).toBe('OS refused')
     expect(prompt).not.toHaveBeenCalled()

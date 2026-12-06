@@ -11,6 +11,55 @@ const runnerPrivatePnpmDestination = '${{ runner.temp }}/setup-pnpm'
 const nativeWindowsPnpmDestination = '${{ runner.temp }}/setup-pnpm-js'
 
 describe('CI workflow', () => {
+  it('resolves policy API calls to the event repository while retaining trusted policy settings', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/issue-policy.yml'), 'policy')
+    if (!Array.isArray(job.steps)) throw new TypeError('policy steps are missing')
+    const checkout: unknown = job.steps.find(step => isRecord(step) && step.name === 'Check out trusted policy')
+    expect(checkout).toMatchObject({ with: { ref: '${{ github.event.repository.default_branch }}' } })
+    const step: unknown = job.steps.find(step => isRecord(step) && step.name === 'Resolve repository identity')
+    if (!isRecord(step) || typeof step.run !== 'string') throw new TypeError('repository identity step is missing')
+    const source = step.run.split("<<'NODE'\n")[1]?.split('\nNODE')[0]
+    if (!source) throw new TypeError('repository identity script is missing')
+    const directory = mkdtempSync(resolve(tmpdir(), 'hydra-policy-repository-'))
+    try {
+      mkdirSync(resolve(directory, '.github/issue-management'), { recursive: true })
+      const path = resolve(directory, '.github/issue-management/config.json')
+      const config = { organization: 'old-owner', repository: 'old-repo', statuses: ['Inbox', 'Done'], projectNumber: 1 }
+      for (const repository of ['MaiHongPhong2010/Hydra-Harness', 'fixture-owner/fork']) {
+        writeFileSync(path, JSON.stringify(config))
+        const result = spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+          cwd: directory, encoding: 'utf8', env: { ...process.env, GITHUB_REPOSITORY: repository },
+        })
+        expect(result.status, result.stderr).toBe(0)
+        const [organization, name] = repository.split('/')
+        expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ ...config, organization, repository: name })
+      }
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('checks the CEF preview on Windows x64 with bounded native fixtures and failure receipts', () => {
+    const workflow = loadWorkflow('.github/workflows/browser-cef.yml')
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+    expect(workflowEvent(workflow, 'pull_request').paths).toContain('packages/experimental/browser-lab/**')
+    expect(workflowEvent(workflow, 'push').branches).toEqual(['main'])
+    const job = workflowJob(workflow, 'cef-windows')
+    expect(job['runs-on']).toBe('windows-2025')
+    expect(job.defaults).toEqual({ run: { shell: 'pwsh' } })
+    if (!Array.isArray(job.steps)) throw new TypeError('CEF steps are missing')
+    const steps = job.steps.filter(isRecord)
+    const build = steps.find(step => step.name === 'Build and test Rust Desktop and sandboxed CEF worker')
+    expect(build?.run).toContain('build-cef.ps1 -Release -TargetDir')
+    const smoke = steps.find(step => step.name === 'Verify worker lifecycle and assigned-tab input on a private desktop')
+    if (typeof smoke?.run !== 'string') throw new TypeError('CEF fixture step is missing')
+    for (const fixture of ['cef-worker-shutdown.py', 'cef-desktop-agent-input.py', 'cef-desktop-site-permissions.py']) {
+      expect(smoke.run).toContain(fixture)
+    }
+    expect(smoke.run.match(/if \(\$LASTEXITCODE -ne 0\)/g)).toHaveLength(3)
+    expect(steps.find(step => step.name === 'Upload native fixture receipts')).toMatchObject({ if: 'always()' })
+  })
+
   it.each([
     ['ci.yml', 'node-24'],
     ['ci-master.yml', 'serial-linux-selfhosted'],
@@ -69,7 +118,7 @@ describe('CI workflow', () => {
   })
 
   it('checks out workspace submodules before pnpm setup', () => {
-    for (const file of ['ci.yml', 'ci-master.yml', 'build-exe-for-python-sdk.yml']) {
+    for (const file of ['ci.yml', 'ci-master.yml', 'build-exe-for-python-sdk.yml', 'desktop-rust.yml', 'browser-cef.yml']) {
       const workflow = loadWorkflow(`.github/workflows/${file}`)
       if (!isRecord(workflow.jobs)) throw new TypeError(`${file} must define jobs`)
       for (const [name, job] of Object.entries(workflow.jobs)) {

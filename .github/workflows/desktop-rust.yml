@@ -12,6 +12,7 @@ on:
       - 'packages/client/ui-settings-models/**'
       - 'packages/client/ui-settings-personalization/**'
       - 'packages/client/ui-workspace/**'
+      - 'packages/browser/**'
       - 'packages/client/ui-directory-picker-*/**'
       - 'packages/host/directory-picker-*/**'
       - 'packages/interaction/notifications/**'
@@ -61,7 +62,10 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          submodules: true
       - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
       - uses: actions/setup-node@v6
         with:
           node-version: '24'

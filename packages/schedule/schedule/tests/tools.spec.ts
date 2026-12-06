@@ -424,10 +424,16 @@ describe('Schedule persistence failure boundaries', () => {
     await ownerStarted
 
     const controller = new AbortController()
+    const dispatched = Promise.withResolvers<undefined>()
+    test.ctx.on('tools/execute', (_exec, next) => {
+      const pending = next()
+      dispatched.resolve(undefined)
+      return pending
+    })
     const creating = execute(test, 'schedule_create', {
       prompt: 'cancelled before its turn', after_seconds: 1,
     }, test.agent, controller.signal)
-    await Promise.resolve()
+    await dispatched.promise
     controller.abort()
     if (releaseOwner === undefined) throw new Error('missing owner transaction release')
     releaseOwner()

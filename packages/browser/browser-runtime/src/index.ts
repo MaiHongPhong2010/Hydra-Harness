@@ -975,8 +975,8 @@ export class BrowserSessionService extends Service implements BrowserService {
    * @param _request - requested model exchange.
    * @returns the provider response when supported.
    */
-  protected async runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest): Promise<unknown> {
-    throw new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED')
+  protected runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest): Promise<unknown> {
+    return Promise.reject(new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED'))
   }
 
   /** Revoke detached PageAgent loops when the user disables browser control. */

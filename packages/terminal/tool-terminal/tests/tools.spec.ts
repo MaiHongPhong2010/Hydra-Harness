@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hydraharness/cordis'
 import { CallId } from '@hydraharness/harness-llm'
 import { Session, SessionId } from '@hydraharness/harness-session'
@@ -467,8 +467,10 @@ describe('tool-terminal task integration', () => {
     const { ctx, agent, stub } = await setup(false)
     await call(ctx, 'terminal_open', { type: 'stub' }, agent)
     stub.sessions[0]!.closeGate = Promise.withResolvers<undefined>()
+    const kill = vi.spyOn(ctx.terminals, 'kill')
     const first = ctx.terminals.kill(agent, TerminalSessionId('pty-1'))
     const second = call(ctx, 'terminal_close', { sessionId: 'pty-1' }, agent)
+    await vi.waitFor(() => { expect(kill).toHaveBeenCalledTimes(2) })
     stub.sessions[0]!.closeGate?.resolve(undefined)
     await first
     const result = await second

@@ -1209,9 +1209,6 @@ importers:
 
   packages/browser/browser-electron:
     dependencies:
-      '@hydraharness/harness-browser-runtime':
-        specifier: workspace:^
-        version: link:../browser-runtime
       '@hydraharness/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -10346,6 +10343,9 @@ importers:
       '@hydraharness/harness-brand':
         specifier: workspace:^
         version: link:../../packages/util/brand
+      '@hydraharness/harness-browser':
+        specifier: workspace:^
+        version: link:../../packages/browser/browser
       '@hydraharness/harness-browser-electron':
         specifier: workspace:^
         version: link:../../packages/browser/browser-electron

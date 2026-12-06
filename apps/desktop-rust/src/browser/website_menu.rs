@@ -1,5 +1,6 @@
 //! Route native website menu actions through the owning Browser tab registry.
-use super::{external_link, google_search, open_in_tab, page_source, selection};
+use super::{external_link, open_in_tab, page_source, selection};
+use crate::browser_address::google_search;
 use gtk::{gio, glib, prelude::*};
 use std::{cell::Cell, rc::Rc};
 use tauri::{Url, WebviewWindow};

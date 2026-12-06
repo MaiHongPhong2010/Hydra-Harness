@@ -12,7 +12,7 @@ use serde_json::json;
 
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
-pub struct SessionWindows { root: Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool }
+pub struct SessionWindows { root: Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool, session_smoke: bool }
 
 fn is_session_popup(root: &Url, request: &Url) -> bool {
     if request.origin() != root.origin()
@@ -45,7 +45,7 @@ pub(crate) fn trusted(window: &tauri::WebviewWindow, root: &Url) -> bool {
         && window.url().is_ok_and(|url| url.origin() == root.origin())
 }
 
-pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool) -> tauri::Result<()> {
+pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool, session_smoke: bool) -> tauri::Result<()> {
     let origin = root.origin().ascii_serialization();
     let mut permissions = vec!["allow-open-session-window", "allow-open-system-link"];
     if uses_native_picker(app) {
@@ -58,7 +58,7 @@ pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, brow
         "webviews": ["main", "session-popout-*"],
         "permissions": permissions,
     }).to_string())?;
-    app.manage(SessionWindows { root: root.clone(), general_smoke, browser_smoke, appearance_smoke });
+    app.manage(SessionWindows { root: root.clone(), general_smoke, browser_smoke, appearance_smoke, session_smoke });
     Ok(())
 }
 
@@ -116,7 +116,7 @@ pub(crate) fn open(app: &AppHandle<Wry>, session_id: &str) -> Result<(), String>
     let windows = app.state::<SessionWindows>();
     let mut request = windows.root.clone();
     request.query_pairs_mut().append_pair("session", session_id);
-    build(app, &windows.root, request, None, false, windows.general_smoke)
+    build(app, &windows.root, request, None, windows.session_smoke, windows.general_smoke)
         .map(|_| ())
         .map_err(|error| format!("could not open session window: {error}"))
 }
@@ -244,9 +244,11 @@ fn build(
         let mut checked = request.clone();
         checked.query_pairs_mut().append_pair("system-link-smoke", "ok");
         let script = format!(r#"(async () => {{
-            const rejected = await window.hydraOpenExternal?.('file:///hydra-link-fixture')
-                ?.then(() => false, error => error === 'The link must be an external HTTP or HTTPS address');
-            location.replace(rejected ? {checked:?} : '/?system-link-smoke=error');
+            const detail = typeof window.hydraOpenExternal !== 'function' ? 'System link bridge is missing'
+                : await window.hydraOpenExternal('file:///hydra-link-fixture')
+                    .then(() => 'A local file link was accepted', error => String(error));
+            location.replace(detail === 'The link must be an external HTTP or HTTPS address'
+                ? {checked:?} : '/?' + new URLSearchParams({{ 'system-link-smoke': 'error', detail }}));
         }})()"#, checked = checked.as_str());
         builder = builder.on_page_load(move |window, info| {
             if info.event() != PageLoadEvent::Finished {
@@ -256,9 +258,10 @@ fn build(
                 println!("hydra desktop rust: session WebView finished loading and rejected a local file link");
                 window.app_handle().exit(0);
             } else if (info.url() == &request && window.eval(&script).is_err())
-                || info.url().query() == Some("system-link-smoke=error")
+                || info.url().query_pairs().any(|(name, value)| name == "system-link-smoke" && value == "error")
             {
-                eprintln!("hydra desktop rust: system browser link check failed in the session WebView");
+                let detail = info.url().query_pairs().find_map(|(name, value)| (name == "detail").then_some(value));
+                eprintln!("hydra desktop rust: system browser link check failed in the session WebView: {}", detail.as_deref().unwrap_or("script evaluation failed"));
                 window.app_handle().exit(1);
             }
         });

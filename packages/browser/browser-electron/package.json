@@ -79,7 +79,6 @@
     "@hydraharness/harness-native-command": "workspace:^"
   },
   "dependencies": {
-    "@hydraharness/harness-browser-runtime": "workspace:^",
     "playwright-core": "1.61.1"
   }
 }

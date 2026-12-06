@@ -19,6 +19,7 @@ vi.mock('../src/adapter.ts', () => ({
 vi.mock('../src/chatgpt.ts', () => ({
   buildChatGptProfile: runtime.profile,
   loginChatGpt: runtime.loginChatGpt,
+  discoverConnectedChatGptModels: (_pool: unknown, _profile: unknown, signal?: AbortSignal) => delegate.discoverModels(signal),
 }))
 vi.mock('../src/google-oauth.ts', () => ({ loginGoogle: runtime.loginGoogle }))
 vi.mock('../src/gemini-api.ts', () => ({ GeminiApiAccountAdapter: runtime.gemini }))
@@ -31,7 +32,7 @@ const delegate = {
   requestGeneration: vi.fn(async () => Response.json({ result: 'generated' })),
   listModels: vi.fn(async () => [{ id: 'model', provider: 'chatgpt', name: 'Model' }]),
   resolveModel: vi.fn(async () => ({ provider: 'chatgpt', id: 'model', contextWindow: 1000 })),
-  discoverModels: vi.fn(async () => [{ id: 'discovered' }]),
+  discoverModels: vi.fn(async (_signal?: AbortSignal) => [{ id: 'discovered' }]),
   stream: vi.fn(async function* (_options: GenerateOptions) { yield finish }),
 }
 const contexts: Context[] = []

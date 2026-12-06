@@ -152,7 +152,7 @@ export function AppFrame({
   const currentSessionId = useSessions(s => s.current)
   useEffect(() => {
     void window.hydraBrowser?.bindSession?.(currentSessionId ?? null)
-      .catch(error => console.warn('Hydra Browser session:', error))
+      .catch((error: unknown) => { console.warn('Hydra Browser session:', error) })
   }, [currentSessionId])
   const currentSessionTitle = useSessions((s) => {
     const current = s.current

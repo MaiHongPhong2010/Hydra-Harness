@@ -40,13 +40,12 @@ describe('runDesktop', () => {
     vi.stubEnv('HYDRA_HOME', 'user-home')
     vi.mocked(spawnSync).mockReturnValue({ ...result, status: 4 })
     expect(runDesktop(['--smoke'], cli)).toBe(4)
-    expect(spawnSync).toHaveBeenCalledWith(name, ['--smoke'], expect.objectContaining({
-      env: expect.objectContaining({
-        HYDRA_DESKTOP_CLI_ENTRY: cli,
-        HYDRA_DESKTOP_NODE: process.execPath,
-        HYDRA_HOME: 'user-home',
-      }),
-    }))
+    expect(spawnSync).toHaveBeenCalledWith(name, ['--smoke'], expect.anything())
+    expect(vi.mocked(spawnSync).mock.lastCall?.[2]?.env).toMatchObject({
+      HYDRA_DESKTOP_CLI_ENTRY: cli,
+      HYDRA_DESKTOP_NODE: process.execPath,
+      HYDRA_HOME: 'user-home',
+    })
   })
 
   it('forwards the signal status for an absolute Rust binary override', () => {

@@ -560,6 +560,7 @@ describe('hydra-tool-subagent', () => {
 
   it('passes the tool abort signal as the provider cancellation channel', async () => {
     const cancelled = vi.fn()
+    const started = Promise.withResolvers<undefined>()
     const ctx = new Context()
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -576,6 +577,7 @@ describe('hydra-tool-subagent', () => {
           cancelled()
           resolveResult({ output: [], stopReason: 'aborted' })
         }, { once: true })
+        started.resolve(undefined)
         return {
           id: SessionId('spy-child'),
           localAgent: undefined,
@@ -588,9 +590,7 @@ describe('hydra-tool-subagent', () => {
 
     const controller = new AbortController()
     const pending = callSubagent(ctx, { description: 'd', prompt: 'p' }, { signal: controller.signal })
-    // Let provider.start install its listener before aborting.
-    await Promise.resolve()
-    await Promise.resolve()
+    await started.promise
     controller.abort()
     const result = await pending
     expect(cancelled).toHaveBeenCalledTimes(1)

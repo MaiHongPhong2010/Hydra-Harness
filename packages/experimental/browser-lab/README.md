@@ -100,7 +100,7 @@ Set `HYDRA_CEF_LAB_SMOKE_TAB_MENU=1` to test the card against loopback pages. Al
 
 Each `browser_task` opens a fresh child session with its delegated goal, assigned tab, and scoped `browser_tab` tool. The child keeps its own observations and tool results. Recall can reuse revalidated evidence saved by earlier browser tasks in the same parent session. The parent receives the child's structured result and evidence.
 
-The child captures text evidence with `browser_tab` using `operation: 'evidence'` and a region key from the current observation. Report the returned `e…` IDs in `evidenceIds` and screenshot receipts `s…` in `screenshotIds`. A focus change appears in the observation and does not invalidate evidence or recall for otherwise identical regions.
+The child captures text evidence with `browser_tab` using `operation: 'evidence'` and a region key from the current observation. Report `e…` IDs from evidence or recall in `evidenceIds` and screenshot receipts `s…` in `screenshotIds`. A focus change appears in the observation and does not invalidate evidence or recall for otherwise identical regions.
 
 Scoped `observe` and `find` return `pending` without page content while the assigned document or requested iframe is loading, busy, or lacks usable accessibility content. A text wait ignores matches until its document is ready. Any pending observation or action check retires earlier refs. The next settled observation issues fresh refs.
 
@@ -316,7 +316,7 @@ The Windows `--smoke-browser` result includes the actual WebView2 scale before a
 
 #### What the model sees
 
-`browser_task` returns the assigned tab ID, task status, summary, and bounded evidence citations to the parent. Each delegation starts a fresh child conversation with the literal goal and tab ID. The child uses the browser persona and scoped tool results. Hydra excludes workspace instructions, dynamic runtime context, and inline session reference expansion from the child conversation. Iframe evidence uses the embedded document URL. An explicit `recall` retrieves evidence from earlier tasks in the same delegating Hydra session, workspace, profile, and site when the live source still matches.
+`browser_task` returns the assigned tab ID, task status, summary, and bounded evidence citations to the parent. Each delegation starts a fresh child conversation with the literal goal and tab ID. The child uses the browser persona and scoped tool results. Hydra excludes workspace instructions, dynamic runtime context, and inline session reference expansion from the child conversation. Iframe evidence uses the embedded document URL. An explicit `recall` revalidates evidence from earlier tasks in the same delegating Hydra session, workspace, profile, and site. When a saved search still finds the changed region, `recall` returns current evidence marked `refreshed` and discards the old excerpt and action steps. Reporting the new evidence ID in a completed task saves the replacement after a final live check.
 
 #### Token effect
 

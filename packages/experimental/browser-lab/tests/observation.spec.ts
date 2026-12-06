@@ -302,6 +302,34 @@ describe('Browser lab memory', () => {
     } finally { store.close() }
   })
 
+  it('returns new evidence from a changed saved search without retaining its old actions', async () => {
+    const store = new BrowserMemory(':memory:')
+    const source = { text: 'inventory total' }
+    const capture = (amount: string) => projectPage({ tabId: 1, document: 2, url: 'http://shop.test/orders', settled: true, nodes: [
+      { nodeId: 'region', role: { value: 'region' }, name: { value: 'Inventory' }, childIds: ['amount'] },
+      { nodeId: 'amount', role: { value: 'StaticText' }, name: { value: `Inventory total is ${amount}` } },
+    ] }, 'Read inventory', JSON.stringify(source))
+    const original = capture('17')
+    const revised = capture('19')
+    const key = original.regions[0]!.key
+    const read = vi.fn(async () => revised)
+    const view = { page: { ...original, regions: [] }, source: undefined, read }
+    try {
+      store.save(scope, original, key, ['Recount previous inventory'], source)
+      const [refreshed] = await store.recall(scope, view, 'inventory total')
+      expect(read).toHaveBeenCalledExactlyOnceWith(source)
+      expect(refreshed?.evidence).toMatchObject({ excerpt: expect.stringContaining('Inventory total is 19'), refreshed: true })
+      expect(refreshed?.evidence.steps).toBeUndefined()
+      expect(await store.recall(scope, view, 'inventory total')).toEqual([])
+      store.save(scope, revised, key, [], source)
+      const [verified] = await store.recall(scope, view, 'inventory total')
+      expect(verified?.evidence.refreshed).toBeUndefined()
+      read.mockResolvedValueOnce(capture('secret=synthetic-test-token'))
+      expect(await store.recall(scope, view, 'inventory total')).toEqual([])
+      expect(await store.recall(scope, view, 'inventory total')).toEqual([])
+    } finally { store.close() }
+  })
+
   it('learns the source of a v3 record after verifying its region in the original search', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
     const path = join(folder, 'memory.sqlite')

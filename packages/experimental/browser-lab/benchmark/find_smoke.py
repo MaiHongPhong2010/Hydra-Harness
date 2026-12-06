@@ -32,7 +32,7 @@ class FindFixture(BaseHTTPRequestHandler):
             rows = "".join(f"<p>Unrelated fixture row {index}</p>" for index in range(1_250))
             content = f'''<!doctype html><title>Long invoice fixture</title><main>{rows}
               <section aria-label="Invoice actions"><button id="target">{TARGET}</button>
-              <button id="reopen">{REOPEN}</button><output>Waiting</output></section></main>
+              <button id="reopen">{REOPEN}</button><output aria-label="Invoice result">Waiting</output></section></main>
               <script>
               document.querySelector('section').addEventListener('click', event => {{
                 if (event.target.id === 'target') document.querySelector('output').textContent =
@@ -102,6 +102,8 @@ class FindModel(MockModel):
             check(result["status"] == "completed", f"Find task did not complete: {result}")
             if mode in ("main", "recall"):
                 check(any(RECEIPT in entry["excerpt"] for entry in result["evidence"]), "The parent did not get reverified search evidence")
+            if mode == "stale":
+                check(any(REVISED in entry["excerpt"] for entry in result["evidence"]), "The parent did not get refreshed evidence")
             return None, result["summary"]
         if not tools:
             return None, "Scoped search fixture"
@@ -197,8 +199,13 @@ class FindModel(MockModel):
                 return ("browser_tab", {"operation": "find", "query": "Unrelated fixture row 301"}), None
             if len(results) == 3:
                 return ("browser_tab", {"operation": "recall", "value": RECEIPT}), None
-            check(json.loads(results[-1]) == [], "Search recall surfaced an outdated receipt")
-            return ("structured_output", {"status": "completed", "summary": "Rejected outdated search evidence", "evidenceIds": []}), None
+            recalled = json.loads(results[-1])
+            check(len(recalled) == 1 and recalled[0].get("refreshed") is True and REVISED in recalled[0]["excerpt"],
+                  "Recall did not return the revised result from the saved search")
+            check(RECEIPT not in results[-1] and "steps" not in recalled[0] and "Unrelated fixture row" not in results[-1],
+                  "Recall returned outdated evidence, old actions, or unrelated text")
+            return ("structured_output", {"status": "completed", "summary": "Refreshed revised search evidence",
+                                         "evidenceIds": [recalled[0]["id"]]}), None
         evidence = next(item for item in json.loads(results[-1]) if RECEIPT in item["excerpt"])
         return ("structured_output", {"status": "completed", "summary": "Recalled verified search evidence", "evidenceIds": [evidence["id"]]}), None
 
@@ -287,7 +294,7 @@ def main():
                 site.replace.set()
             pending.result()
             turn(api, owner, f"Find case recall tab {assigned}", "Recalled verified search evidence", model.errors)
-            turn(api, owner, f"Find case stale tab {assigned}", "Rejected outdated search evidence", model.errors)
+            turn(api, owner, f"Find case stale tab {assigned}", "Refreshed revised search evidence", model.errors)
             check(page.request("evaluate", url=user_url, source="document.querySelector('output').textContent") == "User tab untouched",
                   "The search action affected the visible user tab")
             page.goto(origin(site) + "/wrapper")

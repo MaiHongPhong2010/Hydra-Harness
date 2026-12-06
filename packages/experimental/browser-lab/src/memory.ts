@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import type { Agent } from '@hydraharness/harness-agent'
 import { evidenceFingerprint, pageText } from './observation.ts'
-import type { Page } from './observation.ts'
+import type { Page, Region } from './observation.ts'
 
 /** The delegating session and its workspace and profile. The origin comes from the live tab. */
 export interface MemoryScope {
@@ -20,9 +20,11 @@ export interface BrowserEvidence {
   readonly verifiedAt: string
 }
 
-/** Verified evidence and the successful tab actions leading to it. */
+/** Verified evidence and any successful tab actions associated with its current fingerprint. */
 export interface BrowserRecall extends BrowserEvidence {
   readonly steps?: readonly string[]
+  /** The saved search found a changed source and returned newly read evidence. */
+  readonly refreshed?: true
 }
 
 /** The exact search that supplied a retained region. An ordinary page observation has no search. */
@@ -63,6 +65,11 @@ function readSource(value: string): FindQuery | undefined {
     if ('regex' in query && typeof query.regex === 'string') return { regex: query.regex }
   }
   throw new Error('Invalid retained Browser search')
+}
+
+function retainExcerpt(region: Region): string | undefined {
+  const excerpt = pageText([region.label, ...region.entries.map(entry => entry.text)].join(' '), 700)
+  return excerpt && !excerpt.includes('[redacted]') ? excerpt : undefined
 }
 
 /** One SQLite connection for the Browser lab's evidence store. */
@@ -134,8 +141,8 @@ export class BrowserMemory {
     if (!page.settled || page.truncated || page.url === '') return undefined
     const region = page.regions.find(entry => entry.key === regionKey)
     if (!region) return undefined
-    const excerpt = pageText([region.label, ...region.entries.map(entry => entry.text)].join(' '), 700)
-    if (excerpt === '' || excerpt.includes('[redacted]')) return undefined
+    const excerpt = retainExcerpt(region)
+    if (excerpt === undefined) return undefined
     const verifiedAt = new Date().toISOString()
     const origin = new URL(page.url).origin
     const recordedSteps = steps.slice(0, 6).map(step => pageText(step, 120)).filter(step => step && !step.includes('[redacted]'))
@@ -150,7 +157,7 @@ export class BrowserMemory {
     return { url: page.url, region: region.key, excerpt, verifiedAt }
   }
 
-  /** Retrieve up to three keyword matches verified in their original observation scope.
+  /** Retrieve up to three keyword matches verified or refreshed in their original observation scope.
    * @param scope - owner-supplied workspace, profile, and delegating session.
    * @param view - live document, active search, and a reader for saved searches in that document.
    * @param query - the task's relevant labels or search terms.
@@ -180,8 +187,14 @@ export class BrowserMemory {
       if (!currentPage.settled || currentPage.truncated) continue
       const current = currentPage.regions.find(region => region.key === row.region)
       if (!current && row.source === null) continue
-      if (!current || evidenceFingerprint(current) !== row.fingerprint) {
-        this.db.prepare('DELETE FROM browser_memory WHERE id=? AND fingerprint=?').run(row.id, row.fingerprint)
+      const fingerprint = current && evidenceFingerprint(current)
+      if (fingerprint !== row.fingerprint) {
+        const removed = this.db.prepare('DELETE FROM browser_memory WHERE id=? AND fingerprint=?').run(row.id, row.fingerprint)
+        if (!current || !fingerprint || row.source === null || source === undefined || removed.changes === 0) continue
+        const excerpt = retainExcerpt(current)
+        if (excerpt === undefined) continue
+        output.push({ page: currentPage, source, fingerprint,
+          evidence: { url: page.url, region: current.key, excerpt, verifiedAt, refreshed: true } })
         continue
       }
       const steps: unknown = JSON.parse(row.steps)

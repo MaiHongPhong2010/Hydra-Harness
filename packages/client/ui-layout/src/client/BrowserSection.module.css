@@ -310,6 +310,10 @@
   border-bottom: none;
 }
 
+.managerList li {
+  flex-wrap: wrap;
+}
+
 .managerCopy,
 .siteCopy {
   display: flex;
@@ -318,6 +322,10 @@
   min-width: 0;
   font-size: 12px;
   line-height: 18px;
+}
+
+.managerCopy {
+  flex-basis: 12rem;
 }
 
 .managerCopy strong,
@@ -363,6 +371,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.managerList .listActions {
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+.managerList .listActions button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .managerHeading {

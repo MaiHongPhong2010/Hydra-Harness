@@ -217,14 +217,13 @@ interface LabPageDialog {
   defaultPrompt?: string
 }
 
-type SitePermissionDecision = 'always' | 'block' | 'dismiss'
+type SitePermissionDecision = 'once' | 'always' | 'block' | 'dismiss'
 
-interface LabSitePermission {
+type LabSitePermission = {
   id: number
   origin: string
-  kind: 'geolocation' | 'notifications'
   saving: boolean
-}
+} & ({ kind: 'geolocation' | 'notifications' } | { kind: 'media'; camera: boolean; microphone: boolean })
 
 type LabDialogResponse = { tabId: number; dialogId: number } & (
   | { accept: boolean; promptText?: string }
@@ -452,7 +451,12 @@ function LabSitePermissionForm({ prompt, busy, respond }: {
 }) {
   const title = useId()
   const description = useId()
-  const location = prompt.kind === 'geolocation'
+  const media = prompt.kind === 'media'
+  const device = media ? prompt.camera && prompt.microphone ? 'Camera and microphone' : prompt.camera ? 'Camera' : 'Microphone' : undefined
+  const label = device ?? (prompt.kind === 'geolocation' ? 'Location' : 'Notification')
+  const message = device === undefined
+    ? (prompt.kind === 'geolocation' ? 'Allow this site to access your location?' : 'Allow this site to send notifications?')
+    : `Allow this site to use your ${device.toLowerCase()}?`
   const disabled = busy || prompt.saving
   return <div role="dialog" aria-labelledby={title} aria-describedby={description} className={css.labDialog}
     onKeyDown={(event) => {
@@ -461,13 +465,16 @@ function LabSitePermissionForm({ prompt, busy, respond }: {
       event.preventDefault()
       respond('dismiss')
     }}>
-    <strong id={title}>{location ? 'Location permission' : 'Notification permission'}</strong>
+    <strong id={title}>{label} permission</strong>
     <span className={css.labDialogOrigin}>{prompt.origin}</span>
-    <p id={description}>{location ? 'Allow this site to access your location?' : 'Allow this site to send notifications?'}</p>
+    <p id={description}>{message}</p>
     <div className={css.labDialogActions}>
       <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('dismiss')}>Dismiss</button>
       <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('block')}>Block this site</button>
-      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('always')}>Allow this site</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('always')}>
+        {media ? 'Always allow camera and microphone' : 'Allow this site'}
+      </button>
+      {media && <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('once')}>Allow once</button>}
     </div>
   </div>
 }

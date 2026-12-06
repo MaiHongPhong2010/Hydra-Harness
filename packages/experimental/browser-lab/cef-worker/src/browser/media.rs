@@ -1,6 +1,8 @@
 //! Grants camera and microphone only to the live frame covered by a site or Host decision.
 
-use super::{Json, Reply, STATE, browser_for, http_url, json, navigation, send};
+use super::{
+    Json, Reply, STATE, browser_for, http_url, json, navigation, publish_tabs, send, tab_argument,
+};
 use cef::*;
 use std::{
     cell::RefCell,
@@ -53,10 +55,38 @@ impl Source {
 
 struct Pending {
     source: Source,
+    user: Option<UserView>,
     origin: String,
     permissions: u32,
     callback: MediaAccessCallback,
     saving: bool,
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+struct UserView {
+    window: u64,
+    revision: u64,
+}
+
+impl UserView {
+    fn capture(tab: i32) -> Option<Self> {
+        STATE.with_borrow(|state| {
+            state.visible_user_tab(tab)?;
+            Some(Self {
+                window: state.panel_window?,
+                revision: state.view_revision,
+            })
+        })
+    }
+}
+
+impl Pending {
+    fn current(&self) -> bool {
+        self.source.current()
+            && self
+                .user
+                .is_none_or(|view| UserView::capture(self.source.frame.0) == Some(view))
+    }
 }
 
 struct Revocation {
@@ -92,6 +122,13 @@ fn rule(origin: &str) -> Option<bool> {
     MEDIA.with_borrow(|state| state.sites.get(origin).copied())
 }
 
+fn devices() -> (u32, u32) {
+    (
+        MediaAccessPermissionTypes::DEVICE_VIDEO_CAPTURE.get_raw() as u32,
+        MediaAccessPermissionTypes::DEVICE_AUDIO_CAPTURE.get_raw() as u32,
+    )
+}
+
 pub(super) fn request(
     browser: &Browser,
     frame: &Frame,
@@ -99,11 +136,10 @@ pub(super) fn request(
     permissions: u32,
     callback: MediaAccessCallback,
 ) {
-    let devices = (MediaAccessPermissionTypes::DEVICE_AUDIO_CAPTURE.get_raw()
-        | MediaAccessPermissionTypes::DEVICE_VIDEO_CAPTURE.get_raw()) as u32;
+    let (camera, microphone) = devices();
     let Some(origin) = http_url(origin)
         .map(|url| url.origin().ascii_serialization())
-        .filter(|_| permissions != 0 && permissions & !devices == 0)
+        .filter(|_| permissions != 0 && permissions & !(camera | microphone) == 0)
     else {
         callback.cont(0);
         return;
@@ -114,8 +150,14 @@ pub(super) fn request(
         callback.cont(0);
         return;
     };
+    let user = if source.assigned {
+        None
+    } else {
+        UserView::capture(source.frame.0)
+    };
     let pending = Pending {
         source,
+        user,
         origin: origin.clone(),
         permissions,
         callback,
@@ -123,7 +165,7 @@ pub(super) fn request(
     };
     match rule(&origin) {
         Some(allow) => resolve(pending, allow),
-        None if pending.source.assigned
+        None if (pending.source.assigned || user.is_some())
             && MEDIA.with_borrow(|state| state.pending.len() < MAX_PENDING) =>
         {
             let tab_id = pending.source.frame.0;
@@ -133,17 +175,21 @@ pub(super) fn request(
                 state.pending.insert(id, pending);
                 id
             });
-            send(
-                json!({"type":"agent","message":{"event":"browser:permission","id":id,"tabId":tab_id,
-                "request":{"kind":"media","origin":origin}}}),
-            );
+            if user.is_some() {
+                publish_tabs();
+            } else {
+                send(
+                    json!({"type":"agent","message":{"event":"browser:permission","id":id,"tabId":tab_id,
+                    "request":{"kind":"media","origin":origin}}}),
+                );
+            }
         }
         None => resolve(pending, false),
     }
 }
 
 fn resolve(pending: Pending, allow: bool) {
-    let granted = if allow && pending.source.current() && rule(&pending.origin) != Some(false) {
+    let granted = if allow && pending.current() && rule(&pending.origin) != Some(false) {
         MEDIA.with_borrow_mut(|state| state.granted.insert(pending.source.frame, pending.origin));
         pending.permissions
     } else {
@@ -152,33 +198,71 @@ fn resolve(pending: Pending, allow: bool) {
     pending.callback.cont(granted);
 }
 
+pub(super) fn user_prompt(tab: i32) -> Option<Json> {
+    MEDIA.with_borrow(|state| {
+        let (&id, pending) = state.pending.iter().find(|(_, pending)| {
+            pending.source.frame.0 == tab && pending.user.is_some() && pending.current()
+        })?;
+        let (camera, microphone) = devices();
+        Some(json!({"id":id,"origin":pending.origin,"kind":"media","saving":pending.saving,
+            "camera":pending.permissions & camera != 0,"microphone":pending.permissions & microphone != 0}))
+    })
+}
+
 pub(super) fn permission(args: &Json) {
-    let Some(id) = args["id"].as_u64() else {
-        return;
-    };
+    if let Some(id) = args["id"].as_u64() {
+        let _ = decide(id, args["choice"].as_str(), None);
+    }
+}
+
+pub(super) fn respond_user(args: &Json) -> Result<Json, String> {
+    let tab = tab_argument(args).ok_or("Expected the site's Browser tab")?;
+    let window = args["windowKey"]
+        .as_u64()
+        .ok_or("Expected the site's Browser window")?;
+    let id = args["dialogId"]
+        .as_u64()
+        .ok_or("Expected the media permission request")?;
+    let choice = args["permissionDecision"].as_str();
+    if !matches!(choice, Some("once" | "always" | "block" | "dismiss")) {
+        return Err("Invalid media permission decision".into());
+    }
+    decide(id, choice, Some((tab, window))).map(|()| Json::Null)
+}
+
+fn decide(id: u64, choice: Option<&str>, user: Option<(i32, u64)>) -> Result<(), String> {
     let pending = MEDIA.with_borrow_mut(|state| {
-        state.pending.get(&id).filter(|pending| !pending.saving)?;
+        state.pending.get(&id).filter(|pending| {
+            !pending.saving
+                && pending
+                    .user
+                    .map(|view| (pending.source.frame.0, view.window))
+                    == user
+        })?;
         state.pending.remove(&id)
     });
     let Some(mut pending) = pending else {
-        return;
+        return Err("The media permission request is unavailable".into());
     };
-    let choice = args["choice"].as_str();
     if matches!(choice, Some("always" | "block"))
-        && pending.source.current()
+        && pending.current()
         && rule(&pending.origin) != Some(false)
     {
         let tab_id = pending.source.frame.0;
-        let origin = pending.origin.clone();
+        let mut value = json!({"id":id,"tabId":tab_id,"origin":pending.origin,"allow":choice == Some("always")});
+        if let Some((_, window)) = user {
+            value["windowKey"] = json!(window);
+        }
         pending.saving = true;
         MEDIA.with_borrow_mut(|state| state.pending.insert(id, pending));
-        send(
-            json!({"type":"event","event":"hydra-desktop:cef-media-decision",
-            "value":{"id":id,"tabId":tab_id,"origin":origin,"allow":choice == Some("always")}}),
-        );
+        send(json!({"type":"event","event":"hydra-desktop:cef-media-decision","value":value}));
     } else {
         resolve(pending, choice == Some("once"));
     }
+    if user.is_some() {
+        publish_tabs();
+    }
+    Ok(())
 }
 
 pub(super) fn committed(args: &Json) {
@@ -190,8 +274,12 @@ pub(super) fn committed(args: &Json) {
         state.pending.remove(&id)
     });
     if let Some(pending) = pending {
+        let user = pending.user.is_some();
         let allowed = args["allow"] == true && rule(&pending.origin) == Some(true);
         resolve(pending, allowed);
+        if user {
+            publish_tabs();
+        }
     }
 }
 
@@ -206,10 +294,25 @@ fn cancel_matching(matches: impl Fn(&Pending) -> bool) {
             .filter_map(|id| state.pending.remove(&id).map(|pending| (id, pending)))
             .collect::<Vec<_>>()
     });
+    let mut user_changed = false;
     for (id, pending) in cancelled {
+        let user = pending.user.is_some();
         resolve(pending, false);
-        send(json!({"type":"agent","message":{"event":"browser:permission-cancelled","id":id}}));
+        if user {
+            user_changed = true;
+        } else {
+            send(
+                json!({"type":"agent","message":{"event":"browser:permission-cancelled","id":id}}),
+            );
+        }
     }
+    if user_changed {
+        publish_tabs();
+    }
+}
+
+pub(super) fn cancel_stale_user() {
+    cancel_matching(|pending| pending.user.is_some() && !pending.current());
 }
 
 pub(super) fn cancel_tab(tab: Option<i32>) {

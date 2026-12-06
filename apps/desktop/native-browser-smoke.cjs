@@ -1472,6 +1472,54 @@ async function verifyMedia(child, browserPanel, tabId, userTabId, url, remote, f
   } finally { await successor.close() }
 }
 
+async function verifyUserMedia(browserPanel, userTabId, url, receipts) {
+  const origin = new URL(url).origin
+  await browserPanel('remove-site', { origin })
+  await browserPanel('lab-new-tab')
+  const { success, tabId } = await browserPanel('open-url', { url: new URL('/user-media', url).href })
+  assert.equal(success, true)
+  const prompt = async () => (await browserPanel('lab-tabs')).tabs.find(tab => tab.id === tabId)?.sitePermission
+  const request = async () => {
+    const pending = await waitFor(prompt, 'The user tab did not request camera and microphone access')
+    assert.deepEqual(pending, { id: pending.id, origin, kind: 'media', saving: false, camera: true, microphone: true })
+    return pending
+  }
+  const reload = () => browserPanel('lab-navigation', { action: 'reload', tabId })
+  const reply = (pending, permissionDecision, windowKey = 1) =>
+    browserPanel('lab-dialog-reply', { tabId, dialogId: pending.id, permissionDecision }, windowKey)
+  const expectReceipt = async (index, expected) => {
+    await waitFor(() => receipts[index], `Missing user media result ${index + 1}`)
+    assert.equal(receipts[index], expected)
+  }
+  try {
+    const first = await request()
+    await assert.rejects(reply(first, 'always', 2), /selected Browser tab is unavailable/)
+    await browserPanel('lab-select-tab', { tabId: userTabId })
+    await expectReceipt(0, 'NotAllowedError')
+    assert.equal(await prompt(), undefined)
+    await browserPanel('lab-select-tab', { tabId })
+    await reload()
+    await reply(await request(), 'once')
+    await expectReceipt(1, 'audio video')
+    assert.equal((await browserPanel('sites')).some(site => site.origin === origin), false)
+    await reload()
+    await reply(await request(), 'block')
+    await expectReceipt(2, 'NotAllowedError')
+    assert.deepEqual((await browserPanel('sites')).find(site => site.origin === origin), { origin, access: 'default', media: 'block' })
+    await browserPanel('remove-site', { origin })
+    await reload()
+    await reply(await request(), 'always')
+    await expectReceipt(3, 'audio video')
+    assert.deepEqual((await browserPanel('sites')).find(site => site.origin === origin), { origin, access: 'default', media: 'allow' })
+    await reload()
+    await expectReceipt(4, 'audio video')
+    assert.equal(await prompt(), undefined)
+  } finally {
+    await browserPanel('lab-close-tab', { tabId })
+    await browserPanel('remove-site', { origin })
+  }
+}
+
 const profileFixture = `
 <button id="seed-profile">Seed profile data</button><button id="read-profile">Read profile data</button>
 <button id="fetch-profile-cache">Fetch cached profile response</button>
@@ -2129,6 +2177,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
   const osDropResults = new Map()
   const frameReceipts = new Map()
   const frameMedia = { requests: 0, hold: undefined }
+  const userMediaReceipts = []
   const profileState = { httpRequests: 0, remote: [], background: new Map() }
   const autofillChanges = []
   const otherAutofillChanges = []
@@ -2225,6 +2274,28 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       remoteOrigin = `http://127.0.0.1:${other.address().port}`
     }
     fixture = createServer(async (request, response) => {
+      if (media && request.url === '/user-media') {
+        response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' })
+          .end(`<!doctype html><title>User media permission fixture</title><script>
+          async function run() {
+            let outcome;
+            try {
+              const stream = await navigator.mediaDevices.getUserMedia({audio:true, video:true});
+              const tracks = stream.getTracks();
+              outcome = tracks.map(track => track.kind).sort().join(' ');
+              tracks.forEach(track => track.stop());
+            } catch (error) { outcome = error.name; }
+            await fetch('/user-media/' + encodeURIComponent(outcome), {method:'POST'});
+          }
+          void run();
+        </script>`)
+        return
+      }
+      if (media && request.method === 'POST' && request.url?.startsWith('/user-media/')) {
+        userMediaReceipts.push(decodeURIComponent(request.url.slice('/user-media/'.length)))
+        response.writeHead(204).end()
+        return
+      }
       if (request.url === '/css-selectors' || request.url === '/css-pseudos') {
         response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(cssSelectorPage)
         return
@@ -3276,7 +3347,10 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       if (osDrop) await verifyOsDrop(child, browserPanel, assignedTabId, otherTabId, url, osDropResults, workerPid)
       if (forms) await verifyForms(child, after, otherTabId)
       if (frameForms) await verifyFrameForms(child, browserPanel, after, otherTabId, remoteOrigin, frameReceipts, permissions)
-      if (media) await verifyMedia(child, browserPanel, assignedTabId, otherTabId, url, remoteOrigin, frameMedia, permissions, launch)
+      if (media) {
+        await verifyMedia(child, browserPanel, assignedTabId, otherTabId, url, remoteOrigin, frameMedia, permissions, launch)
+        await verifyUserMedia(browserPanel, otherTabId, url, userMediaReceipts)
+      }
       if (profileData) await verifyProfileData(child, browserPanel, assignedTabId, otherTabId, url, remoteOrigin, profileState)
       let saveAsResult
       let downloadRevealed
@@ -3323,7 +3397,7 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
         ...(navigation ? { crossOriginNavigation: true, agentTabManagement: true } : {}),
         ...(diagnostics ? { consoleAndNetwork: true, pageScripts: true } : {}), ...(filePicker ? { manualFilePicker: true } : {}),
         ...(osDrop ? { manualOsDrop: true } : {}), ...(forms ? { structuredForms: true } : {}),
-        ...(frameForms ? { iframeForms: true } : {}), ...(media ? { mediaPermissions: true } : {}),
+        ...(frameForms ? { iframeForms: true } : {}), ...(media ? { mediaPermissions: true, userMediaPermissions: true } : {}),
         ...(profileData ? { profileData: true, backgroundFetchCleared: true } : {}) }
     } finally {
       await child?.close()

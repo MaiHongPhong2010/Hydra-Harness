@@ -539,19 +539,30 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     return update
   }
 
+  function currentLabPermission(child, connectionId, { id, tabId, origin, kind, windowKey }) {
+    if (worker !== child) return false
+    if (windowKey === undefined) return connectionId !== undefined && owner === connectionId && tabId === labTabId
+    if (!Number.isSafeInteger(windowKey) || !presentation.visible || windowKey !== presentation.windowKey
+      || tabId === labTabId || tabId !== labTabs.activeTabId) return false
+    const prompt = labTabs.tabs.find(tab => tab.id === tabId)?.sitePermission
+    return prompt?.id === id && prompt.origin === origin && prompt.kind === kind
+  }
+
   async function commitLabMedia(child, value) {
-    const { id, tabId, origin, allow } = value ?? {}
+    const { id, tabId, origin, allow, windowKey } = value ?? {}
     if (!Number.isSafeInteger(id)) return
     const connectionId = owner
     const url = typeof origin === 'string' ? URL.parse(origin) : null
+    const current = () => currentLabPermission(child, connectionId, { id, tabId, origin, kind: 'media', windowKey })
     let persisted = false
     try {
-      if (connectionId !== undefined && tabId === labTabId && url !== null && url.origin === origin
+      if (current() && url !== null && url.origin === origin
         && ['http:', 'https:'].includes(url.protocol) && typeof allow === 'boolean') {
         await writeLabSites(data => {
-          if (worker !== child || owner !== connectionId || labTabId !== tabId || data.sites[origin]?.media === 'block') return data
+          if (!current() || data.sites[origin]?.media === 'block') return data
           persisted = true
-          const sites = { ...data.sites, [origin]: { access: data.sites[origin]?.access ?? 'block', media: allow ? 'allow' : 'block' } }
+          const site = { access: windowKey === undefined ? 'block' : 'default', ...data.sites[origin], media: allow ? 'allow' : 'block' }
+          const sites = { ...data.sites, [origin]: site }
           return { ...data, sites }
         })
       }
@@ -569,14 +580,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     if (!Number.isSafeInteger(id) || !['geolocation', 'notifications'].includes(kind)) return
     const connectionId = owner
     const url = typeof origin === 'string' ? URL.parse(origin) : null
-    const current = () => {
-      if (worker !== child) return false
-      if (windowKey === undefined) return connectionId !== undefined && owner === connectionId && tabId === labTabId
-      if (!Number.isSafeInteger(windowKey) || !presentation.visible || windowKey !== presentation.windowKey
-        || tabId === labTabId || tabId !== labTabs.activeTabId) return false
-      const prompt = labTabs.tabs.find(tab => tab.id === tabId)?.sitePermission
-      return prompt?.id === id && prompt.origin === origin && prompt.kind === kind
-    }
+    const current = () => currentLabPermission(child, connectionId, { id, tabId, origin, kind, windowKey })
     const update = siteWrite.then(async () => {
       let accepted
       try {
@@ -1077,10 +1081,12 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
           requireVisibleTab(tabId, windowKey)
           const prompt = labTabs.tabs.find(tab => tab.id === tabId)?.sitePermission
           if (tabId === labTabId || !Number.isSafeInteger(dialogId) || prompt?.id !== dialogId
-            || !['always', 'block', 'dismiss'].includes(permissionDecision)) {
+            || (!['always', 'block', 'dismiss'].includes(permissionDecision)
+              && !(permissionDecision === 'once' && prompt.kind === 'media'))) {
             throw new Error('The site permission request is unavailable')
           }
-          return await request({ type: 'command', method: 'lab_dialog_reply', args: { tabId, dialogId, permissionDecision, windowKey } })
+          return await request({ type: 'command', method: 'lab_dialog_reply',
+            args: { tabId, dialogId, permissionDecision, permissionKind: prompt.kind, windowKey } })
         }
         if (!Number.isSafeInteger(tabId) || tabId < 1 || !Number.isSafeInteger(dialogId) || dialogId < 1 || typeof accept !== 'boolean'
           || (promptText !== undefined && (typeof promptText !== 'string' || promptText.length > 2_048))) {

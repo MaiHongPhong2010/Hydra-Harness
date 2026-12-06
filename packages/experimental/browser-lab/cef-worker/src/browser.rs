@@ -933,7 +933,9 @@ fn tab_inventory(include_dialogs: bool) -> Json {
                 info["dialog"] = dialog.info(true);
             }
             if include_dialogs {
-                if let Some(permission) = site_permissions::user_prompt(*id) { info["sitePermission"] = permission; }
+                if let Some(permission) = site_permissions::user_prompt(*id).or_else(|| media::user_prompt(*id)) {
+                    info["sitePermission"] = permission;
+                }
                 info["zoomPercent"] = json!(page_controls::zoom_percent(&tab.browser));
                 if let Some(png) = &tab.favicon.png { info["favicon"] = json!(png); }
                 if devtools::shown(*id) { info["devToolsOpen"] = json!(true); }
@@ -1281,6 +1283,7 @@ fn cancel_stale_user_interactions() {
     annotation::cancel_if_stale();
     page_controls::cancel_if_stale();
     site_permissions::cancel_stale_user();
+    media::cancel_stale_user();
 }
 
 fn command(method: &str, args: &Json, agent: bool, done: Reply) {
@@ -1498,7 +1501,11 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
         }
         "lab_dialog_reply" if !agent => {
             if args.get("permissionDecision").is_some() {
-                done(site_permissions::respond_user(args));
+                done(if args["permissionKind"] == "media" {
+                    media::respond_user(args)
+                } else {
+                    site_permissions::respond_user(args)
+                });
                 return;
             }
             let target = tab_argument(args);

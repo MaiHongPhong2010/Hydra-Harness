@@ -1,7 +1,6 @@
 """Run Desktop permission policy write/restore smokes on an unswitched private Windows desktop."""
 
 import argparse
-import csv
 import ctypes
 from ctypes import wintypes as w
 import hashlib
@@ -289,9 +288,7 @@ def main(scenario='site-permissions'):
     try:
         if ctypes.windll.shell32.IsUserAnAdmin():
             system = Path(os.environ['SystemRoot']) / 'System32'
-            identity = subprocess.run([str(system / 'whoami.exe'), '/user', '/fo', 'csv', '/nh'],
-                                      check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
-            sid = next(csv.reader(identity.stdout.splitlines()))[1]
+            sid = worker_fixture.current_user_sid()
             # Elevated default ACLs may grant Administrators without granting the restricted user.
             for options in (('/grant', f'*{sid}:(OI)(CI)F'), ('/setintegritylevel', '(OI)(CI)M')):
                 subprocess.run([str(system / 'icacls.exe'), str(home), *options],

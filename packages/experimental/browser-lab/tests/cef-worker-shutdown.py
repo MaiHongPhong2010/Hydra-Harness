@@ -1,8 +1,10 @@
 """Exercise an unpresented Windows CEF worker and its permission teardown."""
 
 import argparse
+import csv
 import ctypes
 from ctypes import wintypes
+from functools import cache
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -17,6 +19,13 @@ import tempfile
 import threading
 import time
 from uuid import uuid4
+
+
+@cache
+def current_user_sid():
+    result = subprocess.run([str(Path(os.environ['SystemRoot']) / 'System32/whoami.exe'), '/user', '/fo', 'csv', '/nh'],
+                            check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+    return next(csv.reader(result.stdout.splitlines()))[1]
 
 
 class SecurityAttributes(ctypes.Structure):
@@ -202,9 +211,25 @@ class Windows:
         self.api.CloseDesktop.argtypes = [wintypes.HANDLE]
         self.api.CloseDesktop.restype = wintypes.BOOL
         self.desktop_name = "HydraCefShutdown-" + uuid4().hex
-        self.desktop = self.api.CreateDesktopW(self.desktop_name, None, None, 0, 0x10000000, None)
-        if not self.desktop:
+        security = ctypes.WinDLL('advapi32', use_last_error=True)
+        security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+            wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.restype = ctypes.c_void_p
+        descriptor = ctypes.c_void_p()
+        # The inherited window-station ACL can grant only Administrators on hosted runners.
+        sddl = f'D:P(A;;GA;;;{current_user_sid()})(A;;GA;;;SY)S:(ML;;NW;;;ME)'
+        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, ctypes.byref(descriptor), None):
             raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+            self.desktop = self.api.CreateDesktopW(self.desktop_name, None, None, 0, 0x10000000, ctypes.byref(attributes))
+            error = ctypes.get_last_error()
+        finally:
+            kernel.LocalFree(descriptor)
+        if not self.desktop:
+            raise ctypes.WinError(error)
 
     def close(self):
         if not self.api.CloseDesktop(self.desktop):

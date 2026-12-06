@@ -18,6 +18,8 @@ The fresh disposable home grants its creating user's SID inheritable access and 
 
 Before builds, a standard-user preflight creates and reads a file in that home and runs the Python to Node to Python chain on the same private desktop. The full fixture uses the same check. A failing privilege or process-chain check stops the job before dependency and native builds; its receipt is retained alongside the native receipts. Desktop startup errors identify profile-directory creation and Host launch separately.
 
+The private desktop grants access explicitly to its creating user's SID and SYSTEM at medium integrity. Its access is independent of inherited window-station permissions. The input desktop and window-station permissions are unchanged. Preflight identities include token elevation and integrity for both Python processes.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered

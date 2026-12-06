@@ -90,20 +90,23 @@ pub(super) enum Actor {
     PageAgent(u64),
 }
 
-pub(super) struct FormRequest {
+pub(super) struct ClickRequest {
     method: &'static str,
+    form: bool,
     identifier: Option<NonZeroU64>,
 }
 
-impl FormRequest {
-    pub(super) fn new(method: &'static str) -> Self {
-        Self { method, identifier: None }
+impl ClickRequest {
+    pub(super) fn new(method: &'static str, form: bool) -> Self {
+        Self { method, form, identifier: None }
     }
 
-    fn accepts(&mut self, identifier: u64, initial: bool, method: &str) -> bool {
+    pub(super) fn is_form(&self) -> bool { self.form }
+
+    fn accepts(&mut self, identifier: u64, initial: bool, method: &str, form: bool) -> bool {
         let Some(identifier) = NonZeroU64::new(identifier) else { return false; };
         if let Some(bound) = self.identifier { return bound == identifier; }
-        if !initial || self.method != method { return false; }
+        if !initial || self.method != method || self.form != form { return false; }
         self.identifier = Some(identifier);
         true
     }
@@ -389,11 +392,11 @@ fn request(request_id: u64, cef_request: u64, tab_id: i32, url: &str, method: &s
     let navigation = STATE.with_borrow_mut(|state| {
         let Some(nav) = state.tabs.get_mut(&tab_id).and_then(|tab| tab.navigation.as_mut()) else { return Ok(None); };
         let initial = nav.accepted_origin.is_none() && same_network_url(&nav.initial_url, url.as_str());
-        if let Some(form) = nav.form_request.as_mut() && !form.accepts(cef_request, initial && form_submission, method) {
+        if let Some(click) = nav.click_request.as_mut() && !click.accepts(cef_request, initial, method, form_submission) {
             return Err(());
         }
         Ok(Some((nav.actor.clone(), nav.accepted_origin.as_ref() == Some(&origin), initial,
-            nav.accepted_origin.is_some(), nav.form_request.is_some())))
+            nav.accepted_origin.is_some(), nav.click_request.is_some())))
     });
     let Ok(navigation) = navigation else { callback.cancel(); return; };
     let user_gesture = SETTINGS
@@ -411,7 +414,7 @@ fn request(request_id: u64, cef_request: u64, tab_id: i32, url: &str, method: &s
                     actor: Actor::User,
                     complete_on_address_change: false,
                     previous_origin: tab.origin.clone(),
-                    form_request: None,
+                    click_request: None,
                     done: None,
                 });
             }
@@ -427,12 +430,12 @@ fn request(request_id: u64, cef_request: u64, tab_id: i32, url: &str, method: &s
         Some((Actor::Agent(approved), same_origin, initial, _, _)) if source.agent => {
             (source, same_origin || (approved && initial), None)
         }
-        Some((Actor::PageAgent(operation), same_origin, initial, accepted, native_form)) => {
+        Some((Actor::PageAgent(operation), same_origin, initial, accepted, native_click)) => {
             if !source.agent || !(initial || accepted) || !super::page_agent::owns_navigation(tab_id, operation) {
                 callback.cancel();
                 return;
             }
-            (source, same_origin, Some((operation, initial && !native_form)))
+            (source, same_origin, Some((operation, initial && !native_click)))
         }
         _ if source.agent => (source, false, None),
         _ => {

@@ -716,8 +716,9 @@ impl Pointer {
             json!({"objectId":self.object.id(),"functionDeclaration":FORM_DESTINATION,
                 "arguments":[{"value":self.frame.url}],"returnByValue":true}),
             Box::new(move |result| {
-                if target.current() && let Ok(reply) = result {
-                    page_agent::arm_form(target.frame.channel.tab, action, revision, &reply["result"]["value"]);
+                if target.current() {
+                    let reply = result.unwrap_or_default();
+                    page_agent::arm_click(target.frame.channel.tab, action, revision, &reply["result"]["value"]);
                 }
                 target.send_mouse(event, done);
             }),

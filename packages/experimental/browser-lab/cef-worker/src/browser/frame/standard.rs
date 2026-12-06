@@ -60,14 +60,14 @@ pub(in crate::browser) fn link_target(
 const SCROLL_CONTROL: &str = include_str!("scroll.js");
 
 pub(in crate::browser) fn pointer(tab: i32, args: &Json, hover: bool, done: Reply) {
-    pointer_with_form(tab, args, hover, None, done);
+    pointer_action(tab, args, hover, None, done);
 }
 
 pub(in crate::browser) fn page_agent_click(tab: i32, args: &Json, action: (u64, u64), done: Reply) {
-    pointer_with_form(tab, args, false, Some(action), done);
+    pointer_action(tab, args, false, Some(action), done);
 }
 
-fn pointer_with_form(tab: i32, args: &Json, hover: bool, action: Option<(u64, u64)>, done: Reply) {
+fn pointer_action(tab: i32, args: &Json, hover: bool, action: Option<(u64, u64)>, done: Reply) {
     let click = match Click::for_pointer(hover, args) {
         Ok(click) => click,
         Err(error) => return done(Err(error)),

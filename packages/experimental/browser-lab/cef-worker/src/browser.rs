@@ -71,13 +71,13 @@ struct Navigation {
     actor: navigation::Actor,
     complete_on_address_change: bool,
     previous_origin: Option<String>,
-    form_request: Option<navigation::FormRequest>,
+    click_request: Option<navigation::ClickRequest>,
     done: Option<Reply>,
 }
 
 impl Navigation {
     fn started_form(&self) -> bool {
-        self.form_request.is_some() && self.accepted_origin.is_some()
+        self.click_request.as_ref().is_some_and(navigation::ClickRequest::is_form) && self.accepted_origin.is_some()
     }
 
     fn respond(self, result: Result<Json, String>) {
@@ -493,10 +493,9 @@ wrap_request_handler! {
             let destination = http_url(&url);
             let origin = destination.as_ref().map(|url| url.origin().ascii_serialization());
             if main {
-                if gesture == 1 && redirect == 0 && navigation::is_form_submission(request.transition_type())
-                    && let Some(destination) = &destination
-                {
-                    page_agent::form_requested(browser.identifier(), destination, &CefString::from(&request.method()).to_string());
+                if gesture == 1 && redirect == 0 && let Some(destination) = &destination {
+                    page_agent::click_navigation_requested(browser.identifier(), destination,
+                        &CefString::from(&request.method()).to_string(), navigation::is_form_submission(request.transition_type()));
                 }
                 if origin.as_ref().is_none_or(|origin| navigation::blocked_browse(browser.identifier(), origin)) { return 1; }
                 raw_cdp::release(Some(browser.identifier()));
@@ -1941,7 +1940,7 @@ fn navigate_agent_history(tab_id: i32, entry: i64, url: &Url, observed_document:
             tab.navigation = Some(Navigation {
                 initial_url: destination.clone(), target_url: destination,
                 accepted_origin: None, actor: navigation::Actor::Agent(true), complete_on_address_change: true,
-                previous_origin: tab.origin.clone(), form_request: None, done: done.take(),
+                previous_origin: tab.origin.clone(), click_request: None, done: done.take(),
             });
             Some(tab.document)
         });
@@ -2019,7 +2018,7 @@ fn navigate(browser: &Browser, url: Option<&str>, actor: navigation::Actor, done
                 actor,
                 complete_on_address_change: fragment_navigation,
                 previous_origin,
-                form_request: None,
+                click_request: None,
                 done: Some(done),
             });
         }

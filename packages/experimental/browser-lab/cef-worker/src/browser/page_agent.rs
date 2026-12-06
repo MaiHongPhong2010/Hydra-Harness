@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, VecDeque},
+    time::{Duration, Instant},
 };
 
 const MAX_STEPS: usize = 40;
@@ -60,20 +61,25 @@ struct Run {
     references: BTreeMap<i64, Reference>,
     model_call: Option<(u64, View)>,
     navigation: Option<u64>,
-    form: Option<FormClick>,
-    submitted_click: Option<u64>,
+    click: Option<PendingClick>,
+    navigated_click: Option<u64>,
 }
 
-struct FormClick {
+struct PendingClick {
     operation: u64,
     revision: u64,
+    armed_at: Instant,
+    form: Option<FormTarget>,
+}
+
+struct FormTarget {
     endpoint: url::Url,
     method: &'static str,
 }
 
-impl FormClick {
-    fn matches(&self, revision: u64, destination: &url::Url, method: &str) -> bool {
-        self.revision == revision && self.method == method
+impl FormTarget {
+    fn matches(&self, destination: &url::Url, method: &str) -> bool {
+        self.method == method
             && self.endpoint.origin() == destination.origin()
             && self.endpoint.path() == destination.path()
             && (method == "GET" || self.endpoint.query() == destination.query())
@@ -252,8 +258,8 @@ fn claim(id: u64, target: Target, goal: String, model: ModelSelection, done: Rep
                     references: BTreeMap::new(),
                     model_call: None,
                     navigation: None,
-                    form: None,
-                    submitted_click: None,
+                    click: None,
+                    navigated_click: None,
                 })
             });
             done(Ok(task_report(tab, "Started the CEF PageAgent task.")));
@@ -303,7 +309,13 @@ fn ready_to_act(tab: i32, view: View) -> bool {
     view.dialog.is_some() || browser_for(tab).is_some_and(|browser| browser.is_loading() == 0)
 }
 
+fn waiting_for_navigation(id: u64) -> bool {
+    RUN.with_borrow(|slot| slot.as_ref().is_some_and(|run| run.id == id
+        && run.navigation.is_some() && !super::dialog::is_open(run.target.tab)))
+}
+
 fn observe(id: u64) {
+    if waiting_for_navigation(id) { return; }
     let Some((tab, observed)) = current(id) else {
         finish(id, "stopped", CHANGED, true);
         return;
@@ -311,6 +323,7 @@ fn observe(id: u64) {
     readiness::start_page_agent(
         tab,
         Box::new(move |result| {
+            if waiting_for_navigation(id) { return; }
             match current(id) {
                 None => return finish(id, "stopped", CHANGED, true),
                 Some((_, now)) if now != observed => return observe(id),
@@ -336,6 +349,7 @@ fn plan(id: u64, observed: View, state: &Json) {
     let request = RUN.with_borrow_mut(|slot| {
         let run = slot.as_mut().filter(|run| run.id == id)?;
         if run.step >= MAX_STEPS { return None; }
+        run.click = None;
         run.step += 1;
         let call = self::id();
         run.model_call = Some((call, observed));
@@ -726,24 +740,26 @@ fn act(id: u64, observed: View, name: &str, payload: &Json) {
     );
 }
 
-pub(super) fn arm_form(tab: i32, (id, operation): (u64, u64), revision: u64, details: &Json) {
-    let Some(endpoint) = details["action"].as_str().and_then(http_url) else { return; };
-    let method = match details["method"].as_str() {
-        Some("get") => "GET",
-        Some("post") => "POST",
-        _ => return,
-    };
+pub(super) fn arm_click(tab: i32, (id, operation): (u64, u64), revision: u64, details: &Json) {
+    let form = details["action"].as_str().and_then(http_url).and_then(|endpoint| {
+        let method = match details["method"].as_str() {
+            Some("get") => "GET",
+            Some("post") => "POST",
+            _ => return None,
+        };
+        Some(FormTarget { endpoint, method })
+    });
     RUN.with_borrow_mut(|slot| {
         if let Some(run) = slot.as_mut().filter(|run| run.id == id && run.target.tab == tab) {
-            run.form = Some(FormClick { operation, revision, endpoint, method });
+            run.click = Some(PendingClick { operation, revision, armed_at: Instant::now(), form });
         }
     });
 }
 
 fn click_finished(id: u64, operation: u64, result: Result<Json, String>) {
     let waiting = RUN.with_borrow(|run| {
-        let run = run.as_ref().filter(|run| run.id == id && run.submitted_click.is_none_or(|submitted| operation > submitted))?;
-        Some(run.form.as_ref().is_some_and(|form| form.operation == operation))
+        let run = run.as_ref().filter(|run| run.id == id && run.navigated_click.is_none_or(|navigated| operation > navigated))?;
+        Some(run.click.as_ref().is_some_and(|click| click.operation == operation && click.form.is_some()))
     });
     let Some(waiting) = waiting else { return; };
     record_action(id, result);
@@ -759,8 +775,8 @@ fn click_finished(id: u64, operation: u64, result: Result<Json, String>) {
 fn expire_form_request(id: u64, operation: u64) {
     let expired = RUN.with_borrow_mut(|slot| {
         let Some(run) = slot.as_mut().filter(|run| run.id == id
-            && run.form.as_ref().is_some_and(|form| form.operation == operation)) else { return false; };
-        run.form = None;
+            && run.click.as_ref().is_some_and(|click| click.operation == operation)) else { return false; };
+        run.click = None;
         true
     });
     if expired { observe(id); }
@@ -771,12 +787,18 @@ wrap_task! {
     impl Task { fn execute(&self) { expire_form_request(self.id, self.operation); } }
 }
 
-pub(super) fn form_requested(tab: i32, url: &url::Url, method: &str) {
+pub(super) fn click_navigation_requested(tab: i32, url: &url::Url, method: &str, form: bool) {
     let Some(revision) = document(tab) else { return; };
     let registered = RUN.with_borrow_mut(|slot| {
         let run = slot.as_mut().filter(|run| run.target.tab == tab && run.navigation.is_none())?;
-        let form = run.form.as_ref().filter(|form| form.matches(revision, url, method))?;
-        let (id, operation) = (run.id, form.operation);
+        let click = run.click.as_ref().filter(|click| click.revision == revision)?;
+        let method = if form {
+            click.form.as_ref().filter(|target| target.matches(url, method))?.method
+        } else if method == "GET" && click.armed_at.elapsed() <= Duration::from_millis(FORM_REQUEST_WAIT_MS as u64) {
+            "GET"
+        } else { return None; };
+        let (id, operation) = (run.id, click.operation);
+        let message = if form { "Submitted the observed form." } else { "The click opened a new document." };
         let registered = STATE.with_borrow_mut(|state| {
             if !state.agent_pinned || state.agent_tab != Some(tab) { return false; }
             let Some(tab) = state.tabs.get_mut(&tab).filter(|tab| tab.navigation.is_none()) else { return false; };
@@ -788,18 +810,21 @@ pub(super) fn form_requested(tab: i32, url: &url::Url, method: &str) {
                 actor: navigation::Actor::PageAgent(operation),
                 complete_on_address_change: false,
                 previous_origin: tab.origin.clone(),
-                form_request: Some(navigation::FormRequest::new(form.method)),
-                done: Some(Box::new(move |result| navigation_finished(id, operation, "Submitted the observed form.", result))),
+                click_request: Some(navigation::ClickRequest::new(method, form)),
+                done: Some(Box::new(move |result| navigation_finished(id, operation, message, result))),
             });
             true
         });
         if !registered { return None; }
-        run.form = None;
-        run.submitted_click = Some(operation);
+        run.click = None;
+        run.navigated_click = Some(operation);
         run.navigation = Some(operation);
         Some(operation)
     });
-    if let Some(operation) = registered { navigation_accepted(tab, operation); }
+    if let Some(operation) = registered {
+        readiness::cancel_tab(Some(tab), "The PageAgent click started a navigation");
+        navigation_accepted(tab, operation);
+    }
 }
 
 fn record_action(id: u64, result: Result<Json, String>) {

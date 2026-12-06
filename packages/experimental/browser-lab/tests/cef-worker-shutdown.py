@@ -78,22 +78,23 @@ class PrivateProcess:
                 elevated = bool(ctypes.windll.shell32.IsUserAnAdmin())
                 if elevated:
                     security = ctypes.WinDLL('advapi32', use_last_error=True)
-                    security.SaferCreateLevel.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
-                                                         ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p]
-                    security.SaferComputeTokenFromLevel.argtypes = [wintypes.HANDLE, wintypes.HANDLE,
-                                                                   ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, ctypes.c_void_p]
-                    security.SaferCloseLevel.argtypes = [wintypes.HANDLE]
+                    self.api.GetCurrentProcess.restype = wintypes.HANDLE
+                    security.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, ctypes.POINTER(wintypes.HANDLE)]
+                    security.CreateRestrictedToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                                               wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p,
+                                                               ctypes.POINTER(wintypes.HANDLE)]
                     security.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
                                                              wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
-                    level = wintypes.HANDLE()
-                    # SAFER_LEVELID_NORMALUSER; computation flags stay zero to retain policy enforcement.
-                    if not security.SaferCreateLevel(1, 0x20000, 1, ctypes.byref(level), None):
+                    source_token = wintypes.HANDLE()
+                    # TOKEN_QUERY | TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY.
+                    if not security.OpenProcessToken(self.api.GetCurrentProcess(), 0xb, ctypes.byref(source_token)):
                         raise ctypes.WinError(ctypes.get_last_error())
                     try:
-                        if not security.SaferComputeTokenFromLevel(level, None, ctypes.byref(access_token), 0, None):
+                        # LUA_TOKEN | DISABLE_MAX_PRIVILEGE; retain Windows policy checks.
+                        if not security.CreateRestrictedToken(source_token, 5, 0, None, 0, None, 0, None, ctypes.byref(access_token)):
                             raise ctypes.WinError(ctypes.get_last_error())
                     finally:
-                        security.SaferCloseLevel(level)
+                        self.api.CloseHandle(source_token)
                     elevation, size = wintypes.DWORD(), wintypes.DWORD()
                     if not security.GetTokenInformation(access_token, 20, ctypes.byref(elevation), ctypes.sizeof(elevation), ctypes.byref(size)):
                         raise ctypes.WinError(ctypes.get_last_error())

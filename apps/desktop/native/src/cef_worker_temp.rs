@@ -1,10 +1,25 @@
 //! Owns only the CEF supervisor's randomly named child of the effective TEMP.
 
+#[cfg(windows)]
+use std::os::windows::{
+    fs::{MetadataExt, OpenOptionsExt},
+    io::AsRawHandle,
+};
 use std::{
     fs, io,
     path::{Path, PathBuf},
     thread,
     time::{Duration, Instant},
+};
+#[cfg(windows)]
+use windows::Win32::{
+    Foundation::{ERROR_SHARING_VIOLATION, GENERIC_READ, HANDLE},
+    Storage::FileSystem::{
+        DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
+        FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo, FileIdInfo,
+        GetFileInformationByHandleEx, SetFileInformationByHandle,
+    },
 };
 
 pub(crate) struct WorkerTemp {
@@ -28,22 +43,7 @@ impl WorkerTemp {
         let path = base.join(format!("hct-{nonce}"));
         fs::create_dir(&path)?;
         #[cfg(windows)]
-        let guard = {
-            use std::os::windows::fs::OpenOptionsExt;
-            let file = fs::OpenOptions::new()
-                .read(true)
-                .share_mode(0x0000_0003)
-                .custom_flags(0x0200_0000 | 0x0020_0000)
-                .open(&path)?;
-            let metadata = file.metadata()?;
-            use std::os::windows::fs::MetadataExt;
-            if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
-                return Err(io::Error::other(
-                    "CEF temporary directory owner changed during creation",
-                ));
-            }
-            Some(file)
-        };
+        let guard = Some(open_directory(&path, GENERIC_READ.0)?);
         let cleanup_path = fs::canonicalize(&path)?;
         Ok(Self {
             path,
@@ -71,22 +71,16 @@ impl WorkerTemp {
             }
             thread::sleep(Duration::from_millis(10));
         }
-        let metadata = fs::symlink_metadata(&self.cleanup_path)?;
         #[cfg(windows)]
-        let reparse = {
-            use std::os::windows::fs::MetadataExt;
-            metadata.file_attributes() & 0x400 != 0
-        };
+        let result = self.remove_windows(deadline);
         #[cfg(not(windows))]
-        let reparse = metadata.file_type().is_symlink();
-        if !metadata.is_dir() || reparse {
-            return Err(io::Error::other("CEF temporary directory owner changed"));
-        }
-        // The noninheritable, no-delete-share handle prevents root replacement until the Job is empty.
-        #[cfg(windows)]
-        drop(self.guard.take());
-        // remove_dir_all does not follow symlinks within this exclusive directory.
-        fs::remove_dir_all(&self.cleanup_path).map_err(|error| {
+        let result = fs::symlink_metadata(&self.cleanup_path).and_then(|metadata| {
+            if !metadata.is_dir() {
+                return Err(io::Error::other("CEF temporary directory owner changed"));
+            }
+            fs::remove_dir_all(&self.cleanup_path)
+        });
+        result.map_err(|error| {
             io::Error::new(
                 error.kind(),
                 format!(
@@ -95,6 +89,91 @@ impl WorkerTemp {
                 ),
             )
         })
+    }
+
+    #[cfg(windows)]
+    fn remove_windows(&mut self, deadline: Instant) -> io::Result<()> {
+        let guard = self
+            .guard
+            .take()
+            .ok_or_else(|| io::Error::other("CEF temporary directory is no longer guarded"))?;
+        let expected = directory_id(&guard)?;
+        drop(guard);
+        let directory = retry_sharing(deadline, || {
+            open_directory(&self.cleanup_path, (DELETE | FILE_READ_ATTRIBUTES).0)
+        })?;
+        if directory_id(&directory)? != expected {
+            return Err(io::Error::other("CEF temporary directory owner changed"));
+        }
+        retry_sharing(deadline, || {
+            for entry in fs::read_dir(&self.cleanup_path)? {
+                let entry = entry?;
+                let attributes = entry.metadata()?.file_attributes();
+                if attributes & FILE_ATTRIBUTE_DIRECTORY.0 == 0 {
+                    fs::remove_file(entry.path())?;
+                } else if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+                    fs::remove_dir(entry.path())?;
+                } else {
+                    fs::remove_dir_all(entry.path())?;
+                }
+            }
+            let disposition = FILE_DISPOSITION_INFO { DeleteFile: true };
+            // Delete the verified directory through the same handle that protected its contents.
+            unsafe {
+                SetFileInformationByHandle(
+                    HANDLE(directory.as_raw_handle()),
+                    FileDispositionInfo,
+                    (&raw const disposition).cast(),
+                    size_of::<FILE_DISPOSITION_INFO>() as u32,
+                )?;
+            }
+            Ok(())
+        })
+    }
+}
+
+#[cfg(windows)]
+fn open_directory(path: &Path, access: u32) -> io::Result<fs::File> {
+    let file = fs::OpenOptions::new()
+        .access_mode(access)
+        .share_mode((FILE_SHARE_READ | FILE_SHARE_WRITE).0)
+        .custom_flags((FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT).0)
+        .open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+        return Err(io::Error::other("CEF temporary directory owner changed"));
+    }
+    Ok(file)
+}
+
+#[cfg(windows)]
+fn directory_id(directory: &fs::File) -> io::Result<(u64, [u8; 16])> {
+    let mut id = FILE_ID_INFO::default();
+    unsafe {
+        GetFileInformationByHandleEx(
+            HANDLE(directory.as_raw_handle()),
+            FileIdInfo,
+            (&raw mut id).cast(),
+            size_of::<FILE_ID_INFO>() as u32,
+        )?;
+    }
+    Ok((id.VolumeSerialNumber, id.FileId.Identifier))
+}
+
+#[cfg(windows)]
+fn retry_sharing<T>(deadline: Instant, mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    loop {
+        match run() {
+            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32) => {
+                let delay = Duration::from_millis(10)
+                    .min(deadline.saturating_duration_since(Instant::now()));
+                if delay.is_zero() {
+                    return Err(error);
+                }
+                thread::sleep(delay);
+            }
+            result => return result,
+        }
     }
 }
 
@@ -182,7 +261,7 @@ mod tests {
 
     #[cfg(windows)]
     #[test]
-    fn prevents_an_ordinary_directory_replacement_until_cleanup() {
+    fn prevents_root_replacement_and_retries_a_transient_directory_lock() {
         let base = root();
         let mut scope = WorkerTemp::create(&base, &"c".repeat(32)).unwrap();
         let replacement = base.join("replacement");
@@ -191,7 +270,15 @@ mod tests {
         assert!(fs::rename(scope.path(), base.join("displaced")).is_err());
         assert!(fs::remove_dir(scope.path()).is_err());
         assert!(fs::rename(&replacement, scope.path()).is_err());
-        scope.cleanup_when_idle(|| Ok(0), Instant::now()).unwrap();
+        let lock = open_directory(scope.path(), GENERIC_READ.0).unwrap();
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(100));
+            drop(lock);
+        });
+        let cleanup = scope.cleanup_when_idle(|| Ok(0), Instant::now() + Duration::from_secs(1));
+        release.join().unwrap();
+        cleanup.unwrap();
+        assert!(!scope.path().exists());
         assert_eq!(
             fs::read_to_string(replacement.join("keep.txt")).unwrap(),
             "unrelated"

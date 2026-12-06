@@ -87,7 +87,14 @@ pub(super) fn snapshot(nodes: &[Json]) -> (String, Vec<i64>, bool) {
                 }
             })
             .collect();
-        let line = index.map_or(name.clone(), |index| format!("[{index}] {name}"));
+        let mut line = index.map_or(name.clone(), |index| format!("[{index}] {name}"));
+        if role == "option"
+            && node["properties"].as_array().into_iter().flatten().any(|property| {
+                property["name"] == "selected" && property["value"]["value"] == true
+            })
+        {
+            line.push_str(" [selected]");
+        }
         let length = line.chars().count() + 1;
         if lines.len() == 128 || length > remaining {
             return (lines.join("\n"), controls, true);

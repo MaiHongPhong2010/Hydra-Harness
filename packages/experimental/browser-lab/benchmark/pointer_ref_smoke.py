@@ -14,7 +14,7 @@ from smoke_agent import MockModel
 
 
 CONTROLS = b'''<title>Pointer targets</title><main>
-  <button id="pointer">Test mouse buttons</button><button id="moving">Move on hover</button>
+  <button id="pointer"><span style="display:block;padding:2px 8px">Test mouse buttons</span></button><button id="moving">Move on hover</button>
   <p role="status" id="receipt">Waiting for input</p><p id="bad"></p>
   <script>
   const pointer = document.getElementById('pointer');

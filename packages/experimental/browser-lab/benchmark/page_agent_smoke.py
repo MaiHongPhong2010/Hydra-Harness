@@ -97,10 +97,10 @@ class Fixture(BaseHTTPRequestHandler):
             self.wfile.write(b'''<title>PageAgent action sequence</title>
               <body style="min-width:2200px; min-height:2200px"><main>
               <label>Fixture name <input oninput="if (this.value === 'Hydra') typed.textContent = 'Name entered'"></label>
-              <label>Fixture choice <select onchange="if (this.value === 'ready') chosen.textContent = 'Choice selected'">
+              <label>Fixture choice <select>
                 <option value="">Choose</option><option value="ready">Ready</option></select></label>
               <button onclick="if (prompt('PageAgent fixture prompt') === 'Approved' && !confirm('PageAgent fixture confirmation')) result.textContent = 'Action sequence verified'">Open fixture dialog</button>
-              <p id="typed"></p><p id="chosen"></p><p id="result"></p><p id="vertical"></p><p id="horizontal"></p>
+              <p id="typed"></p><p id="result"></p><p id="vertical"></p><p id="horizontal"></p>
               <script>addEventListener('scroll', () => {
                 if (scrollY >= 75) vertical.textContent = 'Scrolled vertically';
                 if (scrollX >= 75) horizontal.textContent = 'Scrolled horizontally';
@@ -202,7 +202,7 @@ class PageAgentModel(MockModel):
             return {"scroll_horizontally": {"pixels": 120}}
         if "Name entered" not in page:
             return {"input_text": {"index": control("Fixture name"), "text": "Hydra"}}
-        if "Choice selected" not in page:
+        if "Ready [selected]" not in page:
             return {"select_dropdown_option": {"index": control("Fixture choice"), "text": "Ready"}}
         self.server.planning.set()
         check(self.server.continue_planning.wait(25), "The dialog fixture did not release its model response")

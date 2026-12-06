@@ -598,7 +598,7 @@ impl Pointer {
                 let frame = action.frame.clone();
                 frame.clone().call(
                     json!({"objectId":action.object.id(),"functionDeclaration":"function(hit, url) {
-                if (!this.isConnected || document.URL !== url) return false;
+                if (!this.isConnected || this.ownerDocument !== document || (url !== null && document.URL !== url)) return false;
                 if (hit.matches?.('iframe,frame')) return false;
                 while (hit) { if (this.contains(hit)) return true; hit = hit.getRootNode().host; }
                 return false;

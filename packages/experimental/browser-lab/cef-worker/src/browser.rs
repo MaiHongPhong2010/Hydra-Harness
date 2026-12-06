@@ -18,6 +18,7 @@ use windows_sys::Win32::{
     },
 };
 
+mod activity;
 mod agent_tabs;
 mod annotation;
 mod autofill;
@@ -142,6 +143,7 @@ struct State {
     view_revision: u64,
     agent_tab: Option<i32>,
     agent_pinned: bool,
+    activity: activity::Activity,
     pointer: pointer::Indicator,
     agent_tab_closes: BTreeMap<i32, Reply>,
     next_message: i32,
@@ -736,7 +738,10 @@ fn close() {
 
 fn fail_requests(tab_id: Option<i32>, reason: &str, renderer_survives: bool) {
     raw_cdp::release(tab_id);
-    STATE.with_borrow_mut(|state| state.pointer.clear());
+    STATE.with_borrow_mut(|state| {
+        state.pointer.clear();
+        activity::release(state, tab_id);
+    });
     page_agent::cancel(tab_id, reason);
     readiness::cancel_tab(tab_id, reason);
     page_script::cancel(tab_id, reason);
@@ -1192,6 +1197,7 @@ fn handle(frame: &Json) {
                     state.panel_visible = visible;
                     state.panel_window = window;
                     state.view_revision += 1;
+                    activity::sync(state);
                 }
                 state.parent
             });
@@ -1649,6 +1655,11 @@ fn run_tab_command(browser: Browser, method: &str, args: &Json, agent: bool, don
         done(Ok(json!(tab_id)));
         return;
     }
+    let done = if agent && args["metadataOnly"] != true {
+        activity::track(tab_id, done)
+    } else {
+        done
+    };
     if agent && matches!(method, "console_messages" | "network_requests" | "network_request") {
         diagnostics::read(tab_id, method, args, done);
         return;
@@ -2634,6 +2645,7 @@ fn fit(hwnd: HWND) {
             );
         }
     }
+    STATE.with_borrow_mut(activity::sync);
 }
 
 unsafe extern "system" fn window_proc(
@@ -2645,7 +2657,9 @@ unsafe extern "system" fn window_proc(
     match message {
         windows_sys::Win32::UI::WindowsAndMessaging::WM_DPICHANGED => {
             STATE.with_borrow_mut(|state| state.pointer.clear());
-            unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+            let result = unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+            STATE.with_borrow_mut(activity::sync);
+            result
         }
         WM_SIZE => {
             fit(hwnd);

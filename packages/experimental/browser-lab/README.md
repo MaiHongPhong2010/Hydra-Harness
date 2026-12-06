@@ -161,6 +161,8 @@ Location and notification requests from an assigned top-level site ask the deleg
 
 Agent pointer events use Chromium viewport coordinates in the assigned tab. The Windows pointer stays available while the user selects another tab. Right-click delivers the website event on the assigned tab while the native Browser menu remains closed. Set `HYDRA_CEF_LAB_SMOKE_AGENT_POINTER=1` with `--smoke-browser` to test this route.
 
+A color strip at the top of the visible assigned page marks pending agent commands. Switching away or hiding the Browser panel hides the strip. Returning to the assigned tab restores it while a command remains pending. Completion, takeover, and tab closure clear it. The strip lives in the native Browser surface outside page content and browser screenshots.
+
 When a targeted scroll reaches a container edge, CEF tries each enclosing scrollable region in the same document. With no target, CEF uses a scrollable viewport on the requested axis. If the viewport has no scroll range or locks scrolling, CEF uses the focused scrollable region or the first visible pane at least half the viewport size on that axis. The action reports the actual movement in CSS pixels or tells the agent when the selected region cannot move further. Set `HYDRA_CEF_LAB_SMOKE_SCROLL_ROUTING=1` or `HYDRA_CEF_LAB_SMOKE_SCROLL_PANES=1` with `--smoke-browser` to check targeted and untargeted scrolling.
 
 `browser_press` and `browser_press_key` send keys and modifier chords to the focused main document. Named keys are case-insensitive and include Electron names such as `num7`, `numadd`, `Plus`, `PrintScreen`, and `MediaPlayPause`. Keypad events preserve their DOM location and insert text into focused inputs. To send keys inside an iframe, use its `browser_tab` view.

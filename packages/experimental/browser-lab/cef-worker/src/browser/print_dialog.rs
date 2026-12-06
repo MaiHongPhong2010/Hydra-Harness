@@ -2,8 +2,11 @@
 
 use std::{
     ptr,
-    sync::Mutex,
-    thread,
+    sync::{
+        Mutex,
+        mpsc::{self, RecvTimeoutError, Sender},
+    },
+    thread::{self, JoinHandle},
     time::{Duration, Instant},
 };
 use windows_sys::{
@@ -12,9 +15,9 @@ use windows_sys::{
         Storage::Packaging::Appx::GetApplicationUserModelId,
         System::Threading::{GetCurrentProcessId, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION},
         UI::WindowsAndMessaging::{
-            EnumWindows, FindWindowExW, GA_ROOT, GW_OWNER, GetAncestor, GetClassNameW,
-            GetShellWindow, GetWindow, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
-            SC_CLOSE, WM_CLOSE, WM_SYSCOMMAND,
+            EnumWindows, FindWindowExW, GA_ROOT, GW_OWNER, GWL_STYLE, GetAncestor, GetClassNameW,
+            GetShellWindow, GetWindow, GetWindowLongPtrW, GetWindowThreadProcessId,
+            IsWindowVisible, PostMessageW, SC_CLOSE, WM_CLOSE, WM_SYSCOMMAND, WS_DISABLED,
         },
     },
     w,
@@ -22,6 +25,7 @@ use windows_sys::{
 
 const PRINT_APP: &str = "Windows.PrintDialog_cw5n1h2txyewy!Microsoft.Windows.PrintDialog";
 const DISMISS_GRACE: Duration = Duration::from_millis(750);
+const SELECTOR_SAMPLE_INTERVAL: Duration = Duration::from_millis(125);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct WindowId {
@@ -95,9 +99,42 @@ struct PrintRequest {
     surface: WindowId,
     owner: WindowId,
     before: ShellWindows,
+    selector: Option<(WindowId, WindowId)>,
 }
 
 static REQUEST: Mutex<Option<PrintRequest>> = Mutex::new(None);
+
+pub(super) struct SelectorWatch {
+    stop: Sender<()>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Drop for SelectorWatch {
+    fn drop(&mut self) {
+        let _ = self.stop.send(());
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+pub(super) fn watch() -> Option<SelectorWatch> {
+    let (stop, done) = mpsc::channel();
+    // PrintDlgEx can block the CEF UI thread while the shell creates the selector.
+    let worker = thread::Builder::new()
+        .name("cef-print-selector".into())
+        .spawn(move || {
+            let mut previous = None;
+            while done.recv_timeout(SELECTOR_SAMPLE_INTERVAL) == Err(RecvTimeoutError::Timeout) {
+                previous = sample_selector(previous);
+            }
+        })
+        .ok()?;
+    Some(SelectorWatch {
+        stop,
+        worker: Some(worker),
+    })
+}
 
 pub(super) fn observe_owner(surface: HWND) {
     remember_owner(surface, false);
@@ -128,8 +165,27 @@ fn remember_owner(surface: HWND, refresh: bool) {
             surface,
             owner,
             before: ShellWindows::visible(),
+            selector: None,
         });
     }
+}
+
+fn sample_selector(previous: Option<(WindowId, WindowId)>) -> Option<(WindowId, WindowId)> {
+    let mut request = REQUEST.try_lock().ok()?;
+    let request = request.as_mut()?;
+    let style = unsafe { GetWindowLongPtrW(request.owner.hwnd(), GWL_STYLE) } as u32;
+    if style & WS_DISABLED == 0
+        || request
+            .selector
+            .is_some_and(|pair| selector_current(request, pair))
+    {
+        return None;
+    }
+    let candidate = owned_selector(request);
+    if candidate == previous {
+        request.selector = candidate;
+    }
+    candidate
 }
 
 fn only_new(windows: impl IntoIterator<Item = WindowId>, before: &[WindowId]) -> Option<WindowId> {
@@ -166,13 +222,19 @@ fn system_printer_frame(frame: WindowId) -> bool {
             .eq(PRINT_APP.encode_utf16())
 }
 
-fn owned_selector(request: PrintRequest) -> Option<(WindowId, WindowId)> {
-    if !request.owner.visible()
-        || WindowId::read(request.surface.hwnd()) != Some(request.surface)
-        || unsafe { GetAncestor(request.surface.hwnd(), GA_ROOT) } != request.owner.hwnd()
-    {
-        return None;
-    }
+fn selector_current(request: &PrintRequest, (proxy, frame): (WindowId, WindowId)) -> bool {
+    request.owner.visible()
+        && WindowId::read(request.surface.hwnd()) == Some(request.surface)
+        && unsafe { GetAncestor(request.surface.hwnd(), GA_ROOT) } == request.owner.hwnd()
+        && proxy.visible()
+        && frame.visible()
+        && unsafe { GetWindow(proxy.hwnd(), GW_OWNER) } == request.owner.hwnd()
+        && WindowId::read(unsafe { GetShellWindow() }).is_some_and(|shell| shell.pid == proxy.pid)
+        && frame.pid == proxy.pid
+        && system_printer_frame(frame)
+}
+
+fn owned_selector(request: &PrintRequest) -> Option<(WindowId, WindowId)> {
     let shell = WindowId::read(unsafe { GetShellWindow() })?;
     let windows = ShellWindows::visible();
     // The shell gives the request an owned proxy and hosts the selector in a separate frame.
@@ -190,16 +252,18 @@ fn owned_selector(request: PrintRequest) -> Option<(WindowId, WindowId)> {
             .filter(|frame| frame.pid == proxy.pid && system_printer_frame(*frame)),
         &request.before.frames,
     )?;
-    (frame.visible()
-        && proxy.visible()
-        && unsafe { GetWindow(proxy.hwnd(), GW_OWNER) } == request.owner.hwnd())
-    .then_some((proxy, frame))
+    selector_current(request, (proxy, frame)).then_some((proxy, frame))
 }
 
 pub(super) fn cancel() {
     cancel_worker_dialogs();
     let request = REQUEST.lock().expect("Print request").take();
-    let Some((proxy, frame)) = request.and_then(owned_selector) else {
+    let Some((proxy, frame)) = request.and_then(|request| {
+        request
+            .selector
+            .filter(|pair| selector_current(&request, *pair))
+            .or_else(|| owned_selector(&request))
+    }) else {
         return;
     };
     if unsafe { PostMessageW(frame.hwnd(), WM_SYSCOMMAND, SC_CLOSE as WPARAM, 0) } == 0 {

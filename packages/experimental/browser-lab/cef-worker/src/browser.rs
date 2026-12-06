@@ -594,6 +594,7 @@ wrap_task! {
 
 fn read_commands() {
     use io::Read;
+    let print_watch = print_dialog::watch();
     let mut stdin = io::stdin().lock();
     loop {
         let mut line = Vec::new();
@@ -619,6 +620,7 @@ fn read_commands() {
             _ => break,
         }
     }
+    drop(print_watch);
     download::shutdown();
     print_dialog::cancel();
     let _ = post_task(ThreadId::UI, Some(&mut Incoming::new(None)));

@@ -679,7 +679,7 @@ impl Tabs {
             .with_incognito(agent || browser.fixture.is_some())
             .with_visible(false)
             .with_focused(false)
-            .with_devtools(false)
+            .with_devtools(cfg!(windows) && !agent)
             .with_general_autofill_enabled(false)
             .with_navigation_handler(move |destination| {
                 if destination == "about:blank" && blocked.permission_reset.replace(false) { return true; }

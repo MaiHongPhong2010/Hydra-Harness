@@ -20,7 +20,7 @@ test('Agent menu suppression registers before personal-only menu and popup handl
   assert.match(personal, /w!\("Developer tools"\), Action::DeveloperTools/u)
 })
 
-test('Personal Developer tools retain selected-document guards and keep native shortcuts disabled', async () => {
+test('Personal Developer tools retain selected-document guards and enable native Inspect on Windows personal pages', async () => {
   const [menu, platform] = await Promise.all([
     readFile(new URL('../src/browser_platform_page_menu.rs', import.meta.url), 'utf8'),
     readFile(new URL('../src/browser_platform.rs', import.meta.url), 'utf8'),
@@ -29,11 +29,11 @@ test('Personal Developer tools retain selected-document guards and keep native s
   assert.match(open, /Action::DeveloperTools\.allowed\(true, page\.agent_session\.is_none\(\)\)/u)
   assert.ok(open.indexOf('return Err(') < open.indexOf('OpenDevToolsWindow()'))
   const drain = menu.slice(menu.indexOf('pub(super) fn drain('))
-  const guard = drain.slice(0, drain.indexOf('match command.action'))
+  assert.match(drain.slice(0, drain.indexOf('match command.action')), /selected_personal_page\(tabs, owner, tab, command\.document\)/u)
+  const guard = menu.slice(menu.indexOf('fn selected_personal_page'), menu.indexOf('fn show_pdf_error'))
   assert.match(guard, /tabs\.active != Some\(tab\)/u)
-  assert.match(guard, /page\.signals\.document\.get\(\) != command\.document/u)
-  assert.match(guard, /page\.agent_session\.is_some\(\)/u)
-  assert.match(platform, /\.with_devtools\(false\)/u)
+  assert.match(guard, /page\.agent_session\.is_none\(\) && page\.signals\.document\.get\(\) == document/u)
+  assert.match(platform, /\.with_devtools\(cfg!\(windows\) && !agent\)/u)
   assert.match(platform, /action\.allowed\(manual, page\.agent_session\.is_none\(\)\)/u)
   assert.match(platform, /Action::DeveloperTools => \{\s+page_menu::developer_tools\(page\)/u)
 })

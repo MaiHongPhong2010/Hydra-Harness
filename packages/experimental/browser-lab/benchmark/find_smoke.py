@@ -3,11 +3,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 from threading import Event
+from unittest.mock import patch
 import json
+import os
 import re
 
 from bench import desktop
-from context_smoke import check, origin, serving, session, turn
+from context_smoke import PARENT_MODEL, check, origin, serving, session, turn
 from hydra_driver import Hydra
 from smoke_agent import MockModel, control
 
@@ -111,6 +113,9 @@ class FindModel(MockModel):
         goal = next(match for text in users
                     if (match := re.fullmatch(r"Search fixture mode (\w+)\n\nAssigned Browser tab: \[(\d+)\]\.", text)))
         mode, tab = goal.groups()
+        if mode == "main":
+            check(body["model"] == PARENT_MODEL and body.get("reasoning_effort") == "max",
+                  "The child request lost the initiating conversation's model or explicit effort")
         results = [message["content"] for message in messages if message["role"] == "tool"]
         if not results:
             if mode == "recall":
@@ -267,6 +272,7 @@ class FindModel(MockModel):
         return ("structured_output", {"status": "completed", "summary": "Selected live passage and public field", "evidenceIds": []}), None
 
 
+@patch.dict(os.environ, HYDRA_CEF_LAB_MODEL="")
 def main():
     with serving(FindFixture) as site, serving(FindFixture, "127.0.0.2") as frame, serving(FindModel) as model:
         site.frame_url = origin(frame) + "/embedded"
@@ -278,6 +284,7 @@ def main():
             api = Hydra(page.request("host"))
             api.call("settings.update", ns="browser-electron", patch={"browserPermissions": {"browsing": "allow"}})
             owner = session(api)
+            api.call("session.selectModel", sessionId=owner, model=PARENT_MODEL, provider="deepseek-official", reasoningEffort="max")
             page.goto(origin(site) + "/long")
             pending = pool.submit(turn, api, owner, "Find case main tab 0", "Found and finalized the invoice", model.errors)
             try:

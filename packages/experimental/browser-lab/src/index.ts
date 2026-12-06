@@ -6,7 +6,7 @@ import { dirname, isAbsolute, normalize } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Context } from '@hydraharness/cordis'
 import z from '@hydraharness/schemastery'
-import type { Agent } from '@hydraharness/harness-agent'
+import { installModelSelection, type Agent, type ModelSelection } from '@hydraharness/harness-agent'
 import type { ImageAttachmentRef } from '@hydraharness/harness-attachment'
 import { launchBrowser, type BrowserChild, type BrowserScreenshot } from '@hydraharness/harness-browser-electron'
 import type {} from '@hydraharness/harness-llm'
@@ -134,6 +134,7 @@ interface Lease {
   readonly authorize: (signal: AbortSignal) => Promise<'allow' | 'ask' | 'block'>
   readonly browser: BrowserChild
   readonly goal: string
+  readonly modelSelection: ModelSelection | undefined
   readonly scope: MemoryScope
   readonly main: BrowserView
   readonly frames: Map<number, BrowserView>
@@ -657,6 +658,13 @@ export function apply(ctx: Context, config: Config): void {
       }
       const goal = args.goal.trim()
       if (!goal || goal.length > 4_000) throw new Error('Browser goals must contain 1 to 4,000 characters')
+      const header = parent.session.requestHeader()
+      const selected = header?.config
+      const model = config.model || selected?.model
+      const modelSelection = selected?.model === model && selected?.reasoningEffort !== undefined
+        && header?.adapterDefaults?.reasoningEffort !== true
+        ? { provider: selected.provider, model: selected.model, reasoningEffort: selected.reasoningEffort }
+        : undefined
       let browser: BrowserChild | undefined
       let childRun: SubagentRun | undefined
       let lease: Lease | undefined
@@ -692,17 +700,15 @@ export function apply(ctx: Context, config: Config): void {
           || (args.tabId !== undefined && tabId !== args.tabId)) {
           throw new Error('The browser did not confirm the requested tab assignment')
         }
-        const assignment: Lease = { browser, tabId, controller, parent, authorize, goal,
+        const assignment: Lease = { browser, tabId, controller, parent, authorize, goal, modelSelection,
           scope: { workspace: workspace(parent), profile: 'cef-lab', sessionId: parent.session.id },
           main: { observations: new Observations() }, frames: new Map(), evidence: new Map(), screenshots: new Map(), steps: [] }
         active = lease = assignment
         void browser.closed.then(() => { controller.abort() })
-        const selected = parent.session.requestHeader()?.config
         childRun = await spawning.run(assignment, () => ctx.subagents.start('spawn', {
           label: 'Browser task', prompt: [{ type: 'text', text: `${goal}\n\nAssigned Browser tab: [${tabId}].` }], parent, signal,
           maxDepth: 1, persona: PERSONA, toolFilter: { allow: [] }, outputSchema: CHILD_REPORT,
-          agentOptions: { ...(selected ? { provider: selected.provider, model: selected.model } : {}),
-            ...(config.model ? { model: config.model } : {}) },
+          agentOptions: { ...(selected ? { provider: selected.provider } : {}), ...(model ? { model } : {}) },
         }))
         if (assignment.child?.session.id !== childRun.id) throw new Error('The browser subagent did not receive its tab tools')
         const result = await childRun.result
@@ -761,6 +767,7 @@ export function apply(ctx: Context, config: Config): void {
     agent.ctx.tools.restrict({ deny: [TASK_TOOL] })
     const assignment = spawning.getStore()
     if (assignment && active === assignment && assignment.parent.session.id === parent && !assignment.child) {
+      if (assignment.modelSelection) installModelSelection(agent.ctx, { current: assignment.modelSelection, assembled: undefined })
       agent.ctx.systemPrompt.suppressRuntimeContext()
       ctx.get('sessionReferenceResolver')?.keepDirectMessagesLiteral(agent)
       agent.ctx.on('agent/pre-step', async (_step, next) => {

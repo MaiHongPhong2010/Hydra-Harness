@@ -56,6 +56,12 @@ const server = createServer((req, res) => {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end('<!doctype html><title>Hydra system destination fixture</title><p>System Browser route verified</p>')
     return
   }
+  if (url.pathname === '/annotation-target') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(
+      '<!doctype html><button style="position:absolute;left:8px;top:10px;width:110px;height:35px">Invoice status</button>',
+    )
+    return
+  }
   if (url.pathname !== '/first' && url.pathname !== '/second') {
     res.writeHead(404).end()
     return
@@ -142,7 +148,7 @@ const server = createServer((req, res) => {
       if (${resource}) fetch('http://localhost:${hostPort}/').catch(() => {})
       else if (${probe}) setTimeout(() => location.assign('http://127.0.0.1:${hostPort}/'), 0)
     </script>
-    ${url.searchParams.has('annotation-frame') ? `<iframe title="Annotation fixture" src="http://localhost:${server.address().port}/second"
+    ${url.searchParams.has('annotation-frame') ? `<iframe title="Annotation fixture" src="${url.searchParams.get('annotation-frame') === 'same' ? '/annotation-target' : `http://localhost:${server.address().port}/second`}"
       style="position:fixed;left:0;top:0;width:240px;height:160px;border:0"
       onload="if (document.title === 'Hydra fixture first') document.title = 'Hydra fixture iframe ready'"></iframe>` : ''}`)
 })

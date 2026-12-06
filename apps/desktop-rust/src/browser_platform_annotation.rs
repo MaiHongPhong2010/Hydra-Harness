@@ -477,14 +477,17 @@ impl Pending {
             return Ok(json!({"pending":false}));
         }
         let browser = controller(page)?;
+        let selected = format!(
+            "globalThis.hydraAnnotation?.ticket === {} && (globalThis.hydraAnnotation.selection?.current?.() ?? true)",
+            json!(self.ticket),
+        );
         let value = evaluate(
-            &browser,
-            self.context,
-            &format!(
-                "globalThis.hydraAnnotation?.ticket === {} ? globalThis.hydraAnnotation : null",
-                json!(self.ticket),
-            ),
+            &browser, self.context, &format!("({selected}) ? globalThis.hydraAnnotation : null"),
         )?;
+        let current = || {
+            self.current(page)
+                && matches!(evaluate(&browser, self.context, &selected), Ok(Value::Bool(true)))
+        };
         if value.is_null() || !self.current(page) {
             return Ok(json!({"pending":false}));
         }
@@ -510,13 +513,13 @@ impl Pending {
         let screenshot = rectangle
             .zip(viewport)
             .and_then(|(rect, viewport)| {
-                capture(&browser, rect, &viewport, || self.current(page) && self.policy.include(confirm))
+                capture(&browser, rect, &viewport, || self.current(page) && self.policy.include(confirm) && current())
                     .ok().flatten()
             });
         if let Some(screenshot) = screenshot {
             selection["screenshot"] = screenshot;
         }
-        if !self.current(page) {
+        if !current() {
             return Ok(json!({"pending":false}));
         }
         Ok(json!({"pending":false,"annotation":selection}))

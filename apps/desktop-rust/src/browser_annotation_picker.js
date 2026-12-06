@@ -7,18 +7,59 @@ function pickAnnotation(ticket, point) {
     const height = Math.min(10000, Math.min(innerHeight, Math.ceil(bottom)) - y)
     return width > 0 && height > 0 ? { x, y, width, height } : null
   }
+  const hasRectangularAxes = frame => {
+    const view = frame.ownerDocument.defaultView
+    for (let node = frame; node; node = node.parentElement) {
+      const { transform, rotate, scale, perspective } = view.getComputedStyle(node)
+      if (rotate !== 'none' || scale !== 'none' || perspective !== 'none') return false
+      if (transform === 'none') continue
+      const matrix = new DOMMatrixReadOnly(transform)
+      if (!matrix.is2D || matrix.b !== 0 || matrix.c !== 0 || matrix.a <= 0 || matrix.d <= 0) return false
+    }
+    return true
+  }
+  const frameHit = (element, x, y, depth) => {
+    const bounds = element.getBoundingClientRect()
+    const frame = { element, bounds }
+    if (depth === 8 || element.localName !== 'iframe') return frame
+    const document = element.contentDocument
+    const view = document?.defaultView
+    if (!view || !element.offsetWidth || !element.offsetHeight || !hasRectangularAxes(element)) return frame
+
+    const style = element.ownerDocument.defaultView.getComputedStyle(element)
+    const scaleX = bounds.width / element.offsetWidth
+    const scaleY = bounds.height / element.offsetHeight
+    const left = bounds.left + (element.clientLeft + parseFloat(style.paddingLeft)) * scaleX
+    const top = bounds.top + (element.clientTop + parseFloat(style.paddingTop)) * scaleY
+    const localX = (x - left) / scaleX
+    const localY = (y - top) / scaleY
+    if (!(localX >= 0 && localX < view.innerWidth && localY >= 0 && localY < view.innerHeight)) return frame
+
+    const child = document.elementFromPoint(localX, localY)
+    if (!child) return frame
+    const hit = frameHit(child, localX, localY, depth + 1)
+    return {
+      element: hit.element,
+      bounds: {
+        left: left + Math.max(0, hit.bounds.left) * scaleX,
+        top: top + Math.max(0, hit.bounds.top) * scaleY,
+        right: left + Math.min(view.innerWidth, hit.bounds.right) * scaleX,
+        bottom: top + Math.min(view.innerHeight, hit.bounds.bottom) * scaleY,
+      },
+    }
+  }
   const boundsAt = (x, y, overlay) => {
-    const element = overlay
+    const target = overlay
       ? document.elementsFromPoint(x, y).find(element => element !== overlay)
       : document.elementFromPoint(x, y)
-    if (!element) return null
-    const { left, top, right, bottom } = element.getBoundingClientRect()
+    if (!target) return null
+    const { element, bounds: { left, top, right, bottom } } = frameHit(target, x, y, 0)
     const rect = clip(left, top, right, bottom)
     return rect && { element, rect }
   }
   const preview = element => {
     if (element.matches('input, textarea, script, style') || element.isContentEditable) return ''
-    const text = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    const text = element.ownerDocument.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
       acceptNode: node => node.nodeType === Node.ELEMENT_NODE && node.matches('input, textarea, script, style, [contenteditable], [hidden]')
         ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
     })
@@ -33,16 +74,22 @@ function pickAnnotation(ticket, point) {
     if (!hit) return null
     const { element, rect } = hit
     const text = preview(element)
-    return { kind: 'browser-element', rect, preview: clean(`<${element.localName}>${text}`, 1024) }
+    const value = { kind: 'browser-element', rect, preview: clean('<' + element.localName + '>' + text, 1024) }
+    if (element.ownerDocument !== document) {
+      Object.defineProperty(value, 'current', { value: () => {
+        const hit = boundsAt(x, y)
+        return hit?.element === element && Object.keys(rect).every(key => rect[key] === hit.rect[key])
+      } })
+    }
+    return value
   }
   const withTitle = value => {
     if (!value) return null
     const viewport = window.visualViewport
-    return {
-      ...value,
+    return Object.assign(value, {
       title: clean(document.title, 160),
       viewport: viewport ? { x: viewport.pageLeft, y: viewport.pageTop, width: viewport.width, height: viewport.height } : null,
-    }
+    })
   }
   if (point) return withTitle(at(point[0], point[1]))
 

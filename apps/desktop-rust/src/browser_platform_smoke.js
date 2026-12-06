@@ -911,6 +911,19 @@
           await active(first + '?private=fixture#fragment', 'Hydra fixture first')
         }
       }
+      const sameOriginFrame = first + '?annotation-frame=same'
+      await enter(sameOriginFrame)
+      await active(sameOriginFrame, 'Hydra fixture iframe ready')
+      const innerTicket = await start()
+      await gesture(false)
+      const inner = await complete(innerTicket, 'yes')
+      verify(inner, true)
+      const { preview, rect } = inner.result.annotation
+      if (preview !== '<button>Invoice status' || rect.x !== 8 || rect.y !== 10 || rect.width !== 110 || rect.height !== 35) {
+        throw new Error('The picker did not crop the same-origin iframe button ' + JSON.stringify({ preview, rect }))
+      }
+      await enter(first + '?private=fixture#fragment')
+      await active(first + '?private=fixture#fragment', 'Hydra fixture first')
       for (const invalid of ['viewport', 'rectangle']) {
         const ticket = await start()
         await gesture(false)

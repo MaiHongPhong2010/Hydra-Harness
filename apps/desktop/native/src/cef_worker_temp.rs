@@ -2,6 +2,7 @@
 
 #[cfg(windows)]
 use std::os::windows::{
+    ffi::OsStringExt,
     fs::{MetadataExt, OpenOptionsExt},
     io::AsRawHandle,
 };
@@ -14,13 +15,23 @@ use std::{
 #[cfg(windows)]
 use windows::Win32::{
     Foundation::{ERROR_SHARING_VIOLATION, GENERIC_READ, HANDLE},
+    Networking::BackgroundIntelligentTransferService::{
+        BG_JOB_TYPE_DOWNLOAD, BackgroundCopyManager, IBackgroundCopyManager,
+    },
     Storage::FileSystem::{
         DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_DISPOSITION_INFO,
         FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
         FILE_READ_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, FileDispositionInfo, FileIdInfo,
         GetFileInformationByHandleEx, SetFileInformationByHandle,
     },
+    System::Com::{
+        CLSCTX_LOCAL_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+        CoUninitialize,
+    },
 };
+
+#[cfg(windows)]
+const BITS_DIRECTORY_PREFIX: &[u8] = b"chromium_chrome_BITS_";
 
 pub(crate) struct WorkerTemp {
     path: PathBuf,
@@ -105,6 +116,7 @@ impl WorkerTemp {
         if directory_id(&directory)? != expected {
             return Err(io::Error::other("CEF temporary directory owner changed"));
         }
+        let mut checked_bits = false;
         retry_sharing(deadline, || {
             for entry in fs::read_dir(&self.cleanup_path)? {
                 let entry = entry?;
@@ -114,6 +126,16 @@ impl WorkerTemp {
                 } else if attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                     fs::remove_dir(entry.path())?;
                 } else {
+                    if !checked_bits
+                        && entry
+                            .file_name()
+                            .as_encoded_bytes()
+                            .starts_with(BITS_DIRECTORY_PREFIX)
+                        && Instant::now() < deadline
+                    {
+                        checked_bits = true;
+                        cancel_component_downloads(&self.cleanup_path, deadline)?;
+                    }
                     fs::remove_dir_all(entry.path())?;
                 }
             }
@@ -130,6 +152,72 @@ impl WorkerTemp {
             Ok(())
         })
     }
+}
+
+// BITS can retain Chromium component downloads after the CEF Job drains.
+#[cfg(windows)]
+fn cancel_component_downloads(root: &Path, deadline: Instant) -> io::Result<()> {
+    unsafe {
+        CoInitializeEx(None, COINIT_MULTITHREADED)
+            .ok()
+            .map_err(io::Error::other)?;
+        let result = (|| -> windows::core::Result<()> {
+            use windows::core::PWSTR;
+
+            let take_string = |value: PWSTR| {
+                let string = std::ffi::OsString::from_wide(value.as_wide());
+                CoTaskMemFree(Some(value.0.cast()));
+                string
+            };
+            let manager: IBackgroundCopyManager =
+                CoCreateInstance(&BackgroundCopyManager, None, CLSCTX_LOCAL_SERVER)?;
+            let jobs = manager.EnumJobs(0)?;
+            while Instant::now() < deadline {
+                let mut job = [None];
+                let mut fetched = 0;
+                jobs.Next(&mut job, &raw mut fetched)?;
+                let [Some(job)] = job else { break };
+                if job.GetType()? != BG_JOB_TYPE_DOWNLOAD
+                    || take_string(job.GetDisplayName()?) != "Chrome Component Updater"
+                {
+                    continue;
+                }
+                let files = job.EnumFiles()?;
+                if files.GetCount()? == 1 {
+                    let mut file = [None];
+                    files.Next(&mut file, &raw mut fetched)?;
+                    if let [Some(file)] = file
+                        && is_component_download(
+                            Path::new(&take_string(file.GetLocalName()?)),
+                            root,
+                        )
+                    {
+                        job.Cancel()?;
+                    }
+                }
+            }
+            Ok(())
+        })();
+        CoUninitialize();
+        result.map_err(|error| {
+            io::Error::other(format!("Cannot release CEF's BITS transfer: {error}"))
+        })
+    }
+}
+
+#[cfg(windows)]
+fn is_component_download(path: &Path, root: &Path) -> bool {
+    path.is_absolute()
+        && path.file_name().is_some()
+        && path
+            .parent()
+            .and_then(|parent| fs::canonicalize(parent).ok())
+            .is_some_and(|parent| {
+                parent.parent() == Some(root)
+                    && parent.file_name().is_some_and(|name| {
+                        name.as_encoded_bytes().starts_with(BITS_DIRECTORY_PREFIX)
+                    })
+            })
 }
 
 #[cfg(windows)]
@@ -161,10 +249,15 @@ fn directory_id(directory: &fs::File) -> io::Result<(u64, [u8; 16])> {
 }
 
 #[cfg(windows)]
+fn is_sharing_violation(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32)
+}
+
+#[cfg(windows)]
 fn retry_sharing<T>(deadline: Instant, mut run: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     loop {
         match run() {
-            Err(error) if error.raw_os_error() == Some(ERROR_SHARING_VIOLATION.0 as i32) => {
+            Err(error) if is_sharing_violation(&error) => {
                 let delay = Duration::from_millis(10)
                     .min(deadline.saturating_duration_since(Instant::now()));
                 if delay.is_zero() {
@@ -257,6 +350,33 @@ mod tests {
         assert_eq!(fs::read_to_string(scope.path()).unwrap(), "replacement");
         fs::remove_file(scope.path()).unwrap();
         fs::remove_dir(base).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn matches_only_component_downloads_in_the_owned_worker_directory() {
+        let base = root();
+        let worker = WorkerTemp::create(&base, &"d".repeat(32)).unwrap();
+        let inside = worker.path().join("chromium_chrome_BITS_1_2");
+        let outside = base.join("chromium_chrome_BITS_1_2");
+        fs::create_dir(&inside).unwrap();
+        fs::create_dir(&outside).unwrap();
+        let other_inside = worker.path().join("other_downloads");
+        fs::create_dir(&other_inside).unwrap();
+        assert!(is_component_download(
+            &inside.join("extensionless_component"),
+            &worker.cleanup_path
+        ));
+        assert!(!is_component_download(
+            &other_inside.join("component.crx3"),
+            &worker.cleanup_path
+        ));
+        assert!(!is_component_download(
+            &outside.join("component.crx3"),
+            &worker.cleanup_path
+        ));
+        drop(worker);
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[cfg(windows)]

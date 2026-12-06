@@ -11,7 +11,7 @@ import { isAbsolute } from 'node:path'
 import { deepFreeze } from '@hydraharness/harness-llm'
 import { scopeOf, scopeTarget } from '@hydraharness/harness-scope'
 import type { Scoped } from '@hydraharness/harness-scope'
-import type { Message } from '@hydraharness/harness-llm'
+import type { LlmCallConfig, LlmCallConfigAdapterDefaults, Message } from '@hydraharness/harness-llm'
 import { SESSION_FORMAT_VERSION, SessionId } from './types.ts'
 import type { TypertLookup } from '@hydraharness/harness-typert-protocol'
 import type { CreateSessionOptions, EpochHeader, PrepareSessionOptions, RequestContext, SessionEvent, SessionEventMap, SessionEventType, SessionHeader, SurfaceIntent, SurfaceEventType } from './types.ts'
@@ -291,7 +291,11 @@ function assertCurrentLlmShape(event: Record<string, unknown>, index: number): v
   assertMessageEventShape(event, `seed ${type} at index ${index}`)
 }
 
-const allowedAdapterKeys = new Set(['reasoningEffort', 'maxTokens'])
+const adapterDefaultFields = new Map<string, readonly (keyof LlmCallConfig)[]>(Object.entries({
+  reasoningEffort: ['reasoningEffort'],
+  maxTokens: ['maxTokens'],
+  serviceTier: ['serviceTier', 'requestedServiceTier'],
+} satisfies Record<keyof LlmCallConfigAdapterDefaults, readonly (keyof LlmCallConfig)[]>))
 
 /** Validate adapter-default markers imported from a durable request header. */
 function assertAdapterDefaults(
@@ -304,10 +308,8 @@ function assertAdapterDefaults(
     throw new Error(`seed request/header at index ${index} has invalid adapterDefaults`)
   }
   const defaults = value as Record<string, unknown>
-  if (Object.keys(defaults).some(key => !allowedAdapterKeys.has(key))
-    || Object.values(defaults).some(marker => marker !== true)
-    || defaults['reasoningEffort'] === true && config['reasoningEffort'] === undefined
-    || defaults['maxTokens'] === true && config['maxTokens'] === undefined) {
+  if (Object.entries(defaults).some(([key, marker]) =>
+    marker !== true || !adapterDefaultFields.get(key)?.some(field => config[field] !== undefined))) {
     throw new Error(`seed request/header at index ${index} has invalid adapterDefaults`)
   }
 }

@@ -179,7 +179,7 @@ Automatic snapshots and searches inspect iframe documents available under the si
 
 The browser child uses `browser_tab` with `operation: 'fill'` and `fields: [{ ref, value }]`. To work in an iframe, call `inspect_frame` with its observed ref and pass the returned `frame` ID to later calls. Repeat inside that view for a nested iframe. Each child can open up to 16 views. View IDs and control refs expire when their document is replaced or the task loses the tab. Iframe views support focused observations, deltas, click, hover, drag, text input, key presses, scrolling, form fill, dialog replies, evidence and recall. Main-document actions omit `frame`.
 
-Use `browser_tab` with `operation: 'find'` and either a case-insensitive text `query` or an ECMAScript `regex`. The worker searches the assigned document and returns bounded matching accessibility nodes with nearby context and usable refs. To search an iframe, pass its observed `frame` ID. The results report `matches` and mark truncated scans or output. Click and hover can bring an observed control into view. Actions recheck refs within the current search. Call `observe` without a region to return to a general observation. Run the same search before recalling evidence saved from its results.
+Use `browser_tab` with `operation: 'find'` and either a case-insensitive text `query` or an ECMAScript `regex`. The worker searches the assigned document and returns bounded matching accessibility nodes with nearby context and usable refs. To search an iframe, pass its observed `frame` ID. The results report `matches` and mark truncated scans or output. Click and hover can bring an observed control into view. Actions recheck refs within the current search. Call `observe` without a region to return to a general observation.
 
 Use `browser_tab` with `operation: 'select_text'` and a control `ref` or a `selectionRef` returned by `find`. Pass the observed `frame` ID for iframe text. The child receives the selected text with recognized credentials redacted and a `truncated` flag when the response reaches its limit. CEF rejects replaced refs and keeps password fields unreadable. Text selection refs expire with the observation and only authorize selection.
 
@@ -306,7 +306,7 @@ The Windows `--smoke-browser` result includes the actual WebView2 scale before a
 
 #### Token effect
 
-Delta mode sends a bounded initial observation and then sends relevant changes. Recall returns at most three excerpts per request. A console or network read returns up to 8,000 characters of diagnostic text to the child without taking an accessibility observation. The child observations stay in the child transcript.
+Delta mode sends a bounded initial observation and then sends relevant changes. Recall checks up to three matching records and repeats each retained source search at most once in the current document. To verify records without a retained source query, repeat the search that supplied the evidence. A console or network read returns up to 8,000 characters of diagnostic text to the child without taking an accessibility observation. The child observations stay in the child transcript.
 
 #### KV Cache effect
 

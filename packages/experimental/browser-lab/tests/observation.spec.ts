@@ -4,7 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { BrowserMemory, type MemoryScope } from '../src/memory.ts'
 import { evidenceFingerprint, Observations, projectPage } from '../src/observation.ts'
 
@@ -238,6 +238,11 @@ describe('Browser lab observation', () => {
 describe('Browser lab memory', () => {
   const scope = { workspace: 'w1', profile: 'p1', sessionId: 'session-1' as MemoryScope['sessionId'] }
 
+  async function recall(store: BrowserMemory, owner: MemoryScope, current: ReturnType<typeof page>, query: string) {
+    const rows = await store.recall(owner, { page: current, source: undefined, read: () => { throw new Error('Unexpected page read') } }, query)
+    return rows.map(row => row.evidence)
+  }
+
   it('reopens a durable store and recalls only current evidence in the owning partition', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
     const path = join(folder, 'memory.sqlite')
@@ -247,25 +252,77 @@ describe('Browser lab memory', () => {
       for (const region of original.regions) store.save(scope, original, region.key, ['click Open details'])
       store.close()
       store = new BrowserMemory(path)
-      const recalled = store.recall(scope, original, 'total')
+      const recalled = await recall(store, scope, original, 'total')
       expect(recalled).toHaveLength(1)
       expect(recalled[0]?.excerpt).toContain('Total is 17')
       expect(recalled[0]?.steps).toEqual(['click Open details'])
-      expect(store.recall(scope, page(), 'details')[0]?.excerpt).toContain('Open details')
-      expect(store.recall({ ...scope, workspace: 'w2' }, original, 'total')).toEqual([])
-      expect(store.recall({ ...scope, profile: 'p2' }, original, 'total')).toEqual([])
+      expect((await recall(store, scope, page(), 'details'))[0]?.excerpt).toContain('Open details')
+      expect(await recall(store, { ...scope, workspace: 'w2' }, original, 'total')).toEqual([])
+      expect(await recall(store, { ...scope, profile: 'p2' }, original, 'total')).toEqual([])
       const second = { ...scope, sessionId: 'session-2' as MemoryScope['sessionId'] }
-      expect(store.recall(second, original, 'total')).toEqual([])
+      expect(await recall(store, second, original, 'total')).toEqual([])
       for (const region of original.regions) store.save(second, original, region.key, ['Inspect stock'])
-      expect(store.recall(scope, page('19'), 'total')).toEqual([])
-      expect(store.recall(scope, original, 'total')).toEqual([])
-      expect(store.recall(second, original, 'total')[0]?.steps).toEqual(['Inspect stock'])
+      expect(await recall(store, scope, page('19'), 'total')).toEqual([])
+      expect(await recall(store, scope, original, 'total')).toEqual([])
+      expect((await recall(store, second, original, 'total'))[0]?.steps).toEqual(['Inspect stock'])
       const revised = page('19')
       for (const region of revised.regions) store.save(scope, revised, region.key)
-      expect(store.recall(scope, revised, 'total')[0]?.excerpt).toContain('Total is 19')
+      expect((await recall(store, scope, revised, 'total'))[0]?.excerpt).toContain('Total is 19')
       store.forget(scope, 'http://shop.test')
-      expect(store.recall(scope, revised, 'total')).toEqual([])
-      expect(store.recall(second, original, 'total')).toEqual([])
+      expect(await recall(store, scope, revised, 'total')).toEqual([])
+      expect(await recall(store, second, original, 'total')).toEqual([])
+    } finally {
+      store.close()
+      await rm(folder, { recursive: true, force: true })
+    }
+  })
+
+  it('replays the saved search while preserving evidence on incomplete or superseded reads', async () => {
+    const store = new BrowserMemory(':memory:')
+    const first = page('17')
+    const source = { text: 'inventory total' }
+    const active = { ...first, regions: [] }
+    const region = first.regions.find(block => block.entries.some(entry => entry.text === 'Total is 17'))!
+    const read = vi.fn(async () => first)
+    const view = { page: active, source: { text: 'shipping address' }, read }
+    try {
+      store.save(scope, first, region.key, [], source)
+      read.mockResolvedValueOnce({ ...first, regions: [], truncated: true })
+      expect(await store.recall(scope, view, 'total')).toEqual([])
+      read.mockResolvedValueOnce({ ...first, document: first.document + 1 })
+      expect(await store.recall(scope, view, 'total')).toEqual([])
+      const [match] = await store.recall(scope, view, 'total')
+      expect(match?.evidence.excerpt).toContain('Total is 17')
+      expect(match?.source).toEqual(source)
+      expect(read.mock.calls).toEqual([[source], [source], [source]])
+      read.mockResolvedValueOnce(page('19'))
+      expect(await store.recall(scope, view, 'total')).toEqual([])
+      expect(await store.recall(scope, view, 'total')).toEqual([])
+      expect(read).toHaveBeenCalledTimes(4)
+    } finally { store.close() }
+  })
+
+  it('learns the source of a v3 record after verifying its region in the original search', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
+    const path = join(folder, 'memory.sqlite')
+    const original = page()
+    const region = original.regions.find(block => block.entries.some(entry => entry.text === 'Total is 17'))!
+    const source = { text: 'total' }
+    const read = vi.fn(async () => original)
+    const other = { page: { ...original, regions: [] }, source: { text: 'other' }, read }
+    let store = new BrowserMemory(path)
+    try {
+      store.save(scope, original, region.key, [], source)
+      store.close()
+      const legacy = new DatabaseSync(path)
+      try { legacy.exec('ALTER TABLE browser_memory DROP COLUMN source; PRAGMA user_version = 3;') }
+      finally { legacy.close() }
+      store = new BrowserMemory(path)
+      expect(await store.recall(scope, other, 'total')).toEqual([])
+      expect(read).not.toHaveBeenCalled()
+      expect(await store.recall(scope, { page: original, source, read }, 'total')).toHaveLength(1)
+      expect(await store.recall(scope, other, 'total')).toHaveLength(1)
+      expect(read).toHaveBeenCalledExactlyOnceWith(source)
     } finally {
       store.close()
       await rm(folder, { recursive: true, force: true })
@@ -304,10 +361,10 @@ describe('Browser lab memory', () => {
       const store = new BrowserMemory(path)
       const inspect = new DatabaseSync(path, { readOnly: true })
       try {
-        expect(store.recall(scope, original, 'total')).toEqual([])
+        expect(await recall(store, scope, original, 'total')).toEqual([])
         expect(inspect.prepare('SELECT session_id FROM browser_memory').get()?.session_id).toBe('')
         expect(store.save(scope, original, region.key)?.excerpt).toContain('Total is 17')
-        expect(store.recall(scope, original, 'total')).toHaveLength(1)
+        expect(await recall(store, scope, original, 'total')).toHaveLength(1)
         store.forget(scope, 'http://shop.test')
         expect(inspect.prepare('SELECT count(*) AS count FROM browser_memory').get()?.count).toBe(0)
       } finally {

@@ -25,12 +25,44 @@ export interface BrowserRecall extends BrowserEvidence {
   readonly steps?: readonly string[]
 }
 
+/** The exact search that supplied a retained region. An ordinary page observation has no search. */
+export type FindQuery = { text: string } | { regex: string }
+
+interface RecallView {
+  readonly page: Page
+  readonly source: FindQuery | undefined
+  readonly read: (source: FindQuery | undefined) => Promise<Page>
+}
+
+interface VerifiedRecall {
+  readonly evidence: BrowserRecall
+  readonly page: Page
+  readonly source: FindQuery | undefined
+  readonly fingerprint: string
+}
+
 interface Candidate {
   readonly id: number
   readonly region: string
   readonly fingerprint: string
   readonly excerpt: string
   readonly steps: string
+  readonly source: string | null
+}
+
+function retainSource(source: FindQuery | undefined): string | null {
+  if (source !== undefined && pageText('text' in source ? source.text : source.regex, 2_048).includes('[redacted]')) return null
+  return JSON.stringify(source ?? null)
+}
+
+function readSource(value: string): FindQuery | undefined {
+  const query: unknown = JSON.parse(value)
+  if (query === null) return undefined
+  if (typeof query === 'object' && Object.keys(query).length === 1) {
+    if ('text' in query && typeof query.text === 'string') return { text: query.text }
+    if ('regex' in query && typeof query.regex === 'string') return { regex: query.regex }
+  }
+  throw new Error('Invalid retained Browser search')
 }
 
 /** One SQLite connection for the Browser lab's evidence store. */
@@ -43,7 +75,9 @@ export class BrowserMemory {
     try {
       this.db.exec('PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; BEGIN IMMEDIATE;')
       const version = this.db.prepare('PRAGMA user_version').get()?.user_version
-      if (version !== 0 && version !== 1 && version !== 2 && version !== 3) throw new Error('Unsupported Browser memory format')
+      if (version !== 0 && version !== 1 && version !== 2 && version !== 3 && version !== 4) {
+        throw new Error('Unsupported Browser memory format')
+      }
       const legacy = version === 1 || version === 2
       if (legacy) this.db.exec(`
         DROP TRIGGER browser_memory_insert;
@@ -52,12 +86,14 @@ export class BrowserMemory {
         DROP TABLE browser_memory_search;
         ALTER TABLE browser_memory RENAME TO browser_memory_legacy;
       `)
+      if (version === 3) this.db.exec('ALTER TABLE browser_memory ADD COLUMN source TEXT;')
       this.db.exec(`
       CREATE TABLE IF NOT EXISTS browser_memory (
         id INTEGER PRIMARY KEY, workspace TEXT NOT NULL, profile TEXT NOT NULL, origin TEXT NOT NULL,
         session_id TEXT NOT NULL,
         url TEXT NOT NULL, region TEXT NOT NULL, fingerprint TEXT NOT NULL, excerpt TEXT NOT NULL,
-        verified_at TEXT NOT NULL, steps TEXT NOT NULL DEFAULT '[]', UNIQUE(workspace, profile, origin, session_id, url, region)
+        verified_at TEXT NOT NULL, steps TEXT NOT NULL DEFAULT '[]', source TEXT,
+        UNIQUE(workspace, profile, origin, session_id, url, region)
       ) STRICT;
       ${legacy ? `
         INSERT INTO browser_memory(id, workspace, profile, origin, session_id, url, region, fingerprint, excerpt, verified_at, steps)
@@ -77,7 +113,7 @@ export class BrowserMemory {
         INSERT INTO browser_memory_search(rowid, excerpt) VALUES(new.id, new.excerpt);
       END;
       ${legacy ? "INSERT INTO browser_memory_search(browser_memory_search) VALUES('rebuild');" : ''}
-      PRAGMA user_version = 3;
+      PRAGMA user_version = 4;
       COMMIT;
       `)
     } catch (error) {
@@ -91,9 +127,10 @@ export class BrowserMemory {
    * @param page - verified complete live page capture.
    * @param regionKey - observed region key.
    * @param steps - bounded, descriptive tab actions from the verified task.
+   * @param source - search that supplied the region, when applicable.
    * @returns bounded evidence or undefined when the region cannot be safely retained.
    */
-  save(scope: MemoryScope, page: Page, regionKey: string, steps: readonly string[] = []): BrowserEvidence | undefined {
+  save(scope: MemoryScope, page: Page, regionKey: string, steps: readonly string[] = [], source?: FindQuery): BrowserEvidence | undefined {
     if (!page.settled || page.truncated || page.url === '') return undefined
     const region = page.regions.find(entry => entry.key === regionKey)
     if (!region) return undefined
@@ -102,44 +139,59 @@ export class BrowserMemory {
     const verifiedAt = new Date().toISOString()
     const origin = new URL(page.url).origin
     const recordedSteps = steps.slice(0, 6).map(step => pageText(step, 120)).filter(step => step && !step.includes('[redacted]'))
-    this.db.prepare(`INSERT INTO browser_memory(workspace, profile, origin, session_id, url, region, fingerprint, excerpt, verified_at, steps)
-      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace, profile, origin, session_id, url, region)
-      DO UPDATE SET fingerprint=excluded.fingerprint, excerpt=excluded.excerpt, verified_at=excluded.verified_at,
-        steps=CASE WHEN excluded.steps='[]' AND excluded.fingerprint=browser_memory.fingerprint THEN browser_memory.steps ELSE excluded.steps END`)
+    this.db.prepare(`INSERT INTO browser_memory(workspace, profile, origin, session_id, url, region,
+      fingerprint, excerpt, verified_at, steps, source)
+      VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(workspace, profile, origin, session_id, url, region)
+      DO UPDATE SET fingerprint=excluded.fingerprint, excerpt=excluded.excerpt, verified_at=excluded.verified_at, source=excluded.source,
+        steps=CASE WHEN excluded.steps='[]' AND excluded.fingerprint=browser_memory.fingerprint
+          THEN browser_memory.steps ELSE excluded.steps END`)
       .run(scope.workspace, scope.profile, origin, scope.sessionId, page.url, region.key, evidenceFingerprint(region),
-        excerpt, verifiedAt, JSON.stringify(recordedSteps))
+        excerpt, verifiedAt, JSON.stringify(recordedSteps), retainSource(source))
     return { url: page.url, region: region.key, excerpt, verifiedAt }
   }
 
-  /** Retrieve up to three keyword matches verified against the current page.
+  /** Retrieve up to three keyword matches verified in their original observation scope.
    * @param scope - owner-supplied workspace, profile, and delegating session.
-   * @param page - freshly observed page and region fingerprints.
+   * @param view - live document, active search, and a reader for saved searches in that document.
    * @param query - the task's relevant labels or search terms.
-   * @returns current matches with revalidation timestamps.
+   * @returns current matches with revalidation timestamps and their verified observations.
    */
-  recall(scope: MemoryScope, page: Page, query: string): BrowserRecall[] {
-    if (!page.settled || page.truncated || page.url === '') return []
+  async recall(scope: MemoryScope, view: RecallView, query: string): Promise<VerifiedRecall[]> {
+    const { page } = view
+    if (!page.settled || page.url === '') return []
     const search = [...new Set(pageText(query, 240).toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [])].slice(0, 10)
       .map(word => `"${word}"`).join(' OR ')
     if (search === '') return []
     const origin = new URL(page.url).origin
-    const rows = this.db.prepare(`SELECT m.id, m.region, m.fingerprint, m.excerpt, m.steps
+    const rows = this.db.prepare(`SELECT m.id, m.region, m.fingerprint, m.excerpt, m.steps, m.source
       FROM browser_memory_search s JOIN browser_memory m ON m.id=s.rowid
       WHERE browser_memory_search MATCH ? AND m.workspace=? AND m.profile=? AND m.origin=? AND m.session_id=? AND m.url=?
-      ORDER BY bm25(browser_memory_search), m.id LIMIT 12`)
+      ORDER BY bm25(browser_memory_search), m.id LIMIT 3`)
       .all(search, scope.workspace, scope.profile, origin, scope.sessionId, page.url) as unknown as Candidate[]
-    const output: BrowserRecall[] = []
+    const observed = new Map([[JSON.stringify(view.source ?? null), page]])
+    const output: VerifiedRecall[] = []
     const verifiedAt = new Date().toISOString()
     for (const row of rows) {
-      const current = page.regions.find(region => region.key === row.region)
+      const source = row.source === null ? view.source : readSource(row.source)
+      const key = JSON.stringify(source ?? null)
+      const currentPage = observed.get(key) ?? await view.read(source)
+      if (currentPage.document !== page.document || currentPage.frame !== page.frame || currentPage.url !== page.url) return []
+      observed.set(key, currentPage)
+      if (!currentPage.settled || currentPage.truncated) continue
+      const current = currentPage.regions.find(region => region.key === row.region)
+      if (!current && row.source === null) continue
       if (!current || evidenceFingerprint(current) !== row.fingerprint) {
         this.db.prepare('DELETE FROM browser_memory WHERE id=? AND fingerprint=?').run(row.id, row.fingerprint)
-      } else if (output.length < 3) {
-        this.db.prepare('UPDATE browser_memory SET verified_at=? WHERE id=?').run(verifiedAt, row.id)
-        const steps: unknown = JSON.parse(row.steps)
-        if (!Array.isArray(steps) || !steps.every(step => typeof step === 'string')) throw new Error('Invalid retained browser steps')
-        output.push({ url: page.url, region: row.region, excerpt: row.excerpt, verifiedAt, ...(steps.length ? { steps } : {}) })
+        continue
       }
+      const steps: unknown = JSON.parse(row.steps)
+      if (!Array.isArray(steps) || !steps.every(step => typeof step === 'string')) throw new Error('Invalid retained browser steps')
+      const timestamp = this.db.prepare(`UPDATE browser_memory SET verified_at=?, source=COALESCE(source, ?)
+        WHERE id=? AND fingerprint=?`)
+        .run(verifiedAt, retainSource(source), row.id, row.fingerprint)
+      if (timestamp.changes === 0) continue
+      output.push({ page: currentPage, source, fingerprint: row.fingerprint,
+        evidence: { url: page.url, region: row.region, excerpt: row.excerpt, verifiedAt, ...(steps.length ? { steps } : {}) } })
     }
     return output
   }

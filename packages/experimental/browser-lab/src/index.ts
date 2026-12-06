@@ -14,7 +14,7 @@ import type {} from '@hydraharness/harness-session-reference'
 import type { SubagentRun } from '@hydraharness/harness-subagent'
 import { defineTool, type ObjectJsonSchema } from '@hydraharness/harness-tools'
 import { BrowserMemory } from './memory.ts'
-import type { BrowserEvidence, MemoryScope } from './memory.ts'
+import type { BrowserEvidence, FindQuery, MemoryScope } from './memory.ts'
 import { evidenceFingerprint, evidenceUrl, Observations, pageText, projectPage, type Page } from './observation.ts'
 
 export { BrowserMemory } from './memory.ts'
@@ -154,8 +154,6 @@ interface BrowserView {
   readonly observations: Observations
   query?: FindQuery | undefined
 }
-
-type FindQuery = { text: string } | { regex: string }
 
 interface DownloadReceipt {
   readonly id: number
@@ -597,16 +595,13 @@ export function apply(ctx: Context, config: Config): void {
       }
       if (args.operation === 'recall') {
         const remaining = 12 - lease.evidence.size
-        const recalled = memory?.recall(lease.scope, page, args.value ?? lease.goal) ?? []
-        return JSON.stringify(recalled.slice(0, remaining).map((evidence) => {
+        const recalled = memory && remaining > 0 ? await memory.recall(lease.scope, {
+          page, source: view.query, read: source => readView(lease, signal, view, source),
+        }, args.value ?? lease.goal) : []
+        return JSON.stringify(recalled.slice(0, remaining).map(({ evidence, page: verified, source, fingerprint }) => {
           const id = `e${lease.evidence.size + 1}`
-          const region = page.regions.find(candidate => candidate.key === evidence.region)
           const { url, region: key, excerpt, verifiedAt } = evidence
-          if (region) {
-            lease.evidence.set(id, {
-              evidence: { url, region: key, excerpt, verifiedAt }, page, view, query: view.query, fingerprint: evidenceFingerprint(region),
-            })
-          }
+          lease.evidence.set(id, { evidence: { url, region: key, excerpt, verifiedAt }, page: verified, view, query: source, fingerprint })
           return { id, ...evidence }
         }))
       }
@@ -723,7 +718,7 @@ export function apply(ctx: Context, config: Config): void {
         const evidence: BrowserEvidence[] = []
         if (status === 'completed' && issued.length > 0) {
           const checked = new Map<string, Page>()
-          const retained: Array<{ page: Page; item: BrowserEvidence }> = []
+          const retained: Array<{ page: Page; item: BrowserEvidence; source: FindQuery | undefined }> = []
           for (const entry of issued) {
             if (!entry) throw new Error('The subagent returned an unknown evidence reference')
             const key = JSON.stringify([entry.view.frame, entry.query])
@@ -732,10 +727,10 @@ export function apply(ctx: Context, config: Config): void {
             const live = latest.regions.find(region => region.key === entry.evidence.region)
             if (!latest.settled || latest.truncated || latest.url !== entry.page.url || latest.document !== entry.page.document
               || !live || evidenceFingerprint(live) !== entry.fingerprint) throw new Error('The page changed before the subagent could verify its result.')
-            retained.push({ page: latest, item: entry.evidence })
+            retained.push({ page: latest, item: entry.evidence, source: entry.query })
           }
-          for (const { page, item } of retained) {
-            memory?.save(assignment.scope, page, item.region, assignment.steps)
+          for (const { page, item, source } of retained) {
+            memory?.save(assignment.scope, page, item.region, assignment.steps, source)
             evidence.push(item)
           }
         }

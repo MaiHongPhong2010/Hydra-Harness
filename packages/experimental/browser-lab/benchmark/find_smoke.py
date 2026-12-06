@@ -111,7 +111,9 @@ class FindModel(MockModel):
         mode, tab = goal.groups()
         results = [message["content"] for message in messages if message["role"] == "tool"]
         if not results:
-            if mode in ("recall", "stale"):
+            if mode == "recall":
+                return ("browser_tab", {"operation": "find", "query": "Unrelated fixture row 301"}), None
+            if mode == "stale":
                 return ("browser_tab", {"operation": "find", "query": "zx-518"}), None
             return ("browser_tab", {"operation": "observe"}), None
         try:
@@ -182,13 +184,18 @@ class FindModel(MockModel):
     def recall(self, results, tab, stale):
         if len(results) == 1:
             page = json.loads(results[0])
-            check(page["tabId"] == tab and RECEIPT in results[0], "Recall did not search the current tab data")
+            check(page["tabId"] == tab, "Recall searched the wrong tab")
             if stale:
+                check(RECEIPT in results[0], "The original result was missing before editing")
                 return ("browser_tab", {"operation": "click", "ref": control(page, REOPEN)}), None
+            check("Unrelated fixture row 301" in results[0] and RECEIPT not in results[0],
+                  "The current search did not exclude the saved result")
             return ("browser_tab", {"operation": "recall", "value": RECEIPT}), None
         if stale:
             if len(results) == 2:
                 check(REVISED in results[-1], "The revision action did not change the scoped result")
+                return ("browser_tab", {"operation": "find", "query": "Unrelated fixture row 301"}), None
+            if len(results) == 3:
                 return ("browser_tab", {"operation": "recall", "value": RECEIPT}), None
             check(json.loads(results[-1]) == [], "Search recall surfaced an outdated receipt")
             return ("structured_output", {"status": "completed", "summary": "Rejected outdated search evidence", "evidenceIds": []}), None

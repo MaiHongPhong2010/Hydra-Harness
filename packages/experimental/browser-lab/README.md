@@ -149,7 +149,7 @@ PageAgent uses the compact observation on pages without an iframe. Selected opti
 
 The active CEF connection applies Host Browsing and Downloads updates before later agent requests. The full PageAgent smoke covers a cross-origin iframe opened after changing Browsing from Ask to Allow.
 
-PageAgent accepts a single `AgentOutput` tool call or a text reply consisting of a complete JSON object or JSON code block. An invalid reply or one with multiple actions ends the run and releases the assigned tab. Run `python packages/experimental/browser-lab/benchmark/page_agent_smoke.py` to exercise both response forms with the built Windows artifacts.
+PageAgent accepts a single `AgentOutput` tool call or a text reply consisting of a complete JSON object or JSON code block. It executes no action from a malformed reply and requests one correction using a fresh observation of the assigned tab. A second malformed reply ends the run and releases the tab. Run `python packages/experimental/browser-lab/benchmark/page_agent_smoke.py` to exercise both response forms and correction with the built Windows artifacts.
 
 Camera and microphone requests use the exact requesting HTTP(S) origin, including for an embedded frame. A stored site rule applies immediately. An undecided site asks the controlling Hydra session while the agent owns the tab. **Allow once** covers the current request. **Always allow** and **Block** persist in Browser settings. Replacing the frame or taking over cancels a pending decision. A new block reloads documents that received access and waits for their replacement before reporting success. CEF denies display capture. Set `HYDRA_CEF_LAB_SMOKE_MEDIA=1` for the Windows smoke with synthetic camera and microphone devices.
 

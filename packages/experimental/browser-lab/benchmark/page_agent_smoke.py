@@ -156,8 +156,8 @@ class Fixture(BaseHTTPRequestHandler):
               });</script></main>''')
         elif self.path.split("?", 1)[0] == "/work":
             self.wfile.write(b"""<title>PageAgent work</title><main>
-                <button onclick="if (event.isTrusted) receipt.textContent = 'Fixture action confirmed'">Confirm PageAgent fixture</button>
-                <output id="receipt">Waiting for PageAgent</output></main>""")
+                <button onclick="if (event.isTrusted) receipt.textContent = 'Fixture action confirmed. Trusted clicks: ' + (++receipt.dataset.clicks)">Confirm PageAgent fixture</button>
+                <output id="receipt" data-clicks="0">Waiting for PageAgent</output></main>""")
         else:
             self.wfile.write(b"<title>User's other tab</title><main>Untouched user tab</main>")
 
@@ -290,6 +290,9 @@ class PageAgentModel(MockModel):
             if "/work?provider-json" in page and "Fixture action confirmed" in page:
                 args = {"action": {"done": {"text": "CEF PageAgent verified the JSON response"}}}
                 return None, json.dumps({"name": "AgentOutput", "arguments": args})
+            if ("/work?provider-correction" in page and "Fixture action confirmed" in page
+                    and "Your last reply was rejected" not in page):
+                return None, "The fixture action succeeded."
             if "/follow" in page:
                 return ("AgentOutput", {"action": self.follow_action(page)}), None
             if "/click-start" in page or "/click-destination" in page:
@@ -353,6 +356,8 @@ class PageAgentModel(MockModel):
                         "form": "Confirmation code ZG-8242", "form-denied": "Submit fixture request",
                         "script": "Report code JT-4316", "script-denied": "Open report"}[status]
             check(expected in results[-1], f"The target Browser page did not contain {expected}: {results[-1]}")
+            if status == "completed":
+                check("Trusted clicks: 1" in results[-1], "PageAgent repeated the trusted click")
             if status == "interrupt":
                 check("Stale action untouched" in results[-1], "The late model response still clicked")
             return None, "Verified the assigned Browser page."
@@ -466,7 +471,9 @@ def main(frames_only=False):
                 check(model.model_calls == [(PARENT_MODEL, None, "disabled")] * 2,
                       f"The provider received a changed route or effort: {model.model_calls}")
 
-                for case, status, verified in (("json", "completed", "completed"), ("ambiguous", "error", "stopped")):
+                for case, status, verified in (("json", "completed", "completed"),
+                                               ("correction", "completed", "completed"),
+                                               ("ambiguous", "error", "stopped")):
                     address = origin(site) + f"/work?provider-{case}"
                     tab_id = page.request("navigate", url=address)["tabId"]
                     start()
@@ -478,7 +485,7 @@ def main(frames_only=False):
                     turn(api, parent, f"PageAgent fixture verify {tab_id} {verified}", "Verified the assigned Browser page.", model.errors)
                     check(page.request("evaluate", url=user, source="document.querySelector('main').textContent") == "Untouched user tab",
                           "The provider response changed the visible user tab")
-                check(model.model_calls[2:] == [(next_model, "high", "enabled")] * 3,
+                check(model.model_calls[2:] == [(next_model, "high", "enabled")] * 7,
                       f"New runs did not use the newly selected model and effort: {model.model_calls[2:]}")
 
                 address = origin(site) + "/work?stop"

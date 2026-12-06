@@ -22,7 +22,7 @@ The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds th
 
 ## Verify worker shutdown without Desktop
 
-The assembled Desktop fixtures launch WebView2 with a standard-user token and record `standardUser` for each phase. When the fixture launcher is elevated, Windows CreateRestrictedToken derives that token before the suspended Desktop process is assigned to its Job. The direct worker shutdown fixture retains the caller's token. No fixture switches the input desktop.
+The assembled Desktop fixtures launch WebView2 with a standard-user token and record `standardUser` for each phase. When the fixture launcher is elevated, Windows CreateRestrictedToken derives that token before the suspended Desktop process is assigned to its Job. The fresh disposable home grants that user's SID access at medium integrity; temporary files stay inside it. The direct worker shutdown fixture retains the caller's token. No fixture switches the input desktop.
 
 Use Python 3.11 or newer on Windows x64 with an extracted or built sandboxed CEF worker and a short existing temporary directory. The fixture verifies private-desktop assignment with a benign child before starting the unpresented worker there. The user's desktop is never switched. It checks the hidden root, absence of worker foreground activation, and native focus at startup, after opening another tab, after clearing the disposable profile's cache, and during a pending prompt. It closes an idle tab, a private profile-data browser, a cancelled location prompt, and a pending prompt, without granting location access. Its JSON output includes artifact hashes, protocol frames, native focus samples, process exit, pipe EOF, profile cleanup and unrelated foreground changes.
 

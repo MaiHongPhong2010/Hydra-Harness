@@ -1,6 +1,7 @@
 """Run Desktop permission policy write/restore smokes on an unswitched private Windows desktop."""
 
 import argparse
+import csv
 import ctypes
 from ctypes import wintypes as w
 import hashlib
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
@@ -256,6 +258,17 @@ def main(scenario='site-permissions'):
     home = Path(tempfile.mkdtemp(prefix='hcf-', dir=args.temporary_root)).resolve(strict=True)
     report = {'status': 'failed', 'home': str(home), 'desktop': windows.desktop_name, 'phases': []}
     try:
+        if ctypes.windll.shell32.IsUserAnAdmin():
+            system = Path(os.environ['SystemRoot']) / 'System32'
+            identity = subprocess.run([str(system / 'whoami.exe'), '/user', '/fo', 'csv', '/nh'],
+                                      check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+            sid = next(csv.reader(identity.stdout.splitlines()))[1]
+            # Elevated default ACLs may grant Administrators without granting the restricted user.
+            for options in (('/grant', f'*{sid}:(OI)(CI)F'), ('/setintegritylevel', '(OI)(CI)M')):
+                subprocess.run([str(system / 'icacls.exe'), str(home), *options],
+                               check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        temporary = home / 'tmp'
+        temporary.mkdir()
         worker_fixture.verify_desktop(windows, args.temporary_root)
         report['benignChain'] = benign_chain(windows, args.node, home)
         if args.probe_only:
@@ -270,7 +283,7 @@ def main(scenario='site-permissions'):
                            and not any(word in key.upper() for word in ('KEY', 'TOKEN', 'SECRET', 'PASSWORD'))}
             environment.update(HYDRA_HOME=str(home), HYDRA_AGENTS_HOME=str(home / 'agents'),
                                HYDRA_DESKTOP_CEF_LAB_WORKER=str(args.worker),
-                               TEMP=str(args.temporary_root), TMP=str(args.temporary_root))
+                               TEMP=str(temporary), TMP=str(temporary))
             if scenario == 'site-permissions':
                 environment.update(HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY='1', HYDRA_CEF_LAB_SMOKE_POLICY_PORT=str(port))
             else:

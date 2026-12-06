@@ -14,6 +14,8 @@ The static job validates the maintained CI, Desktop, CEF and issue-policy workfl
 
 Desktop fixtures request a standard-user process token. An elevated launcher derives the Windows restricted LUA token with maximum privileges disabled and policy enforcement retained, verifies that it is not elevated, and uses `CreateProcessAsUserW` with the existing suspended creation, inherited pipes, private desktop and owned Job. The receipt records `standardUser`. Microsoft [documents the WebView2 failure on an administrator's custom desktop](https://github.com/MicrosoftEdge/WebView2Feedback/issues/2005); running the shell with the normal application privilege level retains private-desktop isolation and Chromium sandboxing.
 
+The fresh disposable home grants its creating user's SID inheritable access and uses medium integrity when the fixture launcher is elevated. `TEMP` and `TMP` point inside that home. This lets the restricted process create its profiles and worker temporary files without changing permissions on the checkout, cached binaries or the user's home.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered

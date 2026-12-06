@@ -144,7 +144,7 @@ describe('SkillRegistry registry', () => {
     const effectContext = new Context()
     const effectService = new SkillRegistry(effectContext)
     const effectFailure = new Error('effect registration failed')
-    vi.spyOn(effectContext, 'effect').mockImplementation(() => { throw effectFailure })
+    vi.spyOn(effectContext, 'effect').mockImplementationOnce(() => { throw effectFailure })
     let effectSignal: AbortSignal | undefined
     expect(() => effectService.registerProvider((control) => {
       effectSignal = control.signal

@@ -685,6 +685,9 @@
       "path": "./packages/experimental/agent-team"
     },
     {
+      "path": "./packages/experimental/browser-lab"
+    },
+    {
       "path": "./packages/experimental/tool-agent-team"
     },
     {

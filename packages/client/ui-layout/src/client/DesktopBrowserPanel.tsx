@@ -1,5 +1,5 @@
 /** Desktop tab host for workspace tools and per-workspace bottom terminals. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { SessionId, WorkspaceId } from '@hydraharness/harness-client-runtime/client'
 import {
@@ -9,7 +9,9 @@ import {
   IconFolderOpenOutline16,
   IconGlobeOutline14,
   IconNewChatOutline16,
+  IconSearchOutline16,
 } from '@hydraharness/harness-client-ui-primitives'
+import { BrowserRecordsDialog, type BrowserRecordsKind } from './BrowserRecordsDialog.tsx'
 import { DesktopFilesPanel, type DesktopFilesApi } from './DesktopFilesPanel.tsx'
 import { DesktopTerminalPanel } from './DesktopTerminalPanel.tsx'
 import { NativeBrowserPane, type NativeBrowserApi } from './NativeBrowserPane.tsx'
@@ -56,6 +58,7 @@ export interface BrowserNativeSettings {
 /** Effective native capabilities returned after Browser settings are applied. */
 export interface BrowserNativeCapabilities {
   fullCdpAccessAllowed: boolean
+  extendedSitePermissions?: boolean
 }
 
 /** One navigation record returned by the desktop browser. */
@@ -80,9 +83,14 @@ export interface BrowserDownloadEntry {
 /** One browser-owned permission override, keyed by its canonical origin. */
 export interface BrowserSitePermission {
   origin: string
-  access: 'allow' | 'block'
-  media: 'allow' | 'block'
+  access: BrowserSiteDecision
+  media: BrowserSiteDecision
+  geolocation?: BrowserSiteDecision | undefined
+  notifications?: BrowserSiteDecision | undefined
 }
+
+/** An explicit site decision or the browser's default for that permission. */
+export type BrowserSiteDecision = 'default' | 'allow' | 'block'
 
 /** Whether encrypted desktop autofill storage is usable. */
 export interface BrowserAutofillStatus {
@@ -163,8 +171,105 @@ export interface DesktopBrowserTheme {
   }
 }
 
+/** Agent activity in the CEF lab, independent of the selected page. */
+export interface DesktopBrowserLabStatus {
+  active: boolean
+  running: boolean
+  tabId?: number
+}
+
+/** Browser tabs and the one selected for display. */
+export interface DesktopBrowserLabTabs {
+  activeTabId: number | null
+  recoverableTabs?: number
+  tabs: {
+    id: number
+    title: string
+    url: string
+    favicon?: string
+    origin?: string | null
+    canGoBack?: boolean
+    canGoForward?: boolean
+    loading?: boolean
+    zoomPercent?: number
+    source?: boolean
+    sourceReady?: boolean
+    devToolsOpen?: boolean
+    muted?: boolean
+    dialog?: LabPageDialog
+    sitePermission?: LabSitePermission
+  }[]
+}
+
+type DesktopBrowserLabNavigation = 'back' | 'forward' | 'reload' | 'stop'
+type LabTabAction = 'duplicate' | 'mute' | 'close-others' | 'close-right' | 'restore'
+type LabFindAction = 'search' | 'next' | 'previous' | 'clear'
+type LabZoomAction = 'in' | 'out' | 'reset'
+interface LabFindResult { count: number; ordinal: number }
+interface LabBookmark { id: string; url: string; title: string; favicon?: string }
+interface LabSiteInfo {
+  origin?: string
+  connection: 'http' | 'https' | 'internal' | 'unavailable'
+}
+type LabPageEvent = { action: 'find' | 'address' | BrowserRecordsKind; tabId: number }
+  | { action: 'error'; tabId: number; message: string }
+interface LabPageDialog {
+  id: number
+  kind: 'alert' | 'confirm' | 'prompt' | 'before-unload'
+  origin: string
+  message: string
+  defaultPrompt?: string
+}
+
+type SitePermissionDecision = 'once' | 'always' | 'block' | 'dismiss'
+
+type LabSitePermission = {
+  id: number
+  origin: string
+  saving: boolean
+} & ({ kind: 'geolocation' | 'notifications' } | { kind: 'media'; camera: boolean; microphone: boolean })
+
+type LabDialogResponse = { tabId: number; dialogId: number } & (
+  | { accept: boolean; promptText?: string }
+  | { permissionDecision: SitePermissionDecision }
+)
+
 export interface DesktopBrowserApi {
   setBounds(bounds: DesktopBrowserBounds): void
+  labStatus?(): Promise<DesktopBrowserLabStatus>
+  onLabStatus?(listener: (status: DesktopBrowserLabStatus) => void): () => void
+  labTabs?(): Promise<DesktopBrowserLabTabs>
+  onLabTabs?(listener: (tabs: DesktopBrowserLabTabs) => void): () => void
+  newLabTab?(): Promise<void>
+  selectLabTab?(tabId: number): Promise<void>
+  closeLabTab?(tabId: number): Promise<void>
+  /** Apply a tab action. Bulk actions and crash recovery preserve the agent assignment. */
+  actOnLabTab?(tabId: number, action: LabTabAction): Promise<void>
+  navigateLabTab?(tabId: number, action: DesktopBrowserLabNavigation): Promise<void>
+  respondLabDialog?(response: LabDialogResponse): Promise<void>
+  setLabAnnotationSession?(sessionId: SessionId | null): Promise<void>
+  toggleLabAnnotation?(tabId: number): Promise<void>
+  onLabAnnotation?(listener: (tabId: number | null) => void): () => void
+  /** Search the visible page or step through its matches. A cleared or canceled search resolves to null. */
+  findLabPage?(tabId: number, action: LabFindAction, text?: string): Promise<LabFindResult | null>
+  /** Adjust the selected website's zoom and return its resulting percentage. */
+  zoomLabPage?(tabId: number, action: LabZoomAction): Promise<number>
+  /** Read connection information for the displayed tab at the given address. */
+  readLabSiteInfo?(tabId: number, url: string): Promise<LabSiteInfo>
+  printLabPage?(tabId: number, url: string): Promise<void>
+  saveLabPdf?(tabId: number, url: string): Promise<void>
+  viewLabSource?(tabId: number, url: string): Promise<void>
+  /** Toggle the detached inspector for the displayed user document. */
+  toggleLabDevTools?(tabId: number, url: string): Promise<void>
+  labBookmarks?(): Promise<readonly LabBookmark[]>
+  /** Toggle the bookmark for the selected page if its address still matches. */
+  toggleLabBookmark?(tabId: number, url: string): Promise<void>
+  /** Open a saved address in the selected user tab or in a new tab when the agent owns the selection. */
+  openLabBookmark?(tabId: number, id: string): Promise<void>
+  removeLabBookmark?(id: string): Promise<void>
+  onLabBookmarks?(listener: (bookmarks: readonly LabBookmark[]) => void): () => void
+  onLabPageEvent?(listener: (event: LabPageEvent) => void): () => void
+  stopLabTask?(): Promise<void>
   emitAnnotation?(annotation: unknown): void
   onAnnotation?(listener: (annotation: unknown) => void): () => void
   /**
@@ -183,6 +288,8 @@ export interface DesktopBrowserApi {
   downloads?(): Promise<BrowserDownloadEntry[]>
   removeDownload?(id: string): Promise<void>
   openDownload?(id: string): Promise<void>
+  /** Select a completed download in its native file manager. */
+  revealDownload?(id: string): Promise<void>
   sites?(): Promise<BrowserSitePermission[]>
   setSite?(site: BrowserSitePermission): Promise<void>
   removeSite?(origin: string): Promise<void>
@@ -194,6 +301,186 @@ export interface DesktopBrowserApi {
   autofillGetContact?(id: string): Promise<BrowserContact | null>
   autofillSaveContact?(contact: BrowserContactInput): Promise<BrowserContactMetadata>
   autofillRemoveContact?(id: string): Promise<boolean>
+}
+
+function WebsiteIcon({ favicon }: { favicon: string | undefined }) {
+  const [failed, setFailed] = useState<string>()
+  return favicon === undefined || favicon === failed
+    ? <IconGlobeOutline14 className={css.websiteFavicon} />
+    : <img className={css.websiteFavicon} alt="" src={favicon} onError={() => setFailed(favicon)} />
+}
+
+const SITE_CONNECTION_LABEL = {
+  http: 'This page uses an unencrypted HTTP connection.',
+  https: 'This page uses an encrypted HTTPS connection.',
+  internal: 'This browser page uses no website connection.',
+  unavailable: 'Connection information is unavailable.',
+} as const satisfies Record<LabSiteInfo['connection'], string>
+
+function LabSiteInformation({ tabId, url, read }: {
+  tabId: number
+  url: string
+  read: NonNullable<DesktopBrowserApi['readLabSiteInfo']>
+}) {
+  const button = useRef<HTMLButtonElement>(null)
+  const details = useId()
+  const [open, setOpen] = useState(false)
+  const [info, setInfo] = useState<LabSiteInfo>()
+  useEffect(() => {
+    if (!open) return
+    let current = true
+    void read(tabId, url).then((value) => {
+      if (current) setInfo(value)
+    }, () => {
+      if (current) setInfo({ connection: 'unavailable' })
+    })
+    return () => { current = false }
+  }, [open, read, tabId, url])
+
+  function close() {
+    setOpen(false)
+    setInfo(undefined)
+    button.current?.focus()
+  }
+
+  return <>
+    <button ref={button} type="button" className={css.labAction} aria-label="Site information" title="Site information"
+      aria-expanded={open} aria-controls={open ? details : undefined}
+      onClick={() => { if (open) close(); else setOpen(true) }}
+      onKeyDown={(event) => { if (open && event.key === 'Escape') { event.stopPropagation(); close() } }}>
+      <IconGlobeOutline14 />
+    </button>
+    {open && <div id={details} className={css.labSiteInfo} role="group" aria-label="Site information"
+      onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); close() } }}>
+      <div>
+        {info?.origin && <strong>{info.origin}</strong>}
+        <div aria-live="polite">{info ? SITE_CONNECTION_LABEL[info.connection] : 'Checking connection…'}</div>
+      </div>
+      <button type="button" className={css.labAction} aria-label="Close site information" onClick={close}><IconCloseOutline16 size={14} /></button>
+    </div>}
+  </>
+}
+
+function LabFindBar({ tabId, find, close, error, focusVersion }: {
+  tabId: number
+  find: NonNullable<DesktopBrowserApi['findLabPage']>
+  close: () => void
+  error: (message: string) => void
+  focusVersion: number
+}) {
+  const input = useRef<HTMLInputElement>(null)
+  const version = useRef(0)
+  const [text, setText] = useState('')
+  const [result, setResult] = useState<LabFindResult | null>(null)
+  const [pending, setPending] = useState(false)
+  useLayoutEffect(() => {
+    input.current?.focus()
+    input.current?.select()
+  }, [focusVersion])
+  useEffect(() => () => {
+    version.current += 1
+    void find(tabId, 'clear').catch(() => {})
+  }, [find, tabId])
+
+  async function run(action: LabFindAction, value?: string) {
+    const request = ++version.current
+    setPending(action !== 'clear')
+    if (action === 'search' || action === 'clear') setResult(null)
+    try {
+      const next = await find(tabId, action, value)
+      if (request === version.current) setResult(next)
+    } catch (failure) {
+      if (request === version.current) error(failure instanceof Error ? failure.message : String(failure))
+    } finally {
+      if (request === version.current) setPending(false)
+    }
+  }
+
+  const canStep = !pending && result !== null && result.count > 0
+  return <div className={css.labToolbar} role="search" aria-label="Find in page">
+    <input ref={input} type="search" aria-label="Find text on this page" data-hydra-control="compact" maxLength={1024} value={text}
+      onChange={(event) => {
+        const query = event.target.value
+        setText(query)
+        void run(query === '' ? 'clear' : 'search', query)
+      }} onKeyDown={(event) => {
+        if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() }
+        if (event.key === 'Enter') { event.preventDefault(); if (canStep) void run(event.shiftKey ? 'previous' : 'next') }
+      }} />
+    <span role="status">{pending && result === null ? 'Searching…' : result?.count === 0 ? 'No matches'
+      : result === null ? '' : `${result.ordinal} of ${result.count}`}</span>
+    <button type="button" className={css.labAction} aria-label="Previous match" disabled={!canStep} onClick={() => { void run('previous') }}>↑</button>
+    <button type="button" className={css.labAction} aria-label="Next match" disabled={!canStep} onClick={() => { void run('next') }}>↓</button>
+    <button type="button" className={css.labAction} aria-label="Close find in page" onClick={close}><IconCloseOutline16 size={14} /></button>
+  </div>
+}
+
+function LabDialogForm(props: { dialog: LabPageDialog; respond: (accept: boolean, promptText?: string) => Promise<void> }) {
+  const { dialog } = props
+  const label = useId()
+  const description = useId()
+  const [input, setInput] = useState(dialog.defaultPrompt ?? '')
+  const [pending, setPending] = useState(false)
+
+  async function respond(accept: boolean) {
+    if (pending) return
+    setPending(true)
+    try { await props.respond(accept, accept && dialog.kind === 'prompt' ? input : undefined) }
+    finally { setPending(false) }
+  }
+
+  return (
+    <form role="dialog" aria-labelledby={label} aria-describedby={description} className={css.labDialog} onSubmit={(event) => {
+      event.preventDefault()
+      void respond(true)
+    }}>
+      <strong id={label}>Page dialog</strong>
+      {dialog.origin !== '' && <span className={css.labDialogOrigin}>{dialog.origin}</span>}
+      <p id={description}>{dialog.message}</p>
+      {dialog.kind === 'prompt' && <input aria-label="Page response" data-hydra-control="compact" maxLength={2_048} value={input}
+        onChange={(event) => { setInput(event.target.value) }} disabled={pending} />}
+      <div className={css.labDialogActions}>
+        {dialog.kind !== 'alert' && <button type="button" className={css.labAction} disabled={pending}
+          onClick={() => { void respond(false) }}>{dialog.kind === 'before-unload' ? 'Stay' : 'Cancel'}</button>}
+        <button type="submit" className={css.labAction} disabled={pending}>{dialog.kind === 'before-unload' ? 'Continue' : 'OK'}</button>
+      </div>
+    </form>
+  )
+}
+
+function LabSitePermissionForm({ prompt, busy, respond }: {
+  prompt: LabSitePermission
+  busy: boolean
+  respond: (decision: SitePermissionDecision) => void
+}) {
+  const title = useId()
+  const description = useId()
+  const media = prompt.kind === 'media'
+  const device = media ? prompt.camera && prompt.microphone ? 'Camera and microphone' : prompt.camera ? 'Camera' : 'Microphone' : undefined
+  const label = device ?? (prompt.kind === 'geolocation' ? 'Location' : 'Notification')
+  const message = device === undefined
+    ? (prompt.kind === 'geolocation' ? 'Allow this site to access your location?' : 'Allow this site to send notifications?')
+    : `Allow this site to use your ${device.toLowerCase()}?`
+  const disabled = busy || prompt.saving
+  return <div role="dialog" aria-labelledby={title} aria-describedby={description} className={css.labDialog}
+    onKeyDown={(event) => {
+      if (event.key !== 'Escape' || disabled) return
+      event.stopPropagation()
+      event.preventDefault()
+      respond('dismiss')
+    }}>
+    <strong id={title}>{label} permission</strong>
+    <span className={css.labDialogOrigin}>{prompt.origin}</span>
+    <p id={description}>{message}</p>
+    <div className={css.labDialogActions}>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('dismiss')}>Dismiss</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('block')}>Block this site</button>
+      <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('always')}>
+        {media ? 'Always allow camera and microphone' : 'Allow this site'}
+      </button>
+      {media && <button type="button" className={css.labAction} disabled={disabled} onClick={() => respond('once')}>Allow once</button>}
+    </div>
+  </div>
 }
 
 export type DesktopTerminalEvent =
@@ -397,6 +684,7 @@ export function DesktopBrowserPanel(props: {
   onOpen: () => void
   fullView?: boolean | undefined
   mainSessionId?: SessionId | undefined
+  annotationSessionId?: SessionId | undefined
   renderMainChat?: (() => ReactNode) | undefined
   terminalLocation?: 'bottom' | 'right' | undefined
   onBottomTerminal?: ((cwd?: string) => void) | undefined
@@ -414,8 +702,9 @@ export function DesktopBrowserPanel(props: {
   const { onOpen, terminalGroup } = props
   const createSideSession = terminalGroup === undefined ? props.createSideSession : undefined
   const nativeBrowser = terminalGroup === undefined ? window.hydraBrowser : undefined
-  const browserAvailable = nativeBrowser !== undefined
-  const api = terminalGroup === undefined ? window.hydraDesktop?.browser ?? nativeBrowser : undefined
+  const api = terminalGroup === undefined ? window.hydraDesktop?.browser : undefined
+  const browserBounds = api ?? nativeBrowser
+  const browserAvailable = browserBounds !== undefined
   const terminalAvailable = window.hydraTerminal !== undefined
   const workspaceOnly = window.hydraDesktop === undefined && (terminalAvailable || window.hydraNativeSettings !== undefined)
   const filesAvailable = window.hydraFiles !== undefined
@@ -436,16 +725,180 @@ export function DesktopBrowserPanel(props: {
   const [closingTerminals, setClosingTerminals] = useState<ReadonlySet<DesktopTerminalId>>(new Set())
   const terminalClosePending = useRef(new Set<DesktopTerminalId>())
   const [panelError, setPanelError] = useState<string>()
+  const [lab, setLab] = useState<DesktopBrowserLabStatus>({ active: false, running: false })
+  const [labTabs, setLabTabs] = useState<DesktopBrowserLabTabs>()
+  const [tabMenuId, setTabMenuId] = useState<number>()
+  const tabMenuFirst = useRef<HTMLButtonElement>(null)
+  const tabMenuAnchor = useRef<HTMLButtonElement | null>(null)
+  const [labAddress, setLabAddress] = useState('')
+  const labAddressInput = useRef<HTMLInputElement>(null)
+  const [labSubmitting, setLabSubmitting] = useState(false)
+  const [annotatingTabId, setAnnotatingTabId] = useState<number | null>(null)
+  const [labBookmarks, setLabBookmarks] = useState<readonly LabBookmark[]>([])
+  const [bookmarksOpen, setBookmarksOpen] = useState(false)
+  const bookmarksButton = useRef<HTMLButtonElement>(null)
+  const [findPage, setFindPage] = useState<string>()
+  const [documentMenuPage, setDocumentMenuPage] = useState<string>()
+  const [records, setRecords] = useState<BrowserRecordsKind>()
+  const actionsButton = useRef<HTMLButtonElement>(null)
+  const [zoomTabId, setZoomTabId] = useState<number>()
+  const [findFocus, setFindFocus] = useState(0)
+  const findButton = useRef<HTMLButtonElement>(null)
+  const visibleLabTab = labTabs?.tabs.find(tab => tab.id === labTabs.activeTabId)
+  const tabMenu = labTabs?.tabs.find(tab => tab.id === tabMenuId)
+  const bookmarked = visibleLabTab !== undefined && labBookmarks.some(bookmark => bookmark.url === visibleLabTab.url)
+  const visibleDialog = visibleLabTab?.dialog
+  const visibleSitePermission = visibleLabTab?.sitePermission
+  const labCanOpen = !lab.running || labTabs !== undefined
   const [filesFocus, setFilesFocus] = useState(0)
   const [filesDirty, setFilesDirty] = useState(false)
   const [filesSaving, setFilesSaving] = useState(false)
   const [filesWorkspaceId, setFilesWorkspaceId] = useState(props.workspaceId)
   const activeTab = tabs.find(tab => tab.id === activeId)
+  const operablePage = props.open && activeTab?.kind === 'browser' && visibleLabTab?.origin
+    && visibleLabTab.id !== lab.tabId && visibleDialog === undefined && visibleLabTab.loading !== true
+    ? visibleLabTab : undefined
+  const findablePage = operablePage ?? (props.open && activeTab?.kind === 'browser' && visibleLabTab?.sourceReady === true
+    && visibleLabTab.loading !== true ? visibleLabTab : undefined)
+  const pageKey = operablePage === undefined ? undefined : `${operablePage.id}:${operablePage.zoomPercent}:${operablePage.url}`
+  const findPageKey = findablePage === undefined ? undefined : `${findablePage.id}:${findablePage.zoomPercent}:${findablePage.url}`
+  const findOpen = findPageKey !== undefined && findPage === findPageKey
+  const hasHistory = api?.history !== undefined
+  const hasDownloads = api?.downloads !== undefined
+  const actionsKey = pageKey ?? (visibleLabTab !== undefined && (hasHistory || hasDownloads)
+    ? `${visibleLabTab.id}:${visibleLabTab.url}` : undefined)
+  const documentMenuOpen = actionsKey !== undefined && documentMenuPage === actionsKey
+  const zoomOpen = operablePage !== undefined && zoomTabId === operablePage.id
   const selectionRevision = useRef(0)
   const creatingRef = useRef(false)
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([])
   const focusTabAfterClose = useRef(false)
   const browserPresent = tabs.some(tab => tab.kind === 'browser')
+
+  useEffect(() => {
+    if (!api?.labStatus) return undefined
+    let live = true
+    let updated = false
+    const dispose = api.onLabStatus?.((status) => { updated = true; setLab(status) })
+    void api.labStatus().then((status) => { if (live && !updated) setLab(status) }, () => {})
+    return () => { live = false; dispose?.() }
+  }, [api])
+
+  useEffect(() => {
+    if (!lab.active || !api?.labTabs) return undefined
+    let live = true
+    let updated = false
+    const dispose = api.onLabTabs?.((tabs) => { updated = true; setLabTabs(tabs) })
+    void api.labTabs().then((tabs) => { if (live && !updated) setLabTabs(tabs) }, () => {})
+    return () => { live = false; dispose?.() }
+  }, [api, lab.active])
+
+  useEffect(() => {
+    const url = visibleLabTab?.url ?? ''
+    setLabAddress(url === 'about:blank' ? '' : url)
+  }, [visibleLabTab?.id, visibleLabTab?.url])
+
+  useEffect(() => { setTabMenuId(undefined) }, [activeTab?.kind, labTabs?.activeTabId, props.open])
+  useLayoutEffect(() => { if (tabMenuId !== undefined) tabMenuFirst.current?.focus() }, [tabMenuId])
+
+  useEffect(() => api?.onLabAnnotation?.(setAnnotatingTabId), [api])
+
+  useEffect(() => {
+    if (!lab.active || !api?.labBookmarks || !props.open || activeTab?.kind !== 'browser') return undefined
+    let live = true
+    let updated = false
+    const dispose = api.onLabBookmarks?.((entries) => { updated = true; setLabBookmarks(entries) })
+    void api.labBookmarks().then((entries) => { if (live && !updated) setLabBookmarks(entries) }, () => {})
+    return () => { live = false; dispose?.() }
+  }, [api, lab.active, props.open, activeTab?.kind])
+
+  useEffect(() => {
+    setFindPage(previous => previous === findPageKey ? previous : undefined)
+  }, [findPageKey])
+
+  useEffect(() => {
+    setDocumentMenuPage(previous => previous === actionsKey ? previous : undefined)
+  }, [actionsKey])
+
+  useEffect(() => {
+    setZoomTabId(previous => previous === operablePage?.id ? previous : undefined)
+  }, [operablePage?.id])
+
+  const openRecords = useCallback((kind: BrowserRecordsKind) => {
+    if (!props.open || activeTab?.kind !== 'browser' || !(kind === 'history' ? hasHistory : hasDownloads)) return
+    actionsButton.current?.focus()
+    setDocumentMenuPage(undefined)
+    setRecords(kind)
+  }, [props.open, activeTab?.kind, hasHistory, hasDownloads])
+
+  useEffect(() => api?.onLabPageEvent?.((event) => {
+    if (event.tabId !== visibleLabTab?.id) return
+    if (event.action === 'error') { setPanelError(event.message); return }
+    if (event.action === 'history' || event.action === 'downloads') { openRecords(event.action); return }
+    if (event.action === 'address') {
+      const address = labAddressInput.current
+      if (address && !address.disabled && props.open && activeTab?.kind === 'browser') {
+        address.focus()
+        address.select()
+      }
+      return
+    }
+    if (findPageKey === undefined) return
+    setFindPage(findPageKey)
+    setZoomTabId(undefined)
+    setFindFocus(version => version + 1)
+  }), [api, visibleLabTab?.id, findPageKey, props.open, activeTab?.kind, openRecords])
+
+  useEffect(() => {
+    if (!lab.active || !api?.setLabAnnotationSession) return undefined
+    const sessionId = props.open && activeTab?.kind === 'browser' ? props.annotationSessionId : undefined
+    void api.setLabAnnotationSession(sessionId ?? null).catch(() => {})
+    return () => { void api.setLabAnnotationSession?.(null).catch(() => {}) }
+  }, [api, lab.active, props.open, activeTab?.kind, props.annotationSessionId])
+
+  async function runLabCommand(operation: (() => Promise<void>) | undefined, trackPending = true): Promise<void> {
+    if (!operation) return
+    if (trackPending) setLabSubmitting(true)
+    setPanelError(undefined)
+    try { await operation() }
+    catch (error) { setPanelError(error instanceof Error ? error.message : String(error)) }
+    finally { if (trackPending) setLabSubmitting(false) }
+  }
+
+  function openFind() {
+    if (findPageKey === undefined || api?.findLabPage === undefined) return
+    setFindPage(findPageKey)
+    setZoomTabId(undefined)
+    setFindFocus(version => version + 1)
+  }
+
+  function closeFind() {
+    setFindPage(undefined)
+    findButton.current?.focus()
+  }
+
+  function zoomPage(action: LabZoomAction) {
+    if (operablePage === undefined || api?.zoomLabPage === undefined) return
+    if (findOpen) setFindPage(undefined)
+    void runLabCommand(async () => { await api.zoomLabPage?.(operablePage.id, action) })
+  }
+
+  function toggleBookmark() {
+    if (operablePage === undefined || !api?.toggleLabBookmark || labSubmitting) return
+    void runLabCommand(() => api.toggleLabBookmark?.(operablePage.id, operablePage.url) ?? Promise.resolve())
+  }
+
+  function closeTabMenu(action?: () => Promise<void>) {
+    setTabMenuId(undefined)
+    tabMenuAnchor.current?.focus()
+    if (action) void runLabCommand(action)
+  }
+
+  function documentCommand(command: DesktopBrowserApi['printLabPage']) {
+    if (operablePage === undefined || labSubmitting || command === undefined) return
+    setDocumentMenuPage(undefined)
+    void runLabCommand(() => command(operablePage.id, operablePage.url))
+  }
 
   const selectTab = useCallback((id: string) => {
     selectionRevision.current += 1
@@ -687,10 +1140,10 @@ export function DesktopBrowserPanel(props: {
   }, [activeId, tabs, props.open])
 
   useLayoutEffect(() => {
-    if (api === undefined) return
+    if (browserBounds === undefined) return
     const viewport = viewportRef.current
     if (viewport === null || !props.open || activeTab?.kind !== 'browser') {
-      api.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false, present: browserPresent })
+      browserBounds.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false, present: browserPresent })
       return
     }
     let frame: number | undefined
@@ -699,7 +1152,7 @@ export function DesktopBrowserPanel(props: {
       const rect = viewport.getBoundingClientRect()
       const tabMenuOpen = document.querySelector('[data-browser-tab-menu]') !== null
       const modalOpen = document.querySelector('[role="dialog"][aria-modal="true"]') !== null
-      api.setBounds({
+      browserBounds.setBounds({
         x: Math.round(rect.left),
         y: Math.round(rect.top),
         width: Math.max(0, Math.round(rect.width)),
@@ -742,9 +1195,9 @@ export function DesktopBrowserPanel(props: {
       visualViewport?.removeEventListener('resize', schedule)
       visualViewport?.removeEventListener('scroll', schedule)
       if (frame !== undefined) cancelAnimationFrame(frame)
-      api.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false, present: browserPresent })
+      browserBounds.setBounds({ x: 0, y: 0, width: 0, height: 0, visible: false, present: browserPresent })
     }
-  }, [activeTab?.kind, api, browserPresent, nativeBrowser, props.open])
+  }, [activeTab?.kind, browserBounds, browserPresent, nativeBrowser, props.open])
 
   return (
     <section
@@ -753,8 +1206,59 @@ export function DesktopBrowserPanel(props: {
       aria-label={terminalGroup === undefined ? 'Right panel' : 'Terminal'}
       data-desktop-panel={terminalGroup === undefined ? 'browser' : 'terminal'}
       hidden={!props.open}
+      onKeyDown={(event) => {
+        if (!lab.active || !props.open || activeTab?.kind !== 'browser' || records !== undefined || !event.ctrlKey
+          || event.altKey || event.shiftKey || event.metaKey
+          || !(event.target instanceof Node && panelRef.current?.contains(event.target))) return
+        const key = event.key.toLowerCase()
+        const kind = key === 'h' && hasHistory ? 'history' : key === 'j' && hasDownloads ? 'downloads' : undefined
+        if (!kind) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (!event.repeat) openRecords(kind)
+      }}
     >
-      <header className={css.header}>
+      <header className={css.header} onKeyDown={(event) => {
+        if (!lab.active || !props.open || activeTab?.kind !== 'browser' || event.altKey) return
+        const devToolsKey = event.key === 'F12' && !event.ctrlKey && !event.shiftKey
+          || event.key.toLowerCase() === 'i' && event.ctrlKey && event.shiftKey
+        if (devToolsKey && pageKey !== undefined && api?.toggleLabDevTools !== undefined) {
+          event.preventDefault()
+          if (!event.repeat) documentCommand(api?.toggleLabDevTools)
+          return
+        }
+        if (!event.ctrlKey) return
+        if (!event.shiftKey && (event.key.toLowerCase() === 't' || event.key.toLowerCase() === 'w')) {
+          const open = event.key.toLowerCase() === 't'
+          if (open ? api?.newLabTab !== undefined : visibleLabTab !== undefined && api?.closeLabTab !== undefined) {
+            event.preventDefault()
+            if (!event.repeat && (open || visibleLabTab?.id !== lab.tabId)) void runLabCommand(async () => {
+              if (open) await api?.newLabTab?.()
+              else if (visibleLabTab) await api?.closeLabTab?.(visibleLabTab.id)
+            })
+            return
+          }
+        }
+        if (event.key.toLowerCase() === 'f' && api?.findLabPage !== undefined && findPageKey !== undefined) {
+          event.preventDefault()
+          openFind()
+          return
+        }
+        if (pageKey === undefined) return
+        if (event.key.toLowerCase() === 'd' && api?.toggleLabBookmark !== undefined) {
+          event.preventDefault()
+          if (!event.repeat) toggleBookmark()
+        } else if (event.key.toLowerCase() === 'p' && api?.printLabPage !== undefined) {
+          event.preventDefault()
+          if (!event.repeat) documentCommand(api.printLabPage)
+        } else if (event.key.toLowerCase() === 'u' && api?.viewLabSource !== undefined) {
+          event.preventDefault()
+          if (!event.repeat) documentCommand(api.viewLabSource)
+        } else if (api?.zoomLabPage !== undefined && ['+', '=', '-', '0'].includes(event.key)) {
+          event.preventDefault()
+          zoomPage(event.key === '0' ? 'reset' : event.key === '-' ? 'out' : 'in')
+        }
+      }}>
         {terminalGroup === undefined && <div className={css.optionHeader}>
           {tabs.length > 0
             ? <PanelOptions activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly}
@@ -800,7 +1304,193 @@ export function DesktopBrowserPanel(props: {
             </div>
           ))}
         </div>}
+        {lab.active && activeTab?.kind === 'browser' && labTabs !== undefined &&
+          <div className={css.tabs} role="tablist" aria-label="Browser website tabs">
+            {labTabs.tabs.map(tab => <div key={tab.id} className={css.tab} data-active={tab.id === labTabs.activeTabId || undefined}>
+              <button type="button" role="tab" aria-selected={tab.id === labTabs.activeTabId} className={css.tabSelect}
+                aria-expanded={api?.actOnLabTab === undefined ? undefined : tabMenuId === tab.id}
+                onClick={() => { setTabMenuId(undefined); void runLabCommand(() => api?.selectLabTab?.(tab.id) ?? Promise.resolve()) }}
+                onContextMenu={(event) => {
+                  if (api?.actOnLabTab === undefined) return
+                  event.preventDefault()
+                  tabMenuAnchor.current = event.currentTarget
+                  setTabMenuId(tab.id)
+                }}
+                onKeyDown={(event) => {
+                  if (api?.actOnLabTab === undefined || (event.key !== 'ContextMenu' && !(event.key === 'F10' && event.shiftKey))) return
+                  event.preventDefault()
+                  tabMenuAnchor.current = event.currentTarget
+                  setTabMenuId(tab.id)
+                }}>
+                <WebsiteIcon favicon={tab.favicon} />
+                <span>[{tab.id}] {tab.title}{tab.id === lab.tabId ? ' · Agent' : ''}{tab.dialog ? ' · Dialog' : ''}{tab.muted ? ' · Muted' : ''}</span>
+              </button>
+              <button type="button" className={css.tabClose} aria-label={`Close website tab ${tab.id}`}
+                onClick={() => { void runLabCommand(() => api?.closeLabTab?.(tab.id) ?? Promise.resolve()) }}>
+                <IconCloseOutline16 size={12} />
+              </button>
+            </div>)}
+            <button type="button" className={css.tabClose} aria-label="New website tab" disabled={labSubmitting}
+              onClick={() => { void runLabCommand(() => api?.newLabTab?.() ?? Promise.resolve()) }}>+</button>
+          </div>}
+        {lab.active && activeTab?.kind === 'browser' && tabMenu !== undefined && api?.actOnLabTab !== undefined && <div
+          className={css.labToolbar} role="group" aria-label={`Actions for tab ${tabMenu.id}`}
+          onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeTabMenu() } }}>
+          <button type="button" ref={tabMenuFirst} className={css.labAction} onClick={() => closeTabMenu(async () => { await api.newLabTab?.() })}>New tab</button>
+          <button type="button" className={css.labAction} disabled={tabMenu.id === lab.tabId || tabMenu.source === true}
+            onClick={() => closeTabMenu(async () => { await api.navigateLabTab?.(tabMenu.id, 'reload') })}>Reload tab</button>
+          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'duplicate') })}>Duplicate tab</button>
+          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'mute') })}>
+            {tabMenu.muted ? 'Unmute tab' : 'Mute tab'}
+          </button>
+          <button type="button" className={css.labAction} onClick={() => closeTabMenu(async () => { await api.closeLabTab?.(tabMenu.id) })}>Close tab</button>
+          <button type="button" className={css.labAction} disabled={!labTabs?.tabs.some(tab => tab.id !== tabMenu.id && tab.id !== lab.tabId)}
+            onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-others') })}>Close other tabs</button>
+          <button type="button" className={css.labAction} disabled={!labTabs?.tabs.some(tab => tab.id > tabMenu.id && tab.id !== lab.tabId)}
+            onClick={() => closeTabMenu(async () => { await api.actOnLabTab?.(tabMenu.id, 'close-right') })}>Close tabs to the right</button>
+        </div>}
+        {lab.active && activeTab?.kind === 'browser' && <form className={css.labToolbar} onSubmit={(event) => {
+          event.preventDefault()
+          if (api?.openUrl && labCanOpen) void runLabCommand(() => api.openUrl?.(labAddress.trim()) ?? Promise.resolve())
+        }}>
+          {visibleLabTab !== undefined && visibleLabTab.source !== true && api?.navigateLabTab !== undefined && <fieldset
+            className={css.labNavigation} aria-label="Browser navigation"
+            disabled={lab.running && visibleLabTab.id === lab.tabId}>
+            {([
+              ['back', 'Back', '←', visibleLabTab.canGoBack === true],
+              ['forward', 'Forward', '→', visibleLabTab.canGoForward === true],
+              visibleLabTab.loading === true ? ['stop', 'Stop loading', '×', true] as const : ['reload', 'Reload', '↻', true] as const,
+            ] as const).map(([action, label, glyph, enabled]) => (
+              <button key={action} type="button" className={css.labAction} aria-label={label} title={label}
+                disabled={!enabled || (labSubmitting && action !== 'stop')}
+                onClick={() => { void runLabCommand(() => api.navigateLabTab?.(visibleLabTab.id, action) ?? Promise.resolve(), action !== 'stop') }}>
+                {glyph}
+              </button>
+            ))}
+          </fieldset>}
+          {props.open && visibleLabTab !== undefined && visibleLabTab.loading !== true && api?.readLabSiteInfo !== undefined &&
+            <LabSiteInformation key={`${visibleLabTab.id}:${visibleLabTab.url}`} tabId={visibleLabTab.id} url={visibleLabTab.url} read={api.readLabSiteInfo} />}
+          <input ref={labAddressInput} aria-label="Website URL" type="url" data-hydra-control="compact" placeholder="https://example.com" value={labAddress}
+            onChange={(event) => { setLabAddress(event.target.value) }} disabled={!labCanOpen || labSubmitting} required />
+          {labCanOpen && <button type="submit" className={css.labAction} disabled={labSubmitting}>
+            {visibleLabTab?.source === true || (lab.running && visibleLabTab?.id === lab.tabId) ? 'Open in new tab' : 'Open'}
+          </button>}
+          {api?.toggleLabBookmark !== undefined && <button type="button" className={css.labAction} aria-label="Bookmark this page"
+            title={bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)'} aria-pressed={bookmarked}
+            disabled={operablePage === undefined || labSubmitting} onClick={toggleBookmark}>
+            <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
+          </button>}
+          {api?.labBookmarks !== undefined && <button type="button" ref={bookmarksButton} className={css.labAction} aria-expanded={bookmarksOpen}
+            onClick={() => setBookmarksOpen(open => !open)}>Bookmarks</button>}
+          {(hasHistory || hasDownloads || api?.printLabPage !== undefined || api?.saveLabPdf !== undefined
+            || api?.viewLabSource !== undefined || api?.toggleLabDevTools !== undefined) && <button type="button" className={css.labAction}
+            ref={actionsButton} aria-label="Page actions" title="Page actions" aria-expanded={documentMenuOpen} disabled={actionsKey === undefined}
+            onClick={() => setDocumentMenuPage(documentMenuOpen ? undefined : actionsKey)}>
+            <span aria-hidden="true">⋯</span>
+          </button>}
+          {api?.findLabPage !== undefined && <button type="button" ref={findButton} className={css.labAction}
+            aria-label="Find in page" title="Find in page (Ctrl+F)" aria-expanded={findOpen} disabled={findPageKey === undefined}
+            onClick={() => { if (findOpen) closeFind(); else openFind() }}><IconSearchOutline16 size={14} /></button>}
+          {api?.zoomLabPage !== undefined && visibleLabTab?.zoomPercent !== undefined && <button type="button" className={css.labAction}
+            aria-label={`Page zoom, ${visibleLabTab.zoomPercent}%`} aria-expanded={zoomOpen} disabled={pageKey === undefined}
+            onClick={() => { setFindPage(undefined); setZoomTabId(zoomOpen ? undefined : operablePage?.id) }}>
+            {visibleLabTab.zoomPercent}%
+          </button>}
+          {visibleLabTab !== undefined && api?.toggleLabAnnotation !== undefined &&
+            <button type="button" className={css.labAction} aria-pressed={annotatingTabId === visibleLabTab.id}
+              disabled={labSubmitting || visibleLabTab.id === lab.tabId || visibleDialog !== undefined
+                || !visibleLabTab.origin || props.annotationSessionId === undefined}
+              onClick={() => { void runLabCommand(() => api.toggleLabAnnotation?.(visibleLabTab.id) ?? Promise.resolve()) }}>
+              Annotate
+            </button>}
+          {lab.running && <>
+            <span role="status">{lab.tabId === undefined ? 'Browser task running' : `Agent tab [${lab.tabId}]`}</span>
+            <button type="button" className={css.labAction} disabled={labSubmitting}
+              onClick={() => {
+                if (api?.stopLabTask) void runLabCommand(() => api.stopLabTask?.() ?? Promise.resolve())
+              }}>Stop and take over</button>
+          </>}
+        </form>}
+        {documentMenuOpen && <div className={css.labToolbar} role="group" aria-label="Page actions">
+          {hasHistory && <button type="button" className={css.labAction} title="History (Ctrl+H)" onClick={() => openRecords('history')}>
+            History
+          </button>}
+          {hasDownloads && <button type="button" className={css.labAction} title="Downloads (Ctrl+J)" onClick={() => openRecords('downloads')}>
+            Downloads
+          </button>}
+          {api?.printLabPage !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
+            onClick={() => documentCommand(api.printLabPage)}>Print…</button>}
+          {api?.saveLabPdf !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
+            onClick={() => documentCommand(api.saveLabPdf)}>Save as PDF…</button>}
+          {api?.viewLabSource !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
+            onClick={() => documentCommand(api.viewLabSource)}>View page source</button>}
+          {api?.toggleLabDevTools !== undefined && <button type="button" className={css.labAction} disabled={labSubmitting || pageKey === undefined}
+            title="Developer Tools (F12)" aria-pressed={visibleLabTab?.devToolsOpen === true}
+            onClick={() => documentCommand(api.toggleLabDevTools)}>Developer Tools</button>}
+        </div>}
+        {records !== undefined && api && (
+          <BrowserRecordsDialog key={records} kind={records} source={api} close={() => setRecords(undefined)} />
+        )}
+        {lab.active && activeTab?.kind === 'browser' && bookmarksOpen && <div className={css.labBookmarks} role="region" aria-label="Saved bookmarks">
+          {labBookmarks.length === 0 ? <span>No bookmarks yet</span> : labBookmarks.map(bookmark => (
+            <div key={bookmark.id} className={css.labBookmark}>
+              <button type="button" className={`${css.labAction} ${css.labBookmarkTitle}`} title={bookmark.url}
+                disabled={visibleLabTab === undefined || labSubmitting} onClick={() => {
+                  if (visibleLabTab === undefined) return
+                  void runLabCommand(async () => {
+                    await api?.openLabBookmark?.(visibleLabTab.id, bookmark.id)
+                    setBookmarksOpen(false)
+                  })
+                }}>
+                <WebsiteIcon favicon={bookmark.favicon} />
+                <span>{bookmark.title}</span>
+              </button>
+              <button type="button" className={css.labAction} aria-label={`Remove bookmark ${bookmark.title}`}
+                disabled={labSubmitting} onClick={() => {
+                  bookmarksButton.current?.focus()
+                  void runLabCommand(async () => { await api?.removeLabBookmark?.(bookmark.id) })
+                }}><IconCloseOutline16 size={12} /></button>
+            </div>
+          ))}
+        </div>}
+        {findOpen && findablePage !== undefined && api?.findLabPage !== undefined &&
+          <LabFindBar tabId={findablePage.id} find={api.findLabPage} close={closeFind} error={setPanelError} focusVersion={findFocus} />}
+        {zoomOpen && operablePage !== undefined && <div className={css.labToolbar} role="group" aria-label="Page zoom">
+          <button type="button" className={css.labAction} aria-label="Zoom page out" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) <= 30}
+            onClick={() => zoomPage('out')}>−</button>
+          <button type="button" className={css.labAction} aria-label="Reset page zoom" disabled={labSubmitting || operablePage.zoomPercent === 100}
+            onClick={() => zoomPage('reset')}>Reset to 100%</button>
+          <button type="button" className={css.labAction} aria-label="Zoom page in" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) >= 300}
+            onClick={() => zoomPage('in')}>+</button>
+        </div>}
+        {lab.active && activeTab?.kind === 'browser' && visibleLabTab !== undefined && visibleDialog !== undefined && api?.respondLabDialog !== undefined && (
+          <LabDialogForm key={`${visibleLabTab.id}:${visibleDialog.id}`} dialog={visibleDialog}
+            respond={async (accept, promptText) => {
+              const response = { tabId: visibleLabTab.id, dialogId: visibleDialog.id, accept,
+                ...(promptText === undefined ? {} : { promptText }) }
+              await runLabCommand(() => api.respondLabDialog?.(response) ?? Promise.resolve(), false)
+            }} />
+        )}
+        {lab.active && activeTab?.kind === 'browser' && visibleLabTab !== undefined && visibleDialog === undefined
+          && visibleSitePermission !== undefined && api?.respondLabDialog !== undefined && (
+          <LabSitePermissionForm key={`${visibleLabTab.id}:${visibleSitePermission.id}`} prompt={visibleSitePermission} busy={labSubmitting}
+            respond={(permissionDecision) => {
+              void runLabCommand(() => api.respondLabDialog?.({
+                tabId: visibleLabTab.id, dialogId: visibleSitePermission.id, permissionDecision,
+              }) ?? Promise.resolve())
+            }} />
+        )}
         {creating && <div className={css.panelStatus} role="status">Creating side chat…</div>}
+        {lab.active && activeTab?.kind === 'browser' && (labTabs?.recoverableTabs ?? 0) > 0 && api?.actOnLabTab && (
+          <div className={css.labToolbar} role="group" aria-label="Browser recovery">
+            <span role="status">Browser restarted.</span>
+            <button type="button" className={css.labAction}
+              disabled={labSubmitting || visibleLabTab === undefined || visibleLabTab.id === lab.tabId}
+              onClick={() => {
+                if (visibleLabTab !== undefined) void runLabCommand(() => api.actOnLabTab?.(visibleLabTab.id, 'restore') ?? Promise.resolve())
+              }}>Restore tabs</button>
+          </div>
+        )}
         {panelError !== undefined && <div className={css.panelError}>
           <span role="alert">{panelError}</span>
           <button type="button" className={css.tabClose} aria-label="Dismiss panel error" onClick={() => { setPanelError(undefined) }}><IconCloseOutline16 size={14} /></button>

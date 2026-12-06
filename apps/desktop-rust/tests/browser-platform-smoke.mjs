@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync } from 'node:fs'
+import { rm } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -67,5 +68,5 @@ try {
 } finally {
   server.close()
   server.closeAllConnections()
-  rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
+  await rm(profile, { recursive: true, force: true, maxRetries: 12 })
 }

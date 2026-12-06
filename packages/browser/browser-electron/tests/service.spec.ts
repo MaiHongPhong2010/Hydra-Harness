@@ -16,7 +16,7 @@ import UserQuestionService from '@hydraharness/harness-user-questions'
 import LlmRuntime, { LlmAdapter, type StreamChunk } from '@hydraharness/harness-llm'
 import type { ApprovalOutcome, ApprovalRequest } from '@hydraharness/harness-user-approval'
 import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-electron'
-import type { BrowserChildProcess, Config } from '@hydraharness/harness-browser-electron'
+import type { BrowserChild, BrowserChildProcess, Config } from '@hydraharness/harness-browser-electron'
 
 const agentScopeDisposers = new WeakMap<Agent, () => Promise<void>>()
 const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
@@ -404,6 +404,9 @@ describe('BrowserSessionService', () => {
     const owner = stubAgent(ctx, 'drop')
     owner.session.append('turn/start', { turn: 1 })
     await ctx.browsers.perform(owner, { method: 'drop', index: 1, filePaths: [UPLOAD_FIXTURE], data: {}, tabId: 2 })
+    expect(spawned[0]?.requests.find(request => request.method === 'get_upload_target')).toEqual({
+      method: 'get_upload_target', args: { tabId: 2, index: 1, drop: true },
+    })
     expect(spawned[0]!.requests).toContainEqual({
       method: 'drop', args: { index: 1, filePaths: [realpathSync(UPLOAD_FIXTURE)], data: {}, tabId: 2, expectedOrigin: 'https://child-0.test' },
     })
@@ -697,6 +700,27 @@ describe('BrowserSessionService', () => {
     await dispose()
   })
 
+  it('observes the tab confirmed by CEF navigation and rejects a different assigned tab', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    const { ctx, dispose } = await harness()
+    const child = new ScriptedChild('cef')
+    electronBrowser(ctx).spawnChild = () => child
+    const owner = stubAgent(ctx, 'cef-navigation')
+    const action = { method: 'navigate', url: 'https://cef.test/page' } as const
+    child.responses.set('navigate', { success: true, destination: 'hydra', tabId: 2, url: action.url })
+    try {
+      const result = await ctx.browsers.perform(owner, action)
+      expect(result.action).toEqual({ success: true, message: 'Opened the page.' })
+      expect(result.state.tabId).toBe(2)
+      expect(child.requests[1]).toEqual({ method: 'get_browser_state', args: { waitForReady: true, tabId: 2 } })
+      await expect(ctx.browsers.perform(owner, { ...action, tabId: 3 })).rejects.toThrow('confirm navigation in the assigned tab')
+      expect(child.seen).toEqual(['navigate', 'get_browser_state', 'navigate'])
+    } finally {
+      vi.unstubAllEnvs()
+      await dispose()
+    }
+  })
+
   it('reads state without claiming an action was taken', async () => {
     const { ctx, dispose } = await harness()
     const owner = stubAgent(ctx, 'agent-a')
@@ -878,7 +902,7 @@ describe('BrowserSessionService', () => {
       { callId, signal },
     )
     expect(spawned[0]?.requests.slice(0, 2)).toEqual([
-      { method: 'get_upload_target', args: {} },
+      { method: 'get_upload_target', args: { index: 3 } },
       {
         method: 'upload_file',
         args: {
@@ -917,6 +941,42 @@ describe('BrowserSessionService', () => {
     decision.resolve('rejected')
     await denied
     expect(spawned.flatMap(child => child.seen)).not.toContain('upload_file')
+    await dispose()
+  })
+
+  it('forwards the CEF upload ticket and approved path after the Host approval', async () => {
+    const decision = Promise.withResolvers<ApprovalOutcome>()
+    const approval = vi.fn((_request: ApprovalRequest) => decision.promise)
+    const { ctx, dispose } = await harness({ approval })
+    const child = new ScriptedChild('cef')
+    const origin = 'https://cef.test'
+    const filePath = realpathSync(UPLOAD_FIXTURE)
+    child.responses.set('get_upload_target', { tabId: 2, origin, uploadTicket: '17' })
+    electronBrowser(ctx).spawnChild = () => child
+    const owner = stubAgent(ctx, 'agent-a')
+    owner.session.append('turn/start', { turn: 1 })
+    const upload = ctx.browsers.perform(owner, { method: 'upload_file', tabId: 2, index: 3, filePath: UPLOAD_FIXTURE })
+    await vi.waitFor(() => { expect(approval).toHaveBeenCalledOnce() })
+    expect(approval.mock.calls[0]?.[0].reason).toContain(`Upload ${filePath} to ${origin} in tab [2] through input [3].`)
+    expect(child.requests).toEqual([{ method: 'get_upload_target', args: { tabId: 2, index: 3 } }])
+    decision.resolve('allowed-once')
+    await upload
+    expect(child.requests[1]).toEqual({ method: 'upload_file',
+      args: { tabId: 2, index: 3, filePath, expectedOrigin: origin, uploadTicket: '17' } })
+    await dispose()
+  })
+
+  it.each([undefined, 9])('rejects an iframe upload ticket for frame %s before asking for approval', async (frame) => {
+    const approval = vi.fn(async () => 'allowed-once' as const)
+    const { ctx, dispose } = await harness({ approval })
+    const call = vi.fn<BrowserChild['call']>().mockResolvedValue({ tabId: 2, origin: 'https://iframe.test', frame, uploadTicket: '17' })
+    const child: BrowserChild = { call, close: () => Promise.resolve(), closed: Promise.resolve() }
+    const owner = stubAgent(ctx, 'agent-a')
+    await expect(electronBrowser(ctx).uploadToAssignedTab(owner, child, {
+      tabId: 2, document: 3, frame: 4, index: 5, filePath: UPLOAD_FIXTURE,
+    }, {})).rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+    expect(approval).not.toHaveBeenCalled()
+    expect(call.mock.calls).toEqual([['get_upload_target', { tabId: 2, document: 3, frame: 4, index: 5 }, undefined]])
     await dispose()
   })
 

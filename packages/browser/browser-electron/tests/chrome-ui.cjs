@@ -627,6 +627,27 @@ server.listen(0, '127.0.0.1', () => {
     assert.equal((await controller.command('route_user_url', { url: `${address}/one` })).success, true)
     await waitFor(async () => (await state()).active === 'One')
 
+    phase = 'agent control stays on its tab while the user opens another tab'
+    let sequence = 1000
+    const request = (method, args = {}) => controller.request({ id: sequence++, method, args })
+    const first = (await request('get_browser_state')).result.tabId
+    await controller.command('route_user_url', { url: `${address}/two` })
+    const second = controller.getState().activeTabId
+    assert.notEqual(first, second)
+    assert.equal((await request('navigate', { url: `${address}/three` })).ok, true)
+    const background = (await request('get_browser_state')).result
+    assert.equal(background.tabId, first)
+    assert.equal(background.activeTabId, second)
+    assert.equal(background.url, `${address}/three`)
+    assert.equal(background.tabs.find(tab => tab.id === first).controlled, true)
+    assert.equal((await state()).url, `${address}/two`)
+    assert.equal((await request('browser_screenshot')).ok, false)
+    await controller.command('close_tab', { tabId: first })
+    assert.equal((await request('navigate', { url: `${address}/one` })).ok, false)
+    assert.equal((await request('get_browser_state', { inventoryOnly: true })).result.tabs[0].id, second)
+    assert.equal((await request('switch_to_tab', { tabId: second })).ok, true)
+    assert.equal((await request('get_browser_state')).result.tabId, second)
+
     phase = 'closing the browser window'
     app.once('window-all-closed', () => finish(true))
     BrowserWindow.getAllWindows()[0]?.close()

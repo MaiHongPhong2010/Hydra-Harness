@@ -1,0 +1,48 @@
+{
+  "name": "@hydraharness/harness-experimental-browser-lab",
+  "description": "CEF Desktop Browser subagent and observation benchmark",
+  "version": "0.1.1-rc.12",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaiHongPhong2010/Hydra-Harness.git",
+    "directory": "packages/experimental/browser-lab"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./invariant": { "types": "./lib/types/invariant.d.ts", "default": "./lib/invariant.js" },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib/index.js", "lib/invariant.js", "lib/types/**/*.d.ts"],
+  "license": "MIT",
+  "dependencies": { "@hydraharness/schemastery": "workspace:^" },
+  "peerDependencies": {
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-agent": "workspace:^",
+    "@hydraharness/harness-attachment": "workspace:^",
+    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-llm": "workspace:^",
+    "@hydraharness/harness-session-reference": "workspace:^",
+    "@hydraharness/harness-subagent": "workspace:^",
+    "@hydraharness/harness-tools": "workspace:^"
+  },
+  "devDependencies": {
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-agent": "workspace:^",
+    "@hydraharness/harness-attachment": "workspace:^",
+    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-llm": "workspace:^",
+    "@hydraharness/harness-session-reference": "workspace:^",
+    "@hydraharness/harness-subagent": "workspace:^",
+    "@hydraharness/harness-tools": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@hydraharness/harness-session-reference": { "optional": true }
+  }
+}

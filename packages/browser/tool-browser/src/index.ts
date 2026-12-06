@@ -89,6 +89,7 @@ const OUTPUT_SCHEMA = {
         success: { type: 'boolean', required: true },
         message: { type: 'string', required: true },
         selectedText: { type: 'string' },
+        tabId: { type: 'integer' },
       },
     },
     observationError: { type: 'string' },
@@ -109,6 +110,7 @@ const OUTPUT_SCHEMA = {
           title: { type: 'string', required: true },
           status: { type: 'string', required: true, enum: ['loading', 'complete'] },
           active: { type: 'boolean', required: true },
+          controlled: { type: 'boolean', const: true },
         },
       },
     },
@@ -120,7 +122,7 @@ const OUTPUT_SCHEMA = {
     compact: { type: 'boolean', required: true },
     unchanged: { type: 'boolean', required: true },
     mode: { type: 'string', enum: ['full', 'diff'] },
-    response: { type: 'string', enum: ['state', 'result', 'none'] },
+    response: { type: 'string', enum: ['state', 'result', 'none', 'action'] },
     filename: { type: 'string' },
     revision: { type: 'integer' },
     baseRevision: { type: 'integer' },
@@ -215,7 +217,7 @@ const TABS_OUTPUT = {
   } as const,
   render: (_args: unknown, value: BrowserToolValue['tabs']) => [{
     type: 'text' as const,
-    text: value.map(tab => `[${tab.id}] ${tab.active ? '(active) ' : ''}${tab.title} — ${tab.url} (${tab.status})`).join('\n'),
+    text: value.map(tab => `[${tab.id}] ${tab.active ? '(active) ' : ''}${tab.controlled ? '(agent) ' : ''}${tab.title} — ${tab.url} (${tab.status})`).join('\n'),
   }],
 }
 
@@ -467,14 +469,18 @@ export function apply(ctx: Context, config: Config = {}): void {
       : next(), { prepend: true })
   }
 
-  const previousContent = new WeakMap<Agent, Map<number, { url: string; content: string; revision: number; elements: string[] }>>()
+  type SnapshotBaseline = { url: string; content: string; revision: number; elements: string[]; fingerprint: string | undefined }
+  const previousContent = new WeakMap<Agent, Map<number, SnapshotBaseline>>()
+  const cefPageAgent = process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef'
 
   const run = async (exec: ToolExecution, action: BrowserAction, filename?: string): Promise<BrowserToolValue> => {
     if (filename !== undefined) validateFilename(filename)
     const owner = requireAgent(exec.agent)
     const resultOnly = ['find_element', 'console_messages', 'network_requests', 'network_request'].includes(action.method)
+    const pageAgentReport = cefPageAgent && (action.method === 'page_agent_run'
+      || action.method === 'page_agent_status' || action.method === 'page_agent_stop')
     const explicitRead = action.method === 'get_browser_state'
-    const omitted = resultOnly || (!explicitRead && snapshotMode === 'none')
+    const omitted = pageAgentReport || resultOnly || (!explicitRead && snapshotMode === 'none')
     const outcome = await ctx.browsers.perform(owner, action, {
       callId: exec.callId,
       signal: exec.signal,
@@ -482,15 +488,18 @@ export function apply(ctx: Context, config: Config = {}): void {
     })
     const projected = explicitRead && action.snapshot !== undefined
     const compact = !FULL_SNAPSHOT_METHODS.has(action.method)
-    const perTab = previousContent.get(owner) ?? new Map<number, { url: string; content: string; revision: number; elements: string[] }>()
+    const perTab = previousContent.get(owner) ?? new Map<number, SnapshotBaseline>()
     const previous = omitted || projected ? undefined : perTab.get(outcome.state.tabId)
     const value = toValue(outcome, maxStateChars, {
       compact,
       ...previous === undefined ? {} : { previousContent: previous.content, previousUrl: previous.url },
-      ...previous === undefined ? {} : { previousElements: previous.elements, previousRevision: previous.revision },
+      ...previous === undefined ? {} : {
+        previousElements: previous.elements, previousRevision: previous.revision,
+        ...previous.fingerprint === undefined ? {} : { previousFingerprint: previous.fingerprint },
+      },
     })
     if (omitted) {
-      value.response = resultOnly ? 'result' : 'none'
+      value.response = pageAgentReport ? 'action' : resultOnly ? 'result' : 'none'
       value.content = ''
       value.header = ''
       value.mode = 'full'
@@ -507,9 +516,13 @@ export function apply(ctx: Context, config: Config = {}): void {
     if (value.action !== undefined && value.action.message.length > maxStateChars) {
       value.action = { ...value.action, message: `${value.action.message.slice(0, maxStateChars)}\n(Output truncated. Narrow the search or use filename for diagnostic output.)` }
     }
-    if (omitted || projected || filename !== undefined || value.truncated || !value.settled) perTab.delete(outcome.state.tabId)
-    else perTab.set(outcome.state.tabId, {
+    if (pageAgentReport) {
+      if (value.action?.tabId !== undefined) perTab.delete(value.action.tabId)
+    } else if (omitted || projected || filename !== undefined || value.truncated || !value.settled) {
+      perTab.delete(outcome.state.tabId)
+    } else perTab.set(outcome.state.tabId, {
       url: outcome.state.url,
+      fingerprint: outcome.state.snapshotFingerprint,
       content: rankElementList(dropIgnoredNodes(outcome.state.content)),
       elements: rankElementList(dropIgnoredNodes(outcome.state.content)).split('\n').filter(Boolean),
       /* v8 ignore start -- toValue assigns a revision to every snapshot. */
@@ -527,7 +540,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     schema: OUTPUT_SCHEMA,
     render: (_args: unknown, value: BrowserToolValue) =>
       [{ type: 'text' as const, text: formatBrowserOutput(value) }],
-    presentationMeta: (_args: unknown, value: BrowserToolValue) => value.response === 'result' || value.response === 'none' ? {} : ({
+    presentationMeta: (_args: unknown, value: BrowserToolValue) => value.response !== undefined && value.response !== 'state' ? {} : ({
       browser: {
         tabId: value.tabId,
         revision: value.revision ?? 1,
@@ -677,7 +690,7 @@ export function apply(ctx: Context, config: Config = {}): void {
           ? await run(exec, { method: 'close_tab', tabId: /* v8 ignore start -- close/select indexes were validated above. */ args.index ?? 0 /* v8 ignore stop */ })
           : args.action === 'select'
             ? await run(exec, { method: 'switch_to_tab', tabId: /* v8 ignore start -- close/select indexes were validated above. */ args.index ?? 0 /* v8 ignore stop */ })
-            : await run(exec, { method: 'get_browser_state' })
+            : await run(exec, { method: 'get_browser_state', inventoryOnly: true })
       previousContent.delete(requireAgent(exec.agent))
       if (outcome.action?.success === false) throw new Error(outcome.action.message)
       return outcome.tabs
@@ -1229,7 +1242,9 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   register(defineTool({
     name: 'browser_page_agent_run',
-    description: 'Start the vendored PageAgent ReAct engine only when the user explicitly asks for that upstream engine. Ordinary browsing uses the indexed and named Hydra tools instead. It uses this Hydra agent\'s selected provider and model through a private host bridge; it never receives an API key or renders UI in the webpage.',
+    description: cefPageAgent
+      ? 'Start Rust PageAgent on an assigned CEF tab only when explicitly requested. Ordinary browsing uses the indexed and named Hydra tools. The task uses the owning Hydra session\'s selected model.'
+      : 'Start the vendored PageAgent ReAct engine only when the user explicitly asks for that upstream engine. Ordinary browsing uses the indexed and named Hydra tools instead. It uses this Hydra agent\'s selected provider and model through a private host bridge; it never receives an API key or renders UI in the webpage.',
     parameters: {
       task: { type: 'string', required: true, description: 'Concrete browser task for PageAgent to perform.' },
       tab_id: TAB_ID_PARAMETER,
@@ -1241,29 +1256,31 @@ export function apply(ctx: Context, config: Config = {}): void {
       return run(exec, { method: 'page_agent_run', task: args.task, ...tabTarget(args) })
     },
     isConcurrencySafe: targetsTab,
-    presentCall: (args: { task: string }) => presentBrowserCall('Run upstream PageAgent', args.task),
+    presentCall: (args: { task: string }) => presentBrowserCall(cefPageAgent ? 'Run CEF PageAgent' : 'Run upstream PageAgent', args.task),
   }))
 
   register(defineTool({
     name: 'browser_page_agent_status',
-    description: 'Read the status and latest result of the upstream PageAgent task running in the controlled page.',
+    description: cefPageAgent ? 'Read the status and latest result of the Rust PageAgent task on its CEF tab.'
+      : 'Read the status and latest result of the upstream PageAgent task running in the controlled page.',
     parameters: { tab_id: TAB_ID_PARAMETER },
     output,
     timeoutMs,
     execute: (args: TargetTabArgs, exec) => run(exec, { method: 'page_agent_status', ...tabTarget(args) }),
     isConcurrencySafe: targetsTab,
-    presentCall: () => presentBrowserCall('Read upstream PageAgent status'),
+    presentCall: () => presentBrowserCall(cefPageAgent ? 'Read CEF PageAgent status' : 'Read upstream PageAgent status'),
   }))
 
   register(defineTool({
     name: 'browser_page_agent_stop',
-    description: 'Stop the active upstream PageAgent task in the controlled page.',
+    description: cefPageAgent ? 'Stop the Rust PageAgent task and release its CEF tab.'
+      : 'Stop the active upstream PageAgent task in the controlled page.',
     parameters: { tab_id: TAB_ID_PARAMETER },
     output,
     timeoutMs,
     execute: (args: TargetTabArgs, exec) => run(exec, { method: 'page_agent_stop', ...tabTarget(args) }),
     isConcurrencySafe: targetsTab,
-    presentCall: () => presentBrowserCall('Stop upstream PageAgent'),
+    presentCall: () => presentBrowserCall(cefPageAgent ? 'Stop CEF PageAgent' : 'Stop upstream PageAgent'),
   }))
 
   if (ctx.browsers.experimentalScriptExecution) {

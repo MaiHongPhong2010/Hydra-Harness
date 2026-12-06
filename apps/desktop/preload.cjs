@@ -1,6 +1,6 @@
 'use strict'
 
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer } = typeof nativeTransport === 'undefined' ? require('electron') : nativeTransport
 
 contextBridge.exposeInMainWorld('hydraDesktop', {
   environment: {
@@ -28,11 +28,61 @@ contextBridge.exposeInMainWorld('hydraDesktop', {
     confirmFullCdpAccess: () => ipcRenderer.invoke('hydra-desktop:browser-confirm-full-cdp'),
     clearData: scope => ipcRenderer.invoke('hydra-desktop:browser-clear-data', { scope }),
     openUrl: url => ipcRenderer.invoke('hydra-desktop:browser-open-url', { url }),
+    ...typeof nativeTransport === 'undefined' ? {} : {
+      labStatus: () => ipcRenderer.invoke('hydra-desktop:browser-lab-status'),
+      labTabs: () => ipcRenderer.invoke('hydra-desktop:browser-lab-tabs'),
+      newLabTab: () => ipcRenderer.invoke('hydra-desktop:browser-lab-new-tab'),
+      selectLabTab: tabId => ipcRenderer.invoke('hydra-desktop:browser-lab-select-tab', { tabId }),
+      closeLabTab: tabId => ipcRenderer.invoke('hydra-desktop:browser-lab-close-tab', { tabId }),
+      actOnLabTab: (tabId, action) => ipcRenderer.invoke('hydra-desktop:browser-lab-tab-action', { tabId, action }),
+      navigateLabTab: (tabId, action) => ipcRenderer.invoke('hydra-desktop:browser-lab-navigation', { tabId, action }),
+      respondLabDialog: response => ipcRenderer.invoke('hydra-desktop:browser-lab-dialog-reply', response),
+      setLabAnnotationSession: sessionId => ipcRenderer.invoke('hydra-desktop:browser-lab-annotation-context', { sessionId }),
+      toggleLabAnnotation: tabId => ipcRenderer.invoke('hydra-desktop:browser-lab-annotation', { tabId }),
+      onLabAnnotation(listener) {
+        const handler = (_event, tabId) => { listener(tabId) }
+        ipcRenderer.on('hydra-desktop:browser-lab-annotation', handler)
+        return () => { ipcRenderer.removeListener('hydra-desktop:browser-lab-annotation', handler) }
+      },
+      findLabPage: (tabId, action, text) => ipcRenderer.invoke('hydra-desktop:browser-lab-page-find', { tabId, action, text }),
+      zoomLabPage: (tabId, action) => ipcRenderer.invoke('hydra-desktop:browser-lab-page-zoom', { tabId, action }),
+      readLabSiteInfo: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-site-info', { tabId, url }),
+      printLabPage: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-print-page', { tabId, url }),
+      saveLabPdf: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-save-pdf', { tabId, url }),
+      viewLabSource: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-view-source', { tabId, url }),
+      toggleLabDevTools: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-devtools', { tabId, url }),
+      labBookmarks: () => ipcRenderer.invoke('hydra-desktop:browser-lab-bookmarks'),
+      toggleLabBookmark: (tabId, url) => ipcRenderer.invoke('hydra-desktop:browser-lab-bookmark-toggle', { tabId, url }),
+      openLabBookmark: (tabId, id) => ipcRenderer.invoke('hydra-desktop:browser-lab-bookmark-open', { tabId, id }),
+      removeLabBookmark: id => ipcRenderer.invoke('hydra-desktop:browser-lab-bookmark-remove', { id }),
+      onLabBookmarks(listener) {
+        const handler = (_event, value) => { listener(value) }
+        ipcRenderer.on('hydra-desktop:browser-lab-bookmarks', handler)
+        return () => { ipcRenderer.removeListener('hydra-desktop:browser-lab-bookmarks', handler) }
+      },
+      onLabPageEvent(listener) {
+        const handler = (_event, value) => { listener(value) }
+        ipcRenderer.on('hydra-desktop:browser-lab-page-event', handler)
+        return () => { ipcRenderer.removeListener('hydra-desktop:browser-lab-page-event', handler) }
+      },
+      onLabTabs(listener) {
+        const handler = (_event, value) => { listener(value) }
+        ipcRenderer.on('hydra-desktop:browser-lab-tabs', handler)
+        return () => { ipcRenderer.removeListener('hydra-desktop:browser-lab-tabs', handler) }
+      },
+      stopLabTask: () => ipcRenderer.invoke('hydra-desktop:browser-lab-stop'),
+      onLabStatus(listener) {
+        const handler = (_event, value) => { listener(value) }
+        ipcRenderer.on('hydra-desktop:browser-lab-status', handler)
+        return () => { ipcRenderer.removeListener('hydra-desktop:browser-lab-status', handler) }
+      },
+    },
     history: () => ipcRenderer.invoke('hydra-desktop:browser-history'),
     removeHistory: id => ipcRenderer.invoke('hydra-desktop:browser-remove-history', { id }),
     downloads: () => ipcRenderer.invoke('hydra-desktop:browser-downloads'),
     removeDownload: id => ipcRenderer.invoke('hydra-desktop:browser-remove-download', { id }),
     openDownload: id => ipcRenderer.invoke('hydra-desktop:browser-open-download', { id }),
+    revealDownload: id => ipcRenderer.invoke('hydra-desktop:browser-open-download', { id, reveal: true }),
     sites: () => ipcRenderer.invoke('hydra-desktop:browser-sites'),
     setSite: value => ipcRenderer.invoke('hydra-desktop:browser-set-site', value),
     removeSite: origin => ipcRenderer.invoke('hydra-desktop:browser-remove-site', { origin }),

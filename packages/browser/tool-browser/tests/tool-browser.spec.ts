@@ -569,6 +569,29 @@ describe('tool-browser registration', () => {
     expect(ctx.tools.get('browser_cdp_read_events')).toBeUndefined()
   })
 
+  it('requires CEF to identify the document before an approved CDP call', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    try {
+      const { ctx, call, children } = await harness()
+      expect(ctx.tools.get('browser_cdp_command')).toBeUndefined()
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
+      expect(ctx.tools.get('browser_cdp_read_events')).toBeDefined()
+      const input = { method: 'Page.getLayoutMetrics', tab_id: 2 }
+      const missingScope = await call('browser_cdp_command', input)
+      expect(text(missingScope.content)).toContain('browser CDP target is unavailable')
+      const child = children[0]!
+      expect(child.requests.some(request => request.method === 'cdp_command')).toBe(false)
+      child.responses.set('get_cdp_target', { origin: 'https://shop.test', tabId: 2, cdpScope: 74 })
+      expect((await call('browser_cdp_command', input)).isError).toBe(false)
+      expect(child.requests.at(-1)).toEqual({ method: 'cdp_command', args: {
+        method: 'Page.getLayoutMetrics', params: {}, expectedOrigin: 'https://shop.test', tabId: 2, cdpScope: 74,
+      } })
+      await ctx.fiber.dispose()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('allows only explicit page targets to join parallel tool groups', async () => {
     const { ctx, agent } = await harness()
     const mode = (name: string, arguments_: Record<string, unknown>) => ctx.tools.executionMode({
@@ -755,7 +778,7 @@ describe('browser tool calls', () => {
     await call('browser_close_tab', { tab_id: 2 })
     expect(children[0]?.requests.filter(request => request.method !== 'get_browser_state')).toEqual([
       { method: 'input_text', args: { index: 1, text: 'hello' } },
-      { method: 'get_upload_target', args: {} },
+      { method: 'get_upload_target', args: { index: 3 } },
       {
         method: 'upload_file',
         args: {
@@ -1086,6 +1109,28 @@ describe('browser snapshot ranking', () => {
     })
     expect(value).toMatchObject({ mode: 'diff', baseRevision: 3, revision: 4, added: ['[2]<p>Done</p>'], removed: [] })
     expect(formatBrowserOutput(value)).toContain('Snapshot revision: 3 → 4')
+  })
+
+  it('diffs CEF control labels by index only within a complete matching snapshot', () => {
+    const prior = ['[5] Open filters', '[8] Submit order', 'Cabin baggage details and price'].join('\n')
+    const content = prior.replace('Open filters', 'Close filters')
+    const state = {
+      url: 'https://shop.test/order', title: 'Order', header: '', footer: '', content,
+      snapshotFingerprint: 'connection:3', tabs: [], tabId: 5, activeTabId: 5,
+      settled: true, capturedAt: '2026-09-07T00:00:00.000Z',
+    }
+    const options = {
+      compact: true, previousUrl: state.url, previousRevision: 2, previousFingerprint: 'connection:3',
+      previousContent: prior, previousElements: prior.split('\n'),
+    }
+    expect(toValue({ state }, 16_000, options)).toMatchObject({
+      mode: 'diff', baseRevision: 2, revision: 3, added: [], changed: ['[5] Close filters'], removed: [],
+    })
+    expect(toValue({ state: { ...state, content: prior, snapshotFingerprint: 'connection:4' } }, 16_000, options))
+      .toMatchObject({ mode: 'full', revision: 3, unchanged: false, content: prior })
+    expect(toValue({ state: { ...state, content: prior, truncated: true } }, 16_000, options))
+      .toMatchObject({ mode: 'full', revision: 3, unchanged: false, truncated: true, content: prior })
+    expect(dropIgnoredNodes('[9] Example <input inert>')).toBe('[9] Example <input inert>')
   })
 
   it('retains plain page text alongside indexed controls', () => {

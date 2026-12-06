@@ -352,6 +352,30 @@ describe('session reference discovery and preparation', () => {
     expect(decision.messages[3]).toBe(plugin)
   })
 
+  it('keeps delegated input literal for the designated agent', async () => {
+    const ctx = await harness()
+    const agent = fakeAgent(ctx.sessions.create(SessionId('delegated')))
+    const other = fakeAgent(ctx.sessions.create(SessionId('ordinary')))
+    const source = ctx.sessions.create(SessionId('source'))
+    const direct = createUserMessage({
+      content: [{ type: 'text', text: formatSessionReferenceMention({ sessionId: source.id }) }],
+      source: { kind: 'user' },
+    })
+    const readSurface = vi.spyOn(ctx.sessionQuery, 'readSurface')
+    const signal = new AbortController().signal
+    ctx.sessionReferenceResolver.keepDirectMessagesLiteral(agent)
+
+    const preStep = (target: Agent) => agentEvents(ctx, target).waterfall(
+      'agent/pre-step',
+      { messages: [direct], turn: 1, step: 1, signal },
+      () => Promise.resolve({ kind: 'enter' as const, messages: [direct] }),
+    )
+    await expect(preStep(agent)).resolves.toEqual({ kind: 'enter', messages: [direct] })
+    expect(readSurface).not.toHaveBeenCalled()
+    await preStep(other)
+    expect(readSurface).toHaveBeenCalledTimes(1)
+  })
+
   it('does not prepare a rejected pre-step and rejects malformed direct mentions', async () => {
     const ctx = await harness()
     const target = ctx.sessions.create(SessionId('target'))

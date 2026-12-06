@@ -1,7 +1,8 @@
 {
   "name": "@hydraharness/harness-desktop",
   "version": "0.1.1-rc.12",
-  "description": "Legacy desktop fixtures retained for migration verification; not shipped or launched by Hydra",
+  "description": "Windows CEF lab launcher and Electron migration fixtures",
+  "private": true,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/MaiHongPhong2010/Hydra-Harness.git",
@@ -11,6 +12,20 @@
   "files": [
     "main.cjs",
     "preload.cjs",
+    "workspace-files.cjs",
+    "desktop-terminals.cjs",
+    "native-launcher.cjs",
+    "native-host.cjs",
+    "native-browser.cjs",
+    "native-browser-supervisor.cjs",
+    "native-bookmarks.cjs",
+    "native-profile-import.cjs",
+    "native-browser-worker.cjs",
+    "native-browser-smoke.cjs",
+    "native-browser-agent-pointer.cjs",
+    "native-browser-site-permission-policy.cjs",
+    "native-environment.cjs",
+    "bin/hydra-desktop.exe",
     "native-preferences.cjs",
     "environment-launcher.cjs",
     "windows-identity.cjs",
@@ -21,7 +36,13 @@
   "scripts": {
     "start": "electron .",
     "smoke": "electron . --smoke",
-    "smoke:zoom": "electron . --smoke-zoom"
+    "smoke:zoom": "electron . --smoke-zoom",
+    "native:build": "cargo build --locked --manifest-path native/Cargo.toml --target-dir ../../.hydra-build/desktop-native",
+    "native:run": "node native-launcher.cjs",
+    "native:smoke": "node native-launcher.cjs --smoke-startup",
+    "native:smoke:files": "node native-launcher.cjs --smoke-files",
+    "native:smoke:browser": "node native-launcher.cjs --smoke-browser",
+    "native:smoke:windows": "node native-launcher.cjs --smoke-windows"
   },
   "dependencies": {
     "@hydraharness/harness-atomic-write": "workspace:^",
@@ -38,6 +59,5 @@
   },
   "devDependencies": {
     "@hydraharness/harness": "workspace:^"
-  },
-  "private": true
+  }
 }

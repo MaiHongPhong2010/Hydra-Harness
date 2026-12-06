@@ -56,7 +56,7 @@ describe.skipIf(webSnapshotMode() === 'record').each(['OpenAI', 'Google', 'OpenA
       for await (const chunk of request) chunks.push(Buffer.from(chunk as Uint8Array))
       if (request.method === 'GET') {
         reply.writeHead(200, { 'Content-Type': 'application/json' })
-        reply.end(JSON.stringify(codex ? { models: [{ slug: 'chat-fixture', display_name: 'Live conversation model' }] } : configuredGoogle
+        reply.end(JSON.stringify(codex ? { models: [{ slug: 'chat-fixture', input_modalities: ['text', 'image'], display_name: 'Live conversation model' }] } : configuredGoogle
           ? { models: listing.map(id => ({ name: `models/${id}`, supportedGenerationMethods: [id === videoChoice ? 'predictLongRunning' : 'generateContent'] })) }
           : { data: listing.map(id => ({ id })) }))
         return
@@ -176,6 +176,7 @@ describe.skipIf(webSnapshotMode() === 'record').each(['OpenAI', 'Google', 'OpenA
         ...codex ? { saved: await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), catalog: await scaffold.ctx.llm.listModels('chatgpt') } : {} })
     })
     if (codex) {
+      expect((await scaffold.ctx.llm.resolveModelInfo('chatgpt', 'chat-fixture')).inputModalities).toEqual(['text', 'image'])
       await page.getByRole('button', { name: 'Settings', exact: true }).click()
       const settings = page.getByRole('dialog', { name: 'Settings' })
       await settings.getByRole('button', { name: 'Models', exact: true }).click()
@@ -194,6 +195,7 @@ describe.skipIf(webSnapshotMode() === 'record').each(['OpenAI', 'Google', 'OpenA
         await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
       await settings.getByRole('button', { name: 'Apply', exact: true }).click()
       await settings.getByText('Saved ChatGPT (chatgpt).', { exact: true }).waitFor()
+      expect((await scaffold.ctx.llm.resolveModelInfo('chatgpt', 'chat-fixture')).inputModalities).toEqual(['text', 'image'])
       const generation = settings.getByRole('region', { name: 'Image and video generation' })
       expect(await generation.getByRole('combobox').count()).toBe(2)
       const imageSelect = generation.getByLabel('Image model', { exact: true })

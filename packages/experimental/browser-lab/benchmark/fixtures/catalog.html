@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Catalog workflow fixture</title>
+<main aria-label="Inventory">
+  <h1>Office supplies</h1>
+  <section aria-label="Planner availability">
+    <p id="availability" role="status"></p>
+    <button id="details" type="button" aria-expanded="false">Show planner details</button>
+    <p id="description" hidden>Planner stock arrives on a Tuesday.</p>
+  </section>
+  <button id="check" type="button">Check availability</button>
+  <output id="result" aria-live="polite"></output>
+</main>
+<dialog id="dialog" aria-label="Refresh confirmation">
+  <p>The catalog updated.</p><button id="continue" type="button">Continue</button>
+</dialog>
+<script>
+const params = new URLSearchParams(location.search)
+const stock = (Number(params.get('seed')) % 17) + (params.get('phase') === 'warm' ? 29 : 12)
+const mode = params.get('case')
+const details = document.querySelector('#details')
+const result = document.querySelector('#result')
+const dialog = document.querySelector('#dialog')
+document.querySelector('#availability').textContent = `Weekly planners available: ${stock}`
+window.fixtureResult = { checked: false, updated: false, continued: false, stock }
+details.addEventListener('click', () => {
+  details.setAttribute('aria-expanded', 'true')
+  document.querySelector('#description').hidden = false
+})
+document.querySelector('#check').addEventListener('click', () => {
+  if (mode === 'modal' && !window.fixtureResult.continued) {
+    dialog.showModal()
+    return
+  }
+  result.textContent = `Confirmed weekly planners: ${stock}`
+  window.fixtureResult.checked = true
+})
+document.querySelector('#continue').addEventListener('click', () => {
+  window.fixtureResult.continued = true
+  dialog.close()
+  document.querySelector('#check').focus()
+})
+if (mode === 'replacement') {
+  const replaceControl = () => {
+    const current = document.querySelector('#details')
+    const replacement = current.cloneNode(true)
+    current.replaceWith(replacement)
+    replacement.addEventListener('click', () => {
+      replacement.setAttribute('aria-expanded', 'true')
+      document.querySelector('#description').hidden = false
+      window.fixtureResult.updated = true
+    })
+  }
+  if (params.get('phase') === 'verify') window.replaceFixtureControl = replaceControl
+  else setTimeout(replaceControl, 1400)
+}
+</script>
+</html>

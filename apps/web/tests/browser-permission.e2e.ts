@@ -30,7 +30,7 @@ describe('browser permission in chat', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
       replayFixture: FIXTURE, paceMs: 15, toolsMode: 'native',
-      extraPatches: [{ id: 'browser-runtime', name: '@hydraharness/harness-browser-electron' }],
+      extraPatches: [{ id: 'browser-runtime', disabled: true }, { id: 'browser-electron', disabled: false }],
     })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)

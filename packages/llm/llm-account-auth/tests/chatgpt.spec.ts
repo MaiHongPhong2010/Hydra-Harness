@@ -94,6 +94,38 @@ it('carries pi-ai performance controls into the ChatGPT route', async () => {
   })
 })
 
+it('recovers only the missing input modalities from the exact connected model', async () => {
+  const pool = await poolFixture()
+  await pool.add('Connected', { ...grant, expires: Date.now() + 60_000, accountId: 'fixture-account' })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ models: [
+    { slug: 'fixture-vision', display_name: 'Remote label', context_window: 64_000, input_modalities: ['text', 'image'] },
+    { slug: 'fixture-explicit', input_modalities: ['text', 'image'] },
+    { slug: 'fixture-other', input_modalities: ['text', 'image'] },
+  ] }))
+  const profile = await buildChatGptProfile({ models: [
+    { id: 'fixture-vision', name: 'Saved label', contextWindow: 272_000, maxTokens: 2048 },
+    { id: 'fixture-explicit', inputModalities: ['text'] },
+    { id: 'fixture-unlisted' },
+  ] }, pool)
+  expect(profile.piProvider.getModels()).toMatchObject([
+    { id: 'fixture-vision', name: 'Saved label', contextWindow: 272_000, maxTokens: 2048, input: ['text', 'image'] },
+    { id: 'fixture-explicit', input: ['text'] },
+    { id: 'fixture-unlisted', input: ['text'] },
+  ])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+  await buildChatGptProfile({ models: [{ id: 'fixture-explicit', inputModalities: ['text'] }] }, pool)
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
+it('retains the text fallback when the connected catalog is unavailable', async () => {
+  const pool = await poolFixture()
+  await pool.add('Connected', { ...grant, expires: Date.now() + 60_000, accountId: 'fixture-account' })
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(null, { status: 503 }))
+  const profile = await buildChatGptProfile({ models: [{ id: 'fixture-offline', contextWindow: 128_000 }] }, pool)
+  expect(profile.piProvider.getModels()).toMatchObject([{ id: 'fixture-offline', contextWindow: 128_000, input: ['text'] }])
+  expect(fetcher).toHaveBeenCalledTimes(1)
+})
+
 it('asks for the account model catalog with a client version the endpoint accepts', async () => {
   // A partial version ("0.85") is refused outright and a stale one is answered
   // with an empty catalog, so the value has to be a full release version.
@@ -102,17 +134,24 @@ it('asks for the account model catalog with a client version the endpoint accept
 
 it('fetches the account model catalog from ChatGPT', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ models: [
-    { slug: 'live-model', display_name: 'Live model', context_window: 128000 },
+    { slug: 'live-model', display_name: 'Live model', context_window: 128000, input_modalities: ['text', 'image', 'audio', 'image'] },
     { id: 'live-model' },
-    { id: 'second-model', max_output_tokens: 4096 },
+    { id: 'second-model', max_output_tokens: 4096, input_modalities: ['text'] },
   ] }))
-  await expect(discoverChatGptModels({
-    accessToken: 'access-token', accountId: 'account-id',
-  })).resolves.toEqual([
-    { id: 'live-model', name: 'Live model', contextWindow: 128000 },
-    { id: 'second-model', maxTokens: 4096 },
+  const models = await discoverChatGptModels({ accessToken: 'access-token', accountId: 'account-id' })
+  expect(models).toEqual([
+    { id: 'live-model', name: 'Live model', contextWindow: 128000, inputModalities: ['text', 'image'] },
+    { id: 'second-model', maxTokens: 4096, inputModalities: ['text'] },
     ...CHATGPT_IMAGE_MODELS,
   ])
+  const profile = await buildChatGptProfile({ models: models.map(({ inputModalities, ...entry }) => ({
+    ...entry,
+    ...inputModalities === undefined ? {} : { inputModalities: [...inputModalities] },
+  })) })
+  expect(profile.piProvider.getModels()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'live-model', input: ['text', 'image'] }),
+    expect.objectContaining({ id: 'second-model', input: ['text'] }),
+  ]))
   // The endpoint requires the client version and answers a missing one with
   // HTTP 400; the version also selects the catalog it serves.
   expect(fetch).toHaveBeenCalledWith(

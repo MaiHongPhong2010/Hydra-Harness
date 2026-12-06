@@ -583,10 +583,14 @@
         searchTimeoutMs: 60000
 
     # Start standalone Chromium on the agent's first Browser action. An owned
-    # Rust Desktop connection takes precedence when the launcher supplies one.
     - id: browser-runtime
       name: '@hydraharness/harness-browser-runtime'
-      disabled: !!js process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio'
+      disabled: !!js "['cef', 'electron'].includes(process.env.HYDRA_DESKTOP_BROWSER_BACKEND) || (process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio')"
+      pluginType: core
+
+    - id: browser-electron
+      name: '@hydraharness/harness-browser-electron'
+      disabled: !!js "!['cef', 'electron'].includes(process.env.HYDRA_DESKTOP_BROWSER_BACKEND)"
       pluginType: core
 
     # Recalls graph-linked Obsidian knowledge through MCP, plus approval-gated

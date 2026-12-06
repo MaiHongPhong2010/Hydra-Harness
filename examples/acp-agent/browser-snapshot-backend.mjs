@@ -59,6 +59,9 @@ class ScriptedChild extends EventEmitter {
    * @returns {Record<string, unknown>} a state object, or an action report.
    */
   answer(method, args) {
+    if (method === 'navigate' && process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef') {
+      return { success: true, destination: 'hydra', tabId: 1, url: args.url }
+    }
     if (method === 'find_element') {
       if (args.regex === '/Ordered l for Ada/') return { success: this.ordered, message: this.ordered ? 'Found 1 matching node:\n- paragraph [ref=e18]: Ordered l for Ada' : 'No matching accessibility nodes.' }
       return { success: true, message: 'Found 1 matching node:\n- button "Place order" [ref=e17]' }

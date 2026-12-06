@@ -2,7 +2,7 @@
 
 import type { Credential } from '@earendil-works/pi-ai'
 import type { AntigravityCredentials } from './antigravity-oauth.ts'
-import { chatGptCredential, discoverChatGptModels, requestChatGptImage } from './chatgpt.ts'
+import { discoverConnectedChatGptModels, requestChatGptImage } from './chatgpt.ts'
 import { emptyAuthContext, type AccountPool } from './accounts.ts'
 import { ACCOUNT_PROVIDER_LABELS, type AccountModelProfile, type AccountProviderProfile, type AccountProvider } from './config.ts'
 import {
@@ -233,24 +233,11 @@ export class PiAiAccountAdapter extends LlmAdapter {
    */
   async discoverModels(signal?: AbortSignal): Promise<LlmDiscoveredModel[]> {
     signal?.throwIfAborted()
-    const accounts = await this.config.pool.accounts.list()
-    const account = accounts[0]
-    if (account === undefined) throw new LlmError(`${this.config.provider} has no connected account`, 'MISSING_CREDENTIAL')
-    if (this.config.provider !== 'chatgpt') {
-      const { discoverSdkAccountModels } = await import('./sdk-accounts.ts')
-      return discoverSdkAccountModels(this.config.provider, this.config.pool, await this.ensureProfile(), signal)
+    if (this.config.provider === 'chatgpt') {
+      return discoverConnectedChatGptModels(this.config.pool, await this.ensureProfile(), signal)
     }
-    return this.config.pool.withAccount(account.id, async () => {
-      signal?.throwIfAborted()
-      const profile = await this.ensureProfile()
-      const stored = await chatGptCredential(this.config.pool, profile, signal)
-      return discoverChatGptModels({
-        accessToken: stored.access,
-        accountId: stored.accountId,
-        ...profile.baseURL === undefined ? {} : { baseURL: profile.baseURL },
-        ...(signal === undefined ? {} : { signal }),
-      })
-    })
+    const { discoverSdkAccountModels } = await import('./sdk-accounts.ts')
+    return discoverSdkAccountModels(this.config.provider, this.config.pool, await this.ensureProfile(), signal)
   }
 
   override async resolveModel(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo> {

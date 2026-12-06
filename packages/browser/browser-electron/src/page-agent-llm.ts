@@ -1,16 +1,45 @@
 /** Translate PageAgent's private OpenAI-shaped call into the owning Hydra model route. */
 
-import { BlockAssembler, createMessage } from '@hydraharness/harness-llm'
+import { BlockAssembler, ReasoningEffortId, createMessage } from '@hydraharness/harness-llm'
 import type { GenerateOptions, Message, ToolSchema } from '@hydraharness/harness-llm'
 import type { Agent } from '@hydraharness/harness-agent'
-import type { PageAgentLlmRequest } from '@hydraharness/harness-browser-runtime'
+import type {} from '@hydraharness/harness-session/types'
+import type { PageAgentLlmRequest } from './child.ts'
 
 type JsonRecord = Record<string, unknown>
+type PageAgentModel = Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort'>
+
+declare module '@hydraharness/harness-session/types' {
+  interface SessionEventMap {
+    /** Exact normalized model input of an explicit CEF PageAgent step. */
+    'browser/page-agent-request': Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort' | 'messages' | 'system' | 'tools'> & { tabId: number }
+    /** Resolution of a CEF PageAgent navigation question for a specific tab and origin. */
+    'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
+  }
+}
 
 function record(value: unknown): JsonRecord | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as JsonRecord
     : undefined
+}
+
+function modelOf(value: unknown): PageAgentModel | undefined {
+  const { provider, model, reasoningEffort } = record(value) ?? {}
+  if (typeof provider !== 'string' || provider.length === 0 || typeof model !== 'string' || model.length === 0) return undefined
+  if (reasoningEffort !== undefined && (typeof reasoningEffort !== 'string' || reasoningEffort.length === 0)) return undefined
+  return { provider, model, ...reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(reasoningEffort) } }
+}
+
+/**
+ * Capture the model route of the request that started the detached CEF PageAgent.
+ * @param owner - Agent that issued the PageAgent start tool call.
+ * @returns The provider, model, and exact-model effort to use until the task ends.
+ */
+export function selectPageAgentModel(owner: Agent): PageAgentModel {
+  const model = modelOf(owner.session.requestHeader()?.config ?? owner.options)
+  if (model === undefined) throw new Error('PageAgent requires the owning Hydra agent to have a selected provider and model')
+  return model
 }
 
 function text(value: unknown): string {
@@ -55,13 +84,16 @@ function toolsOf(value: unknown): ToolSchema[] | undefined {
 /**
  * Run one PageAgent planning step through the owning Hydra model selection.
  * @param owner - agent whose provider, model, and model credentials are authoritative.
- * @param pageAgentRequest - opaque request emitted from the controlled preload.
- * @returns an OpenAI-compatible JSON response consumed only by upstream PageAgent.
+ * @param pageAgentRequest - model input emitted by the Electron preload or CEF worker.
+ * @param options - CEF run cancellation and session logging.
+ * @returns an OpenAI-compatible JSON response for the requesting PageAgent loop.
  */
-export async function executePageAgentLlm(owner: Agent, pageAgentRequest: PageAgentLlmRequest): Promise<JsonRecord> {
-  const provider = owner.options.provider
-  const model = owner.options.model
-  if (provider === undefined || model === undefined) {
+export async function executePageAgentLlm(
+  owner: Agent, pageAgentRequest: PageAgentLlmRequest, options: { signal?: AbortSignal; retainRequest?: boolean } = {},
+): Promise<JsonRecord> {
+  options.signal?.throwIfAborted()
+  const model = modelOf(options.retainRequest === true ? pageAgentRequest.modelSelection : owner.options)
+  if (model === undefined) {
     throw new Error('PageAgent requires the owning Hydra agent to have a selected provider and model')
   }
   const input = record(pageAgentRequest.request)
@@ -70,15 +102,20 @@ export async function executePageAgentLlm(owner: Agent, pageAgentRequest: PageAg
   if (messages.length === 0) throw new Error('PageAgent sent no model messages')
   const tools = toolsOf(input.tools)
 
-  const request: GenerateOptions = {
-    provider,
-    model,
+  const inputFields = {
+    ...model,
     messages,
     ...system === undefined ? {} : { system },
     ...tools === undefined ? {} : { tools },
   }
+  if (options.retainRequest === true) {
+    owner.session.append('browser/page-agent-request', { tabId: pageAgentRequest.tabId, ...inputFields })
+  }
   const assembler = new BlockAssembler()
-  for await (const chunk of owner.ctx.llm.stream(request)) assembler.push(chunk)
+  for await (const chunk of owner.ctx.llm.stream({ ...inputFields,
+    ...options.retainRequest === true ? { sessionId: owner.session.id } : {},
+    ...options.signal === undefined ? {} : { signal: options.signal },
+  })) assembler.push(chunk)
   const finish = assembler.finish
   if (finish.kind === 'error' || finish.kind === 'aborted') throw new Error(finish.failure.message)
 

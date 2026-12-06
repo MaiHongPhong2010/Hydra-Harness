@@ -92,6 +92,7 @@ window.addEventListener('DOMContentLoaded', () => {
       select.setAttribute('aria-selected', String(id === state.activeTabId))
       select.textContent = title
       select.title = title
+      if (id === state.agentTabId) select.setAttribute('aria-description', `Agent tab ${id}`)
       select.addEventListener('click', () => ipcRenderer.send('browser-chrome:select-tab', id))
       tab.append(select)
 
@@ -404,9 +405,10 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     // Agent status
-    if (typeof state.activity === 'string' && state.activity.length > 0) {
+    const activity = [state.agentTabId === undefined ? '' : `Agent tab [${state.agentTabId}]`, state.activity].filter(Boolean).join(' · ')
+    if (activity.length > 0) {
       status.hidden = false
-      status.textContent = state.activity
+      status.textContent = activity
     } else {
       status.hidden = true
       status.textContent = ''

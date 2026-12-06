@@ -1246,6 +1246,9 @@ importers:
       '@hydraharness/harness-native-command':
         specifier: workspace:^
         version: link:../../util/native-command
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-settings':
         specifier: workspace:^
         version: link:../../settings/settings
@@ -1416,6 +1419,9 @@ importers:
       '@hydraharness/harness-browser-decisions':
         specifier: workspace:^
         version: link:../../browser/browser-decisions
+      '@hydraharness/harness-browser-electron':
+        specifier: workspace:^
+        version: link:../../browser/browser-electron
       '@hydraharness/harness-browser-runtime':
         specifier: workspace:^
         version: link:../../browser/browser-runtime
@@ -4931,6 +4937,40 @@ importers:
       '@hydraharness/harness-subagent-spawn-in-process':
         specifier: workspace:^
         version: link:../../subagent/subagent-spawn-in-process
+
+  packages/experimental/browser-lab:
+    dependencies:
+      '@hydraharness/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-agent':
+        specifier: workspace:^
+        version: link:../../core/agent
+      '@hydraharness/harness-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
+      '@hydraharness/harness-browser-electron':
+        specifier: workspace:^
+        version: link:../../browser/browser-electron
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-llm':
+        specifier: workspace:^
+        version: link:../../llm/llm
+      '@hydraharness/harness-session-reference':
+        specifier: workspace:^
+        version: link:../../context/session-reference
+      '@hydraharness/harness-subagent':
+        specifier: workspace:^
+        version: link:../../subagent/subagent
+      '@hydraharness/harness-tools':
+        specifier: workspace:^
+        version: link:../../core/tools
 
   packages/experimental/tool-agent-team:
     dependencies:

@@ -81,6 +81,7 @@ export class SessionReferenceResolver extends TypertRemoteService {
   })
 
   private readonly config: Required<Config>
+  private readonly literalAgents = new WeakSet<Agent>()
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'sessionReferenceResolver')
@@ -105,12 +106,19 @@ export class SessionReferenceResolver extends TypertRemoteService {
     }
     ctx.on('agent/pre-step', async ({ agent, signal }, next): Promise<PreStepDecision> => {
       const decision = await next()
-      if (decision.kind === 'reject') return decision
+      if (decision.kind === 'reject' || this.literalAgents.has(agent)) return decision
       return {
         kind: 'enter',
         messages: await this.prepareDirectMessages(agent, decision.messages, signal),
       }
     }, { prepend: true })
+  }
+
+  /** Keep direct messages literal for a dedicated agent's lifetime.
+   * @param agent - agent whose inline mentions should stay in the supplied text.
+   */
+  keepDirectMessagesLiteral(agent: Agent): void {
+    this.literalAgents.add(agent)
   }
 
   /**

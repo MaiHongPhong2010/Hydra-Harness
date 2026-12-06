@@ -57,6 +57,8 @@ interface SpillRef {
 
 `@hydraharness/harness-spill-local` owns only storage details: session-scoped directory selection, safe names, path-traversal protection, the write, and returning `{ locator, bytes, retrievalHint }`. It does not own retention policy, tool-result replacement, search, or file inspection. Files land at `<root>/session-<hash>/<random>-<safeName>`, where `root` is a configured path or a lazily-created private (0700) per-process temp dir, the session subdir is a short `sha256(sessionId)` prefix, and the leaf is a random hex prefix plus the caller's `suggestedName` sanitized to one path segment (mirrors the JSONL backend's `encodeSegment`). The write is `open(path, 'wx', 0o600)` — exclusive and owner-only, so a planted symlink cannot redirect it. The locator is the path, and the retrieval hint tells the model it can use `read` or `grep` on that path.
 
+The default root is allocated on the first save or explicit provider root read, so loading an unused backend leaves no empty temp directory. Configured roots resolve at construction. Allocation errors reject the save under the existing storage-failure policy. Disposal retains saved files because persisted sessions may still reference their locators; allocation timing does not introduce retention cleanup.
+
 ### Spill policy
 
 `@hydraharness/harness-spill-policy` is a `tools/post-execute` result transformer with one configuration knob:

@@ -1916,6 +1916,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Exact-read consumer that prepares immutable cross-session message context.',
     methods: [
       {
+        signature: 'keepDirectMessagesLiteral(agent: Agent): void',
+        description: 'Keep direct messages literal for a dedicated agent\'s lifetime.',
+        parameters: [{ name: 'agent', description: 'agent whose inline mentions should stay in the supplied text.' }],
+      },
+      {
         signature: 'async listCandidates( agent: Agent, query: string = \'\', limit: number = this.config.candidateLimit, signal?: AbortSignal, ): Promise<SessionReferenceCandidate[]>',
         description: 'List reference candidates, ranked by working-directory affinity.',
         parameters: [{ name: 'agent', description: 'target agent; self is excluded and its cwd drives ranking.' }, { name: 'query', description: 'optional case-insensitive session-id/cwd/title substring.' }, { name: 'limit', description: 'optional positive result cap.' }, { name: 'signal', description: 'optional cancellation boundary for host autocomplete teardown.' }],
@@ -3584,7 +3589,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ActionResult',
-    declaration: 'export interface ActionResult {\n    success: boolean;\n    message: string;\n    selectedText?: string;\n}',
+    declaration: 'export interface ActionResult {\n    success: boolean;\n    message: string;\n    tabId?: number;\n    selectedText?: string;\n}',
   },
   {
     name: 'AdapterRegistrationHandle',
@@ -3796,7 +3801,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BrowserAction',
-    declaration: 'export type BrowserAction = (({\n    method: \'get_browser_state\';\n    snapshot?: BrowserSnapshotOptions;\n} | {\n    method: \'navigate\';\n    url: string;\n} | {\n    method: \'back\';\n} | {\n    method: \'forward\';\n} | {\n    method: \'press\';\n    key: string;\n} | {\n    method: \'click_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'click_at\';\n    x: number;\n    y: number;\n    button?: \'left\' | \'middle\' | \'right\';\n    clickCount?: number;\n} | {\n    method: \'hover_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'drag_element\';\n    startIndex: number;\n    endIndex: number;\n} | {\n    method: \'drop\';\n    index: number;\n    filePaths: string[];\n    data: Record<string, string>;\n} | {\n    method: \'resize\';\n    width: number;\n    height: number;\n} | {\n    method: \'handle_dialog\';\n    accept: boolean;\n    promptText?: string;\n} | {\n    method: \'console_messages\';\n    level: \'error\' | \'warning\' | \'info\' | \'debug\';\n} | {\n    method: \'network_requests\';\n    includeStatic: boolean;\n    filter?: string;\n} | {\n    method: \'network_request\';\n    index: number;\n    part?: \'request-headers\' | \'request-body\' | \'response-headers\' | \'response-body\';\n} | {\n    method: \'upload_file\';\n    index: number;\n    filePath: string;\n} | {\n    method: \'input_text\';\n    index?: number;\n    name?: string;\n    target?: string;\n    text: string;\n} | {\n    method: \'select_option\';\n    index?: number;\n    name?: string;\n    target?: string;\n     /* …truncated — full shape in source */',
+    declaration: 'export type BrowserAction = (({\n    method: \'get_browser_state\';\n    snapshot?: BrowserSnapshotOptions;\n    inventoryOnly?: true;\n} | {\n    method: \'navigate\';\n    url: string;\n} | {\n    method: \'back\';\n} | {\n    method: \'forward\';\n} | {\n    method: \'press\';\n    key: string;\n} | {\n    method: \'click_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'click_at\';\n    x: number;\n    y: number;\n    button?: \'left\' | \'middle\' | \'right\';\n    clickCount?: number;\n} | {\n    method: \'hover_element\';\n    index?: number;\n    name?: string;\n    target?: string;\n} | {\n    method: \'drag_element\';\n    startIndex: number;\n    endIndex: number;\n} | {\n    method: \'drop\';\n    index: number;\n    filePaths: string[];\n    data: Record<string, string>;\n} | {\n    method: \'resize\';\n    width: number;\n    height: number;\n} | {\n    method: \'handle_dialog\';\n    accept: boolean;\n    promptText?: string;\n} | {\n    method: \'console_messages\';\n    level: \'error\' | \'warning\' | \'info\' | \'debug\';\n} | {\n    method: \'network_requests\';\n    includeStatic: boolean;\n    filter?: string;\n} | {\n    method: \'network_request\';\n    index: number;\n    part?: \'request-headers\' | \'request-body\' | \'response-headers\' | \'response-body\';\n} | {\n    method: \'upload_file\';\n    index: number;\n    filePath: string;\n} | {\n    method: \'input_text\';\n    index?: number;\n    name?: string;\n    target?: string;\n    text: string;\n} | {\n    method: \'select_option\';\n    index?: number;\n    name?: string; /* …truncated — full shape in source */',
   },
   {
     name: 'BrowserCdpCommandResult',
@@ -3809,10 +3814,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BrowserCdpEventPage',
     declaration: 'export interface BrowserCdpEventPage {\n    events: BrowserCdpEvent[];\n    nextSequence: number;\n}',
-  },
-  {
-    name: 'BrowserExecutionContext',
-    declaration: 'export type BrowserExecutionContext = Pick<ApprovalRequest, \'callId\' | \'signal\'>;',
   },
   {
     name: 'BrowserHistorySearchEntry',
@@ -3848,11 +3849,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BrowserState',
-    declaration: 'export interface BrowserState {\n    url: string;\n    title: string;\n    header: string;\n    content: string;\n    footer: string;\n    tabs: BrowserTabState[];\n    tabId: number;\n    activeTabId: number;\n    settled: boolean;\n    capturedAt: string;\n    uiChanges?: BrowserUiChanges;\n}',
+    declaration: 'export interface BrowserState {\n    url: string;\n    title: string;\n    header: string;\n    content: string;\n    footer: string;\n    tabs: BrowserTabState[];\n    tabId: number;\n    activeTabId: number;\n    settled: boolean;\n    capturedAt: string;\n    snapshotFingerprint?: string;\n    truncated?: boolean;\n    uiChanges?: BrowserUiChanges;\n}',
   },
   {
     name: 'BrowserTabState',
-    declaration: 'export type BrowserTabState = {\n    id: number;\n    url: string;\n    title: string;\n    status: \'loading\' | \'complete\';\n    active: boolean;\n};',
+    declaration: 'export type BrowserTabState = {\n    id: number;\n    url: string;\n    title: string;\n    status: \'loading\' | \'complete\';\n    active: boolean;\n    controlled?: true;\n};',
   },
   {
     name: 'BrowserUiChanges',
@@ -4564,7 +4565,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmDiscoveredModel',
-    declaration: 'export interface LlmDiscoveredModel {\n    serviceTiers?: readonly (\'standard\' | \'priority\')[];\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    endpoints?: string[];\n}',
+    declaration: 'export interface LlmDiscoveredModel {\n    inputModalities?: readonly (\'text\' | \'image\')[];\n    serviceTiers?: readonly (\'standard\' | \'priority\')[];\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    endpoints?: string[];\n}',
   },
   {
     name: 'LlmFailure',

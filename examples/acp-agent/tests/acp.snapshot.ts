@@ -377,8 +377,10 @@ const SCENARIOS: Scenario[] = [
     name: 'browser-selective-turn',
     hasModelTurn: true,
     recorded: false,
-    headerClass: 'browser',
+    pinsHeader: true,
+    headerClass: 'browser-cef',
     configPath: BROWSER_SELECTIVE_CONFIG,
+    env: { HYDRA_DESKTOP_BROWSER_BACKEND: 'cef' },
   },
   // The page-memory scenario keeps the real Browser service, model-facing
   // tools, live selector verification, and durable store. Its child and model

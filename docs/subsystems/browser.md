@@ -77,6 +77,10 @@ interface BrowserState {
   settled: boolean
   /** Host timestamp for evidence ordering. */
   capturedAt: string
+  /** Optional fingerprint of the connection and observed document for safe snapshot reuse. */
+  snapshotFingerprint?: string
+  /** Whether the backend omitted part of the accessibility tree. */
+  truncated?: boolean
   /** Semantic DOM changes since the previous settled state, when any. */
   uiChanges?: BrowserUiChanges
 }
@@ -104,13 +108,13 @@ interface BrowserFillField {
 
 ```ts type-equiv
 /**
- * One page-local or tab-lifecycle action accepted by the browser seam.
- * `tabId` pins a page-local action to one tab; omission captures the selected
- * tab when the provider receives it.
+ * One page-local or tab-lifecycle action accepted by the Browser service.
+ * An explicit `tabId` targets one tab. Without it, the provider uses the tab
+ * assigned to the agent or captures the selected tab.
  */
 type BrowserAction =
   | ((
-    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions }
+    | { method: 'get_browser_state'; snapshot?: BrowserSnapshotOptions; inventoryOnly?: true }
     | { method: 'navigate'; url: string }
     | { method: 'back' }
     | { method: 'forward' }

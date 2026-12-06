@@ -24,6 +24,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'approval/policy',
   'assistant/chunk',
   'assistant/message',
+  'browser/page-agent-navigation',
+  'browser/page-agent-request',
   'command/done',
   'command/run',
   'compaction/end',

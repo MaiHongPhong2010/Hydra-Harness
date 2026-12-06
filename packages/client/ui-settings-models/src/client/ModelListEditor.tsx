@@ -176,6 +176,7 @@ function adopt(candidate: DiscoveredModelView): ModelDraft {
     ...candidate.name === undefined || candidate.name === '' ? {} : { name: candidate.name },
     ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
     ...candidate.maxTokens === undefined ? {} : { maxTokens: candidate.maxTokens },
+    ...candidate.inputModalities === undefined ? {} : { inputModalities: [...candidate.inputModalities] },
     ...candidate.endpoints === undefined ? {} : { endpoints: [...candidate.endpoints] },
   }
 }
@@ -266,8 +267,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
       const byId = new Map(target.models.map(model => [textOf(model, 'id'), model]))
       for (const candidate of additions) {
         const existing = byId.get(candidate.id)
-        byId.set(candidate.id, existing === undefined ? adopt(candidate)
-          : edited.has(candidateKey(candidate)) ? { ...existing, endpoints: candidate.endpoints } : existing)
+        byId.set(candidate.id, existing === undefined ? adopt(candidate) : {
+          ...existing,
+          ...edited.has(candidateKey(candidate)) ? { endpoints: candidate.endpoints } : {},
+          ...candidate.inputModalities === undefined ? {} : { inputModalities: [...candidate.inputModalities] },
+        })
       }
       target.onChange([...byId.values()])
     }

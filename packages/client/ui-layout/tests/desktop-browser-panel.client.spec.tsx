@@ -788,6 +788,293 @@ describe('DesktopBrowserPanel', () => {
     expect(view.getByRole('tab', { name: 'Browser' }).getAttribute('aria-selected')).toBe('true')
   })
 
+  it('returns the Browser address bar to the user after taking over', async () => {
+    stubPanelObservers()
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabStatus']>>[0] | undefined
+    const stopLabTask = vi.fn(async () => { publish?.({ active: true, running: false }) })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(),
+      labStatus: async () => ({ active: true, running: true }),
+      onLabStatus: (listener) => { publish = listener; return () => { publish = undefined } },
+      stopLabTask,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const stop = await view.findByRole('button', { name: 'Stop and take over' })
+    expect(view.getByRole('textbox', { name: 'Website URL' }).hasAttribute('disabled')).toBe(true)
+    fireEvent.click(stop)
+    await waitFor(() => { expect(view.getByRole('textbox', { name: 'Website URL' }).hasAttribute('disabled')).toBe(false) })
+    expect(stopLabTask).toHaveBeenCalledOnce()
+  })
+
+  it('opens a website tab without changing the agent tab', async () => {
+    stubPanelObservers()
+    const assigned = { id: 17, title: 'Order', url: 'https://order.test/', canGoBack: true }
+    const personal = { id: 18, title: 'Notes', url: 'https://notes.test/', canGoBack: true, favicon: 'data:image/png;base64,aW5jb21wbGV0ZQ==' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const newLabTab = vi.fn(async () => { publish?.({ activeTabId: 18, tabs: [assigned, personal] }) })
+    const selectLabTab = vi.fn(async (tabId: number) => { publish?.({ activeTabId: tabId, tabs: [assigned, personal] }) })
+    const closeLabTab = vi.fn(async () => {})
+    const actOnLabTab = vi.fn(async () => {})
+    const navigateLabTab = vi.fn(async () => {})
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(),
+      labStatus: async () => ({ active: true, running: true, tabId: 17 }),
+      labTabs: async () => ({ activeTabId: 17, tabs: [assigned] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      newLabTab,
+      selectLabTab,
+      closeLabTab,
+      actOnLabTab,
+      navigateLabTab,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const back = await view.findByRole('button', { name: 'Back' })
+    expect(back.matches(':disabled')).toBe(true)
+    fireEvent.click(view.getByRole('button', { name: 'New website tab' }))
+    const notes = await view.findByRole('tab', { name: '[18] Notes' })
+    const icon = notes.querySelector('img')
+    expect(icon?.getAttribute('src')).toBe(personal.favicon)
+    fireEvent.error(icon!)
+    expect(notes.querySelector('img')).toBeNull()
+    expect(notes.querySelector('svg')).not.toBeNull()
+    expect(notes.getAttribute('aria-selected')).toBe('true')
+    expect(view.getByRole('tab', { name: '[17] Order · Agent' }).getAttribute('aria-selected')).toBe('false')
+    expect(view.getByRole('status').textContent).toBe('Agent tab [17]')
+    expect(view.getByRole('textbox', { name: 'Website URL' }).hasAttribute('disabled')).toBe(false)
+    expect(newLabTab).toHaveBeenCalledOnce()
+    expect(back.matches(':disabled')).toBe(false)
+    fireEvent.click(back)
+    await waitFor(() => { expect(navigateLabTab).toHaveBeenCalledWith(18, 'back') })
+    const agentTab = view.getByRole('tab', { name: '[17] Order · Agent' })
+    fireEvent.click(agentTab)
+    await waitFor(() => { expect(agentTab.getAttribute('aria-selected')).toBe('true') })
+    fireEvent.keyDown(agentTab, { key: 'w', ctrlKey: true })
+    expect(closeLabTab).not.toHaveBeenCalled()
+    fireEvent.click(notes)
+    await waitFor(() => { expect(notes.getAttribute('aria-selected')).toBe('true') })
+    fireEvent.contextMenu(agentTab)
+    const tabActions = within(view.getByRole('group', { name: 'Actions for tab 17' }))
+    expect(tabActions.getByRole('button', { name: 'Reload tab' }).matches(':disabled')).toBe(true)
+    fireEvent.click(tabActions.getByRole('button', { name: 'Mute tab' }))
+    await waitFor(() => { expect(actOnLabTab).toHaveBeenCalledWith(17, 'mute') })
+    expect(notes.getAttribute('aria-selected')).toBe('true')
+    fireEvent.keyDown(notes, { key: 'w', ctrlKey: true })
+    await waitFor(() => { expect(closeLabTab).toHaveBeenCalledExactlyOnceWith(18) })
+    fireEvent.keyDown(notes, { key: 't', ctrlKey: true })
+    await waitFor(() => { expect(newLabTab).toHaveBeenCalledTimes(2) })
+    expect(selectLabTab.mock.calls).toEqual([[17], [18]])
+    expect(view.getByRole('status').textContent).toBe('Agent tab [17]')
+  })
+
+  it('reads site information for the displayed address and discards a reply after navigation', async () => {
+    stubPanelObservers()
+    const first = { id: 18, title: 'First', url: 'https://first.test/private' }
+    const next = { ...first, title: 'Second', url: 'https://second.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const pending = Promise.withResolvers<{ connection: 'https'; origin: string }>()
+    const readLabSiteInfo = vi.fn<NonNullable<DesktopBrowserApi['readLabSiteInfo']>>((_id, url) =>
+      url === first.url ? pending.promise : Promise.resolve({ connection: 'unavailable' }))
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: false }),
+      labTabs: async () => ({ activeTabId: 18, tabs: [first] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      readLabSiteInfo,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    fireEvent.click(await view.findByRole('button', { name: 'Site information' }))
+    expect(readLabSiteInfo).toHaveBeenCalledWith(first.id, first.url)
+    act(() => { publish?.({ activeTabId: 18, tabs: [next] }) })
+    await act(async () => { pending.resolve({ connection: 'https', origin: 'https://first.test' }) })
+    expect(view.queryByRole('group', { name: 'Site information' })).toBeNull()
+    const button = view.getByRole('button', { name: 'Site information' })
+    fireEvent.click(button)
+    await view.findByText('Connection information is unavailable.')
+    expect(readLabSiteInfo).toHaveBeenLastCalledWith(next.id, next.url)
+    expect(view.queryByText('https://first.test')).toBeNull()
+    fireEvent.keyDown(view.getByRole('button', { name: 'Close site information' }), { key: 'Escape' })
+    expect(view.queryByRole('group', { name: 'Site information' })).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('keeps the latest find results and clears the search when switching tabs', async () => {
+    stubPanelObservers()
+    const notes = { id: 18, title: 'Notes', url: 'https://notes.test/', origin: 'https://notes.test', zoomPercent: 100 }
+    const other = { ...notes, id: 19, title: 'Other' }
+    const tabs = [notes, other]
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const first = Promise.withResolvers<{ count: number; ordinal: number }>()
+    const second = Promise.withResolvers<{ count: number; ordinal: number }>()
+    const findLabPage = vi.fn<NonNullable<DesktopBrowserApi['findLabPage']>>((_tabId, action, text) => {
+      if (action === 'search') return text === 'a' ? first.promise : second.promise
+      return Promise.resolve(null)
+    })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: false }),
+      labTabs: async () => ({ activeTabId: 18, tabs }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      selectLabTab: async (id) => { publish?.({ activeTabId: id, tabs }) },
+      findLabPage,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    fireEvent.click(await view.findByRole('button', { name: 'Find in page' }))
+    const query = view.getByRole('searchbox', { name: 'Find text on this page' })
+    expect(document.activeElement).toBe(query)
+    fireEvent.change(query, { target: { value: 'a' } })
+    fireEvent.change(query, { target: { value: 'apricot' } })
+    await act(async () => { second.resolve({ count: 2, ordinal: 1 }) })
+    await act(async () => { first.resolve({ count: 24, ordinal: 1 }) })
+    expect(view.getByRole('status').textContent).toBe('1 of 2')
+    fireEvent.click(view.getByRole('tab', { name: '[19] Other' }))
+    await waitFor(() => { expect(view.queryByRole('search')).toBeNull() })
+    expect(findLabPage.mock.calls).toEqual([[18, 'search', 'a'], [18, 'search', 'apricot'], [18, 'clear']])
+  })
+
+  it('sends a prompt response only for the dialog in the selected website tab', async () => {
+    stubPanelObservers()
+    const orderPage = { id: 17, title: 'Order', url: 'https://order.test/' }
+    const order = { ...orderPage,
+      dialog: { id: 6, kind: 'prompt' as const, origin: 'https://order.test', message: 'Order reference', defaultPrompt: '42' } }
+    const notes = { id: 18, title: 'Notes', url: 'https://notes.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const respondLabDialog = vi.fn(async () => { publish?.({ activeTabId: 17, tabs: [orderPage, notes] }) })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(),
+      labStatus: async () => ({ active: true, running: true, tabId: 17 }),
+      labTabs: async () => ({ activeTabId: 18, tabs: [order, notes] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      selectLabTab: async (id) => { publish?.({ activeTabId: id, tabs: [order, notes] }) },
+      respondLabDialog,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const orderTab = await view.findByRole('tab', { name: '[17] Order · Agent · Dialog' })
+    expect(view.queryByRole('dialog', { name: 'Page dialog' })).toBeNull()
+    fireEvent.click(orderTab)
+    const input = await view.findByRole('textbox', { name: 'Page response' }) as HTMLInputElement
+    expect(input.value).toBe('42')
+    fireEvent.change(input, { target: { value: 'new reference' } })
+    fireEvent.click(view.getByRole('button', { name: 'OK' }))
+    await waitFor(() => { expect(view.queryByRole('dialog', { name: 'Page dialog' })).toBeNull() })
+    expect(respondLabDialog).toHaveBeenCalledWith({ tabId: 17, dialogId: 6, accept: true, promptText: 'new reference' })
+  })
+
+  it('sends a site permission decision only for the selected website tab', async () => {
+    stubPanelObservers()
+    const store = { id: 17, title: 'Store', url: 'https://store.test/' }
+    const prompt = { ...store, sitePermission: { id: 38, kind: 'notifications' as const, origin: 'https://store.test', saving: false } }
+    const notes = { id: 18, title: 'Notes', url: 'https://notes.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const respondLabDialog = vi.fn(async () => { publish?.({ activeTabId: 17, tabs: [store, notes] }) })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(),
+      labStatus: async () => ({ active: true, running: true }),
+      labTabs: async () => ({ activeTabId: 18, tabs: [prompt, notes] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      selectLabTab: async (id) => { publish?.({ activeTabId: id, tabs: [prompt, notes] }) },
+      respondLabDialog,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const storeTab = await view.findByRole('tab', { name: '[17] Store' })
+    expect(view.queryByRole('dialog', { name: 'Notification permission' })).toBeNull()
+    fireEvent.click(storeTab)
+    const dialog = await view.findByRole('dialog', { name: 'Notification permission' })
+    expect(within(dialog).getByText('https://store.test')).toBeTruthy()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Allow this site' }))
+    await waitFor(() => { expect(view.queryByRole('dialog', { name: 'Notification permission' })).toBeNull() })
+    expect(respondLabDialog).toHaveBeenCalledExactlyOnceWith({ tabId: 17, dialogId: 38, permissionDecision: 'always' })
+  })
+
+  it('opens profile records while the agent owns the selected tab', async () => {
+    stubPanelObservers()
+    const tab = { id: 17, title: 'Order', url: 'https://order.test/', origin: 'https://order.test' }
+    const visited = { id: 'visit', title: 'Example visit', url: 'https://notes.test/', visitedAt: '2026-12-06T00:00:00Z' }
+    let pageEvent: Parameters<NonNullable<DesktopBrowserApi['onLabPageEvent']>>[0] | undefined
+    const openUrl = vi.fn(async () => {})
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: true, tabId: tab.id }),
+      labTabs: async () => ({ activeTabId: tab.id, tabs: [tab] }),
+      onLabPageEvent: (listener) => { pageEvent = listener; return () => { pageEvent = undefined } },
+      history: async () => [visited], downloads: async () => [], openUrl, printLabPage: async () => {},
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const actions = await view.findByRole('button', { name: 'Page actions' })
+    await waitFor(() => expect(actions.matches(':disabled')).toBe(false))
+    act(() => pageEvent?.({ action: 'history', tabId: 18 }))
+    expect(view.queryByRole('dialog')).toBeNull()
+    fireEvent.click(actions)
+    expect(view.getByRole('button', { name: 'Print…' }).matches(':disabled')).toBe(true)
+    fireEvent.click(view.getByRole('button', { name: /^History$/u }))
+    const entry = await view.findByRole('button', { name: 'Open Example visit' })
+    fireEvent.click(entry)
+    await waitFor(() => expect(view.queryByRole('dialog')).toBeNull())
+    expect(openUrl).toHaveBeenCalledWith(visited.url)
+    expect(fireEvent.keyDown(actions, { key: 'j', ctrlKey: true })).toBe(false)
+    expect(await view.findByRole('dialog', { name: 'Download history' })).toBeTruthy()
+  })
+
+  it('restores saved user tabs after the replacement Browser opens', async () => {
+    stubPanelObservers()
+    const blank = { id: 1, title: 'New Tab', url: 'about:blank' }
+    const notes = { id: 2, title: 'Notes', url: 'https://notes.test/' }
+    const tasks = { id: 3, title: 'Tasks', url: 'https://tasks.test/' }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const actOnLabTab = vi.fn(async () => {
+      publish?.({ activeTabId: tasks.id, tabs: [notes, tasks] })
+    })
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: false }),
+      labTabs: async () => ({ activeTabId: null, tabs: [], recoverableTabs: 2 }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      actOnLabTab,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const restore = await view.findByRole('button', { name: 'Restore tabs' })
+    expect(restore.matches(':disabled')).toBe(true)
+    act(() => publish?.({ activeTabId: blank.id, tabs: [blank], recoverableTabs: 2 }))
+    fireEvent.click(restore)
+    await view.findByRole('tab', { name: /Tasks/u, selected: true })
+    expect(actOnLabTab).toHaveBeenCalledExactlyOnceWith(blank.id, 'restore')
+    expect(view.queryByRole('button', { name: 'Restore tabs' })).toBeNull()
+  })
+
+  it('sends document actions for the displayed page and offers find in a source tab', async () => {
+    stubPanelObservers()
+    const original = { id: 18, title: 'Notes', url: 'https://notes.test/', origin: 'https://notes.test' }
+    const source = { id: 19, title: 'Source · Notes', url: `view-source:${original.url}`, source: true, sourceReady: true }
+    let publish: Parameters<NonNullable<DesktopBrowserApi['onLabTabs']>>[0] | undefined
+    const printLabPage = vi.fn(async () => {})
+    const saveLabPdf = vi.fn(async () => {})
+    const viewLabSource = vi.fn(async () => { publish?.({ activeTabId: source.id, tabs: [original, source] }) })
+    const toggleLabDevTools = vi.fn(async () => { publish?.({ activeTabId: original.id, tabs: [{ ...original, devToolsOpen: true }] }) })
+    const findLabPage = vi.fn(async () => ({ count: 1, ordinal: 1 }))
+    window.hydraDesktop = { browser: {
+      setBounds: vi.fn(), labStatus: async () => ({ active: true, running: false }),
+      labTabs: async () => ({ activeTabId: original.id, tabs: [original] }),
+      onLabTabs: (listener) => { publish = listener; return () => { publish = undefined } },
+      printLabPage, saveLabPdf, viewLabSource, findLabPage, toggleLabDevTools,
+    } }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    const actions = await view.findByRole('button', { name: 'Page actions' })
+    fireEvent.keyDown(actions, { key: 'F12' })
+    await waitFor(() => expect(toggleLabDevTools).toHaveBeenCalledWith(original.id, original.url))
+    fireEvent.click(actions)
+    expect(view.getByRole('button', { name: 'Developer Tools' }).getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(view.getByRole('button', { name: 'Print…' }))
+    await waitFor(() => expect(printLabPage).toHaveBeenCalledWith(original.id, original.url))
+    fireEvent.click(actions)
+    fireEvent.click(view.getByRole('button', { name: 'Save as PDF…' }))
+    await waitFor(() => expect(saveLabPdf).toHaveBeenCalledWith(original.id, original.url))
+    fireEvent.click(actions)
+    fireEvent.click(view.getByRole('button', { name: 'View page source' }))
+    await waitFor(() => expect(viewLabSource).toHaveBeenCalledWith(original.id, original.url))
+    await waitFor(() => expect(actions.matches(':disabled')).toBe(true))
+    fireEvent.keyDown(actions, { key: 'I', ctrlKey: true, shiftKey: true })
+    expect(toggleLabDevTools).toHaveBeenCalledOnce()
+    fireEvent.click(view.getByRole('button', { name: 'Find in page' }))
+    const query = view.getByRole('searchbox', { name: 'Find text on this page' })
+    fireEvent.change(query, { target: { value: '<title>' } })
+    await waitFor(() => expect(findLabPage).toHaveBeenCalledWith(source.id, 'search', '<title>'))
+  })
+
   it('stops the right Terminal once and hands focus to the tab that takes over', async () => {
     window.hydraDesktop = { browser: { setBounds: vi.fn() } }
     stubPanelObservers()

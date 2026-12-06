@@ -419,12 +419,19 @@ describe('Session', () => {
     } as const
     expect(Session.create(SessionId('adapter-defaults'), [valid]).events[0]).toEqual(valid)
 
+    for (const tier of [{ serviceTier: 'standard' }, { requestedServiceTier: 'priority' }] as const) {
+      const header = { config: { ...valid.data.header.config, ...tier }, adapterDefaults: { serviceTier: true } } as const
+      const event = { ...valid, data: { ...valid.data, header } }
+      expect(Session.create(SessionId('adapter-default-tier'), [event]).events[0]).toEqual(event)
+    }
+
     for (const adapterDefaults of [
       null,
       [],
       { unknown: true },
       { maxTokens: false },
       { reasoningEffort: true },
+      { serviceTier: true },
     ]) {
       const invalid = structuredClone(valid) as unknown as SessionEvent
       if (invalid.type !== 'request/header') throw new Error('test fixture must be a request header')

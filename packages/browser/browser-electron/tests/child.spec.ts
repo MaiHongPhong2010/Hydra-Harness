@@ -508,14 +508,33 @@ describe('launchBrowser requests', () => {
 
   it('routes an upstream PageAgent model request through the host callback', async () => {
     const onPageAgentLlm = vi.fn(async () => ({ choices: [] }))
-    const { fake } = await started({ onPageAgentLlm })
+    const { fake, child } = await started({ onPageAgentLlm })
     fake.say({ event: 'page-agent:llm', id: 71, tabId: 3, request: { messages: [] } })
     const response = await fake.next()
-    expect(onPageAgentLlm).toHaveBeenCalledWith({ tabId: 3, request: { messages: [] } })
+    expect(onPageAgentLlm).toHaveBeenCalledWith({ tabId: 3, request: { messages: [] } }, expect.any(AbortSignal))
     expect(response).toEqual({
       method: 'page_agent_llm_response',
       args: { callId: 71, ok: true, result: { choices: [] } },
     })
+    await child.close()
+  })
+
+  it('aborts a stopped PageAgent model request and drops its late response', async () => {
+    const answer = Promise.withResolvers<{ choices: [] }>()
+    const startedRequest = Promise.withResolvers<AbortSignal>()
+    const { fake, child } = await started({ onPageAgentLlm: (_request: unknown, signal: AbortSignal) => {
+      startedRequest.resolve(signal)
+      return answer.promise
+    } })
+    const writes = vi.spyOn(fake.stdin, 'write')
+    fake.say({ event: 'page-agent:llm', id: 71, tabId: 3, request: { messages: [] } })
+    const signal = await startedRequest.promise
+    fake.say({ event: 'page-agent:llm-cancelled', id: 71 })
+    await vi.waitFor(() => expect(signal.aborted).toBe(true))
+    answer.resolve({ choices: [] })
+    await answer.promise
+    expect(writes).not.toHaveBeenCalled()
+    await child.close()
   })
 
   it('keeps the browser call alive while chat answers and resumes its deadline', async () => {
@@ -571,6 +590,20 @@ describe('launchBrowser requests', () => {
     expect((await fake.next()).args).toEqual({ id: 1 })
     fake.say({ id: request.id, ok: false, error: 'cancelled' })
     await rejected
+    await child.close()
+  })
+
+  it('routes PageAgent navigation questions with their assigned tab', async () => {
+    const onPermission = vi.fn(async () => 'once')
+    const { fake, child } = await started({ onPermission })
+    const request = { kind: 'navigation', origin: 'https://example.test', scope: 'page-agent' }
+    fake.say({ event: 'browser:permission', id: 93, request })
+    expect((await fake.next()).args).toEqual({ id: 93 })
+    expect(onPermission).not.toHaveBeenCalled()
+
+    fake.say({ event: 'browser:permission', id: 94, tabId: 3, request })
+    expect((await fake.next()).args).toEqual({ id: 94, choice: 'once' })
+    expect(onPermission).toHaveBeenCalledWith({ ...request, tabId: 3 }, expect.any(AbortSignal))
     await child.close()
   })
 

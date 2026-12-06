@@ -407,6 +407,57 @@ export interface Config {
 
 Source: [`packages/browser/browser-decisions/src/index.ts:11`](../packages/browser/browser-decisions/src/index.ts)
 
+<a id="hydraharness-browser-electron"></a>
+
+## `@hydraharness/harness-browser-electron`
+
+```ts config-catalog
+/** Embedded browser configuration. */
+export interface Config {
+  /** Chromium profile directory; the default keeps SSO under the harness home. */
+  userDataDir?: string
+  /** Optional initial HTTP(S) page for each newly created browser window. */
+  homeUrl?: string
+  /** Promote session cookies into the persistent Chromium cookie store. */
+  persistSessionCookies?: boolean
+  /** Window width in pixels. */
+  width?: number
+  /** Window height in pixels. */
+  height?: number
+  /** Show the window. Headed by default: the user watches what the agent does. */
+  show?: boolean
+  /** How long one Electron start may take. */
+  startupTimeoutMs?: number
+  /** How long one action may take. */
+  actionTimeoutMs?: number
+  /** How long navigation/state reads wait for usable SPA content. */
+  readinessTimeoutMs?: number
+  /** Allow the experimental isolated-world JavaScript action. */
+  experimentalScriptExecution?: boolean
+  /** Organization ceiling for the elevated-risk full CDP setting. */
+  allowFullCdpAccess?: boolean
+  /** Explicit Electron binary; omitted resolves the optional `electron` package. */
+  electronPath?: string
+  /** Optional composition default for browser permissions; user settings override it. */
+  browserPermissions?: BrowserPermissions | undefined
+}
+
+/** Independent global permissions for Browser Use, shared by all agents and websites. */
+export interface BrowserPermissions {
+  /** Decision before browser navigation, page actions, and reads. */
+  browsing: BrowserDecision
+  /** Decision before Chromium writes downloaded files. */
+  downloads: BrowserDecision
+  /** Decision before selecting a local file for a website. */
+  uploads: BrowserDecision
+}
+
+/** Closed user decision used by native Browser permission checks. */
+export type BrowserDecision = 'allow' | 'ask' | 'block'
+```
+
+Source: [`packages/browser/browser-electron/src/index.ts:130`](../packages/browser/browser-electron/src/index.ts)
+
 <a id="hydraharness-browser-runtime"></a>
 
 ## `@hydraharness/harness-browser-runtime`
@@ -693,6 +744,28 @@ export interface Config {
 ```
 
 Source: [`packages/experimental/agent-team/src/types.ts:125`](../packages/experimental/agent-team/src/types.ts)
+
+<a id="hydraharness-experimental-browser-lab"></a>
+
+## `@hydraharness/harness-experimental-browser-lab`
+
+Requires: `browsers` · `subagents` · `systemPrompt` · `tools`
+
+```ts config-catalog
+/** Lab data location and benchmark reader configuration. */
+export interface Config {
+  /** Private database path scoped to this lab installation. */
+  readonly database: string
+  /** Observation mode for BrowserGym comparisons. */
+  readonly observationMode?: 'delta' | 'full'
+  /** Enable verified recall and capture across browser tasks. */
+  readonly memory?: boolean
+  /** Configured browser child model that overrides the parent model when present. */
+  readonly model?: string
+}
+```
+
+Source: [`packages/experimental/browser-lab/src/index.ts:28`](../packages/experimental/browser-lab/src/index.ts)
 
 <a id="hydraharness-experimental-tool-agent-team"></a>
 
@@ -1174,6 +1247,8 @@ export interface AccountModelProfile {
   contextWindow?: number
   /** Maximum output token capability. */
   maxTokens?: number
+  /** ChatGPT model input modalities supplied by the account catalog. */
+  inputModalities?: ('text' | 'image')[]
   /** Generation or conversation endpoint families; omission uses known model family hints. */
   endpoints?: string[]
 }
@@ -1181,7 +1256,7 @@ export interface AccountModelProfile {
 
 Depends on: `CacheRetention` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`)
 
-Source: [`packages/llm/llm-account-auth/src/config.ts:81`](../packages/llm/llm-account-auth/src/config.ts)
+Source: [`packages/llm/llm-account-auth/src/config.ts:83`](../packages/llm/llm-account-auth/src/config.ts)
 
 <a id="hydraharness-llm-deepseek"></a>
 
@@ -3910,7 +3985,6 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@hydraharness/harness-api-gateway` — requires `typert` ([`packages/api/gateway/src/index.ts`](../packages/api/gateway/src/index.ts))
 - `@hydraharness/harness-api-remotes` ([`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts))
 - `@hydraharness/harness-authorization` — requires `credentials` ([`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts))
-- `@hydraharness/harness-browser-electron` ([`packages/browser/browser-electron/src/index.ts`](../packages/browser/browser-electron/src/index.ts))
 - `@hydraharness/harness-client-file-upload` ([`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts))
 - `@hydraharness/harness-client-locale` ([`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts))
 - `@hydraharness/harness-client-modules` — requires `webServer` · `loader` ([`packages/client/modules/src/index.ts`](../packages/client/modules/src/index.ts))

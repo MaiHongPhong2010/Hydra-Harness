@@ -896,15 +896,16 @@ describe.skipIf(!browserRunnable())('embedded browser against real Electron', ()
     const artifact = join(profile, 'artifact.json')
     writeFileSync(artifact, '{"name":"fixture"}')
     const before = await child.call('get_browser_state', {}) as BrowserState
-    const target = await child.call('get_upload_target', {}) as { origin: string; tabId: number }
+    const index = indexOf(before.content, 'type=file')
+    const target = await child.call('get_upload_target', { index }) as { origin: string; tabId: number }
     expect(await child.call('upload_file', {
-      index: indexOf(before.content, 'type=file'),
+      index,
       filePath: artifact,
       tabId: target.tabId,
       expectedOrigin: 'https://wrong.example',
     })).toMatchObject({ success: false })
     const uploaded = await child.call('upload_file', {
-      index: indexOf(before.content, 'type=file'),
+      index,
       filePath: artifact,
       tabId: target.tabId,
       expectedOrigin: target.origin,

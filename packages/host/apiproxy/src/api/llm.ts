@@ -87,6 +87,8 @@ export interface DiscoveredModelView {
   contextWindow?: number
   /** Maximum output tokens, when disclosed. */
   maxTokens?: number
+  /** Supported text and image inputs explicitly declared by the endpoint. */
+  inputModalities?: readonly ('text' | 'image')[]
   /** Relative API endpoint paths when disclosed or inferred from a known model family. */
   endpoints?: string[]
 }

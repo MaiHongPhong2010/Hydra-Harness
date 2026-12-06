@@ -3,7 +3,7 @@ const { execFile } = require('node:child_process')
 const { randomBytes, randomUUID } = require('node:crypto')
 const { mkdir, readFile, rename, unlink, writeFile } = require('node:fs/promises')
 const { dirname, posix } = require('node:path')
-const { EventEmitter } = require('node:events')
+const { EventEmitter, once } = require('node:events')
 const { createInterface } = require('node:readline')
 
 const PREFIX = 'HYDRA_DESKTOP_BRIDGE:'
@@ -19,13 +19,105 @@ const probeCode = `const fs=require('node:fs'),path=require('node:path'),{create
 const binary=fs.realpathSync(process.argv[1]); const req=createRequire(binary); const bridge=req.resolve('@hydraharness/harness-native-command/desktop-bridge');
 import(require('node:url').pathToFileURL(bridge).href).then(module=>{if(module.DESKTOP_BRIDGE_VERSION!==1)throw Error('incompatible bridge');
 console.log('HYDRA_PREFLIGHT:'+JSON.stringify({node:process.execPath,nodeVersion:process.versions.node,entry:binary,home:require('node:os').homedir()+'/.hydra/desktop-host',bridgeVersion:module.DESKTOP_BRIDGE_VERSION}));});`
-const bootstrapCode = `const readline=require('node:readline');const input=readline.createInterface({input:process.stdin});input.once('line',line=>{input.close();
-const spec=JSON.parse(line);if(typeof spec.entry!=='string'||!spec.entry.startsWith('/')||typeof spec.home!=='string'||!spec.home.startsWith('/')||!/^[a-f0-9]{64}$/.test(spec.token))throw Error('Invalid Desktop launch');
-process.env.HYDRA_HOME=spec.home;process.env.HYDRA_DESKTOP_BROWSER_BRIDGE='stdio';process.env.HYDRA_DESKTOP_BRIDGE_TOKEN=spec.token;
-process.argv=[process.execPath,spec.entry,'web','--no-open','--host','127.0.0.1','--port','0'];import(require('node:url').pathToFileURL(spec.entry).href).catch(error=>{console.error(error.message);process.exit(1)});});`
+function removeWslBrowserLab(directory) {
+  const { lstatSync, rmSync, rmdirSync } = require('node:fs')
+  const { join } = require('node:path')
+  try {
+    if (!lstatSync(directory).isDirectory()) throw new Error('Invalid WSL CEF Browser lab directory')
+    rmSync(join(directory, 'browser-lab.mjs'), { force: true })
+    rmSync(join(directory, 'browser-lab.patch.json'), { force: true })
+    rmdirSync(directory)
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+  }
+}
 
-/** Electron owns launcher choice; each Host retains its own Hydra home. */
-function createEnvironmentLauncher({ storePath, platform = process.platform, run = runCommand }) {
+function bootstrapWslHost(removeBrowserLab) {
+  const { createInterface } = require('node:readline')
+  const { join, posix } = require('node:path')
+  const { pathToFileURL } = require('node:url')
+  const input = createInterface({ input: process.stdin })
+  input.once('line', line => {
+    input.close()
+    const spec = JSON.parse(line)
+    if (typeof spec.entry !== 'string' || !spec.entry.startsWith('/') || typeof spec.home !== 'string'
+      || !spec.home.startsWith('/') || !/^[a-f0-9]{64}$/.test(spec.token)) throw new Error('Invalid Desktop launch')
+    let patch = spec.patch
+    if (patch !== undefined && (typeof patch !== 'string' || !patch.startsWith('/') || patch.includes('\0')
+      || posix.normalize(patch) !== patch)) throw new Error('Invalid WSL Host patch')
+    if (spec.browserBackend !== 'electron' && spec.browserBackend !== 'cef') throw new Error('Invalid Desktop browser backend')
+
+    const entryUrl = pathToFileURL(spec.entry).href
+    if (patch === undefined && spec.browserLab !== undefined) {
+      const { rows, source } = spec.browserLab
+      const plugin = rows?.[0]?.insert?.[0]
+      if (spec.browserBackend !== 'cef' || typeof source !== 'string' || !Array.isArray(rows) || !/^[a-f0-9]{32}$/.test(spec.browserLabId)
+        || plugin?.id !== 'browser-lab' || !plugin.config || typeof plugin.config !== 'object' || Array.isArray(plugin.config)) {
+        throw new Error('Invalid WSL CEF Browser lab')
+      }
+      const { mkdirSync, writeFileSync } = require('node:fs')
+      const { registerHooks } = require('node:module')
+      mkdirSync(spec.home, { recursive: true, mode: 0o700 })
+      const directory = join(spec.home, `.cef-bootstrap-${spec.browserLabId}`)
+      mkdirSync(directory, { mode: 0o700 })
+      process.once('exit', () => {
+        try { removeBrowserLab(directory) }
+        catch (error) { console.error(`WSL CEF Browser lab cleanup: ${error.message}`) }
+      })
+      const modulePath = join(directory, 'browser-lab.mjs')
+      const moduleUrl = pathToFileURL(modulePath).href
+      plugin.name = moduleUrl
+      plugin.config.database = join(spec.home, 'browser-memory.sqlite')
+      patch = join(directory, 'browser-lab.patch.json')
+      writeFileSync(modulePath, source, { flag: 'wx', mode: 0o600 })
+      writeFileSync(patch, JSON.stringify(rows), { flag: 'wx', mode: 0o600 })
+      // Use the installed Hydra CLI's packages for imports made by the lab bundle.
+      registerHooks({
+        resolve(specifier, context, nextResolve) {
+          if (context.parentURL === moduleUrl && specifier.startsWith('@hydraharness/')) {
+            return nextResolve(specifier, { ...context, parentURL: entryUrl })
+          }
+          return nextResolve(specifier, context)
+        },
+      })
+    }
+    process.env.HYDRA_HOME = spec.home
+    process.env.HYDRA_DESKTOP_BROWSER_BRIDGE = 'stdio'
+    process.env.HYDRA_DESKTOP_BRIDGE_TOKEN = spec.token
+    process.env.HYDRA_DESKTOP_BROWSER_BACKEND = spec.browserBackend
+    process.argv = [process.execPath, spec.entry, 'web', ...(patch === undefined ? [] : ['--patch', patch]),
+      '--no-open', '--host', '127.0.0.1', '--port', '0']
+    import(entryUrl).catch(error => { console.error(error.message); process.exit(1) })
+  })
+}
+
+const bootstrapCode = `(${bootstrapWslHost.toString()})(${removeWslBrowserLab.toString()})`
+const cleanupCode = `(${removeWslBrowserLab.toString()})(process.argv[1])`
+
+function resolveCefLabWslScope(value) {
+  if (value === undefined) return undefined
+  if (value === null || typeof value !== 'object' || Array.isArray(value)
+    || Object.keys(value).sort().join(',') !== 'distro,home,tmpdir'
+    || typeof value.distro !== 'string' || !/^[^\0\r\n\\/:]{1,128}$/u.test(value.distro)) {
+    throw new Error('The CEF lab WSL scope requires distro, home and tmpdir')
+  }
+  for (const field of ['home', 'tmpdir']) {
+    const path = value[field]
+    if (typeof path !== 'string' || !path.startsWith('/') || path === '/' || /[\0\r\n]/u.test(path)
+      || posix.normalize(path) !== path) throw new Error(`The CEF lab WSL ${field} requires a normalized absolute Linux path`)
+  }
+  return { distro: value.distro, home: value.home, tmpdir: value.tmpdir }
+}
+
+function wslArguments(distro, args, scope) {
+  if (scope !== undefined && scope.distro !== distro) throw new Error('The CEF lab WSL scope belongs to another distro')
+  const prefix = scope === undefined ? [] : ['/usr/bin/env', `HOME=${scope.home}`, `TMPDIR=${scope.tmpdir}`]
+  return ['--distribution', distro, '--exec', ...prefix, ...args]
+}
+
+/** Stores the environment selection; an optional CEF lab scope applies to every Linux command in its named distro. */
+function createEnvironmentLauncher({ storePath, platform = process.platform, run = runCommand, cefLabWslScope }) {
+  const scope = resolveCefLabWslScope(cefLabWslScope)
   let record = { active: native(), requested: native(), clean: true }
   let active = native()
   let catalog = []
@@ -62,7 +154,7 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
   async function probe(distro) {
     if (!/^[^\0\r\n\\/:]{1,128}$/u.test(distro)) throw new Error('Invalid WSL distro')
-    const output = await run('wsl.exe', ['--distribution', distro, '--exec', 'sh', '-lc', `node -e ${quote(probeCode)} "$(command -v hydra)"`])
+    const output = await run('wsl.exe', wslArguments(distro, ['sh', '-c', `export PATH="$HOME/.local/bin:$HOME/bin:$PATH"; node -e ${quote(probeCode)} "$(command -v hydra)"`], scope))
     const line = output.split(/\r?\n/u).find(value => value.startsWith('HYDRA_PREFLIGHT:'))
     if (line === undefined) throw new Error('This distro needs Node and a Hydra artifact with Desktop bridge version 1')
     const details = JSON.parse(line.slice('HYDRA_PREFLIGHT:'.length))
@@ -97,10 +189,10 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
   }
   return { initialize, status, select, active: () => ({ ...active }),
     cleanShutdown: () => { const write = tail.then(() => persist({ ...record, clean: true })); tail = write.catch(() => {}); return write },
-    nativePath(path) {
+    async nativePath(path) {
       if (active.value === 'native') return path
       if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || posix.normalize(path) !== path) throw new Error('Invalid Linux filesystem path')
-      return `\\\\wsl.localhost\\${active.distro}${path.replace(/\//gu, '\\')}`
+      return (await run('wsl.exe', wslArguments(active.distro, ['wslpath', '-a', '-w', path], scope))).replace(/\r?\n$/u, '')
     },
     async hostPath(path) {
       if (active.value === 'native') return path
@@ -108,15 +200,18 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
         const prefix = `\\\\${server}\\${active.distro}\\`
         if (path.toLowerCase().startsWith(prefix.toLowerCase())) return '/' + path.slice(prefix.length).replace(/\\/gu, '/')
       }
-      return (await run('wsl.exe', ['--distribution', active.distro, '--exec', 'wslpath', '-a', '-u', path])).trim()
+      return (await run('wsl.exe', wslArguments(active.distro, ['wslpath', '-a', '-u', path], scope))).trim()
     },
   }
 }
 
-/** Adapt only this owned WSL child's pipes to Electron's utility-process message interface. */
-function launchWslHost(selection, spawn, onLine) {
+/** Exposes authenticated Host pipe messages and cleanup for the launcher-owned CEF overlay after a failed exit. */
+function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron', browserLab, cefLabWslScope } = {}) {
+  const scope = resolveCefLabWslScope(cefLabWslScope)
+  if (scope !== undefined && browserBackend !== 'cef') throw new Error('The WSL scope requires the CEF lab backend')
   const token = randomBytes(32).toString('hex')
-  const child = spawn('wsl.exe', ['--distribution', selection.distro, '--exec', selection.node, '--expose-internals', '-e', bootstrapCode], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+  const browserLabId = patch === undefined && browserLab !== undefined ? randomBytes(16).toString('hex') : undefined
+  const child = spawn('wsl.exe', wslArguments(selection.distro, [selection.node, '--expose-internals', '-e', bootstrapCode], scope), { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   const messages = new EventEmitter()
   const lines = createInterface({ input: child.stdout })
   lines.on('line', line => {
@@ -126,7 +221,15 @@ function launchWslHost(selection, spawn, onLine) {
     try { frame = JSON.parse(line.slice(PREFIX.length)) } catch { return }
     if (frame?.token === token && typeof frame.message === 'object' && frame.message !== null) messages.emit('message', frame.message)
   })
-  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token }) + '\n')
+  child.stdin.write(JSON.stringify({ entry: selection.entry, home: selection.home, token, patch, browserBackend, browserLab, browserLabId }) + '\n')
+  child.cleanupBrowserLab = async () => {
+    if (browserLabId === undefined) return
+    const directory = posix.join(selection.home, `.cef-bootstrap-${browserLabId}`)
+    const cleanup = spawn('wsl.exe', wslArguments(selection.distro, [selection.node, '-e', cleanupCode, directory], scope),
+      { windowsHide: true, stdio: 'ignore', signal: AbortSignal.timeout(2_000) })
+    const [code] = await once(cleanup, 'close')
+    if (code !== 0) throw new Error(`WSL CEF Browser lab cleanup exited with code ${code}`)
+  }
   child.postMessage = message => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify({ token, message }) + '\n') }
   const originalOn = child.on.bind(child)
   child.on = (event, listener) => { if (event === 'message') messages.on(event, listener); else originalOn(event, listener); return child }

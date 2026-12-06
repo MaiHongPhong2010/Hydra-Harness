@@ -12,6 +12,8 @@ A separate Windows job builds the Host, renderer, preview shell and locked sandb
 
 The static job validates the maintained CI, Desktop, CEF and issue-policy workflow definitions with pinned Actionlint. Optional embedded shell/Python linting stays with the owning checks. Runner-dependent Cargo paths are resolved after runner allocation and published through `GITHUB_ENV`; the job-level environment cannot use the `runner` expression context.
 
+Desktop fixtures request a standard-user process token. An elevated launcher derives the Windows SAFER normal-user token with policy-enforcement flags unchanged, verifies that it is not elevated, and uses `CreateProcessAsUserW` with the existing suspended creation, inherited pipes, private desktop and owned Job. The receipt records `standardUser`. Microsoft [documents the WebView2 failure on an administrator's custom desktop](https://github.com/MicrosoftEdge/WebView2Feedback/issues/2005); running the shell with the normal application privilege level retains private-desktop isolation and Chromium sandboxing.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered
@@ -21,6 +23,8 @@ Replacing the Tauri matrix with the CEF job would drop supported platform checks
 ## Consequences
 
 CEF validation adds a Windows x64 job and a Chromium build/download cost. It needs no provider credentials, user profile or model. It does not prove physical input, user-desktop focus, real-model completion or the BrowserGym cutover thresholds. CEF remains opt-in until the separate benchmark acceptance criteria pass.
+
+The native build cache includes Cargo dependencies and the two build directories, keyed by Rust version and lockfiles. It is saved before live fixtures so a fixture failure does not require another cold Chromium build. Disposable profiles, observations and receipts are outside that cache.
 
 ## Verification
 

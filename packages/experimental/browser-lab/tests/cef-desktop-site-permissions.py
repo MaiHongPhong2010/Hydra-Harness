@@ -157,9 +157,12 @@ def phase(windows, command, environment, home, restore, scenario='site-permissio
     readers = []
     started = time.monotonic()
     try:
-        process = worker_fixture.PrivateProcess(command, home, environment, windows.desktop_name, before_resume=job.assign)
+        process = worker_fixture.PrivateProcess(command, home, environment, windows.desktop_name,
+                                                before_resume=job.assign, standard_user=True)
         process.stdin.close()
         report['desktopPid'] = process.pid
+        report['standardUser'] = process.standard_user
+        report['privilegesReduced'] = process.privileges_reduced
         readers = [threading.Thread(target=read, args=(process.stdout, stdout), daemon=True),
                    threading.Thread(target=read, args=(process.stderr, stderr), daemon=True),
                    threading.Thread(target=monitor, daemon=True)]

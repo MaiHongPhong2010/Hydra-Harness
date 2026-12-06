@@ -20,7 +20,9 @@ Validate the Windows x64 CEF preview and repair integration CI without weakening
 - Applied the integration's lint fixes without disabling rules.
 
 ## Current State
-Commit 0b9b895a13 is published on PR #1; GitHub static checks, Issue policy, Node compatibility and Wine checks pass on that head. The coverage partitions report 16,717 passed and 32 skipped, but 89 source files remain below the per-file 100% threshold. Native Electron correctness is still running. The Linux/macOS release matrix is not certified.
+Commits 0b9b895a13 and c2800b7649 are published on PR #1. The coverage partitions report 16,717 passed and 32 skipped, but 89 source files remain below the per-file 100% threshold. Native Electron correctness reports 48 passed and two timeouts (agent keyboard navigation policy, browser activity gradient). The release matrix reaches native smokes but still fails; Linux's current failure is the dark Appearance pop-out receipt.
+
+On GitHub c2800b7649 the CEF shell's 19 Rust tests, the worker's nine Rust tests, the startup callback regression and the direct worker shutdown fixture pass. The assembled Desktop fixture fails before browser input with WebView2 HRESULT 0x80070578 on the private desktop. Microsoft records the same behavior for administrator processes on custom desktops. The pending correction requests a Windows SAFER normal-user token only for assembled Desktop processes; receipts distinguish standardUser from privilegesReduced. The normal-token local input fixture passes. The elevated branch still requires the hosted-runner execution.
 
 GitHub rejected the first CEF workflow before job allocation because runner.temp was referenced at job-level env. The correction resolves it in the allocated step and publishes it through GITHUB_ENV. Pinned Actionlint now validates the four maintained CI/Desktop/Browser/policy definitions; it accepts the corrected files and rejects the old declaration. The Desktop matrix also cancels superseded runs.
 
@@ -36,4 +38,4 @@ GitHub rejected the first CEF workflow before job allocation because runner.temp
 - Actionlint 1.7.12 validates the corrected workflow definitions; the original job-level runner expression is a rejected negative control.
 
 ## Next Actions
-Publish the workflow-context correction normally, inspect the native CEF job and Linux/macOS matrix, and retain the failing coverage requirement before merging. The 89 uncovered source files need separate behavior coverage. The separate legacy WebView2 window.open route failed with a missing system-link bridge; the native-API smoke does not certify that related-window route. BrowserGym stays paused and CEF stays opt-in.
+Validate the normal-token fixture change, publish normally and inspect the hosted CEF result. Keep coverage and native matrix failures blocking merge. The 89 uncovered source files need separate behavior coverage; the Appearance pop-out needs an observed cross-window diagnosis. The separate legacy WebView2 window.open route failed with a missing system-link bridge; the native-API smoke does not certify that related-window route. BrowserGym stays paused and CEF stays opt-in.

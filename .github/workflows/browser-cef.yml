@@ -63,6 +63,22 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Resolve Rust cache version
+        id: rust
+        run: |
+          $rustVersion = (& rustc --version).Split(' ')[1]
+          "version=$rustVersion" >> $env:GITHUB_OUTPUT
+      - uses: actions/cache/restore@v6
+        id: native-cache
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/hydra-cef-ci/desktop
+            ${{ runner.temp }}/hydra-cef-ci/worker
+          key: ${{ runner.os }}-${{ runner.arch }}-cef-native-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('apps/desktop/native/Cargo.lock', 'packages/experimental/browser-lab/cef-worker/Cargo.lock', 'pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cef-native-v1-${{ steps.rust.outputs.version }}-
       - name: Build Host and renderer
         run: |
           pnpm install --frozen-lockfile
@@ -70,6 +86,7 @@ jobs:
           pnpm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Build and test Rust Desktop and sandboxed CEF worker
+        id: native-build
         run: |
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
           $installation = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
@@ -90,6 +107,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B packages/experimental/browser-lab/tests/cef-startup-config.py --output "$scratch/startup"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/cache/save@v6
+        if: steps.native-build.outcome == 'success' && steps.native-cache.outputs.cache-hit != 'true' && steps.native-cache.outputs.cache-primary-key != ''
+        continue-on-error: true
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ${{ runner.temp }}/hydra-cef-ci/desktop
+            ${{ runner.temp }}/hydra-cef-ci/worker
+          key: ${{ steps.native-cache.outputs.cache-primary-key }}
       - name: Verify worker lifecycle and assigned-tab input on a private desktop
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'

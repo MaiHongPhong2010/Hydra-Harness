@@ -34,4 +34,6 @@ The assigned-tab input fixture reuses the same private Desktop launcher and the 
 
 ## Consequences
 
+The [CI launch decision](2026-12-07-windows-cef-ci.md) governs standard-user tokens for the assembled Desktop fixture; direct worker launches retain their caller's token.
+
 The direct worker fixtures use only Python's standard library and a Windows CEF runtime. The assembled fixture also needs Desktop, its compatible CLI/Host, Node.js and WebView2. None needs a model, provider account or capture device. The assembled policy path verifies Host persistence and graceful lifecycle within existing product deadlines. Foreground behavior on the user's desktop, physical input, notification display, location delivery and granted device access still require separate acceptance.

@@ -38,9 +38,9 @@ class ProcessInfo(ctypes.Structure):
 
 
 class PrivateProcess:
-    """CreateProcessW carries the desktop; an optional callback contains the suspended process before resume."""
+    """Carry the desktop and optional standard-user token; contain suspended children before resume."""
 
-    def __init__(self, command, directory, environment, desktop, before_resume=None):
+    def __init__(self, command, directory, environment, desktop, before_resume=None, standard_user=False):
         self.command = command
         self.api = ctypes.WinDLL("kernel32", use_last_error=True)
         self.api.CreatePipe.argtypes = [ctypes.POINTER(wintypes.HANDLE), ctypes.POINTER(wintypes.HANDLE),
@@ -57,6 +57,9 @@ class PrivateProcess:
         self.api.ResumeThread.argtypes = [wintypes.HANDLE]
         self.api.ResumeThread.restype = wintypes.DWORD
         handles = []
+        access_token = wintypes.HANDLE()
+        self.standard_user = False
+        self.privileges_reduced = False
 
         def pipe(parent_reads):
             read, write = wintypes.HANDLE(), wintypes.HANDLE()
@@ -71,21 +74,62 @@ class PrivateProcess:
 
         self.info = ProcessInfo()
         try:
+            if standard_user:
+                elevated = bool(ctypes.windll.shell32.IsUserAnAdmin())
+                if elevated:
+                    security = ctypes.WinDLL('advapi32', use_last_error=True)
+                    security.SaferCreateLevel.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.DWORD,
+                                                         ctypes.POINTER(wintypes.HANDLE), ctypes.c_void_p]
+                    security.SaferComputeTokenFromLevel.argtypes = [wintypes.HANDLE, wintypes.HANDLE,
+                                                                   ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD, ctypes.c_void_p]
+                    security.SaferCloseLevel.argtypes = [wintypes.HANDLE]
+                    security.GetTokenInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                             wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+                    level = wintypes.HANDLE()
+                    # SAFER_LEVELID_NORMALUSER; computation flags stay zero to retain policy enforcement.
+                    if not security.SaferCreateLevel(1, 0x20000, 1, ctypes.byref(level), None):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    try:
+                        if not security.SaferComputeTokenFromLevel(level, None, ctypes.byref(access_token), 0, None):
+                            raise ctypes.WinError(ctypes.get_last_error())
+                    finally:
+                        security.SaferCloseLevel(level)
+                    elevation, size = wintypes.DWORD(), wintypes.DWORD()
+                    if not security.GetTokenInformation(access_token, 20, ctypes.byref(elevation), ctypes.sizeof(elevation), ctypes.byref(size)):
+                        raise ctypes.WinError(ctypes.get_last_error())
+                    if elevation.value:
+                        raise RuntimeError('The private Desktop fixture requires a non-elevated token')
+                    self.privileges_reduced = True
+                self.standard_user = True
             child_input, parent_input = pipe(False)
             parent_output, child_output = pipe(True)
             parent_error, child_error = pipe(True)
             startup = StartupInfo()
             startup.cb = ctypes.sizeof(startup)
             startup.desktop = desktop
+            if standard_user:
+                user = ctypes.WinDLL('user32', use_last_error=True)
+                user.GetProcessWindowStation.restype = wintypes.HANDLE
+                user.GetUserObjectInformationW.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p,
+                                                           wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+                station, length = ctypes.create_unicode_buffer(256), wintypes.DWORD()
+                if not user.GetUserObjectInformationW(user.GetProcessWindowStation(), 2, station, ctypes.sizeof(station), ctypes.byref(length)):
+                    raise ctypes.WinError(ctypes.get_last_error())
+                startup.desktop = station.value + '\\' + desktop
             startup.flags = 0x100  # STARTF_USESTDHANDLES
             startup.stdin, startup.stdout, startup.stderr = child_input, child_output, child_error
             block = ctypes.create_unicode_buffer("\0".join(f"{key}={value}" for key, value in sorted(environment.items())) + "\0\0")
             flags = subprocess.CREATE_NO_WINDOW | 0x400  # CREATE_UNICODE_ENVIRONMENT
             if before_resume is not None:
                 flags |= 0x4  # CREATE_SUSPENDED
-            if not self.api.CreateProcessW(str(command[0]), ctypes.create_unicode_buffer(subprocess.list2cmdline(command)),
-                                          None, None, True, flags, block, str(directory),
-                                          ctypes.byref(startup), ctypes.byref(self.info)):
+            arguments = (str(command[0]), ctypes.create_unicode_buffer(subprocess.list2cmdline(command)),
+                         None, None, True, flags, block, str(directory), ctypes.byref(startup), ctypes.byref(self.info))
+            if access_token:
+                security.CreateProcessAsUserW.argtypes = [wintypes.HANDLE, *self.api.CreateProcessW.argtypes]
+                created = security.CreateProcessAsUserW(access_token, *arguments)
+            else:
+                created = self.api.CreateProcessW(*arguments)
+            if not created:
                 raise ctypes.WinError(ctypes.get_last_error())
             self.pid = self.info.pid
             if before_resume is not None:
@@ -108,6 +152,8 @@ class PrivateProcess:
                     stream.close()
             raise
         finally:
+            if access_token:
+                self.api.CloseHandle(access_token)
             for handle in handles:
                 self.api.CloseHandle(handle)
             if self.info.thread:

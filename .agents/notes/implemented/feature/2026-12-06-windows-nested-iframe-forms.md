@@ -20,4 +20,4 @@ Same-origin paths use the tab's browsing authority. A cross-origin path uses a s
 
 ## Testing
 
-The [Windows WebView2 fixture](../../../../apps/desktop-rust/tests/browser-native-frame-forms-smoke.mjs) checks same-origin nesting, a trusted edit across two origin changes, and refusal after an ancestor navigates during approval. It verifies the approved leaf origin, an unchanged personal tab, and all 48 durable tool results.
+The [Windows WebView2 fixture](../../../../apps/desktop-rust/tests/browser-native-frame-forms-smoke.mjs) checks same-origin nesting, a trusted edit across two origin changes, and refusal after an ancestor navigates during approval. It verifies the approved leaf origin, an unchanged personal tab, and durable tool results. [Scoped Find](2026-12-06-windows-scoped-iframe-find.md) uses the same validated path for its read approval.

@@ -6,7 +6,7 @@ use wry::WebViewExtWindows;
 
 #[path = "browser_frame_form_target.rs"]
 mod target;
-pub(super) use target::{Plan, plan};
+pub(super) use target::{Plan, plan, frame_path};
 use target::CHANGED;
 pub(super) const OWNER: &str = include_str!("browser_agent_frame_owner.js");
 const OBJECT_GROUP: &str = "Hydra Agent iframe form";

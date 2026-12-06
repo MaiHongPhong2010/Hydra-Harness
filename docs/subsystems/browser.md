@@ -129,7 +129,7 @@ type BrowserAction =
     | { method: 'input_text'; index?: number; name?: string; target?: string; text: string }
     | { method: 'select_option'; index?: number; name?: string; target?: string; text: string }
     | { method: 'select_text'; index?: number; name?: string; target?: string; startX?: number; startY?: number; endX?: number; endY?: number; duration?: number; start_x?: number; start_y?: number; end_x?: number; end_y?: number }
-    | { method: 'find_element'; query?: string; text?: string; regex?: string }
+    | { method: 'find_element'; query?: string; text?: string; regex?: string; frame?: string }
     | { method: 'fill_fields'; fields: BrowserFillField[] }
     | { method: 'scroll'; down: boolean; numPages: number; pixels?: number; index?: number }
     | { method: 'scroll_horizontally'; right: boolean; pixels: number; index?: number }

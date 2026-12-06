@@ -1,4 +1,5 @@
 (command => {
+  const scoped = command.method === 'find_frame_text'
   const key = '__hydraBrowserFind'
   let state = globalThis[key]
   const clear = () => {
@@ -18,7 +19,7 @@
     return records.some(record => !owned(record.target) && !(record.type === 'childList'
       && [...record.addedNodes, ...record.removedNodes].every(owned)))
   }
-  if (!state || state.document !== command.document) {
+  if (!scoped && (!state || state.document !== command.document)) {
     state?.observer.disconnect()
     if (state) clear()
     const next = state?.next || 0
@@ -29,7 +30,7 @@
     state.observer.observe(document, { subtree: true, childList: true, characterData: true, attributes: true })
     globalThis[key] = state
   }
-  if (state.url !== location.href || changed(state.observer.takeRecords())) {
+  if (!scoped && (state.url !== location.href || changed(state.observer.takeRecords()))) {
     clear()
     state.url = location.href
   }
@@ -82,13 +83,13 @@
     }
   }
   const needle = (command.text ?? command.query)?.toLowerCase()
-  clear()
+  if (!scoped) clear()
   const matches = []
   let scanned = 0
   let characters = 0
   let truncated = false
   let iframeMatch = false
-  const frames = state.frames
+  const frames = scoped ? [] : state.frames
   const editors = '[contenteditable=""],[contenteditable=true i],[contenteditable=plaintext-only i]'
   const frameField = element => element.localName === 'textarea' || element.localName === 'select'
     || element.localName === 'input' && ['text', 'search', 'email', 'url', 'tel'].includes(element.type)
@@ -114,7 +115,7 @@
     for (let element = walk.currentNode; element; element = walk.nextNode()) {
       if (++scanned > 5000 || characters >= 100_000) { truncated = true; break }
       if (element.localName === 'iframe') {
-        if (typeof command.frameOwner !== 'function') continue
+        if (scoped || typeof command.frameOwner !== 'function') continue
         if (frames.length < 4) {
           const scope = command.frameOwner(element, undefined, root)
           if (scope) {
@@ -126,11 +127,12 @@
         } else truncated = true
         continue
       }
-      const field = frame && frameField(element)
+      const iframe = scoped || Boolean(frame)
+      const field = iframe && frameField(element)
       if (element.closest('script,style,noscript,template,option,[type=password],[type=hidden]')
         || !field && element.closest('textarea,select')
-        || frame && !field && element.closest(editors) || !visible(element)) continue
-      const control = frame && frameControl(element)
+        || iframe && !field && element.closest(editors) || !visible(element)) continue
+      const control = iframe && frameControl(element)
       let direct = ''
       let children = 0
       for (let child = control ? null : element.firstChild; child; child = child.nextSibling) {
@@ -148,10 +150,10 @@
       if (found < 0) continue
       if (frame) iframeMatch = true
       let ref
-      if (control) {
+      if (control && !scoped) {
         ref = `e${command.document}i${++state.next}`
         state.refs.set(ref, { frame, element, control: command.controlRevision })
-      } else if (!frame) {
+      } else if (!iframe) {
         ref = `e${command.document}f${++state.next}`
         state.refs.set(ref, element)
       }
@@ -166,10 +168,11 @@
     if (matches.length >= 20 || scanned >= 5000 || characters >= 100_000) { truncated = true; break }
     search(frame.scope.child, frame)
   }
-  const scope = frames.length ? 'Document and same-origin iframes' : 'Top document'
+  const scope = scoped ? `Selected iframe at ${globalThis.origin}` : frames.length ? 'Document and same-origin iframes' : 'Top document'
+  const refs = scoped ? 'Scoped matches are read-only.' : 'Use observed refs as targets. Find again after the page changes.'
   const guidance = iframeMatch
     ? ' Use iframe refs for click, hover or supported form actions. Other iframe matches are read-only.'
     : ''
   return { success: true, message: `${scope} ${command.document}: ${matches.length} matching nodes${truncated ? ' (search truncated; narrow the query)' : ''}.\n`
-    + (matches.length ? matches.join('\n') + '\nUse observed refs as targets. Find again after the page changes.' + guidance : 'No visible matching text within the searched region.') }
+    + (matches.length ? matches.join('\n') + '\n' + refs + guidance : 'No visible matching text within the searched region.') }
 })

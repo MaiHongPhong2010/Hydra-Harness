@@ -186,6 +186,9 @@ pub(super) fn perform(page: &super::Page, window: &tauri::WebviewWindow, method:
 
 fn perform_in_document(page: &super::Page, method: &str, args: &Value, fixture: Option<&super::Url>,
     frame: Option<cross_frame::Authorization<'_>>) -> Result<Value, String> {
+    if method == "find_frame_element" {
+        return cross_frame::find(page, frame.ok_or("Iframe search is unavailable")?, args);
+    }
     if let Some(plan) = frame_forms::plan(method, args)? { return frame_forms::perform(page, plan, frame, args); }
     if args.get("framePermit").is_some() { return Err("The approved iframe form target changed.".into()); }
     if method == "fill_fields" {

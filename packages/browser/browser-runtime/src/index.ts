@@ -656,6 +656,8 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       const uploads = action.method === 'upload_file' || (action.method === 'drop' && action.filePaths.length > 0)
       const nativeDrop = this.rustDesktop && action.method === 'drop'
+      const scopedFind = action.method === 'find_element' && action.frame !== undefined
+      if (scopedFind && !this.rustDesktop) throw new BrowserError('Iframe-scoped search is unavailable in this Browser connection.', 'BROWSER_POLICY_DENIED')
       const nativeNetwork = this.rustDesktop && (action.method === 'network_requests' || action.method === 'network_request')
       const nativeBody = nativeNetwork && action.method === 'network_request' && (action.part === 'request-body' || action.part === 'response-body')
       const approvalSettings = this.nativeApprovalSettings
@@ -693,6 +695,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         throw new BrowserError('Network body inspection is unavailable. Only sanitized request and response headers are supported.', 'BROWSER_POLICY_DENIED')
       }
       const { method, ...args } = prepared
+      const wireMethod = scopedFind ? 'find_frame_element' : method
       let networkBodyTabId: number | undefined
       let bodyStateTarget: Record<string, unknown> | undefined
       let historyTabId: number | undefined
@@ -820,7 +823,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         if (nativeTarget !== undefined) Object.assign(args, { expectedControlRevision: nativeTarget.controlRevision })
       }
       if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
-      const explicitFrame = this.rustDesktop && (
+      const explicitFrame = this.rustDesktop && (scopedFind ||
         ((prepared.method === 'input_text' || prepared.method === 'select_option') && prepared.target?.includes('>>'))
         || (prepared.method === 'fill_fields' && prepared.fields.some(field => field.target?.includes('>>'))))
       if (explicitFrame) Object.assign(args, { frameApprovalSupported: true })
@@ -829,7 +832,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         : undefined
       let result = unavailableHistory ?? desktopWait?.action ?? (method === 'get_browser_state'
         ? undefined
-        : await child.call(method, args, execution.signal) as ActionResult)
+        : await child.call(wireMethod, args, execution.signal) as ActionResult)
       let frameTabId: number | undefined
       if (explicitFrame && typeof result === 'object' && result !== null && 'frameApproval' in result) {
         const unavailable = 'The cross-origin iframe target is unavailable.'
@@ -844,11 +847,13 @@ export class BrowserSessionService extends Service implements BrowserService {
           throw new BrowserError('Browser permissions changed before iframe approval.', 'BROWSER_POLICY_DENIED')
         }
         const approval = this.ctx.get('approval')
-        if (approval === undefined) throw new BrowserError('Cross-origin iframe forms require one-use approval.', 'BROWSER_POLICY_DENIED')
-        const toolName = method === 'select_option' ? 'browser_select_option' : method === 'fill_fields' ? 'browser_fill_form' : 'browser_type'
+        const operation = scopedFind ? 'search' : 'form'
+        if (approval === undefined) throw new BrowserError(`Cross-origin iframe ${operation} requires one-use approval.`, 'BROWSER_POLICY_DENIED')
+        const toolName = scopedFind ? 'browser_find' : method === 'select_option' ? 'browser_select_option' : method === 'fill_fields' ? 'browser_fill_form' : 'browser_type'
         const outcome = await approval.request({
           agent: owner, toolName,
-          reason: `Use the iframe form at ${target.origin} in Browser tab [${target.tabId}].`,
+          reason: scopedFind ? `Search visible text in the iframe at ${target.origin} in Browser tab [${target.tabId}].`
+            : `Use the iframe form at ${target.origin} in Browser tab [${target.tabId}].`,
           ...execution,
         })
         execution.signal?.throwIfAborted()
@@ -857,10 +862,10 @@ export class BrowserSessionService extends Service implements BrowserService {
           throw new BrowserError('Browser permissions changed while awaiting iframe approval.', 'BROWSER_POLICY_DENIED')
         }
         if (outcome !== 'allowed-once') {
-          throw new BrowserError(`Cross-origin iframe form was not approved (${outcome}).`, 'BROWSER_POLICY_DENIED')
+          throw new BrowserError(`Cross-origin iframe ${operation} was not approved (${outcome}).`, 'BROWSER_POLICY_DENIED')
         }
         frameTabId = target.tabId
-        result = await child.call(method, { ...args, tabId: frameTabId, framePermit: target.permit }, execution.signal) as ActionResult
+        result = await child.call(wireMethod, { ...args, tabId: frameTabId, framePermit: target.permit }, execution.signal) as ActionResult
         if (typeof result !== 'object' || result === null || 'frameApproval' in result) {
           throw new BrowserError(unavailable, 'BROWSER_POLICY_DENIED')
         }
@@ -891,7 +896,7 @@ export class BrowserSessionService extends Service implements BrowserService {
       const tabId = networkBodyTabId ?? historyTabId ?? dropTabId ?? frameTabId ?? desktopWait?.tabId ?? stateTabId(prepared)
       let state: BrowserState
       try {
-        const metadataOnly = execution.captureState === false || nativeBody
+        const metadataOnly = execution.captureState === false || nativeBody || scopedFind
         const desktopReadiness = this.rustDesktop && waitForReady && !metadataOnly && desktopWait === undefined
         const observation = {
           ...metadataOnly ? { metadataOnly: true } : {},

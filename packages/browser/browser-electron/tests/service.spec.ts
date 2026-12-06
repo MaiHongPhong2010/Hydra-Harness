@@ -223,6 +223,16 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it('rejects a scoped iframe search before opening an Electron session', async () => {
+    const { ctx, spawned, dispose } = await harness()
+    try {
+      const owner = stubAgent(ctx, 'scoped-find')
+      await expect(ctx.browsers.perform(owner, { method: 'find_element', text: 'Invoice', frame: '#payment' }))
+        .rejects.toThrow('Iframe-scoped search is unavailable in this Browser connection.')
+      expect(spawned).toHaveLength(0)
+    } finally { await dispose() }
+  })
+
   it.each(['allowed', 'denied', 'settings-changed', 'malformed-origin'] as const)('binds cross-origin iframe approval before native input (%s)', async (decision) => {
     vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', '1')
     vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')

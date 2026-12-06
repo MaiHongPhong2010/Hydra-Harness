@@ -1085,20 +1085,22 @@ export function apply(ctx: Context, config: Config = {}): void {
     presentCall: () => presentBrowserCall('Go forward'),
   }))
 
+  const nativeFind = ctx.browsers.supportedTools?.has('browser_find') === true
   register(defineTool({
     name: 'browser_find',
-    description: ctx.browsers.supportedTools?.has('browser_find') === true
-      ? 'Search visible text in the assigned tab, including supported same-origin iframes. Returns up to 20 snippets. Pass observed refs unchanged as target. Search again after the page changes.'
+    description: nativeFind
+      ? 'Search visible text in the assigned tab. By default searches the top document and supported same-origin iframes. Set frame to search just one iframe, with one-use approval if the path crosses origins. Returns up to 20 snippets. Unscoped searches include observed refs.'
       : 'Search the accessibility tree for text or regex. Returns each matched node with observed ref and its own contents, plus its enclosing iframe (labeled with origin) when nested inside one, without a trailing page snapshot.',
     parameters: {
       text: { type: 'string', description: 'Case-insensitive text to find; provide text or regex.' },
       regex: { type: 'string', description: 'Regular expression, optionally /pattern/i.' },
       query: { type: 'string', description: 'Alias for text.' },
+      ...nativeFind ? { frame: { type: 'string', description: 'CSS selector for the iframe to search. Join up to four iframe selectors with >> for nested frames. Scoped matches are read-only.' } as const } : {},
       tab_id: TAB_ID_PARAMETER,
     },
     output,
     timeoutMs,
-    execute: (args: { text?: string; query?: string; regex?: string; tab_id?: number }, exec) => {
+    execute: (args: { text?: string; query?: string; regex?: string; frame?: string; tab_id?: number }, exec) => {
       if ([args.text, args.query, args.regex].filter(value => value !== undefined).length !== 1) throw new Error('provide exactly one of text, regex, or query')
       const text = args.text ?? args.query
       if (text !== undefined && !text.trim()) throw new Error('query must be a non-empty string')
@@ -1107,10 +1109,12 @@ export function apply(ctx: Context, config: Config = {}): void {
         if (!args.regex.trim()) throw new Error('regex must be non-empty')
         new RegExp(literal?.[1] ?? args.regex, literal?.[2])
       }
-      if (args.regex !== undefined) return run(exec, { method: 'find_element', regex: args.regex, ...tabTarget(args) })
+      if (args.frame !== undefined && (!nativeFind || !args.frame.trim())) throw new Error('provide a non-empty iframe selector in the native Browser')
+      const frame = args.frame === undefined ? {} : { frame: args.frame }
+      if (args.regex !== undefined) return run(exec, { method: 'find_element', regex: args.regex, ...frame, ...tabTarget(args) })
       /* v8 ignore next -- Exactly one selector is required above, and the regex case has already returned. */
       if (text === undefined) throw new Error('provide exactly one of text, regex, or query')
-      return run(exec, { method: 'find_element', ...args.query === undefined ? { text } : { query: args.query }, ...tabTarget(args) })
+      return run(exec, { method: 'find_element', ...args.query === undefined ? { text } : { query: args.query }, ...frame, ...tabTarget(args) })
     },
     isConcurrencySafe: targetsTab,
     presentCall: (args: { text?: string; query?: string; regex?: string }) => presentBrowserCall('Find browser control', args.text ?? args.regex ?? args.query),

@@ -1,12 +1,12 @@
-//! Exact-document authorization for explicit nested and cross-origin iframe form targets.
+//! Exact-document authorization for scoped iframe searches and form inputs.
 use super::super::{Browser, Page, Url, inflight};
 use super::{cdp_with_session, frame_forms, main_frame_world, queue_input_cleanup};
 use serde_json::{Value, json};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 use wry::WebViewExtWindows;
 
-const GROUP: &str = "Hydra Agent cross-origin form";
-const STALE: &str = "The approved iframe form target changed. Observe the page again.";
+const GROUP: &str = "Hydra Agent iframe action";
+const STALE: &str = "The approved iframe target changed. Observe the page again.";
 const DENIED: &str = "Choose one visible, loaded HTTP(S) iframe with an eligible origin.";
 
 #[derive(Clone, Copy)]
@@ -212,9 +212,49 @@ fn object_id(value: &Value, kind: &str) -> Result<String, String> {
     result["objectId"].as_str().map(str::to_owned).ok_or(DENIED.into())
 }
 
+enum Operation {
+    Form(frame_forms::Plan),
+    Find { frames: Vec<String>, query: Value },
+}
+
+impl Operation {
+    fn frames(&self) -> &[String] {
+        match self {
+            Self::Form(plan) => &plan.frames,
+            Self::Find { frames, .. } => frames,
+        }
+    }
+
+    fn permit_action(&self) -> Value {
+        match self {
+            Self::Form(plan) => json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
+                "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>() }),
+            Self::Find { frames, query } => json!({"frames":frames,"method":"find_frame_element","query":query}),
+        }
+    }
+}
+
 pub(super) fn perform(
     page: &Page, plan: frame_forms::Plan, authorization: Authorization<'_>, args: &Value,
 ) -> Result<Value, String> {
+    execute(page, Operation::Form(plan), authorization, args)
+}
+
+pub(super) fn find(page: &Page, authorization: Authorization<'_>, args: &Value) -> Result<Value, String> {
+    let frames = frame_forms::frame_path(&args["frame"])?;
+    let mut query = serde_json::Map::new();
+    for key in ["text", "query", "regex"] {
+        if let Some(value) = args.get(key) {
+            let valid = value.as_str().is_some_and(|text| !text.trim().is_empty() && text.encode_utf16().count() <= 256);
+            if !valid || !query.is_empty() { return Err("Provide one text, query or regex containing 1 to 256 characters.".into()); }
+            query.insert(key.into(), value.clone());
+        }
+    }
+    if query.is_empty() { return Err("Provide one text, query or regex containing 1 to 256 characters.".into()); }
+    execute(page, Operation::Find { frames, query: Value::Object(query) }, authorization, args)
+}
+
+fn execute(page: &Page, operation: Operation, authorization: Authorization<'_>, args: &Value) -> Result<Value, String> {
     let asked = args.get("framePermit");
     let approved = page.signals.frame_permit.borrow_mut().take();
     let approved = if let Some(asked) = asked {
@@ -232,20 +272,20 @@ pub(super) fn perform(
         return Err(STALE.into());
     }
     let root = World { frame: root_frame, context: root_context, session: None };
-    let mut chain: Vec<Hop> = Vec::with_capacity(plan.frames.len());
-    for selector in &plan.frames {
+    let frames = operation.frames();
+    let mut chain: Vec<Hop> = Vec::with_capacity(frames.len());
+    for selector in frames {
         let parent = chain.last().map_or(&root, |hop| &hop.child);
         chain.push(scope.follow(parent, selector)?);
     }
     let leaf = &chain.last().ok_or(DENIED)?.child;
-    let validate = |focused| scope.validate(&root, &chain, &plan.frames, focused);
+    let validate = |focused| scope.validate(&root, &chain, frames, focused);
     validate(false)?;
     if chain.iter().any(|hop| hop.child.frame.origin != root.frame.origin) {
         if args["frameApprovalSupported"] != true { return Err("This iframe requires separate approval.".into()); }
         let target = Target { root: root.frame.clone(), chain: chain.iter().map(|hop| (hop.child.frame.clone(), hop.node)).collect(),
             document: scope.document, control: scope.control };
-        let action = json!({"frames":plan.frames,"method":plan.method,"batch":plan.batch,
-            "fields":plan.fields.iter().map(|field| json!({"target":field["target"],"text":field["text"]})).collect::<Vec<_>>()});
+        let action = operation.permit_action();
         if let Some(approved) = approved {
             if approved.target != target || approved.action != action { return Err(STALE.into()); }
         } else {
@@ -259,6 +299,16 @@ pub(super) fn perform(
     } else if approved.is_some() {
         return Err(STALE.into());
     }
+    if let Operation::Find { query, .. } = &operation {
+        let expression = format!("location.href === {} && globalThis.origin === {} && document.readyState === 'complete' ? {}(Object.assign({}, {{ method: 'find_frame_text', document: {} }})) : null",
+            json!(leaf.frame.url.as_str()), json!(leaf.frame.origin), include_str!("browser_agent_find.js"), query, scope.document);
+        let result = scope.read(leaf.session, "Runtime.evaluate", json!({
+            "contextId":leaf.context,"returnByValue":true,"expression":expression,"timeout":1000,
+        }))?;
+        validate(false)?;
+        return result.pointer("/result/value").filter(|value| value.is_object()).cloned().ok_or(STALE.into());
+    }
+    let Operation::Form(plan) = &operation else { unreachable!("scoped searches returned above") };
     let retained = scope.read(leaf.session, "Runtime.evaluate", json!({
         "contextId":leaf.context,"objectGroup":GROUP,
         "expression":format!("{}({}, {}, {})", include_str!("browser_agent_frame_action.js"),
@@ -276,5 +326,5 @@ pub(super) fn perform(
         validate(focused)?;
         response.pointer("/result/value").cloned().ok_or(STALE.into())
     };
-    frame_forms::apply_fields(page, &browser, leaf.session.map(|session| scope.sessions[session].as_str()), &plan, invoke)
+    frame_forms::apply_fields(page, &browser, leaf.session.map(|session| scope.sessions[session].as_str()), plan, invoke)
 }

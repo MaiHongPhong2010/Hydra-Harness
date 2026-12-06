@@ -56,7 +56,8 @@
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: 'SCROLL ' + phase }] })
       await until('scroll ' + phase, async () => {
         const approval = [...document.querySelectorAll('[data-approval-key]')]
-          .find(node => node.innerText.includes('Use the iframe form at '))
+          .find(node => node.innerText.includes('Use the iframe form at ')
+            || node.innerText.includes('Search visible text in the iframe at '))
         const key = approval?.getAttribute('data-approval-key')
         if (key && !approvalKeys.has(key)) {
           approvalKeys.add(key)

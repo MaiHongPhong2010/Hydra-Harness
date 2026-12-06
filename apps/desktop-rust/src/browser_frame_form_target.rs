@@ -15,13 +15,14 @@ pub(crate) struct Plan {
     pub batch: bool,
 }
 
-fn split(value: &str) -> Result<Option<(Vec<&str>, &str)>, String> {
-    const MAX_FRAME_DEPTH: usize = 4;
+const MAX_FRAME_DEPTH: usize = 4;
+
+fn selectors(value: &str, max: usize) -> Result<Vec<&str>, String> {
     let bytes = value.as_bytes();
     let mut quote = None;
     let mut depth = 0usize;
     let mut comment = false;
-    let mut frames = Vec::new();
+    let mut parts = Vec::new();
     let mut start = 0;
     let mut index = 0;
     while index < bytes.len() {
@@ -35,18 +36,30 @@ fn split(value: &str) -> Result<Option<(Vec<&str>, &str)>, String> {
         else if matches!(byte, b'[' | b'(') { depth += 1; }
         else if matches!(byte, b']' | b')') { depth = depth.saturating_sub(1); }
         else if depth == 0 && byte == b'>' && bytes.get(index + 1) == Some(&b'>') {
-            if frames.len() == MAX_FRAME_DEPTH { return Err("Iframe form selectors allow up to four nested frames".into()); }
-            frames.push(value[start..index].trim());
+            if parts.len() + 1 == max { return Err("Iframe targeting allows up to four nested frames".into()); }
+            parts.push(value[start..index].trim());
             start = index + 2;
             index += 1;
         }
         index += 1;
     }
-    if frames.is_empty() { return Ok(None); }
-    let field = value[start..].trim();
-    if frames.iter().any(|frame| frame.is_empty()) || field.is_empty() || value.len() > 8192 || quote.is_some() || comment || depth != 0 {
-        return Err("Provide iframe selectors followed by a CSS field selector, separated by >>".into());
+    parts.push(value[start..].trim());
+    if parts.len() > 1 && (parts.iter().any(|part| part.is_empty()) || value.len() > 8192 || quote.is_some() || comment || depth != 0) {
+        return Err("Provide CSS selectors separated by >>".into());
     }
+    Ok(parts)
+}
+
+pub(crate) fn frame_path(value: &Value) -> Result<Vec<String>, String> {
+    let value = value.as_str().filter(|text| !text.trim().is_empty() && text.len() <= 8192)
+        .ok_or("Provide one to four iframe CSS selectors separated by >>")?;
+    Ok(selectors(value, MAX_FRAME_DEPTH)?.into_iter().map(str::to_owned).collect())
+}
+
+fn split(value: &str) -> Result<Option<(Vec<&str>, &str)>, String> {
+    let mut frames = selectors(value, MAX_FRAME_DEPTH + 1)?;
+    if frames.len() == 1 { return Ok(None); }
+    let field = frames.pop().ok_or("Provide a CSS field selector")?;
     if field.strip_prefix('e').is_some_and(|rest| !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit() || byte == b'f')) {
         return Err("Iframe forms require a CSS field selector, not an observed top-document ref".into());
     }
@@ -166,6 +179,9 @@ mod tests {
         assert_eq!(split("#widget >> input[data-v='a>>b']").unwrap(), Some((vec!["#widget"], "input[data-v='a>>b']")));
         assert_eq!(split("#widget >> #inner >> input").unwrap(), Some((vec!["#widget", "#inner"], "input")));
         assert!(split("#a >> #b >> #c >> #d >> #e >> input").is_err());
+        assert_eq!(frame_path(&json!("#widget >> iframe[data-name='x >> y']")).unwrap(), ["#widget", "iframe[data-name='x >> y']"]);
+        assert!(frame_path(&json!("#a >> #b >> #c >> #d >> #e")).is_err());
+        assert!(frame_path(&json!(" ")).is_err());
         assert!(split("#widget >> ").is_err());
         assert!(split("#widget >> e160").is_err());
         assert!(split("#widget >> e160f1").is_err());

@@ -205,7 +205,8 @@ fn run() -> Result<(), Box<dyn Error>> {
         .or_else(|| dirs::home_dir().map(|home| home.join(".hydra")))
         .ok_or_else(|| io::Error::other("Cannot locate the Hydra home directory"))?;
     let data_dir = home.join("desktop-native").join("webview");
-    std::fs::create_dir_all(&data_dir)?;
+    std::fs::create_dir_all(&data_dir).map_err(|error| io::Error::new(error.kind(),
+        format!("Cannot create Desktop WebView profile at {}: {error}", data_dir.display())))?;
     let fixture = if files_smoke {
         let root = env::current_dir()?
             .join(&home)

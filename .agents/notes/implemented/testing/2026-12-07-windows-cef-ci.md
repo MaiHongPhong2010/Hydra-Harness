@@ -16,6 +16,8 @@ Desktop fixtures request a standard-user process token. An elevated launcher der
 
 The fresh disposable home grants its creating user's SID inheritable access and uses medium integrity when the fixture launcher is elevated. `TEMP` and `TMP` point inside that home. This lets the restricted process create its profiles and worker temporary files without changing permissions on the checkout, cached binaries or the user's home.
 
+Before builds, a standard-user preflight creates and reads a file in that home and runs the Python to Node to Python chain on the same private desktop. The full fixture uses the same check. A failing privilege or process-chain check stops the job before dependency and native builds; its receipt is retained alongside the native receipts. Desktop startup errors identify profile-directory creation and Host launch separately.
+
 The profile-import suite runs in the built-bin smoke after its build dependency. Source coverage retains its existing per-file thresholds. The session pop-out smoke invokes the native session-window API used by the Rust UI. The separate `window.open` related-window route is outside that smoke's acceptance. The issue-policy workflow continues to check out trusted default-branch code and resolves API repository identity from GitHub's event environment before validation.
 
 ## Alternatives considered

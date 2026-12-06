@@ -11,6 +11,8 @@ The Windows x64 launcher selects the Rust executable. The shell runs the install
 
 Account sign-in opens the HTTP(S) URL with the Windows default browser. The sign-in callback query is preserved.
 
+Startup errors identify a failed WebView profile-directory creation or Host launch and include the affected path.
+
 Run the smoke commands with a temporary `HYDRA_HOME`. `native:smoke` verifies renderer startup and Host exit. `native:smoke:files` exercises workspace file operations, path confinement, and a live terminal. `native:smoke:browser` verifies same-tab browser actions, modal visibility, and zoom. `native:smoke:windows` verifies session windows, native preferences, and terminal cleanup after a window closes.
 
 Run `pnpm --filter @hydraharness/harness-desktop run native:smoke:browser --smoke-browser-keyboard` from an interactive Windows desktop to verify keyboard focus. The smoke opens a foreground window and sends a mouse click, three letters, and Backspace to its own Browser fixture.

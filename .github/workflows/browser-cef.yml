@@ -63,6 +63,13 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Verify standard-user process and profile access
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
+          New-Item -ItemType Directory -Path "$scratch/receipts", "$scratch/profiles" -Force | Out-Null
+          $node = (Get-Command node.exe).Source
+          python -B packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --probe-only --node $node --temporary-root "$scratch/profiles" > "$scratch/receipts/standard-user-preflight.json"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Resolve Rust cache version
         id: rust
         run: |

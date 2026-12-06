@@ -70,7 +70,8 @@ impl Host {
                 command.env("HYDRA_DESKTOP_CEF_SUPERVISOR", std::env::current_exe()?);
             }
         }
-        let mut process = command.spawn()?;
+        let mut process = command.spawn().map_err(|error| io::Error::new(error.kind(),
+            format!("Cannot start Desktop Host with {}: {error}", node.display())))?;
         let input = process.stdin.take().expect("piped Host stdin");
         let output = process.stdout.take().expect("piped Host stdout");
         let reader_token = token.clone();

@@ -78,7 +78,23 @@ api.GetUserObjectInformationW.argtypes=[w.HANDLE,ctypes.c_int,ctypes.c_void_p,w.
 name=ctypes.create_unicode_buffer(256); size=w.DWORD()
 if not api.GetUserObjectInformationW(api.GetThreadDesktop(kernel.GetCurrentThreadId()),2,name,ctypes.sizeof(name),ctypes.byref(size)): raise ctypes.WinError(ctypes.get_last_error())
 if name.value!=sys.argv[1] or name.value.lower()=='default': raise RuntimeError('Unverified private desktop')
-print(json.dumps({'desktop':name.value,'pid':kernel.GetCurrentProcessId()}))
+security=ctypes.WinDLL('advapi32',use_last_error=True)
+kernel.GetCurrentProcess.restype=w.HANDLE; kernel.CloseHandle.argtypes=[w.HANDLE]
+security.OpenProcessToken.argtypes=[w.HANDLE,w.DWORD,ctypes.POINTER(w.HANDLE)]
+security.GetTokenInformation.argtypes=[w.HANDLE,ctypes.c_int,ctypes.c_void_p,w.DWORD,ctypes.POINTER(w.DWORD)]
+security.GetSidSubAuthorityCount.argtypes=[ctypes.c_void_p]; security.GetSidSubAuthorityCount.restype=ctypes.POINTER(w.BYTE)
+security.GetSidSubAuthority.argtypes=[ctypes.c_void_p,w.DWORD]; security.GetSidSubAuthority.restype=ctypes.POINTER(w.DWORD)
+token=w.HANDLE(); needed=w.DWORD(); elevated=w.DWORD()
+if not security.OpenProcessToken(kernel.GetCurrentProcess(),8,ctypes.byref(token)): raise RuntimeError('OpenProcessToken: '+str(ctypes.WinError(ctypes.get_last_error())))
+try:
+    if not security.GetTokenInformation(token,20,ctypes.byref(elevated),ctypes.sizeof(elevated),ctypes.byref(needed)): raise ctypes.WinError(ctypes.get_last_error())
+    security.GetTokenInformation(token,25,None,0,ctypes.byref(needed))
+    level=ctypes.create_string_buffer(needed.value)
+    if not security.GetTokenInformation(token,25,level,len(level),ctypes.byref(needed)): raise ctypes.WinError(ctypes.get_last_error())
+    sid=ctypes.c_void_p.from_buffer(level).value
+    integrity=security.GetSidSubAuthority(sid,security.GetSidSubAuthorityCount(sid)[0]-1)[0]
+finally: kernel.CloseHandle(token)
+print(json.dumps({'desktop':name.value,'pid':kernel.GetCurrentProcessId(),'elevated':bool(elevated.value),'integrity':integrity}))
 '''
 
 
@@ -86,6 +102,13 @@ def benign_chain(windows, node, directory):
     source = identity_source()
     node_source = "const {spawnSync}=require('node:child_process'); const child=spawnSync(process.argv[1],['-I','-c',process.argv[2],process.argv[3]],{encoding:'utf8',windowsHide:true,env:{SystemRoot:process.env.SystemRoot}});process.stdout.write(child.stdout);process.stderr.write(child.stderr);process.exit(child.status??1)"
     parent = source + '''import subprocess
+from pathlib import Path
+probe = Path('standard-user-write-probe')
+probe.mkdir()
+(probe / 'data').write_text('private profile')
+assert (probe / 'data').read_text() == 'private profile'
+(probe / 'data').unlink()
+probe.rmdir()
 child=subprocess.run([sys.argv[2],'-e',sys.argv[3],sys.executable,sys.argv[4],sys.argv[1]],capture_output=True,text=True,creationflags=subprocess.CREATE_NO_WINDOW,timeout=10)
 print(child.stdout.strip())
 if child.returncode: raise RuntimeError(child.stderr)
@@ -95,7 +118,8 @@ if child.returncode: raise RuntimeError(child.stderr)
     try:
         process = worker_fixture.PrivateProcess([sys.executable, '-I', '-c', parent, windows.desktop_name,
                                                 str(node), node_source, source], directory,
-                                               {'SystemRoot': os.environ['SystemRoot']}, windows.desktop_name, before_resume=job.assign)
+                                               {'SystemRoot': os.environ['SystemRoot']}, windows.desktop_name,
+                                               before_resume=job.assign, standard_user=True)
         process.stdin.close()
         code = process.wait(15)
         output, error = process.stdout.read(8192), process.stderr.read(8192)
@@ -104,9 +128,10 @@ if child.returncode: raise RuntimeError(child.stderr)
         while job.members() and time.monotonic() < deadline:
             time.sleep(.05)
         remaining = job.members()
-        if code != 0 or len(records) != 2 or any(item['desktop'] != windows.desktop_name for item in records) or remaining:
+        if code != 0 or len(records) != 2 or any(item['desktop'] != windows.desktop_name or item['elevated'] for item in records) or remaining:
             raise RuntimeError(f'Benign private job chain failed: {code} {output} {error} remaining={remaining}')
-        return {'exitCode': code, 'identities': records, 'remainingProcesses': []}
+        return {'exitCode': code, 'identities': records, 'remainingProcesses': [],
+                'standardUser': process.standard_user, 'privilegesReduced': process.privileges_reduced}
     finally:
         job.close()
         if process is not None:
@@ -248,9 +273,13 @@ def main(scenario='site-permissions'):
     parser = argparse.ArgumentParser(description=__doc__ if scenario == 'site-permissions' else
                                      'Run assigned-tab input and takeover acceptance on a private Windows desktop.')
     for name in ('desktop', 'entry', 'host', 'node', 'worker', 'temporary-root'):
-        parser.add_argument('--' + name, type=Path, required=True)
+        parser.add_argument('--' + name, type=Path, required=name in ('node', 'temporary-root'))
     parser.add_argument('--probe-only', action='store_true')
     args = parser.parse_args()
+    if not args.probe_only:
+        for name in ('desktop', 'entry', 'host', 'worker'):
+            if getattr(args, name) is None:
+                parser.error('--' + name + ' is required outside --probe-only')
     for name, value in vars(args).items():
         if isinstance(value, Path):
             setattr(args, name, value.resolve(strict=True))

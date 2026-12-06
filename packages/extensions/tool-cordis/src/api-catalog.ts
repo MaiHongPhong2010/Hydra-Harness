@@ -4645,7 +4645,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmDiscoveredModel',
-    declaration: 'export interface LlmDiscoveredModel {\n    serviceTiers?: readonly (\'standard\' | \'priority\')[];\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    endpoints?: string[];\n}',
+    declaration: 'export interface LlmDiscoveredModel {\n    inputModalities?: readonly (\'text\' | \'image\')[];\n    serviceTiers?: readonly (\'standard\' | \'priority\')[];\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    endpoints?: string[];\n}',
   },
   {
     name: 'LlmFailure',

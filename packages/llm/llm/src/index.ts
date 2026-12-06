@@ -578,6 +578,7 @@ export class LlmRuntime extends Service {
         ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
         ...model.endpoints === undefined ? {} : { endpoints: [...model.endpoints] },
         ...model.serviceTiers === undefined ? {} : { serviceTiers: [...model.serviceTiers] },
+        ...model.inputModalities === undefined ? {} : { inputModalities: [...model.inputModalities] },
       })
     }
     return models

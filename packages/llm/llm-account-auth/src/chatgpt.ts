@@ -32,6 +32,7 @@ interface ChatGptModelRow {
   context_length?: unknown
   max_tokens?: unknown
   max_output_tokens?: unknown
+  input_modalities?: unknown
   supported_in_api?: unknown
   visibility?: unknown
 }
@@ -115,10 +116,14 @@ export async function discoverChatGptModels(request: {
       typeof value === 'number' && Number.isSafeInteger(value) && value > 0) as number | undefined
     const contextWindow = capacity(row.context_window, row.context_length)
     const maxTokens = capacity(row.max_output_tokens, row.max_tokens)
+    const inputModalities = Array.isArray(row.input_modalities)
+      ? [...new Set(row.input_modalities.filter((value): value is 'text' | 'image' => value === 'text' || value === 'image'))]
+      : undefined
     return [{
       id,
       ...(name === undefined ? {} : { name }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
+      ...(inputModalities === undefined ? {} : { inputModalities: inputModalities.length === 0 ? ['text'] : inputModalities }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
     }]
   })
@@ -229,7 +234,7 @@ export async function buildChatGptProfile(
     ...CHATGPT_IMAGE_MODELS.map(model => ({ ...model, endpoints: [...model.endpoints] }))]
   const models = entries.map((entry) => {
     const template = byId.get(entry.id) ?? catalog[0]
-    return template === undefined
+    const model = template === undefined
       ? fallbackModel(
         entry.id,
         entry.name,
@@ -237,6 +242,7 @@ export async function buildChatGptProfile(
         entry.maxTokens ?? source.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,
       )
       : cloneModel(template, entry.id, entry.name ?? (byId.has(entry.id) ? undefined : entry.id), entry.contextWindow, entry.maxTokens)
+    return entry.inputModalities?.length ? { ...model, input: [...entry.inputModalities] } : model
   })
   const configuredMaxTokens = new Map(
     entries.flatMap(entry => entry.maxTokens === undefined ? [] : [[entry.id, entry.maxTokens] as const]),

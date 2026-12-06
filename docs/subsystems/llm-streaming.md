@@ -630,6 +630,8 @@ interface LlmModelDiscoveryRequest {
  * a surface adopting one of these still owes the capacities its adapter needs.
  */
 interface LlmDiscoveredModel {
+  /** Supported text and image inputs explicitly declared by the endpoint. */
+  inputModalities?: readonly ('text' | 'image')[]
   /** Processing tiers explicitly disclosed by the endpoint; absent means unknown. */
   serviceTiers?: readonly ('standard' | 'priority')[]
   /** Model id the endpoint accepts. */

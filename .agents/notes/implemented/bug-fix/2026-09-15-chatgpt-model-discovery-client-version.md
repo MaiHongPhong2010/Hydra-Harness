@@ -12,6 +12,8 @@ The field is not only a formality. The endpoint answers with the catalog that ve
 
 Discovery sends a full release version, held in `CHATGPT_MODELS_CLIENT_VERSION`, and the value names the catalog era the harness reads rather than the identity of the caller. The live catalog is what the action exists for, and it is the only source that follows the account: the installed catalog no longer matches it. At the time of writing the account served `gpt-6-astra`, `gpt-reserve`, and `codex-auto-review` — none of which the installed catalog carries — while the installed `gpt-5.3-codex-spark`, `gpt-5.4`, and `gpt-5.4-mini` entries were no longer reported by the account.
 
+ChatGPT discovery carries declared input modalities through the model picker and the saved ChatGPT model entry. Applying a fetched entry refreshes its input modalities while preserving existing token capacity overrides. The adapter applies the selected model's declaration to the conversation route, including models absent from the SDK catalog. A saved entry without that field can obtain it on the next explicit catalog refresh. [Codex model metadata](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/openai_models.rs)
+
 ## Alternatives considered
 
 **Send this repository's own version.** Rejected because the endpoint answers it with an empty catalog, which reaches the page as "the provider listed no models" rather than as a version problem.

@@ -1182,6 +1182,8 @@ export interface AccountModelProfile {
   contextWindow?: number
   /** Maximum output token capability. */
   maxTokens?: number
+  /** ChatGPT model input modalities supplied by the account catalog. */
+  inputModalities?: ('text' | 'image')[]
   /** Generation or conversation endpoint families; omission uses known model family hints. */
   endpoints?: string[]
 }
@@ -1189,7 +1191,7 @@ export interface AccountModelProfile {
 
 Depends on: `CacheRetention` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`)
 
-Source: [`packages/llm/llm-account-auth/src/config.ts:81`](../packages/llm/llm-account-auth/src/config.ts)
+Source: [`packages/llm/llm-account-auth/src/config.ts:83`](../packages/llm/llm-account-auth/src/config.ts)
 
 <a id="hydraharness-llm-deepseek"></a>
 

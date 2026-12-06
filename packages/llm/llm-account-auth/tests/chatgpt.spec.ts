@@ -102,17 +102,24 @@ it('asks for the account model catalog with a client version the endpoint accept
 
 it('fetches the account model catalog from ChatGPT', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ models: [
-    { slug: 'live-model', display_name: 'Live model', context_window: 128000 },
+    { slug: 'live-model', display_name: 'Live model', context_window: 128000, input_modalities: ['text', 'image', 'audio', 'image'] },
     { id: 'live-model' },
-    { id: 'second-model', max_output_tokens: 4096 },
+    { id: 'second-model', max_output_tokens: 4096, input_modalities: ['text'] },
   ] }))
-  await expect(discoverChatGptModels({
-    accessToken: 'access-token', accountId: 'account-id',
-  })).resolves.toEqual([
-    { id: 'live-model', name: 'Live model', contextWindow: 128000 },
-    { id: 'second-model', maxTokens: 4096 },
+  const models = await discoverChatGptModels({ accessToken: 'access-token', accountId: 'account-id' })
+  expect(models).toEqual([
+    { id: 'live-model', name: 'Live model', contextWindow: 128000, inputModalities: ['text', 'image'] },
+    { id: 'second-model', maxTokens: 4096, inputModalities: ['text'] },
     ...CHATGPT_IMAGE_MODELS,
   ])
+  const profile = await buildChatGptProfile({ models: models.map(({ inputModalities, ...entry }) => ({
+    ...entry,
+    ...inputModalities === undefined ? {} : { inputModalities: [...inputModalities] },
+  })) })
+  expect(profile.piProvider.getModels()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: 'live-model', input: ['text', 'image'] }),
+    expect.objectContaining({ id: 'second-model', input: ['text'] }),
+  ]))
   // The endpoint requires the client version and answers a missing one with
   // HTTP 400; the version also selects the catalog it serves.
   expect(fetch).toHaveBeenCalledWith(

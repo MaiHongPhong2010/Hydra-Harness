@@ -17,6 +17,8 @@ export interface AccountModelProfile {
   contextWindow?: number
   /** Maximum output token capability. */
   maxTokens?: number
+  /** ChatGPT model input modalities supplied by the account catalog. */
+  inputModalities?: ('text' | 'image')[]
   /** Generation or conversation endpoint families; omission uses known model family hints. */
   endpoints?: string[]
 }
@@ -92,6 +94,7 @@ const modelProfile: z<AccountModelProfile> = z.object({
   name: z.string(),
   contextWindow: z.number().step(1).min(1),
   maxTokens: z.number().step(1).min(1),
+  inputModalities: z.array(z.union(['text', 'image'])),
   endpoints: z.array(z.string()),
 })
 
@@ -264,6 +267,8 @@ export function resolveProfiles(
         }
       }
       /* jscpd:ignore-start -- account profile and runtime discovery use the same normalized model row. */
+      const inputModalities = model.inputModalities?.length ? [...new Set(model.inputModalities)] : undefined
+      if (inputModalities !== undefined && provider !== 'chatgpt') throw new Error(`llm-account-auth: provider "${provider}" does not support model input modalities`)
       const endpoints = model.endpoints?.length ? [...model.endpoints] : inferModelEndpoints(model.id)
       if (endpoints?.some(path => path.includes('://') || !/^[a-zA-Z][a-zA-Z0-9/{}:._-]*$/.test(path))) {
         throw new Error(`llm-account-auth: provider "${provider}" model "${model.id}" has invalid endpoints`)
@@ -273,6 +278,7 @@ export function resolveProfiles(
         ...model.name === undefined ? {} : { name: model.name },
         ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
         ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
+        ...inputModalities === undefined ? {} : { inputModalities },
         ...endpoints === undefined ? {} : { endpoints },
       }
       /* jscpd:ignore-end */

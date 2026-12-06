@@ -199,10 +199,23 @@ export class BrowserMemory {
   /** Delete retained site evidence from every session and legacy record in a workspace and profile.
    * @param scope - owner-supplied workspace and profile.
    * @param origin - exact HTTP(S) origin.
+   * @returns The number of evidence records removed.
    */
-  forget(scope: Omit<MemoryScope, 'sessionId'>, origin: string): void {
-    this.db.prepare('DELETE FROM browser_memory WHERE workspace=? AND profile=? AND origin=?')
+  forget(scope: Omit<MemoryScope, 'sessionId'>, origin: string): number {
+    const result = this.db.prepare('DELETE FROM browser_memory WHERE workspace=? AND profile=? AND origin=?')
       .run(scope.workspace, scope.profile, origin)
+    return Number(result.changes)
+  }
+
+  /** Delete retained site evidence owned by a specific chat.
+   * @param scope - owner-supplied profile and session.
+   * @param origin - exact HTTP(S) origin.
+   * @returns The number of evidence records removed.
+   */
+  forgetSession(scope: Omit<MemoryScope, 'workspace'>, origin: string): number {
+    const result = this.db.prepare('DELETE FROM browser_memory WHERE profile=? AND session_id=? AND origin=?')
+      .run(scope.profile, scope.sessionId, origin)
+    return Number(result.changes)
   }
 
   /** Close the store after its tool handlers have been removed. */

@@ -259,7 +259,9 @@ CEF records visited HTTP(S) pages and in-page navigation in the profile history.
 
 Manage saved logins and contacts in Browser settings. The CEF profile stores both in a separate vault protected by Windows DPAPI for the current user. Open the page context menu to fill a login for the exact site or confirm sharing a contact with that site. Only the visible user-controlled tab's main document can receive Autofill. Set `HYDRA_CEF_LAB_SMOKE_AUTOFILL=1` for the Windows Browser smoke with fixture credentials.
 
-`node packages/experimental/browser-lab/forget-site.mjs <absolute-workspace> <site-url>` removes retained evidence for the site across all sessions in the workspace. Memory stores bounded excerpts and action labels from successful tasks after a final live fingerprint check. A fresh observation supplies the references for any new action. Evidence stored without a session ID remains eligible for site deletion only.
+`node packages/experimental/browser-lab/forget-site.mjs <absolute-workspace> <site-url>` removes retained evidence for the site's origin across all sessions in the workspace. Use `--session <id> <site-url>` for a single chat, including a standalone chat. In the Windows preview, run the script in `node_modules/@hydraharness/harness/packages/experimental/browser-lab`. The command reports the number of records removed. To use a custom database or the WSL Host database, run the command from the environment that owns the file with `--database <absolute-path>` and the workspace path from that environment.
+
+Memory stores bounded excerpts and action labels from successful tasks after a final live fingerprint check. A fresh observation supplies the references for any new action. Evidence stored without a session ID remains eligible for site deletion only.
 
 ## BrowserGym
 

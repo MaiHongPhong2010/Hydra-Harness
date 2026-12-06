@@ -365,7 +365,10 @@ describe('Browser lab memory', () => {
         expect(inspect.prepare('SELECT session_id FROM browser_memory').get()?.session_id).toBe('')
         expect(store.save(scope, original, region.key)?.excerpt).toContain('Total is 17')
         expect(await recall(store, scope, original, 'total')).toHaveLength(1)
-        store.forget(scope, 'http://shop.test')
+        expect(store.forgetSession(scope, 'http://shop.test')).toBe(1)
+        expect(inspect.prepare('SELECT count(*) AS count FROM browser_memory').get()?.count).toBe(1)
+        expect(store.forget(scope, 'http://shop.test')).toBe(1)
+        expect(store.forget(scope, 'http://shop.test')).toBe(0)
         expect(inspect.prepare('SELECT count(*) AS count FROM browser_memory').get()?.count).toBe(0)
       } finally {
         inspect.close()

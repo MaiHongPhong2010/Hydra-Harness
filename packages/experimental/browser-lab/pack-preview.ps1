@@ -33,7 +33,7 @@ if (!(Test-Path -LiteralPath $desktopExecutable)) {
 $lab = Join-Path $app 'packages/experimental/browser-lab'
 $runtime = Join-Path $app '.hydra-build/cef-lab/debug/build'
 New-Item -ItemType Directory -Path (Join-Path $lab 'lib'), $runtime -Force | Out-Null
-foreach ($file in 'build-cef.ps1', 'package.json', 'lib/index.js') {
+foreach ($file in 'build-cef.ps1', 'forget-site.mjs', 'package.json', 'lib/index.js') {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination (Join-Path $lab $file)
 }
 foreach ($file in 'hydra_cef_worker.exe', 'hydra_cef_worker.dll', 'libcef.dll', 'chrome_elf.dll',

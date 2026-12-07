@@ -49,12 +49,15 @@ describe('chrome content', () => {
 })
 
 describe('GeneralSection', () => {
-  function mount() {
+  function mount(query = '') {
     const renderSlot = vi.fn(
       ((key: string) => <div data-testid={`slot-${key}`} />) as GeneralSectionComponentProps['renderSlot'],
     )
-    const props: GeneralSectionComponentProps = { ...kit, renderSlot, close: vi.fn(), openSection: vi.fn(), t,
-      useGeneralItems: select => select([{ id: 'language', slot: 'settings.general.general.item', label: 'Language', order: 0 }]),
+    const props: GeneralSectionComponentProps = { ...kit, renderSlot, close: vi.fn(), openSection: vi.fn(), t, query,
+      useGeneralItems: select => select([
+        { id: 'language', slot: 'settings.general.general.item', label: 'Language', order: 0 },
+        { id: 'safety', slot: 'settings.general.permissions.item', label: 'Permission mode', order: 0 },
+      ]),
     }
     const view = render(<GeneralSection {...props} />)
     return { view, renderSlot }
@@ -64,6 +67,16 @@ describe('GeneralSection', () => {
     const { renderSlot } = mount()
     expect(renderSlot).toHaveBeenCalledWith('settings.general.general.item', {}, { only: 'language' })
     expect(screen.getByTestId('slot-settings.general.general.item')).toBeTruthy()
+  })
+
+  it.each([
+    { query: ' General ', ids: ['safety', 'language'] },
+    { query: 'permissions', ids: ['safety'] },
+    { query: 'LANGUAGE', ids: ['language'] },
+    { query: 'no matching setting', ids: [] },
+  ])('searches the page, group and localized row labels: $query', ({ query, ids }) => {
+    const { renderSlot } = mount(query)
+    expect(renderSlot.mock.calls.map(call => call[2])).toEqual(ids.map(id => ({ only: id })))
   })
 })
 

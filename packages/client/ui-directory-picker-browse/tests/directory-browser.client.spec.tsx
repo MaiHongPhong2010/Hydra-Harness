@@ -1323,6 +1323,28 @@ describe('DirectoryBrowser', () => {
     await waitFor(() => { expect(onOpen).toHaveBeenCalledExactlyOnceWith(HARNESS) })
   })
 
+  it.each(['resolve', 'reject'])('ignores a retired folder confirmation after the dialog closes: %s', async (outcome) => {
+    const pending = Promise.withResolvers<DirectoryListing>()
+    const listDirectory = vi.fn((path?: string) => path === DOCS ? pending.promise : Promise.resolve(listingFor(path)))
+    const b = mount({ listDirectory })
+    await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
+    fireEvent.click(rowButton(screen.getByRole('listitem')))
+    await waitFor(() => { expect(listDirectory).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByRole('button', { name: 'browser.open' }))
+    expect(listDirectory).toHaveBeenCalledTimes(3)
+    b.view.rerender(<DirectoryBrowser {...b.props} open={false} />)
+    await act(async () => {
+      if (outcome === 'resolve') pending.resolve(listingFor(DOCS))
+      else pending.reject(new Error('retired confirmation failed'))
+      await Promise.resolve()
+    })
+    expect(b.onOpen).not.toHaveBeenCalled()
+    b.view.rerender(<DirectoryBrowser {...b.props} open />)
+    await waitFor(() => { expect(screen.getByRole('listitem')).toBeTruthy() })
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(b.onOpen).not.toHaveBeenCalled()
+  })
+
   it.each(['selected folder', 'typed path'])('confirms a %s while its preview is still loading', async (source) => {
     vi.useFakeTimers()
     try {

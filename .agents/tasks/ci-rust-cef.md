@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T17:33:00+07:00
+Updated: 2026-12-07T17:51:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -45,7 +45,11 @@ Fix every remaining integration CI failure without lowering test thresholds, the
 
 ## Current Source State
 
-All 21 non-client paths from the latest 64-file gap inventory now have subsequent focused per-file 100% evidence on the applicable platform. The two locale paths also have later closure, leaving 41 client paths without it; no fresh combined coverage run has certified that remainder. Production source and thresholds are unchanged in these latest batches.
+The immutable Windows full-source run at a8d8693f59 passes 17,219 cases with 33 configured skips across 977 passing suites in 379.51 seconds, with no failed tests. The unchanged per-file 100% gate rejects 41 client paths and the two already-covered POSIX-only Host branches in preset authoring and workspace registration. Receipts: coverage-source-a8d8693f.log, coverage-source-a8d8693f/coverage-summary.json and coverage-source-a8d8693f-gaps.json. All 21 non-client paths from the earlier 64-file inventory have focused per-file 100% evidence on the applicable platform. Production source and thresholds are unchanged in these latest batches.
+
+The subsequent preference/filter/directory-picker batch passes 100 component cases and per-file 100% for PreferenceRow.tsx, GeneralSection.tsx and DirectoryBrowser.tsx (ui-controls.log, coverage-ui-controls/coverage-final.json). Tests drive actual DOM controls through rejected/pending/accepted saves, search by page/group/row labels and stale dialog-confirmation results after close. This leaves 38 client paths from the fresh inventory without later closure. No production behavior, expected snapshot or threshold changed.
+
+Typed lint passes for all three changed test files (ui-controls-lint.log), and doc-sync passes all 27 leaves in 70.61 seconds (doc-sync-ui-controls.log). The first lint invocation incorrectly assumed ESLint was installed; the repository's run-oxlint.ts command supplies the passing result. Native terminal edits remain separate and unverified.
 
 Locale's 41 cases pass with per-file 100% across the selected package source, closing its client index.ts and LanguageRow.tsx gaps (locale-preference.log). The settings mirror verifies a successful Auto unset, refusal of an unchanged acknowledgement, the retained accepted value and the injected localized label. The component renders both Error and text rejections without changing its accepted selection. Typed lint passes (locale-preference-lint.log). This leaves 41 client paths from the last full inventory without later closure; no new full run certifies that count. No locale production implementation or visible copy changed.
 

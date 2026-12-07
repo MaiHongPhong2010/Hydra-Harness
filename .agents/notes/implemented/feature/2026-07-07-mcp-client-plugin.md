@@ -20,7 +20,7 @@ Use the official [`@modelcontextprotocol/sdk`](https://github.com/modelcontextpr
 
 ### Scope
 
-MCP Client only (no server side — ACP already covers the "expose harness as an agent" role). Bridge **Tools** only — Resources and Prompts are deferred (they require harness-side consumption mechanisms that don't exist yet, and design space is large).
+MCP Client only; ACP owns exposing the harness as an agent. MCP tools register directly on the tool runtime. The optional [suggestions consumer](../../../../packages/interaction/suggested-prompts/README.md) reads advertised resource text through a source bound to the connection's scope. General resource tools and MCP prompt templates remain deferred.
 
 ### Plugin shape
 
@@ -169,7 +169,7 @@ Rejected for v1: it added a partial-availability state (tools registered but tem
 
 ### Bridge Resources and Prompts
 
-Deferred. Resources need a harness-side mechanism to decide WHEN to inject content (system prompt? on demand? model-triggered?). Prompts need a "prompt template" concept the harness lacks. Both require their own design; Tools are the high-value, low-risk starting point.
+General resource injection and MCP prompt templates remain deferred because they need an explicit consumption policy. Bounded empty-chat suggestions provide one consumer: its resource reader checks capability advertisement, propagates cancellation, caps resource count and rejects UTF-8 data beyond the caller's remaining budget. Binary contents are omitted. The suggestion service owns the auxiliary model request and its log.
 
 ### Raw model-facing tool names with an optional `toolPrefix`
 
@@ -200,6 +200,8 @@ Rejected. Core already owns the role-neutral content vocabulary, and a second se
 Rejected. That couples leaf tools to composite-tool internals and misses future rich tools. The generic Code Mode bridge observes the final post-policy content and forwards image-bearing results uniformly.
 
 ## Testing
+
+The five source suites pass 113 cases and the connection supervisor reaches per-file 100% for all four coverage metrics. Resource cases use a real receiving agent and scoped plugin lifetime with scripted SDK replies, including closed readers, cancellation and budgets that count non-ASCII text and separators.
 
 Coverage is named per tier; each behavior lives at the cheapest tier that can express it.
 

@@ -7188,6 +7188,12 @@ importers:
       '@hydraharness/cordis':
         specifier: workspace:^
         version: link:../../../vendor/cordis
+      '@hydraharness/harness-agent-loop':
+        specifier: workspace:^
+        version: link:../../core/agent-loop
+      '@hydraharness/harness-agent-loop-testkit':
+        specifier: workspace:^
+        version: link:../../test-support/agent-loop-testkit
       '@hydraharness/harness-attachment':
         specifier: workspace:^
         version: link:../../attachment/attachment
@@ -7203,6 +7209,9 @@ importers:
       '@hydraharness/harness-scope':
         specifier: workspace:^
         version: link:../../core/scope
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-subprocess':
         specifier: workspace:^
         version: link:../../subprocess/subprocess

@@ -48,11 +48,14 @@
     "zod": "^4.4.3"
   },
   "devDependencies": {
+    "@hydraharness/harness-agent-loop": "workspace:^",
+    "@hydraharness/harness-agent-loop-testkit": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-attachment-local": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-scope": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-subprocess": "workspace:^",
     "@hydraharness/harness-timeout": "workspace:^",
     "@hydraharness/harness-tools": "workspace:^",

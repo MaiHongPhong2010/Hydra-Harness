@@ -81,6 +81,20 @@ Every MCP tool has two names: the raw MCP name (sent on the wire in `tools/call`
 
 ## Model Experience
 
+### Suggestion resources
+
+#### What the model sees
+
+The optional [suggestions consumer](../../interaction/suggested-prompts/README.md) can read advertised resource text from the connection's owning scope. Binary resource contents are omitted.
+
+#### Token effect
+
+The caller limits resource count and aggregate UTF-8 bytes, including resource names and separators. An oversized resource rejects the batch.
+
+#### KV Cache effect
+
+Resource reads change only the suggestion input; discovered tool definitions remain unchanged.
+
 ### Discovered MCP tools
 
 #### What the model sees
@@ -111,7 +125,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 
 ## Known Limitations and Deferred Work
 
-- **Tools are the only bridged MCP capability** — Resources and Prompts have no harness consumer and are deferred.
+- MCP prompt templates and general resource tools are unavailable. Resources are consumed only by optional bounded suggestions.
 - **Startup timeout is inherited from the MCP SDK** — Hydra harness does not yet expose a connection/discovery timeout. Each initialize or paginated `tools/list` request uses the SDK's 60-second default, so an unresponsive server or cursor chain can delay both activation and teardown while the initial synchronization settles.
 - **Reconnect triggers on transport close** — a crashed stdio child fires it; Streamable HTTP failures surface per request and through the SDK transport's own SSE-stream recovery, so an unreachable HTTP server is retried per call rather than respawned by the supervisor.
 - **Image is the only durable rich-result bridge** — PNG, JPEG, WebP, and GIF can enter Native context after exact capability proof. Audio and embedded-resource payloads remain execution-local with explicit diagnostics, while resource links preserve only their name and URI as text.

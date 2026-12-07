@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@hydraharness/harness-client-runtime/client'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { TestRemote } from '@hydraharness/harness-client-test-runtime'
+import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 import { apply as settingsApply, inject as settingsInject } from '@hydraharness/harness-client-ui-settings/client'
 import { apply, inject, SETTINGS_NS } from '@hydraharness/harness-client-ui-theme/client'
 import type { AppearanceRowInjected, ThemeRuntime } from '@hydraharness/harness-client-ui-theme/client'
@@ -92,6 +93,7 @@ describe('ui-theme apply', () => {
     expect(before.locale.bind(SETTINGS_NS)('appearance.title')).toBe('Appearance')
     const entry = before.slots.entries(SLOT).find(e => e.component === AppearanceRow)!
     expect(entry.options).toMatchObject({ id: 'appearance', order: 10 })
+    expect(resolveSlotLabel(entry.options.label)).toBe('Appearance')
 
     const after = await bench()
     const fiber = after.ctx.plugin({ inject: [...inject], apply })
@@ -152,6 +154,18 @@ describe('ui-theme apply', () => {
     await Promise.resolve()
     expect(remote.describe).not.toHaveBeenCalled()
     expect(remote.mutate).not.toHaveBeenCalled()
+  })
+
+  it('refuses an acknowledgement that retains the previous appearance', async () => {
+    const b = await bench()
+    declareItems(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const { instance, face } = faceOf(b.slots)
+    const unchanged = b.mutate.getMockImplementation()!({ ops: [{ value: 'system' }] })
+    b.mutate.mockReturnValueOnce(unchanged)
+    await expect(face.setTheme('dark')).rejects.toThrow('Could not save appearance. Try again.')
+    expect(instance.getSnapshot().preference).toBe('system')
+    await b.ctx.fiber.dispose()
   })
 
   it('activates before a slow settings refresh and converges when it settles', async () => {

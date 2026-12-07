@@ -160,6 +160,27 @@ describe('ui-settings-personalization apply', () => {
     expect(section.hooks.instructions.getSnapshot().draft).toBe('be concise')
   })
 
+  it('keeps instruction drafts owned by their selected document across repeated scope notifications', async () => {
+    const { ctx, slots } = await bench()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const section = (slots.entries('settings.section')[0]!.inject as unknown as () => PersonalizationSectionInjected)()
+    await section.load()
+    section.setDraft('global draft')
+    const scope = ctx.settingsScope
+    await scope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })
+    await section.load()
+    expect(section.hooks.instructions.getSnapshot().draft).toBe('')
+    section.setDraft('workspace draft')
+    await scope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })
+    expect(section.hooks.instructions.getSnapshot().draft).toBe('workspace draft')
+    await scope.selectTarget({})
+    expect(section.hooks.instructions.getSnapshot().draft).toBe('global draft')
+    await scope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })
+    expect(section.hooks.instructions.getSnapshot().draft).toBe('workspace draft')
+    await ctx.fiber.dispose()
+  })
+
   it('routes a personality change through the settings-mutate transport', async () => {
     const { ctx, slots, calls } = await bench()
     declareRoot(slots)

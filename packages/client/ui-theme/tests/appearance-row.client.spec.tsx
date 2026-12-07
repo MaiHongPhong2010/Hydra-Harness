@@ -2,7 +2,7 @@
 /** AppearanceRow behavior: three cubes, selection follows the persisted
  * preference, clicks drive setTheme. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createSnapshotStore, type SessionListState, type WorkspaceListState } from '@hydraharness/harness-client-runtime/client'
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
@@ -33,11 +33,11 @@ function emptyWorkspaces() {
   return bindSnapshotSelector(store)
 }
 
-function mount(preference: ThemePreference = 'system') {
+function mount(preference: ThemePreference = 'system', change: (id: ThemePreference) => Promise<void> = async () => {}) {
   // Real store instance — the sanctioned zero-machinery path for tests.
   const store = createAppearanceRowStore().create()
   store.actions.sync(preference, 0)
-  const setTheme = vi.fn(async () => {})
+  const setTheme = vi.fn(change)
   const props: AppearanceRowComponentProps = {
     useSessions: emptySessions(),
     useWorkspaces: emptyWorkspaces(),
@@ -54,6 +54,24 @@ const pressed = (name: RegExp): string | null =>
   screen.getByRole('button', { name }).getAttribute('aria-pressed')
 
 describe('AppearanceRow', () => {
+  it.each([new Error('Save refused'), 'Save refused'])('retains the accepted appearance after a rejected save: %s', async (failure) => {
+    const pending = Promise.withResolvers<undefined>()
+    const change = vi.fn<(id: ThemePreference) => Promise<void>>().mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined)
+    const { store } = mount('dark', change)
+    fireEvent.click(screen.getByRole('button', { name: /Light/ }))
+    expect(screen.getByRole('status').textContent).toBe('appearance.saving')
+    expect(screen.getAllByRole<HTMLButtonElement>('button').every(button => button.disabled)).toBe(true)
+    await act(async () => { pending.reject(failure) })
+    expect((await screen.findByRole('alert')).textContent).toBe('Save refused')
+    expect(pressed(/Dark/)).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: /Light/ }))
+    await waitFor(() => { expect(screen.getByRole('status').textContent).toBe('appearance.applies') })
+    expect(screen.queryByRole('alert')).toBeNull()
+    act(() => { store.actions.sync('light', 1) })
+    expect(pressed(/Light/)).toBe('true')
+    expect(change.mock.calls).toEqual([['light'], ['light']])
+  })
+
   it('renders the title and three cubes with the preference cube selected', () => {
     mount('dark')
     expect(screen.getByText('Appearance')).toBeDefined()

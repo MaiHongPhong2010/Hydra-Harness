@@ -64,10 +64,23 @@ function renderSection(
     t: (key: keyof typeof en) => en[key],
   } as unknown as PersonalizationSectionProps)} />)
   if (expand) fireEvent.click(screen.getByText('Custom instructions', { selector: 'summary' }))
-  return { actions, instructionsStore, personalityStore, memoryStore, personalityDraft, view }
+  return { actions, instructionsStore, personalityStore, memoryStore, personalityDraft, selection, view }
 }
 
 describe('PersonalizationSection', () => {
+  it('hides global memory controls in a workspace and ignores an outstanding global response', async () => {
+    const pending = Promise.withResolvers<Awaited<ReturnType<PersonalizationSectionInjected['loadMemories']>>>()
+    const { actions, selection } = renderSection({}, {}, {}, true, { loadMemories: vi.fn(() => pending.promise) })
+    await act(async () => { selection.set({ target: { workspaceId: 'workspace-a' as never, layer: 'local' }, loading: false, error: null }) })
+    expect(screen.queryByRole('checkbox', { name: 'Enable memories' })).toBeNull()
+    await act(async () => { pending.resolve([{ id: 'global', text: 'Private global memory', createdAt: 1, updatedAt: 1 }]); await pending.promise })
+    expect(screen.queryByText('Private global memory')).toBeNull()
+    expect(actions.loadMemories).toHaveBeenCalledOnce()
+    await act(async () => { selection.set({ target: {}, loading: false, error: null }) })
+    expect(await screen.findByText('Private global memory')).not.toBeNull()
+    expect(actions.loadMemories).toHaveBeenCalledTimes(2)
+  })
+
   it('deletes only memories confirmed removed and reports deletion errors', async () => {
     const removeMemory = vi.fn<PersonalizationSectionInjected['removeMemory']>()
       .mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('locked')).mockRejectedValueOnce('offline').mockResolvedValueOnce(true)

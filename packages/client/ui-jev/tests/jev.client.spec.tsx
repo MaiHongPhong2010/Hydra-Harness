@@ -17,7 +17,8 @@ function owner() {
   return { snapshot, props: { readOnly: false, credentials: {}, openSection: vi.fn(),
     useSessions: (() => { throw new Error('unused') }) as never,
     useWorkspaces: (() => { throw new Error('unused') }) as never,
-    useSettings: (() => snapshot) as never, t: ((key: keyof typeof en) => en[key]) as never,
+    useSettings: ((select: (value: typeof snapshot) => unknown) => select(snapshot)) as never,
+    t: ((key: keyof typeof en) => en[key]) as never,
     saveKey: vi.fn(async () => true),
     saveEnabled: vi.fn(async (enabled: boolean) => { snapshot.view.namespaces[1]!.value.enabled = enabled }),
   } }
@@ -49,6 +50,29 @@ it('retains a failed preference for Retry and does not announce success before a
   await screen.findByText(en.decisionSaved)
   expect(p.props.saveEnabled).toHaveBeenCalledTimes(2)
 })
+
+it('discards a refused decision draft and retains the accepted setting', async () => {
+  const p = owner()
+  p.snapshot.view.namespaces.unshift({ ...p.snapshot.view.namespaces[0]!, ns: 'unrelated' })
+  p.props.saveEnabled.mockRejectedValueOnce('Disconnected')
+  const view = render(<JevProviderOption {...p.props} credentials={{ CUSTOM_JEV_KEY: { configured: true } }} />)
+  expect(screen.getByText(en.credentialConfigured)).toBeTruthy()
+  fireEvent.change(screen.getByLabelText(en.decisionModel), { target: { value: 'off' } })
+  expect((await screen.findByRole('alert')).textContent).toBe('Disconnected')
+  fireEvent.click(screen.getByRole('button', { name: en.discard }))
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.getByLabelText<HTMLSelectElement>(en.decisionModel).value).toBe('jev')
+  view.rerender(<JevProviderOption {...p.props} readOnly />)
+  fireEvent.change(screen.getByLabelText(en.decisionModel), { target: { value: 'off' } })
+  expect(p.props.saveEnabled).toHaveBeenCalledOnce()
+})
+
+it.each(['idle', 'loading'])('shows a pending settings read before enabling decisions: %s', (status) => {
+  const p = owner()
+  render(<JevProviderOption {...p.props} useSettings={(() => ({ status, error: null })) as never} />)
+  expect(screen.getByText(en.decisionLoading)).toBeTruthy()
+  expect(screen.getByLabelText<HTMLSelectElement>(en.decisionModel).disabled).toBe(true)
+})
 it('uses the existing key reference, retains a rejected draft, and clears it after acknowledgement', async () => {
   const p = owner()
   p.props.saveKey.mockResolvedValueOnce(false)
@@ -76,6 +100,26 @@ it('validates keys and contains upstream errors without exposing key material', 
   fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'secret' } })
   fireEvent.click(screen.getByRole('button', { name: en.apply }))
   await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe(en.decisionKeyError) })
+})
+
+it('blocks credential submission while read-only or awaiting its acknowledgement', async () => {
+  const p = owner()
+  const pending = Promise.withResolvers<boolean>()
+  p.props.saveKey.mockReturnValueOnce(pending.promise)
+  const view = render(<JevProviderOption {...p.props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.configureDecision }))
+  fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-key' } })
+  view.rerender(<JevProviderOption {...p.props} readOnly />)
+  fireEvent.click(screen.getByRole('button', { name: en.apply }))
+  expect(p.props.saveKey).not.toHaveBeenCalled()
+  view.rerender(<JevProviderOption {...p.props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.apply }))
+  const saving = screen.getByRole<HTMLButtonElement>('button', { name: en.saving })
+  expect(saving.disabled).toBe(true)
+  fireEvent.click(saving)
+  expect(p.props.saveKey).toHaveBeenCalledExactlyOnceWith('CUSTOM_JEV_KEY', 'fixture-key')
+  pending.resolve(true)
+  await screen.findByText(en.decisionKeySaved)
 })
 it('shows unavailable settings and keeps read-only controls disabled', () => {
   const p = owner()

@@ -29,7 +29,7 @@ export function JevProviderOption(props: Props): ReactNode {
   const [keySaved, setKeySaved] = useState(false)
   const [busy, setBusy] = useState(false)
   const [pending, setPending] = useState<boolean>()
-  const [failure, setFailure] = useState<string>()
+  const [failure, setFailure] = useState<{ message: string; value: boolean }>()
   const [saved, setSaved] = useState(false)
   const settings = props.useSettings(value => value)
   const config = settings.view?.namespaces.find(row => row.ns === 'jev')?.value as
@@ -48,11 +48,10 @@ export function JevProviderOption(props: Props): ReactNode {
       await props.saveEnabled(next, decision.revision)
       setPending(undefined)
       setSaved(true)
-    } catch (error) { setFailure(error instanceof Error ? error.message : String(error)) }
+    } catch (error) { setFailure({ message: error instanceof Error ? error.message : String(error), value: next }) }
     finally { setBusy(false) }
   }
   const saveKey = async (): Promise<void> => {
-    if (props.readOnly || savingKey || !ready) return
     const value = key.trim()
     if (value === '') { setKeyError(t('decisionKeyRequired')); return }
     setSavingKey(true)
@@ -89,9 +88,9 @@ export function JevProviderOption(props: Props): ReactNode {
     </>}
     {busy ? <p role="status">{t('saving')}</p> : saved && <p role="status">{t('decisionSaved')}</p>}
     {failure !== undefined && <>
-      <p className={styles['error']} role="alert">{failure}</p>
+      <p className={styles['error']} role="alert">{failure.message}</p>
       <div className={styles['actions']}>
-        <Button variant="outline" disabled={disabled} onClick={() => { void select(pending ?? enabled) }}>{t('retry')}</Button>
+        <Button variant="outline" disabled={disabled} onClick={() => { void select(failure.value) }}>{t('retry')}</Button>
         <Button variant="outline" disabled={busy}
           onClick={() => { setPending(undefined); setFailure(undefined) }}>{t('discard')}</Button>
       </div>

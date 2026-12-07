@@ -16,6 +16,8 @@ The worker passes `--disable-default-apps` only to its Chromium browser process.
 
 ## Continuous integration
 
+Source tests run real parent and child loops with scripted model replies and a private CEF transport fixture. They verify scoped tools, tab authority, cancellation and revalidated SQLite recall. These tests do not start Chromium or establish model performance.
+
 The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the preview shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. The regular Rust Desktop keeps its separate platform matrix.
 
 `build-cef.ps1 -Release -TargetDir <directory>` places Cargo output and the staged CEF runtime in the selected directory; without `-TargetDir`, it uses `.hydra-build/cef-lab`. The profile-import tests run after the Host build through the built-bin smoke, because the migration scripts load workspace libraries through their published exports.

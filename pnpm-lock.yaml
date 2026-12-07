@@ -4953,6 +4953,12 @@ importers:
       '@hydraharness/harness-agent':
         specifier: workspace:^
         version: link:../../core/agent
+      '@hydraharness/harness-agent-loop':
+        specifier: workspace:^
+        version: link:../../core/agent-loop
+      '@hydraharness/harness-agent-loop-testkit':
+        specifier: workspace:^
+        version: link:../../test-support/agent-loop-testkit
       '@hydraharness/harness-attachment':
         specifier: workspace:^
         version: link:../../attachment/attachment
@@ -4965,12 +4971,24 @@ importers:
       '@hydraharness/harness-llm':
         specifier: workspace:^
         version: link:../../llm/llm
+      '@hydraharness/harness-scope':
+        specifier: workspace:^
+        version: link:../../core/scope
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-session-reference':
         specifier: workspace:^
         version: link:../../context/session-reference
+      '@hydraharness/harness-settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
       '@hydraharness/harness-subagent':
         specifier: workspace:^
         version: link:../../subagent/subagent
+      '@hydraharness/harness-subagent-spawn-in-process':
+        specifier: workspace:^
+        version: link:../../subagent/subagent-spawn-in-process
       '@hydraharness/harness-tools':
         specifier: workspace:^
         version: link:../../core/tools

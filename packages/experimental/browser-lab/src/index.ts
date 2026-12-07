@@ -196,7 +196,7 @@ function actionResponse(value: unknown) {
 }
 
 function screenshotPoint(size: { width: number; height: number }, x?: number, y?: number) {
-  if (x === undefined || y === undefined || !Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0
+  if (x === undefined || y === undefined || x < 0 || y < 0
     || x >= size.width || y >= size.height) throw new Error('Provide coordinates within the screenshot in image pixels')
   return { x, y }
 }
@@ -368,10 +368,11 @@ export function apply(ctx: Context, config: Config): void {
       if (args.operation === 'find') {
         const text = args.query
         const regex = args.regex
-        if ((text === undefined) === (regex === undefined) || !(text ?? regex)?.trim()) {
+        const term = text ?? regex
+        if (term === undefined || !term.trim() || (text !== undefined && regex !== undefined)) {
           throw new Error('Provide exactly one non-empty query or regex for find')
         }
-        const query: FindQuery = text === undefined ? { regex: regex ?? '' } : { text }
+        const query: FindQuery = text === undefined ? { regex: term } : { text: term }
         const page = await readView(lease, signal, view, query)
         view.query = query
         return JSON.stringify(view.observations.publish(page, { full: true }))
@@ -428,9 +429,6 @@ export function apply(ctx: Context, config: Config): void {
         }
         const point = screenshotPoint(visual, args.x, args.y)
         const { button, clickCount } = args
-        if (clickCount !== undefined && (!Number.isSafeInteger(clickCount) || clickCount < 1 || clickCount > 3)) {
-          throw new Error('Browser click count must be 1 through 3')
-        }
         await lease.authorize(signal)
         lease.visual = undefined
         const action = actionResponse(await lease.browser.call('lab_visual_click', { tabId: lease.tabId, visualToken: visual.token,
@@ -560,7 +558,9 @@ export function apply(ctx: Context, config: Config): void {
         const index = observations.target(args.ref ?? '', page)
         const filePaths = args.filePaths ?? []
         const data = Object.fromEntries(Object.entries(args.data ?? {}).map(([mime, value]) => {
-          if (!mime.includes('/') || typeof value !== 'string') throw new Error('Drop data must map MIME types to text')
+          if (!mime.includes('/') || typeof value !== 'string') {
+            throw new Error('Drop data must map MIME types to text')
+          }
           return [mime, value]
         }))
         if (filePaths.length === 0 && Object.keys(data).length === 0) throw new Error('Provide local files or MIME-typed text for drop')
@@ -573,7 +573,9 @@ export function apply(ctx: Context, config: Config): void {
           }, { signal })
           : await lease.browser.call('lab_act', { tabId: lease.tabId, document: page.document, frame, action: 'drop', index, filePaths, data }, signal)
         const action = actionResponse(result)
-        if (action.success && !action.dialogOpen && lease.steps.length < 6) lease.steps.push('Dropped data on an observed browser control')
+        if (action.success && !action.dialogOpen && lease.steps.length < 6) {
+          lease.steps.push('Dropped data on an observed browser control')
+        }
         return await afterAction(lease, signal, view, action)
       }
       if (args.operation === 'scroll') {
@@ -758,7 +760,7 @@ export function apply(ctx: Context, config: Config): void {
       } finally {
         try { await childRun?.dispose() } finally {
           try { if (browser) await browser.close() } finally {
-            if (active === lease) active = undefined
+            active = undefined
             pendingStart = undefined
           }
         }

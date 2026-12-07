@@ -34,12 +34,18 @@
   "devDependencies": {
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
+    "@hydraharness/harness-agent-loop": "workspace:^",
+    "@hydraharness/harness-agent-loop-testkit": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-browser-electron": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-session-reference": "workspace:^",
+    "@hydraharness/harness-settings": "workspace:^",
+    "@hydraharness/harness-scope": "workspace:^",
     "@hydraharness/harness-subagent": "workspace:^",
+    "@hydraharness/harness-subagent-spawn-in-process": "workspace:^",
     "@hydraharness/harness-tools": "workspace:^"
   },
   "peerDependenciesMeta": {

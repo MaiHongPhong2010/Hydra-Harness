@@ -614,6 +614,26 @@ fn run_environment(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(feature = "rust-host")]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-rust-host")) {
+        let paths: Vec<_> = args.map(PathBuf::from).collect();
+        let [host_executable, frontend] = paths.as_slice() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "expected --smoke-rust-host <host-executable> <frontend-dist-directory>",
+            ).into());
+        };
+        let mut command = std::process::Command::new(host_executable.canonicalize()?);
+        command.arg(frontend.canonicalize()?)
+            .env("HYDRA_RUST_DESKTOP_INSTANCE", uuid::Uuid::new_v4().simple().to_string());
+        let (mut host, address) = host::Host::start(command)?;
+        check_http(address)?;
+        if !host.stop()?.success() {
+            return Err(io::Error::other("native Hydra Host shutdown failed").into());
+        }
+        println!("hydra desktop rust: Rust Host served the Web entry and stopped cleanly");
+        return Ok(());
+    }
     #[cfg(all(feature = "desktop", windows))]
     if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-wsl")) {
         let distro = args.next().filter(|_| args.len() == 0).ok_or_else(||

@@ -2,6 +2,18 @@
 
 **Evaluation only.** Do not switch from an existing desktop installation until the [desktop migration acceptance checks](PARITY.md) are complete.
 
+## Rust Host startup preview
+
+The `rust-host` Cargo feature builds `hydra-host-rust`, a standalone process that serves the packaged Web UI over an ephemeral IPv4 loopback port. Pass the built frontend `dist` directory as its sole argument, set `HYDRA_RUST_DESKTOP_INSTANCE` to a 32-character lowercase hexadecimal identifier, and keep the process's input pipe open until shutdown. The process announces readiness using the Desktop Host format and echoes its identifier on `GET /_hydra/desktop-instance`. `host.describe` reports native process metadata. `workspace.list` reads the initialized version 2 JSON registry from an explicit absolute `HYDRA_HOME` and returns its display order and archive set. The normal Desktop shortcut still uses the Node Host.
+
+With `HYDRA_HOME` set to an absolute profile directory, `session.list` reads version 0 headers and matches projection checkpoints to the issuing session identity. `session.history` reads raw or Zstandard logs, expands packed chunks, and pages the selected transcript. Profile reads are read-only by default.
+
+To exercise the Web UI on the preview, start a built Hydra Web Host on IPv4 loopback with a disposable `HYDRA_HOME`, `--no-open`, and a free port. Run `node apps/desktop-rust/stage-rust-host-web.mjs <build-host-origin> <matching-frontend-dist> <output-directory>`. Pass the resulting directory to `hydra-host-rust`. Staging records the rendered boot document and its client bundles alongside the shell assets. The Rust process serves the staged files after the build Host stops.
+
+The writable chat preview uses an initially empty `HYDRA_HOME`, `HYDRA_RUST_CHAT_ENDPOINT` for the full HTTPS or `http://127.0.0.1` Chat Completions URL, `HYDRA_RUST_CHAT_MODEL` for the model ID, and optional `HYDRA_RUST_CHAT_API_KEY`. It takes an exclusive writer lock and accepts `session.create` with an absolute `cwd` and optional `sessionId`, followed by text `session.prompt` requests. Each session runs one turn at a time. Prompts and model outcomes use the existing checksummed Zstandard transcript format. Browser WebSockets carry recorded events and status. `session.cancel` interrupts the stream and saves the partial reply. The preview executes the session-scoped `todo_write` tool and sends its persisted result back to the model. It closes a previously interrupted logical turn before admitting a new prompt. Torn physical records require recovery by a compatible backend. The full Desktop entry point still needs Agent presets, workspace and attachment flows, credential integration, the remaining model providers, and Agent tools and approvals.
+
+Run `cargo test --locked --manifest-path apps/desktop-rust/Cargo.toml --features rust-host --test rust-host-http` to check the executable's loopback routes, frontend responses, transcript reads, and shutdown. `hydra-desktop-rust --smoke-rust-host <host-executable> <frontend-dist-directory>` runs the Rust Host through the Desktop process supervisor and verifies HTTP readiness and parent-pipe shutdown.
+
 The desktop launcher uses Rust and Tauri 2. It starts the existing Hydra Host with Node.js, binds it to a local loopback port, and loads the Web UI in the OS WebView. Chat, workspace configuration, and session persistence continue to use the same Host and Hydra home.
 
 ## Build and run

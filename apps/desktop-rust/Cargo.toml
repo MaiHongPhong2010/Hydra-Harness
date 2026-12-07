@@ -3,11 +3,27 @@ name = "hydra-desktop-rust"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "hydra-desktop-rust"
 
 [features]
 default = []
 desktop = ["dep:tauri", "dep:tauri-build", "terminal", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:gtk", "dep:javascriptcore", "dep:webkit2gtk", "dep:ashpd", "dep:futures-util", "dep:soup3", "dep:tauri-plugin-global-shortcut", "dep:tokio", "dep:windows-sys", "dep:windows", "dep:webview2-com", "dep:base64", "dep:rfd", "dep:dispatch2", "dep:objc2", "dep:objc2-app-kit", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications", "dep:objc2-service-management", "dep:winreg", "dep:uuid", "dep:wry"]
 terminal = ["dep:portable-pty"]
+rust-host = ["dep:cap-std", "dep:futures-util", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:tokio", "dep:tokio-tungstenite", "dep:uuid", "dep:zstd", "reqwest/native-tls-no-alpn", "tokio/macros", "tokio/net", "tokio/rt"]
+
+[[bin]]
+name = "hydra-desktop-rust"
+path = "src/main.rs"
+
+[[bin]]
+name = "hydra-host-rust"
+path = "src/bin/host.rs"
+required-features = ["rust-host"]
+
+[[test]]
+name = "rust-host-http"
+path = "tests/rust-host-http.rs"
+required-features = ["rust-host"]
 
 [dependencies]
 portable-pty = { version = "0.9.0", optional = true }
@@ -17,7 +33,13 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 tauri-plugin-global-shortcut = { version = "2.4.1", optional = true }
 cap-std = { version = "4.0.3", optional = true }
+http-body-util = { version = "0.1", optional = true }
+hyper = { version = "1", features = ["http1", "server"], optional = true }
+hyper-util = { version = "0.1", features = ["tokio"], optional = true }
+zstd = { version = "0.13", default-features = false, optional = true }
 tokio = { version = "1", features = ["io-util", "process", "sync", "time"], optional = true }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
+futures-util = { version = "0.3", features = ["sink"], optional = true }
 uuid = { version = "1", features = ["v4"], optional = true }
 
 [target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
@@ -29,7 +51,6 @@ rustix = { version = "1", features = ["fs"], optional = true }
 gtk = { version = "0.19", optional = true }
 javascriptcore = { package = "javascriptcore-rs", version = "2", optional = true }
 ashpd = { version = "0.14.3", features = ["global_shortcuts"], optional = true }
-futures-util = { version = "0.3", optional = true }
 soup3 = { version = "0.9", optional = true }
 webkit2gtk = { version = "3.0", features = ["v2_40"], optional = true }
 
@@ -42,6 +63,8 @@ windows-sys = { version = "0.61", features = ["Wdk_Storage_FileSystem", "Win32_S
 
 [target.'cfg(windows)'.dev-dependencies]
 cap-tempfile = "4.0.3"
+
+[dev-dependencies]
 tempfile = "3.27.0"
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]

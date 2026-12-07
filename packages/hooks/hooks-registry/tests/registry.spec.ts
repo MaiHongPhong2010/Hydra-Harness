@@ -9,7 +9,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@hydraharness/cordis'
 import FileSettingsProvider from '@hydraharness/harness-settings-file'
-import { SettingsConflictError } from '@hydraharness/harness-settings'
+import { settingsNamespace, SettingsConflictError } from '@hydraharness/harness-settings'
+import OptionalPluginPolicy from '@hydraharness/harness-optional-plugins'
 import { createScope, scopeOf, scopeTarget } from '@hydraharness/harness-scope'
 import type { Agent } from '@hydraharness/harness-agent'
 import type ToolRuntime from '@hydraharness/harness-tools'
@@ -83,6 +84,14 @@ function nextReconciliation(ctx: Context): Promise<HookRecordSnapshot> {
 }
 
 describe('stored records', () => {
+  it('rejects a selected provider without the hooks namespace', async () => {
+    const { registry, root } = await harness()
+    const selected = new Context()
+    contexts.push(selected)
+    await selected.plugin(FileSettingsProvider, { path: join(root, 'unregistered.yaml'), watch: false })
+    expect(() => registry.list(selected.settings)).toThrow('selected settings provider has no hooks namespace')
+  })
+
   it.each(['claude-code', 'codex'] as const)('aborts and drains an active blocking %s hook when its project layer is revoked', async (dialect) => {
     const { ctx, registry } = await harness()
     const entered = Promise.withResolvers<undefined>()
@@ -114,22 +123,39 @@ describe('stored records', () => {
     expect(registry.list().records).toEqual([])
   })
 
-  it('reads relative hook documents and runs commands from its owning workspace while retaining Host inline storage', async () => {
+  it.each(['codex', 'claude-code'] as const)('reads relative %s hooks from their workspace and drains policy changes', async (dialect) => {
     const { ctx, root } = await harness()
+    await ctx.plugin(OptionalPluginPolicy)
     const workspace = join(root, 'project')
     await mkdir(workspace)
     const owner = createScope(ctx, { workspace: 'paths' }).ctx.isolate('settings').isolate('hookRecords')
     await owner.plugin(FileSettingsProvider, { path: join(workspace, 'settings.yaml'), watch: false })
     await owner.plugin(HookRecordRegistry, { hydraHome: join(root, 'private'), cwd: workspace })
-    await writeFile(join(workspace, 'hooks.json'), JSON.stringify({ PreToolUse: [{ hooks: [{ type: 'command', command: './guard' }] }] }))
+    const hooks = { PreToolUse: [{ hooks: [{ type: 'command', command: './guard' }] }] }
+    await writeFile(join(workspace, 'hooks.json'), JSON.stringify(dialect === 'claude-code' ? { hooks } : hooks))
     const registry = owner.get('hookRecords')!
-    await registry.define({ mode: 'create', name: 'relative', dialect: 'codex', configPath: 'hooks.json', enabled: true })
+    await registry.define({ mode: 'create', name: 'relative', dialect, configPath: 'hooks.json', enabled: true })
     expect(registry.list().records[0]).toMatchObject({ status: 'started', configPath: 'hooks.json' })
     const run = vi.spyOn(ctx.get('shell') as unknown as StubShell, 'run')
     await ctx.waterfall(scopeTarget(ctx as unknown as ToolRuntime, scopeOf(owner)), 'tools/pre-execute',
       { name: 'guarded', arguments: {}, signal: new AbortController().signal } as ToolExecution,
       () => Promise.resolve({ kind: 'allow' as const }))
     expect(run.mock.calls[0]?.[0]).toMatchObject({ command: './guard', workdir: workspace })
+    const release = ctx.optionalPlugins.acquire()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    expect(registry.list().records[0]?.status).toBe('started')
+    release()
+    await registry.settle()
+    expect(registry.list().records[0]).toMatchObject({ status: 'stopped', enabled: true })
+    expect(() => {
+      owner.emit('hooks-registry/reconciled', { records: [{ ...registry.list().records[0]!, status: 'started' }] })
+    }).toThrow('inactive hook record')
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await registry.settle()
+    expect(registry.list().records[0]?.status).toBe('started')
+    expect(() => {
+      owner.emit('hooks-registry/reconciled', { records: [{ ...registry.list().records[0]!, status: 'stopped' }] })
+    }).toThrow('enabled hook record')
     await registry.define({ mode: 'create', name: 'inline', dialect: 'codex', config: CLAUDE_HOOKS, enabled: true })
     expect(await readFile(join(root, 'private', 'hooks', 'inline.json'), 'utf8')).toContain('guard.sh')
     await expect(owner.isolate('hookRecords').plugin(HookRecordRegistry, { cwd: 'relative' })).rejects.toThrow('cwd must be absolute')

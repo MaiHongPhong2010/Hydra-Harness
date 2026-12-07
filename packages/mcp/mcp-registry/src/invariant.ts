@@ -15,19 +15,19 @@ export const name = 'mcp-registry-invariant'
 export const inject = ['invariants']
 
 /**
- * The registry's contract is that the mounted set follows the stored records
- * once reconciliation settles: an enabled record it accepted is live, and a
- * disabled one is not. Both sides ride the reconciliation event, so the check
- * observes the authoritative projection rather than re-deriving it.
+ * Mounted servers follow stored records and the common optional-plugin policy
+ * after reconciliation. An admitted record is live, and an inactive one is
+ * stopped. The reconciliation event carries the authoritative projection.
  */
 const install: InvariantInstaller = (ctx: Context, fail: InvariantFailure) => {
   ctx.on('mcp-servers/reconciled', (snapshot: McpServerSnapshot) => {
     for (const server of snapshot.servers) {
-      if (server.enabled && server.status === 'stopped') {
+      const enabled = server.enabled && ctx.get('optionalPlugins')?.enabled !== false
+      if (enabled && server.status === 'stopped') {
         fail(`enabled MCP server ${JSON.stringify(server.name)} has no live mount after reconciliation`)
       }
-      if (!server.enabled && server.status !== 'stopped') {
-        fail(`disabled MCP server ${JSON.stringify(server.name)} still reports ${server.status}`)
+      if (!enabled && server.status !== 'stopped') {
+        fail(`inactive MCP server ${JSON.stringify(server.name)} still reports ${server.status}`)
       }
     }
   })

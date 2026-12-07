@@ -15,19 +15,19 @@ export const name = 'hooks-registry-invariant'
 export const inject = ['invariants']
 
 /**
- * The registry's contract is that the mounted bridge set follows the stored
- * records once reconciliation settles: an enabled record it accepted is live,
- * and a disabled one is not. Both sides ride the reconciliation event, so the
- * check observes the authoritative projection rather than re-deriving it.
+ * Mounted bridges follow stored records and the common optional-plugin policy
+ * after reconciliation. An admitted record is live, and an inactive one is
+ * stopped. The reconciliation event carries the authoritative projection.
  */
 const install: InvariantInstaller = (ctx: Context, fail: InvariantFailure) => {
   ctx.on('hooks-registry/reconciled', (snapshot: HookRecordSnapshot) => {
     for (const record of snapshot.records) {
-      if (record.enabled && record.status === 'stopped') {
+      const enabled = record.enabled && ctx.get('optionalPlugins')?.enabled !== false
+      if (enabled && record.status === 'stopped') {
         fail(`enabled hook record ${JSON.stringify(record.name)} has no live bridge after reconciliation`)
       }
-      if (!record.enabled && record.status !== 'stopped') {
-        fail(`disabled hook record ${JSON.stringify(record.name)} still reports ${record.status}`)
+      if (!enabled && record.status !== 'stopped') {
+        fail(`inactive hook record ${JSON.stringify(record.name)} still reports ${record.status}`)
       }
     }
   })

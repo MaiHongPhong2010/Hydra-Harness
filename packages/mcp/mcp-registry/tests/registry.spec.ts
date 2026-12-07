@@ -11,7 +11,8 @@ import { Context } from '@hydraharness/cordis'
 import SystemPrompt from '@hydraharness/harness-system-prompt'
 import ToolRuntime from '@hydraharness/harness-tools'
 import FileSettingsProvider from '@hydraharness/harness-settings-file'
-import { SettingsConflictError } from '@hydraharness/harness-settings'
+import { settingsNamespace, SettingsConflictError } from '@hydraharness/harness-settings'
+import OptionalPluginPolicy from '@hydraharness/harness-optional-plugins'
 import { createScope, scopeOf } from '@hydraharness/harness-scope'
 
 const { mockConnect, mockClose, mockListTools, MockClient, mockStdioTransport } = vi.hoisted(() => {
@@ -111,6 +112,38 @@ function nextReconciliation(ctx: Context): Promise<McpServerSnapshot> {
 }
 
 describe('stored records', () => {
+  it('rejects a selected provider without the MCP namespace', async () => {
+    const { registry, settingsPath } = await harness()
+    const selected = new Context()
+    contexts.push(selected)
+    await selected.plugin(FileSettingsProvider, { path: `${settingsPath}.unregistered.yaml`, watch: false })
+    expect(() => registry.list(selected.settings)).toThrow('selected settings provider has no mcp-servers namespace')
+  })
+
+  it('drains admitted work before disconnecting and restores the enabled MCP server', async () => {
+    const { ctx, registry } = await harness()
+    await ctx.plugin(OptionalPluginPolicy)
+    await registry.define({ ...STDIO, enabled: true })
+    await vi.waitFor(() => { expect(registry.list().servers[0]?.status).toBe('started') })
+    const release = ctx.optionalPlugins.acquire()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    expect(mockClose).not.toHaveBeenCalled()
+    release()
+    await registry.settle()
+    expect(registry.list().servers[0]).toMatchObject({ status: 'stopped', enabled: true })
+    expect(() => {
+      ctx.emit('mcp-servers/reconciled', { servers: [{ ...registry.list().servers[0]!, status: 'started' }] })
+    }).toThrow('inactive MCP server')
+    expect(mockClose).toHaveBeenCalledOnce()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await registry.settle()
+    await vi.waitFor(() => { expect(registry.list().servers[0]?.status).toBe('started') })
+    expect(mockConnect).toHaveBeenCalledTimes(2)
+    expect(() => {
+      ctx.emit('mcp-servers/reconciled', { servers: [{ ...registry.list().servers[0]!, status: 'stopped' }] })
+    }).toThrow('enabled MCP server')
+  })
+
   it('reports selected shared definitions as stopped when a different local definition runs', async () => {
     const { ctx, registry, settingsPath } = await harness()
     await registry.define({ ...STDIO, command: 'shared-a', enabled: true })

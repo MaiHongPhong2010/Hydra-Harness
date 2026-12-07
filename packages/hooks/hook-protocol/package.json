@@ -35,12 +35,14 @@
     "@hydraharness/harness-shell": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
-    "@hydraharness/cordis": "workspace:^"
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-optional-plugins": "workspace:^"
   },
   "devDependencies": {
     "@hydraharness/harness-shell": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
-    "@hydraharness/cordis": "workspace:^"
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-optional-plugins": "workspace:^"
   }
 }

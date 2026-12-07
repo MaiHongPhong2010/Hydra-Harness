@@ -21,8 +21,9 @@ export interface DetachedRuns {
    * handling is still the caller's job: an untracked `.catch` is what turns a
    * failure into a logged warning instead of silence.
    * @param run - the detached run chain to hold until settled.
+   * @returns the same promise, preserving its value and rejection for awaited points.
    */
-  track(run: Promise<unknown>): void
+  track<T>(run: Promise<T>): Promise<T>
   /**
    * Abort {@link signal}, then resolve once every tracked chain has settled —
    * including chains tracked while the drain is in progress. The bridge
@@ -45,10 +46,11 @@ export function createDetachedRuns(): DetachedRuns {
   const controller = new AbortController()
   return {
     signal: controller.signal,
-    track(run: Promise<unknown>): void {
+    track<T>(run: Promise<T>): Promise<T> {
       inflight.add(run)
       const settled = (): void => { inflight.delete(run) }
       void run.then(settled, settled)
+      return run
     },
     async drain(): Promise<void> {
       controller.abort(new Error('hook bridge disposed'))

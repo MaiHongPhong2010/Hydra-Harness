@@ -50,6 +50,7 @@ export class OptionalPluginPolicy extends Service {
     if (this.active === 0 || this.enabled) return Promise.resolve()
     return new Promise((resolve) => { this.waiters.add(resolve) })
   }
+
   /** Observes accepted common-policy changes.
  * @param listener - callback after an accepted policy change.
  * @returns subscription disposer.
@@ -63,4 +64,28 @@ export class OptionalPluginPolicy extends Service {
     this.waiters.clear()
   }
 }
+/**
+ * Reconcile accepted policy changes within a consumer's lifecycle queue.
+ * Superseded changes are discarded; removals wait for admitted work to drain.
+ * @param ctx - lifetime owner of the injected policy subscription and error logging.
+ * @param label - consumer's effect label for the policy subscription.
+ * @param enqueue - consumer's serial lifecycle queue.
+ * @param update - contribution update for the policy still current after draining.
+ */
+export function observeOptionalPluginPolicy(
+  ctx: Context,
+  label: string,
+  enqueue: (operation: () => Promise<void>) => Promise<void>,
+  update: (enabled: boolean) => Promise<void>,
+): void {
+  ctx.inject(['optionalPlugins'], (pctx) => {
+    pctx.effect(() => pctx.optionalPlugins.subscribe((enabled) => {
+      void enqueue(async () => {
+        if (!enabled) await pctx.optionalPlugins.drain()
+        if (pctx.optionalPlugins.enabled === enabled) await update(enabled)
+      }).catch((error: unknown) => { ctx.logger.error(error) })
+    }), label)
+  })
+}
+
 export default OptionalPluginPolicy

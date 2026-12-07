@@ -9,7 +9,7 @@ import Include from '@hydraharness/cordis-plugin-include'
 import { resolveProfileDir } from '@hydraharness/harness-app-boot'
 import { settingsNamespace, type SettingsProvider } from '@hydraharness/harness-settings'
 import FileSettingsProvider from '@hydraharness/harness-settings-file'
-import OptionalPluginPolicy from '@hydraharness/harness-optional-plugins'
+import OptionalPluginPolicy, { observeOptionalPluginPolicy } from '@hydraharness/harness-optional-plugins'
 import AgentPresets, { COMPOSITION_FILE, SETTINGS_NAMESPACE } from '@hydraharness/harness-agent-presets'
 import { remoteMethods } from '@hydraharness/harness-typert-protocol'
 import PluginInventoryGateway from '../src/index.ts'
@@ -65,15 +65,72 @@ async function harness(): Promise<{
 }
 
 describe('PluginInventoryGateway', () => {
+  it('logs failed contribution updates and keeps observing accepted policy', async () => {
+    const { ctx } = await harness()
+    await ctx.plugin(OptionalPluginPolicy)
+    const failure = new Error('contribution update failed')
+    const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+    const update = vi.fn<(enabled: boolean) => Promise<void>>()
+      .mockRejectedValueOnce(failure).mockResolvedValue(undefined)
+    let tail = Promise.resolve()
+    observeOptionalPluginPolicy(ctx, 'policy failure fixture', (operation) => {
+      const run = tail.then(operation)
+      tail = run.catch(() => {})
+      return run
+    }, update)
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    await vi.waitFor(() => { expect(error).toHaveBeenCalledWith(failure) })
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await tail
+    expect(update.mock.calls).toEqual([[false], [true]])
+  })
+
+  it('discards a queued removal on re-enable and removes the observer with its owner', async () => {
+    const { ctx } = await harness()
+    await ctx.plugin(OptionalPluginPolicy)
+    const seen: boolean[] = []
+    let queued = Promise.resolve()
+    const owner = ctx.plugin((pctx: Context) => {
+      observeOptionalPluginPolicy(pctx, 'policy fixture', (operation) => {
+        queued = queued.then(operation)
+        return queued
+      }, async (enabled) => { seen.push(enabled) })
+    })
+    await owner
+    const release = ctx.optionalPlugins.acquire()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    expect(seen).toEqual([])
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await queued
+    expect(seen).toEqual([true])
+    release()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    await queued
+    expect(seen).toEqual([true, false])
+    await owner.dispose()
+    await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await queued
+    expect(seen).toEqual([true, false])
+  })
+
   it('drains optional work, preserves individual choices, and keeps required entries available', async () => {
     const h = await profile([{ id: 'required', name: 'cordis:active', pluginRequired: true, pluginGroup: 'features' },
       { id: 'optional', name: 'cordis:second', pluginGroup: 'features' }])
     await h.ctx.plugin(OptionalPluginPolicy)
     const release = h.ctx.optionalPlugins.acquire()
+    const releaseOther = h.ctx.optionalPlugins.acquire()
     await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
     expect(() => h.ctx.optionalPlugins.acquire()).toThrow('disabled')
     expect(h.entry('optional').disabled).toBe(false)
+    const drained = vi.fn()
+    const draining = h.ctx.optionalPlugins.drain().then(drained)
     release()
+    release()
+    await Promise.resolve()
+    expect(drained).not.toHaveBeenCalled()
+    expect(h.entry('optional').disabled).toBe(false)
+    releaseOther()
+    await draining
     await vi.waitFor(() => { expect(h.entry('optional').disabled).toBe(true) })
     expect(h.entry('required').disabled).toBe(false)
     expect((await h.inventory.list()).entries.find(entry => entry.moduleName === 'cordis:active')?.toggleable).toBe(false)

@@ -4,6 +4,8 @@ The service runs controlled Browser operations for the owning agent. Rust Deskto
 
 The Browser service owns approval checks and the lifetime of each connection. The shared settings section reads the durable `browser-electron` namespace so saved Browser preferences still apply across the change of runtime.
 
+The Electron reference provider extends this service and supplies its process launcher and explicit PageAgent model callbacks. Permissions, assigned-tab checks, action queues, cancellation, and connection framing have one implementation. The default provider advertises core tools and keeps experimental JavaScript and full CDP unavailable even when those settings are enabled.
+
 ## Model Experience
 
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.

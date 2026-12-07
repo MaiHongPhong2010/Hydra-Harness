@@ -250,7 +250,7 @@ Source: [`packages/core/session/src/types.ts:294`](../packages/core/session/src/
 'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
 ```
 
-Source: [`packages/browser/browser-electron/src/page-agent-llm.ts:17`](../packages/browser/browser-electron/src/page-agent-llm.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:34`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="browserpage-agent-request--log-only"></a>
 

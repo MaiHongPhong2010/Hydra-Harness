@@ -13,7 +13,7 @@
  * @module @hydraharness/harness-hooks-registry
  */
 
-import type {} from '@hydraharness/harness-optional-plugins'
+import { observeOptionalPluginPolicy } from '@hydraharness/harness-optional-plugins'
 import { mkdir, readFile, rm } from 'node:fs/promises'
 import { isAbsolute, join, resolve } from 'node:path'
 import { Service, type Context, type Fiber } from '@hydraharness/cordis'
@@ -235,14 +235,7 @@ export class HookRecordRegistry extends Service {
   }
 
   protected async [Service.init](): Promise<void> {
-    this.ctx.inject(['optionalPlugins'], (pctx) => {
-      pctx.effect(() => pctx.optionalPlugins.subscribe((enabled) => {
-        void this.enqueue(async () => {
-          if (!enabled) await pctx.optionalPlugins.drain()
-          if (pctx.optionalPlugins.enabled === enabled) await this.reconcile()
-        }).catch((error: unknown) => { this.ctx.logger.error(error) })
-      }), 'hooks-registry: optional policy')
-    })
+    observeOptionalPluginPolicy(this.ctx, 'hooks-registry: optional policy', operation => this.enqueue(operation), () => this.reconcile())
     this.ctx.effect(() => () => this.shutdown(), 'hookRecords.dispose')
     this.ctx.effect(
       () => this.settings.watch(() => this.enqueue(() => this.reconcile())),

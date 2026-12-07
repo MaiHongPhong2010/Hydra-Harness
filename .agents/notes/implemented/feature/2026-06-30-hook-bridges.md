@@ -10,6 +10,8 @@ The core rule is: **a bridge is a compatibility adapter, not a power tool.** Any
 
 ## Decision
 
+Both dialects use the shared protocol's matcher-group traversal and optional-work leases. A lease covers command execution and its durable result; cancellation or disablement stops further admission while retaining completed outcomes. Each bridge retains its own payload, environment, invocation/result recording and decision mapping. The detached-run tracker returns the original promise so awaited points retain their value and rejection while disposal still waits for the complete tracked work.
+
 Two independent plugins in the `packages/hooks/` group, each a function/namespace plugin (`name`/`inject`/`Config`/`apply`, NO default export — see [postmortem 0001](../../../../docs/postmortem/0001-acp-default-export-drops-inject.md)) injecting only `bash`:
 
 - **`@hydraharness/harness-hooks-claude-code`** — the CC dialect. Seven of Claude Code's current hook points: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `Stop`, `SubagentStart`, and `SubagentStop`. Owns CC-shaped per-event stdin payloads (a base of `session_id`/`transcript_path`/`cwd`/`hook_event_name` plus per-event fields), `CLAUDE_PROJECT_DIR` plus `${CLAUDE_PLUGIN_ROOT}`/`${CLAUDE_PROJECT_DIR}` substitution, and the literal-or-regex matcher mode. `transcript_path` is the persistence locator result or `''`; stdin carries a **trailing newline**.

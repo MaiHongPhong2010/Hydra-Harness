@@ -1225,6 +1225,9 @@ importers:
       '@hydraharness/harness-browser':
         specifier: workspace:^
         version: link:../browser
+      '@hydraharness/harness-browser-runtime':
+        specifier: workspace:^
+        version: link:../browser-runtime
       '@hydraharness/harness-browseragent-core':
         specifier: workspace:^
         version: link:third-party/browseragent/packages/core
@@ -1331,6 +1334,9 @@ importers:
       '@hydraharness/harness-native-command':
         specifier: workspace:^
         version: link:../../util/native-command
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-settings':
         specifier: workspace:^
         version: link:../../settings/settings
@@ -5757,6 +5763,9 @@ importers:
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-optional-plugins':
+        specifier: workspace:^
+        version: link:../../host/optional-plugins
       '@hydraharness/harness-session':
         specifier: workspace:^
         version: link:../../core/session
@@ -6286,6 +6295,12 @@ importers:
       '@hydraharness/harness-optional-plugins':
         specifier: workspace:^
         version: link:../optional-plugins
+      '@hydraharness/harness-settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
+      '@hydraharness/harness-settings-file':
+        specifier: workspace:^
+        version: link:../../settings/settings-file
       '@hydraharness/harness-skill':
         specifier: workspace:^
         version: link:../../skill/skill

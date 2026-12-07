@@ -31,11 +31,8 @@ import {
   createDetachedRuns,
   DEFAULT_HOOK_TIMEOUT_MS,
   DEFAULT_STDERR_SUMMARY_MAX_CHARS,
-  matchesMatcher,
-  mergeHookOutputs,
   runHook,
-  type HookOutput,
-  type MatcherGroup,
+  runHookGroups,
   type MergedHookOutcome,
 } from '@hydraharness/harness-hook-protocol'
 import { parseCodexConfig, type CodexHookConfig } from './config.ts'
@@ -111,11 +108,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.effect(() => () => detached.drain(), 'hooks-codex: drain hook runs')
   const subagentChildren = new Map<SubagentRunId, Agent>()
 
-  function runPoint(...args: Parameters<typeof executePoint>): ReturnType<typeof executePoint> {
-    const run = executePoint(...args)
-    detached.track(run)
-    return run
-  }
+  const runPoint = (...args: Parameters<typeof executePoint>) => detached.track(executePoint(...args))
 
   /**
    * Run and fold one configured Codex hook point.
@@ -134,58 +127,47 @@ export function apply(ctx: Context, config: Config): void {
       plainStdoutAsContext?: boolean
     },
   ): Promise<MergedHookOutcome> {
-    const groups: MatcherGroup[] = parsed[point] ?? []
-    const outputs: HookOutput[] = []
     // Run hooks in the agent's session workspace so relative paths address the
     // user's project rather than the server launch directory.
     const workdir = config.cwd ?? opts.agent?.session.header.cwd
     const signal = AbortSignal.any([opts.signal, detached.signal])
-    for (const group of groups) {
-      // Codex always interprets matchers as regexes; it has no literal fast path.
-      if (!matchesMatcher(group.matcher, matchQuery, 'codex')) continue
-      for (const hook of group.hooks) {
-        if (signal.aborted || ctx.get('optionalPlugins')?.enabled === false) return mergeHookOutputs(outputs)
-        const release = ctx.get('optionalPlugins')?.acquire()
-        try {
-          const handlerId = nextHandlerId(point)
-          const session = opts.agent?.session
-          if (session && opts.turn !== undefined) {
-            appendHookInvoked(session, {
-              turn: opts.turn, point, dialect: 'codex', handlerId,
-              ...group.matcher !== undefined ? { matcher: group.matcher } : {},
-            })
-          }
-          const { output, durationMs } = await runHook(ctx.shell, hook, {
-            payload,
-            defaultTimeoutMs,
-            ...workdir !== undefined ? { cwd: workdir } : {},
-            signal,
-            trailingNewline: false, // Codex writes stdin without a trailing newline.
-            ...config.env === undefined ? {} : { env: config.env },
-            // Discard a `hookSpecificOutput` block naming a different event.
-            expectedEventName: point,
-          }, () => performance.now())
-          // Clean plain stdout becomes context only when no structured context
-          // exists; nonzero output and raw JSON never leak as prose.
-          if (opts.plainStdoutAsContext === true && output.exitCode === 0
-          && output.additionalContext === undefined
-          && output.stdout.length > 0 && !output.stdout.startsWith('{')) {
-            output.additionalContext = output.stdout
-          }
-          outputs.push(output)
-          // Execution and decision mapping remain in each bridge so dialect
-          // differences stay explicit at their owning extension point.
-          /* jscpd:ignore-start */
-          if (output.systemMessage !== undefined) {
-            ctx.logger.warn(`hooks-codex: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
-          }
-          if (session && opts.turn !== undefined) {
-            appendHookResult(session, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
-          }
-        } finally { release?.() }
+    return runHookGroups(parsed[point] ?? [], matchQuery, 'codex', signal, () => ctx.get('optionalPlugins'), async (hook, matcher) => {
+      const handlerId = nextHandlerId(point)
+      const session = opts.agent?.session
+      if (session && opts.turn !== undefined) {
+        appendHookInvoked(session, {
+          turn: opts.turn, point, dialect: 'codex', handlerId,
+          ...matcher !== undefined ? { matcher } : {},
+        })
       }
-    }
-    return mergeHookOutputs(outputs)
+      const { output, durationMs } = await runHook(ctx.shell, hook, {
+        payload,
+        defaultTimeoutMs,
+        ...workdir !== undefined ? { cwd: workdir } : {},
+        signal,
+        trailingNewline: false, // Codex writes stdin without a trailing newline.
+        ...config.env === undefined ? {} : { env: config.env },
+        // Discard a `hookSpecificOutput` block naming a different event.
+        expectedEventName: point,
+      }, () => performance.now())
+      // Clean plain stdout becomes context only when no structured context
+      // exists; nonzero output and raw JSON never leak as prose.
+      if (opts.plainStdoutAsContext === true && output.exitCode === 0
+      && output.additionalContext === undefined
+      && output.stdout.length > 0 && !output.stdout.startsWith('{')) {
+        output.additionalContext = output.stdout
+      }
+      // Execution and decision mapping remain in each bridge so dialect
+      // differences stay explicit at their owning extension point.
+      /* jscpd:ignore-start */
+      if (output.systemMessage !== undefined) {
+        ctx.logger.warn(`hooks-codex: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
+      }
+      if (session && opts.turn !== undefined) {
+        appendHookResult(session, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
+      }
+      return output
+    })
   }
 
   // TODO(hook-continue-false): `merged.stop` is logged but needs a run-level halt mechanism.
@@ -205,7 +187,7 @@ export function apply(ctx: Context, config: Config): void {
   // hook may miss the first request.
   // TODO(session-start-gating): add a startup gate before promising first-turn delivery.
   ctx.on('agent/session-start', ({ agent, source }) => {
-    detached.track(runPoint('SessionStart', source, { ...base(ctx, agent, 'SessionStart', model), source }, { agent, plainStdoutAsContext: true, signal: detached.signal })
+    void detached.track(runPoint('SessionStart', source, { ...base(ctx, agent, 'SessionStart', model), source }, { agent, plainStdoutAsContext: true, signal: detached.signal })
       .then((merged) => {
         const context = contextFrom(merged)
         if (context) agent.inject(context)
@@ -294,7 +276,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('subagent/start', (info) => {
     const child = ctx.get('agents')?.get(info.id)
     if (child !== undefined) subagentChildren.set(info.runId, child)
-    detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child, model), { ...child ? { agent: child } : {}, signal: detached.signal })
+    void detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child, model), { ...child ? { agent: child } : {}, signal: detached.signal })
       .then((merged) => {
         const context = contextFrom(merged)
         if (context && child) child.inject(context)
@@ -304,7 +286,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('subagent/end', (info) => {
     const child = subagentChildren.get(info.runId) ?? ctx.get('agents')?.get(info.id)
     subagentChildren.delete(info.runId)
-    detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child, model), { ...child ? { agent: child } : {}, signal: detached.signal })
+    void detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child, model), { ...child ? { agent: child } : {}, signal: detached.signal })
       .catch((error: unknown) => { ctx.logger.warn(`hooks-codex: SubagentStop hook failed: ${String(error)}`) }))
   })
 }

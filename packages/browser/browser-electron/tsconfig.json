@@ -43,6 +43,9 @@
     },
     {
       "path": "../../util/native-command"
+    },
+    {
+      "path": "../browser-runtime"
     }
   ]
 }

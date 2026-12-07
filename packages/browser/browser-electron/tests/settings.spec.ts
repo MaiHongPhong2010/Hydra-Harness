@@ -10,6 +10,7 @@ import { Context } from '@hydraharness/cordis'
 import type { Fiber } from '@hydraharness/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-electron'
+import ManagedBrowserSessionService from '@hydraharness/harness-browser-runtime'
 import type { BrowserChildProcess } from '@hydraharness/harness-browser-electron'
 
 /** Small writable provider used to exercise the real settings registration. */
@@ -76,6 +77,22 @@ async function boot(): Promise<{ ctx: Context; browserFiber: Fiber; settingsFibe
 const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
 
 describe('browser-electron settings', () => {
+  it('keeps the default provider on core tools when elevated settings are enabled', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySettings)
+    const fiber = ctx.plugin(ManagedBrowserSessionService, { experimentalScriptExecution: true, allowFullCdpAccess: true })
+    await fiber
+    try {
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
+      expect(ctx.browsers.supportedTools?.has('browser_navigate')).toBe(true)
+      expect(ctx.browsers.supportedTools?.has('browser_page_agent_run')).toBe(false)
+      expect(ctx.browsers.experimentalScriptExecution).toBe(false)
+      expect(ctx.browsers.fullCdpAccess).toBe(false)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('uses composed browser permission defaults until the user overrides them', async () => {
     const ctx = new Context()
     const settingsFiber = ctx.plugin(MemorySettings)

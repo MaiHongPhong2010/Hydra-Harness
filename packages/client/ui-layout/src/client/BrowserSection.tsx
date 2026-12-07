@@ -1458,36 +1458,23 @@ export function BrowserSection(props: BrowserSectionProps) {
               }}
             />
           </label>
-          <label>
-            <span>{t('browser.siteAccess')}</span>
-            <select data-hydra-control="field"
-              value={siteDraft?.access ?? 'block'}
-              disabled={unavailable || busy}
-              onChange={(event) => {
-                const access = event.currentTarget.value as BrowserSitePermission['access']
-                setSiteDraft(current => current === undefined ? current : { ...current, access })
-              }}
-            >
-              <option value="allow">{t('browser.allow')}</option>
-              <option value="block">{t('browser.block')}</option>
-              {extendedSitePermissions && <option value="default">{t('browser.siteDefault')}</option>}
-            </select>
-          </label>
-          <label>
-            <span>{t('browser.siteMedia')}</span>
-            <select data-hydra-control="field"
-              value={siteDraft?.media ?? 'block'}
-              disabled={unavailable || busy}
-              onChange={(event) => {
-                const media = event.currentTarget.value as BrowserSitePermission['media']
-                setSiteDraft(current => current === undefined ? current : { ...current, media })
-              }}
-            >
-              <option value="allow">{t('browser.allow')}</option>
-              <option value="block">{t('browser.block')}</option>
-              {extendedSitePermissions && <option value="default">{t('browser.siteDefault')}</option>}
-            </select>
-          </label>
+          {([['access', 'browser.siteAccess'], ['media', 'browser.siteMedia']] as const).map(([key, label]) => (
+            <label key={key}>
+              <span>{t(label)}</span>
+              <select data-hydra-control="field"
+                value={siteDraft?.[key] ?? 'block'}
+                disabled={unavailable || busy}
+                onChange={(event) => {
+                  const decision = event.currentTarget.value as BrowserSitePermission[typeof key]
+                  setSiteDraft(current => current === undefined ? current : { ...current, [key]: decision })
+                }}
+              >
+                <option value="allow">{t('browser.allow')}</option>
+                <option value="block">{t('browser.block')}</option>
+                {extendedSitePermissions && <option value="default">{t('browser.siteDefault')}</option>}
+              </select>
+            </label>
+          ))}
           {extendedSitePermissions && (
             (['geolocation', 'notifications'] as const).map(key => (
               <label key={key}>

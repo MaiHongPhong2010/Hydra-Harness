@@ -1,7 +1,7 @@
 /** Shared, immutable runtime for imported OpenAI/Codex and Claude plugin bundles. */
 
 import { execFile } from 'node:child_process'
-import type {} from '@hydraharness/harness-optional-plugins'
+import { observeOptionalPluginPolicy } from '@hydraharness/harness-optional-plugins'
 import { createHash, randomUUID } from 'node:crypto'
 import {
   copyFile, lstat, mkdir, readFile, readdir, realpath, rename, rm, stat,
@@ -472,15 +472,9 @@ export class ImportedPluginRuntime extends Service {
   }
 
   protected async [Service.init](): Promise<void> {
-    this.ctx.inject(['optionalPlugins'], (pctx) => {
-      pctx.effect(() => pctx.optionalPlugins.subscribe((enabled) => {
-        void this.enqueue(async () => {
-          if (!enabled) await pctx.optionalPlugins.drain()
-          if (pctx.optionalPlugins.enabled !== enabled) return
-          if (!enabled) for (const identity of [...this.live.keys()]) await this.unload(identity)
-          else for (const [identity, entry] of await this.store.list()) if (entry.enabled) await this.load(identity, entry)
-        }).catch((error: unknown) => { this.ctx.logger.error(error) })
-      }), 'plugin-runtime: optional policy')
+    observeOptionalPluginPolicy(this.ctx, 'plugin-runtime: optional policy', operation => this.enqueue(operation), async (enabled) => {
+      if (!enabled) for (const identity of [...this.live.keys()]) await this.unload(identity)
+      else for (const [identity, entry] of await this.store.list()) if (entry.enabled) await this.load(identity, entry)
     })
     this.ctx.effect(() => () => this.dispose(), 'plugin-runtime.dispose')
     this.ctx.on('tools/pre-execute', (exec, next): Promise<PreToolDecision> => this.approveMcpTool(exec, next))

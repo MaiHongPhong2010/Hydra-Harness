@@ -13,8 +13,6 @@ declare module '@hydraharness/harness-session/types' {
   interface SessionEventMap {
     /** Exact normalized model input of an explicit CEF PageAgent step. */
     'browser/page-agent-request': Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort' | 'messages' | 'system' | 'tools'> & { tabId: number }
-    /** Resolution of a CEF PageAgent navigation question for a specific tab and origin. */
-    'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
   }
 }
 

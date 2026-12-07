@@ -1,5 +1,5 @@
 /**
- * Browser permissions, tab operations and lifecycle for the owning agent.
+ * Agent-owned Browser permissions and lifecycle over native or Chromium transports.
  * @module @hydraharness/harness-browser-runtime
  */
 
@@ -9,26 +9,35 @@ import { isAbsolute, join } from 'node:path'
 import { Context, Service } from '@hydraharness/cordis'
 import z from '@hydraharness/schemastery'
 import type { Agent } from '@hydraharness/harness-agent'
-import type {} from '@hydraharness/harness-host-webserver'
-import { BrowserError } from '@hydraharness/harness-browser'
+import type {} from '@hydraharness/harness-session/types'
 import { resolveHydraHome } from '@hydraharness/harness-home-paths'
 import { installSettingsSection, settingsNamespace } from '@hydraharness/harness-settings'
+import type { ApprovalRequest } from '@hydraharness/harness-user-approval'
 import '@hydraharness/harness-user-questions'
 import { launchManagedBrowser } from './child.ts'
-import type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
 import { launchChromium } from './chromium.ts'
+import type {} from '@hydraharness/harness-host-webserver'
+import type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
+import { BrowserError } from '@hydraharness/harness-browser'
 import type {
   ActionResult, BrowserAction, BrowserCdpCommandResult, BrowserCdpEventPage, BrowserHistorySearchEntry,
-  BrowserExecutionContext, BrowserJsonValue, BrowserOutcome, BrowserPageIdentity, BrowserScreenshot,
-  BrowserScreenshotOptions, BrowserService, BrowserState,
+  BrowserJsonValue, BrowserOutcome, BrowserPageIdentity, BrowserScreenshot, BrowserScreenshotOptions, BrowserService, BrowserState,
 } from '@hydraharness/harness-browser'
 
 export { launchManagedBrowser } from './child.ts'
 export type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
 export { BrowserError } from '@hydraharness/harness-browser'
+
+declare module '@hydraharness/harness-session/types' {
+  interface SessionEventMap {
+    /** Resolution of a CEF PageAgent navigation question for a specific tab and origin. */
+    'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
+  }
+}
+
 export type {
   ActionResult, BrowserAction, BrowserCdpCommandResult, BrowserCdpEvent, BrowserCdpEventPage, BrowserErrorCode,
-  BrowserExecutionContext, BrowserSnapshotOptions, BrowserFillField, BrowserHistorySearchEntry, BrowserJsonValue,
+  BrowserSnapshotOptions, BrowserFillField, BrowserHistorySearchEntry, BrowserJsonValue,
   BrowserOutcome, BrowserPageIdentity, BrowserScreenshot, BrowserScreenshotClip, BrowserScreenshotOptions, BrowserState, BrowserUiChanges,
   BrowserTabState,
 } from '@hydraharness/harness-browser'
@@ -82,6 +91,9 @@ export interface BrowserSettings {
   /** User opt-in for raw, tab-scoped Chrome DevTools Protocol commands. */
   fullCdpAccess: boolean
 }
+
+/** Tool-call identity and cancellation carried into an interactive Browser decision. */
+export type BrowserExecutionContext = Pick<ApprovalRequest, 'callId' | 'signal'>
 
 /** Schema for the small user-facing browser policy section. */
 const BrowserSettingsSchema: z<BrowserSettings> = z.object({
@@ -177,7 +189,7 @@ const MAX_CDP_EVENT_RESULTS = 100
 const CDP_METHOD = /^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u
 const CROSS_TARGET_CDP_DOMAINS = new Set(['Browser', 'SystemInfo', 'Target', 'Tethering'])
 
-/** Validate the transient capture before any consumer can persist it. */
+/** Validate the transient Electron capture before any consumer can persist it. */
 function browserScreenshotOf(value: unknown): BrowserScreenshot {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('embedded browser returned an invalid screenshot')
@@ -329,27 +341,29 @@ function boundedCdpEventPage(value: unknown): BrowserCdpEventPage {
   return page as unknown as BrowserCdpEventPage
 }
 
-/** Resolve and validate the file before the Uploads permission decision. */
-async function prepareAction(action: BrowserAction): Promise<BrowserAction> {
-  if (action.method === 'drop') {
-    const filePaths: string[] = []
-    for (const filePath of action.filePaths) {
-      const file = await prepareAction({ method: 'upload_file', index: action.index, filePath })
-      /* v8 ignore next -- Preparing an upload preserves its method. */
-      if (file.method === 'upload_file') filePaths.push(file.filePath)
-    }
-    return { ...action, filePaths }
-  }
-  if (action.method !== 'upload_file') return action
-  if (!isAbsolute(action.filePath)) throw new Error('upload file path must be absolute')
+async function resolveUploadPath(path: string): Promise<string> {
+  if (!isAbsolute(path)) throw new Error('upload file path must be absolute')
   try {
-    const filePath = await realpath(action.filePath)
+    const filePath = await realpath(path)
     if (!(await stat(filePath)).isFile()) throw new Error('path is not a regular file')
     await access(filePath, constants.R_OK)
-    return { ...action, filePath }
+    return filePath
   } catch (cause) {
-    throw new Error(`upload file must be an existing readable regular file: ${action.filePath}`, { cause })
+    throw new Error(`upload file must be an existing readable regular file: ${path}`, { cause })
   }
+}
+
+/** Resolve and validate the files before the Uploads permission decision. */
+async function prepareAction(action: BrowserAction): Promise<BrowserAction> {
+  if (action.method === 'upload_file') return { ...action, filePath: await resolveUploadPath(action.filePath) }
+  if (action.method !== 'drop') return action
+  return { ...action, filePaths: await resolveDropPaths(action.filePaths) }
+}
+
+async function resolveDropPaths(paths: readonly string[]): Promise<string[]> {
+  const resolved: string[] = []
+  for (const path of paths) resolved.push(await resolveUploadPath(path))
+  return resolved
 }
 
 const READY = Promise.resolve()
@@ -361,13 +375,14 @@ interface OwnerQueue {
 
 /** Explicit page targets may overlap; implicit and lifecycle actions are barriers. */
 function queueTabId(action: BrowserAction): number | undefined {
-  if (action.method === 'open_new_tab' || action.method === 'switch_to_tab' || action.method === 'close_tab') {
+  if (action.method === 'open_new_tab' || action.method === 'switch_to_tab' || action.method === 'close_tab'
+    || action.method === 'page_agent_run' || action.method === 'page_agent_stop') {
     return undefined
   }
   return action.tabId
 }
 
-/** Tab whose state must follow an action; close/open resolve to the selected tab. */
+/** Explicit tab whose state must follow an action. */
 function stateTabId(action: BrowserAction): number | undefined {
   if (action.method === 'open_new_tab' || action.method === 'close_tab') return undefined
   return action.tabId
@@ -387,12 +402,12 @@ function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean
     askWhereToSave: settings.askWhereToSave,
     navigationPolicy: settings.browserPermissions?.browsing ?? settings.navigationPolicy,
     downloadPolicy: settings.browserPermissions?.downloads ?? settings.downloadPolicy,
-    fullCdpAccess: settings.fullCdpAccess,
+    fullCdpAccess: fullCdpAccessAllowed && settings.controlEnabled && settings.fullCdpAccess,
     fullCdpAccessAllowed,
   }
 }
 
-/** One controlled Browser per agent, started on first use and closed with the agent. */
+/** One Electron window per agent, started lazily and closed with its owner. */
 export class BrowserSessionService extends Service implements BrowserService {
   static Config: z<Config> = z.object({
     userDataDir: z.string(),
@@ -414,19 +429,6 @@ export class BrowserSessionService extends Service implements BrowserService {
     }).loose()]).loose(),
   })
 
-  private readonly sessions = new Map<Agent, BrowserChild>()
-  private readonly browsingApprovals = new WeakMap<Agent, object>()
-  private readonly launches = new Map<Agent, { ready: Promise<BrowserChild>; controller: AbortController }>()
-  private readonly queues = new WeakMap<Agent, OwnerQueue>()
-  private readonly ownerCleanups = new Map<Agent, () => Promise<void> | void>()
-  private readonly settings: ResolvedSettings
-  /* v8 ignore start -- The constructor installs the settings source before publishing this service. */
-  private browserSettings: () => BrowserSettings = () => DEFAULT_BROWSER_SETTINGS
-  /* v8 ignore stop */
-  private lastFullCdpAccess = false
-  private disposing = false
-
-  /** The Rust launcher owns the tab and exposes its control through the process pipe. */
   private readonly rustDesktop = process.env.HYDRA_RUST_DESKTOP_HOST === '1'
     && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE === 'stdio'
 
@@ -438,6 +440,44 @@ export class BrowserSessionService extends Service implements BrowserService {
     return this.rustDesktop || this.spawnChild === undefined
   }
 
+  protected launchConnection(options: LaunchOptions): Promise<BrowserChild> {
+    if (this.rustDesktop || this.spawnChild !== undefined) return launchManagedBrowser(options)
+    return launchChromium(options, this.ctx.get('webServer')?.port)
+  }
+
+  /**
+   * Resolve the model fixed for an explicit native PageAgent task.
+   * @param _owner - agent owning the Browser task.
+   * @returns the model selection when this provider supports PageAgent.
+   */
+  protected pageAgentModelSelection(_owner: Agent): unknown {
+    throw new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED')
+  }
+
+  /**
+   * Route one explicit PageAgent model exchange through the owning agent.
+   * @param _owner - agent owning the requesting tab.
+   * @param _request - requested model exchange.
+   * @param _signal - cancellation for the native model request.
+   * @returns the provider response when PageAgent is supported.
+   */
+  protected runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest, _signal: AbortSignal): Promise<unknown> {
+    return Promise.reject(new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED'))
+  }
+
+  private readonly sessions = new Map<Agent, BrowserChild>()
+  private readonly browsingApprovals = new WeakMap<Agent, object>()
+  private readonly launches = new Map<Agent, { ready: Promise<BrowserChild>; controller: AbortController }>()
+  private readonly queues = new WeakMap<Agent, OwnerQueue>()
+  private readonly ownerCleanups = new Map<Agent, () => Promise<void> | void>()
+  private readonly settings: ResolvedSettings
+  protected readonly isCefBackend = process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'cef'
+  /* v8 ignore start -- The constructor installs the settings source before publishing this service. */
+  private browserSettings: () => BrowserSettings = () => DEFAULT_BROWSER_SETTINGS
+  /* v8 ignore stop */
+  private lastFullCdpAccess = false
+  private disposing = false
+
   /** Test seam standing in for the real Electron spawn. */
   spawnChild?: (command: string, args: string[]) => BrowserChildProcess
 
@@ -446,9 +486,13 @@ export class BrowserSessionService extends Service implements BrowserService {
     return !this.usesCoreBrowser && this.settings.experimentalScriptExecution
   }
 
-  /** Whether organization policy and the user's elevated-risk opt-in both allow CDP. */
+  /** Whether the backend, organization policy, and user opt-in allow elevated CDP. */
   get fullCdpAccess(): boolean {
     return !this.usesCoreBrowser && this.settings.allowFullCdpAccess && this.browserSettings().fullCdpAccess
+  }
+
+  private get fullCdpAccessAllowed(): boolean {
+    return this.settings.allowFullCdpAccess
   }
 
   constructor(ctx: Context, config: Config) {
@@ -491,6 +535,187 @@ export class BrowserSessionService extends Service implements BrowserService {
     ctx.effect(() => () => this.disposeAll(), 'browser teardown')
   }
 
+  /** Authorize browsing for a controller that manages its own Browser connection.
+   * @param owner - session owner that receives and audits any approval request.
+   * @param action - browser action shown when there is no associated tool call.
+   * @param target - optional destination shown with the request.
+   * @param execution - cancellation and optional tool call for reuse of its browsing approval.
+   * @returns the live browsing policy after approval.
+   * @throws if browsing is disabled, denied, or cancelled.
+   */
+  async authorizeBrowsing(
+    owner: Agent,
+    action: string,
+    target: string | undefined,
+    execution: BrowserExecutionContext,
+  ): Promise<BrowserDecision> {
+    await this.approveBrowserPermission(owner, 'browsing', action, target, execution)
+    return this.checkPermission('browsing')
+  }
+
+  /** Read the configured save destination when assigning a task to a native tab.
+   * @returns the configured directory and Save As preference.
+   */
+  downloadDestination(): Pick<BrowserSettings, 'downloadDirectory' | 'askWhereToSave'> {
+    const { downloadDirectory, askWhereToSave } = this.browserSettings()
+    return { downloadDirectory, askWhereToSave }
+  }
+
+  /** Authorize a native download in its owning session under the current Downloads policy.
+   * @param owner - agent whose session owns the decision.
+   * @param origin - canonical HTTP(S) origin reported by the browser.
+   * @param filename - proposed filename, when available.
+   * @param signal - cancellation tied to the originating document and native tab claim.
+   */
+  async authorizeDownload(owner: Agent, origin: string, filename: string | undefined, signal: AbortSignal): Promise<void> {
+    await this.approveBrowserPermission(owner, 'downloads', 'browser_download',
+      filename === undefined ? origin : `${filename} from ${origin}`, { signal })
+  }
+
+  /** Select a file in the observed document of a tab already assigned to a browser task.
+   * @param owner - delegating agent whose session owns the upload decision.
+   * @param child - connection that holds the tab assignment.
+   * @param target - observed tab, document, optional iframe and file input, with the requested absolute local path.
+   * @param execution - cancellation and call identity in the delegating session.
+   * @returns the browser's file selection receipt.
+   */
+  async uploadToAssignedTab(
+    owner: Agent,
+    child: BrowserChild,
+    target: { tabId: number; document: number; frame?: number; index: number; filePath: string },
+    execution: BrowserExecutionContext,
+  ): Promise<ActionResult> {
+    execution.signal?.throwIfAborted()
+    this.checkPermission('uploads')
+    const { document, frame, filePath, ...input } = target
+    const observed = { document, ...(frame === undefined ? {} : { frame }) }
+    return await this.transferFiles(owner, child, { method: 'upload_file', ...input, filePath: await resolveUploadPath(filePath) }, execution, observed)
+  }
+
+  /** Drop local files on a control observed in an assigned tab's main document.
+   * @param owner - delegating agent whose session owns the upload decisions.
+   * @param child - connection that holds the tab assignment.
+   * @param target - observed tab, document and control, with local paths and optional MIME text.
+   * @param execution - cancellation and call identity in the delegating session.
+   * @returns the browser's drop receipt after the files are individually authorized.
+   */
+  async dropFilesToAssignedTab(
+    owner: Agent,
+    child: BrowserChild,
+    target: { tabId: number; document: number; index: number; filePaths: readonly string[]; data: Record<string, string> },
+    execution: BrowserExecutionContext,
+  ): Promise<ActionResult> {
+    execution.signal?.throwIfAborted()
+    this.checkPermission('uploads')
+    const { document, filePaths, ...drop } = target
+    if (filePaths.length === 0) throw new Error('Provide local files for the assigned drop')
+    return await this.transferFiles(owner, child, { method: 'drop', ...drop, filePaths: await resolveDropPaths(filePaths) }, execution, { document })
+  }
+
+  /** Ask the controlling session how an exact site may use camera or microphone.
+   * @param owner - session that owns the browser request.
+   * @param origin - canonical HTTP(S) origin reported by the browser.
+   * @param signal - cancellation tied to the requesting document and tab ownership.
+   * @returns the user's decision, or undefined if the request cannot be answered.
+   */
+  async authorizeMedia(owner: Agent, origin: string, signal: AbortSignal): Promise<'once' | 'always' | 'block' | undefined> {
+    const questions = this.ctx.get('userQuestions')
+    const available = () => !signal.aborted && this.browserSettings().controlEnabled
+    if (questions === undefined || !available()) return undefined
+    const answer = await questions.ask({
+      agent: owner,
+      signal,
+      questions: [{
+        id: 'browser-permission',
+        header: 'Camera and microphone',
+        question: `Allow ${origin} to use camera or microphone?`,
+        options: [
+          { label: 'Allow once', description: 'Allow only this request.' },
+          { label: 'Always allow', description: 'Remember this exact website in Browser settings.' },
+          { label: 'Block', description: 'Block this permission for this website.' },
+        ],
+      }],
+    })
+    const selected = answer.answers.find(item => item.id === 'browser-permission')
+    if (!available()
+      || selected?.custom !== undefined || selected?.selected.length !== 1) return undefined
+    switch (selected.selected[0]) {
+      case 'Allow once': return 'once'
+      case 'Always allow': return 'always'
+      case 'Block': return 'block'
+      default: return undefined
+    }
+  }
+
+  /** Ask the controlling session before recording a profile-level permission.
+   * @param owner - session that owns the browser request.
+   * @param kind - permission requested by the site.
+   * @param origin - canonical origin reported by the browser.
+   * @param signal - cancellation tied to the native request and tab ownership.
+   * @returns the profile decision, if the user selected one.
+   */
+  async authorizeSitePermission(
+    owner: Agent, kind: 'geolocation' | 'notifications', origin: string, signal: AbortSignal,
+  ): Promise<'always' | 'block' | undefined> {
+    const questions = this.ctx.get('userQuestions')
+    const available = () => !signal.aborted && this.browserSettings().controlEnabled
+    if (questions === undefined || !available()) return undefined
+    const location = kind === 'geolocation'
+    const answer = await questions.ask({
+      agent: owner,
+      signal,
+      questions: [{
+        id: 'browser-site-permission',
+        header: location ? 'Location' : 'Notifications',
+        question: `Allow ${origin} to ${location ? 'access your location' : 'show notifications'}?`,
+        options: [
+          { label: 'Allow this site', description: 'Save permission for this site in the Browser profile.' },
+          { label: 'Block this site', description: 'Save a block for this site in the Browser profile.' },
+          { label: 'Dismiss', description: 'Close this request and leave the site setting as it is.' },
+        ],
+      }],
+    })
+    const selected = answer.answers.find(item => item.id === 'browser-site-permission')
+    if (!available()
+      || selected?.custom !== undefined || selected?.selected.length !== 1) return undefined
+    switch (selected.selected[0]) {
+      case 'Allow this site': return 'always'
+      case 'Block this site': return 'block'
+      default: return undefined
+    }
+  }
+
+  private async authorizePageAgentNavigation(owner: Agent, tabId: number, origin: string, signal: AbortSignal): Promise<'once' | undefined> {
+    signal.throwIfAborted()
+    this.checkPermission('browsing')
+    const approval = this.ctx.get('approval')
+    const questions = this.ctx.get('userQuestions')
+    if (approval === undefined || questions === undefined) return undefined
+    const canAsk = () => (approval.overrideOf(owner.session) ?? approval.config.policy) !== 'never'
+    if (!canAsk()) return undefined
+    let allowed = false
+    try {
+      const answer = await questions.ask({
+        agent: owner,
+        signal,
+        questions: [{
+          id: 'page-agent-navigation',
+          header: 'Browser navigation',
+          question: `Allow PageAgent to open ${origin} in tab ${tabId}?`,
+          options: [{ label: 'Allow once' }, { label: 'Cancel' }],
+        }],
+      })
+      const selected = answer.answers.find(item => item.id === 'page-agent-navigation')
+      signal.throwIfAborted()
+      this.checkPermission('browsing')
+      allowed = canAsk() && selected?.custom === undefined && selected?.selected.length === 1 && selected.selected[0] === 'Allow once'
+      return allowed ? 'once' : undefined
+    } finally {
+      owner.session.append('browser/page-agent-navigation', { tabId, origin,
+        outcome: signal.aborted ? 'cancelled' : allowed ? 'allowed-once' : 'denied' })
+    }
+  }
+
   /**
    * Do one thing to an owner's page and report the page afterwards.
    *
@@ -528,30 +753,46 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       const child = await this.session(owner, execution.signal)
       const { method, ...args } = prepared
+      const cefPageAgent = this.isCefBackend && (method === 'page_agent_run' || method === 'page_agent_status' || method === 'page_agent_stop')
+      if (cefPageAgent && method === 'page_agent_run') {
+        Object.assign(args, { modelSelection: this.pageAgentModelSelection(owner) })
+      }
       if ((method === 'navigate' || method === 'open_new_tab') && browsingApproval) {
         Object.assign(args, { navigationApproved: true })
       }
+      let result: ActionResult | undefined
+      let tabId = stateTabId(prepared)
       if (prepared.method === 'upload_file' || (prepared.method === 'drop' && prepared.filePaths.length > 0)) {
-        const target = await child.call('get_upload_target', {
-          ...prepared.tabId === undefined ? {} : { tabId: prepared.tabId },
-        }) as { origin?: unknown; tabId?: unknown }
-        if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-          throw new BrowserError('browser upload target is unavailable', 'BROWSER_POLICY_DENIED')
+        result = await this.transferFiles(owner, child, prepared, execution)
+      } else {
+        if (method !== 'page_agent_stop') this.checkPermission('browsing')
+        if (method !== 'get_browser_state') {
+          const reply = await child.call(method, args, execution.signal)
+          if (method === 'navigate' && this.isCefBackend) {
+            if (typeof reply !== 'object' || reply === null || !('success' in reply)) {
+              throw new Error('CEF did not report a navigation result')
+            }
+            if (reply.success === false && 'message' in reply && typeof reply.message === 'string') {
+              result = { success: false, message: reply.message }
+            } else {
+              if (reply.success !== true || !('tabId' in reply) || typeof reply.tabId !== 'number'
+                || !Number.isSafeInteger(reply.tabId) || reply.tabId < 1 || (tabId !== undefined && reply.tabId !== tabId)) {
+                throw new Error('CEF did not confirm navigation in the assigned tab')
+              }
+              tabId = reply.tabId
+              result = { success: true, message: 'Opened the page.' }
+            }
+          } else {
+            result = reply as ActionResult
+            if (cefPageAgent && result.tabId !== undefined) {
+              if (!Number.isSafeInteger(result.tabId) || result.tabId < 1 || (tabId !== undefined && result.tabId !== tabId)) {
+                throw new Error('CEF reported a different PageAgent tab or an invalid tab ID')
+              }
+              tabId = result.tabId
+            }
+          }
         }
-        for (const filePath of prepared.method === 'upload_file' ? [prepared.filePath] : prepared.filePaths) {
-          await this.approveUpload(owner, filePath, {
-            origin: target.origin,
-            tabId: target.tabId as number,
-            index: prepared.index,
-          }, execution)
-        }
-        execution.signal?.throwIfAborted()
-        Object.assign(args, { expectedOrigin: target.origin, tabId: target.tabId })
       }
-      if (method !== 'page_agent_stop') this.checkPermission(uploads ? 'uploads' : 'browsing')
-      const result = method === 'get_browser_state'
-        ? undefined
-        : await child.call(method, args, execution.signal) as ActionResult
       const waitForReady = prepared.method === 'get_browser_state'
         || prepared.method === 'navigate'
         || prepared.method === 'back'
@@ -566,11 +807,12 @@ export class BrowserSessionService extends Service implements BrowserService {
         || prepared.method === 'switch_to_tab'
         || prepared.method === 'close_tab'
         || prepared.method === 'select_text'
-      const tabId = stateTabId(prepared)
+      const inventoryOnly = cefPageAgent || prepared.method === 'close_tab' || (prepared.method === 'get_browser_state' && prepared.inventoryOnly === true)
       let state: BrowserState
       try {
         state = await child.call('get_browser_state', {
           ...execution.captureState === false ? { metadataOnly: true } : {},
+          ...inventoryOnly ? { inventoryOnly: true } : {},
           ...prepared.method === 'get_browser_state' && prepared.snapshot !== undefined ? { snapshot: prepared.snapshot } : {},
           waitForReady,
           ...tabId === undefined ? {} : { tabId },
@@ -664,6 +906,32 @@ export class BrowserSessionService extends Service implements BrowserService {
     })
   }
 
+  /** Capture the observed document on a tab already assigned to a CEF browser task.
+   * @param child - connection that holds the active tab assignment.
+   * @param target - assigned tab ID and observed document revision.
+   * @param options - viewport, full-page, or CSS-pixel clip.
+   * @param signal - cancellation tied to the task and its tab assignment.
+   * @returns a verified PNG capture of the assigned tab.
+   */
+  async takeAssignedScreenshot(
+    child: BrowserChild,
+    target: { tabId: number; document: number },
+    options: BrowserScreenshotOptions,
+    signal: AbortSignal,
+  ): Promise<BrowserScreenshot & { visualToken: string }> {
+    signal.throwIfAborted()
+    if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
+    this.checkPermission('browsing')
+    const response = await child.call('lab_screenshot', { ...options, ...target }, signal)
+    const screenshot = browserScreenshotOf(response)
+    signal.throwIfAborted()
+    this.checkPermission('browsing')
+    if (screenshot.tabId !== target.tabId) throw new Error('The browser captured a different tab')
+    const token = (response as Record<string, unknown>).visualToken
+    if (typeof token !== 'string' || !/^[1-9]\d{0,19}$/u.test(token)) throw new Error('The browser did not bind the screenshot to its tab')
+    return { ...screenshot, visualToken: token }
+  }
+
   /**
    * Search only the bounded app-owned history after applying the model-access policy.
    * @param owner - agent whose browser profile owns the history ledger.
@@ -726,27 +994,23 @@ export class BrowserSessionService extends Service implements BrowserService {
       }
       execution.signal?.throwIfAborted()
       const child = await this.session(owner, execution.signal)
-      const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }) as {
-        origin?: unknown
-        tabId?: unknown
-      }
-      if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-        throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-      }
+      const target = await this.cdpTarget(child, tabId, execution.signal)
       await this.approveCdpAccess(
         owner,
         'browser_cdp_command',
-        `Run CDP ${method} on ${target.origin} in tab [${target.tabId as number}].`,
+        `Run CDP ${method} on ${target.origin} in tab [${target.tabId}].`,
         execution,
       )
       execution.signal?.throwIfAborted()
+      this.assertCdpAccess()
       this.checkPermission('browsing')
       return boundedCdpResult(method, await child.call('cdp_command', {
         method,
         params: boundedParams,
         expectedOrigin: target.origin,
         tabId: target.tabId,
-      }))
+        ...target.cdpScope === undefined ? {} : { cdpScope: target.cdpScope },
+      }, execution.signal))
     })
   }
 
@@ -781,20 +1045,15 @@ export class BrowserSessionService extends Service implements BrowserService {
       await this.approveBrowserPermission(owner, 'browsing', 'browser_cdp_read_events', undefined, execution)
       execution.signal?.throwIfAborted()
       const child = await this.session(owner, execution.signal)
-      const target = await child.call('get_cdp_target', options.tabId === undefined ? {} : { tabId: options.tabId }) as {
-        origin?: unknown
-        tabId?: unknown
-      }
-      if (typeof target.origin !== 'string' || !Number.isSafeInteger(target.tabId)) {
-        throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
-      }
+      const target = await this.cdpTarget(child, options.tabId, execution.signal)
       await this.approveCdpAccess(
         owner,
         'browser_cdp_read_events',
-        `Read CDP events from ${target.origin} in tab [${target.tabId as number}].`,
+        `Read CDP events from ${target.origin} in tab [${target.tabId}].`,
         execution,
       )
       execution.signal?.throwIfAborted()
+      this.assertCdpAccess()
       this.checkPermission('browsing')
       return boundedCdpEventPage(await child.call('cdp_read_events', {
         afterSequence,
@@ -802,7 +1061,8 @@ export class BrowserSessionService extends Service implements BrowserService {
         ...options.method === undefined ? {} : { method: options.method },
         expectedOrigin: target.origin,
         tabId: target.tabId,
-      }))
+        ...target.cdpScope === undefined ? {} : { cdpScope: target.cdpScope },
+      }, execution.signal))
     })
   }
 
@@ -836,9 +1096,25 @@ export class BrowserSessionService extends Service implements BrowserService {
     if (!this.browserSettings().controlEnabled) {
       throw new BrowserError('embedded browser control is disabled in settings', 'BROWSER_DISABLED')
     }
-    if (!this.fullCdpAccess) {
-      throw new BrowserError('full browser CDP access is disabled by settings or organization policy', 'BROWSER_POLICY_DENIED')
+    if (!this.fullCdpAccess) throw new BrowserError('full browser CDP access is disabled by settings or organization policy', 'BROWSER_POLICY_DENIED')
+  }
+
+  private async cdpTarget(child: BrowserChild, tabId: number | undefined, signal?: AbortSignal): Promise<{
+    origin: string
+    tabId: number
+    cdpScope: number | undefined
+  }> {
+    const target = await child.call('get_cdp_target', tabId === undefined ? {} : { tabId }, signal) as {
+      origin?: unknown
+      tabId?: unknown
+      cdpScope?: unknown
+    } | null
+    if (typeof target?.origin !== 'string' || typeof target.tabId !== 'number' || !Number.isSafeInteger(target.tabId)
+      || target.tabId < 1 || (tabId !== undefined && target.tabId !== tabId)
+      || (this.isCefBackend && (typeof target.cdpScope !== 'number' || !Number.isSafeInteger(target.cdpScope) || target.cdpScope < 1))) {
+      throw new BrowserError('browser CDP target is unavailable', 'BROWSER_POLICY_DENIED')
     }
+    return { origin: target.origin, tabId: target.tabId, cdpScope: this.isCefBackend ? target.cdpScope as number : undefined }
   }
 
   /** Serialize one tab while letting different explicit tab targets overlap. */
@@ -876,61 +1152,48 @@ export class BrowserSessionService extends Service implements BrowserService {
     const launching = this.launches.get(owner)
     if (launching !== undefined) return launching.ready
     this.ensureOwnerCleanup(owner)
-    const settingsAtLaunch = nativeSettings(this.browserSettings(), this.settings.allowFullCdpAccess)
+    const settingsAtLaunch = nativeSettings(this.browserSettings(), this.fullCdpAccessAllowed)
     const controller = new AbortController()
     const ready = this.launchConnection({
       ...this.rustDesktop ? { ownerSession: owner.session.id } : {},
       signal: signal === undefined ? controller.signal : AbortSignal.any([controller.signal, signal]),
       ...this.settings,
       ...settingsAtLaunch,
+      ...this.isCefBackend ? { pageAgentSession: owner.session.id } : {},
       spawnChild: this.spawnChild,
-      onPermission: async ({ kind, origin, filename }, signal) => {
-        if (kind !== 'media') {
-          try {
-            await this.approveBrowserPermission(owner, kind === 'download' ? 'downloads' : 'browsing',
-              kind === 'download' ? 'browser_download' : 'browser_navigate',
-              filename === undefined ? origin : `${filename} from ${origin}`, { signal })
-            return 'once'
-          } catch {
-            // Policy denial, cancellation, and an unavailable answerer all deny this native request.
-            return undefined
-          }
+      onPermission: async ({ kind, origin, filename, scope, tabId }, signal) => {
+        if (kind === 'media') return await this.authorizeMedia(owner, origin, signal)
+        if (scope === 'site' && (kind === 'geolocation' || kind === 'notifications')) {
+          return await this.authorizeSitePermission(owner, kind, origin, signal)
         }
-        const questions = this.ctx.get('userQuestions')
-        if (questions === undefined || !this.browserSettings().controlEnabled) return undefined
-        const answer = await questions.ask({
-          agent: owner,
-          signal,
-          questions: [{
-            id: 'browser-permission',
-            header: 'Camera and microphone',
-            question: `Allow ${origin} to use camera or microphone?`,
-            options: [
-              { label: 'Allow once', description: 'Allow only this request.' },
-              { label: 'Always allow', description: 'Remember this exact website in Browser settings.' },
-              { label: 'Block', description: 'Block this permission for this website.' },
-            ],
-          }],
-        })
-        const selected = answer.answers.find(item => item.id === 'browser-permission')
-        if (signal.aborted || !this.browserSettings().controlEnabled
-          || selected?.custom !== undefined || selected?.selected.length !== 1) return undefined
-        switch (selected.selected[0]) {
-          case 'Allow once': return 'once'
-          case 'Always allow': return 'always'
-          case 'Block': return 'block'
-          default: return undefined
+        try {
+          if (scope === 'page-agent') {
+            return tabId === undefined ? undefined : await this.authorizePageAgentNavigation(owner, tabId, origin, signal)
+          }
+          if (kind === 'download') {
+            await this.authorizeDownload(owner, origin, filename, signal)
+          } else {
+            await this.authorizeBrowsing(owner, 'browser_navigate', origin, { signal })
+          }
+          return 'once'
+        } catch {
+          // Policy denial, cancellation, and an unavailable answerer all deny this native request.
+          return undefined
         }
       },
-      onPageAgentLlm: async (request) => {
+      onPageAgentLlm: async (request, signal) => {
         if (!this.browserSettings().controlEnabled) {
           return Promise.reject(new BrowserError(
             'embedded browser control is disabled in settings',
             'BROWSER_DISABLED',
           ))
         }
-        await this.approveBrowserPermission(owner, 'browsing', 'page_agent_run', undefined, {})
-        const result = await this.runPageAgentModel(owner, request)
+        if (!this.isCefBackend) {
+          await this.approveBrowserPermission(owner, 'browsing', 'page_agent_run', undefined, { signal })
+        } else {
+          this.checkPermission('browsing')
+        }
+        const result = await this.runPageAgentModel(owner, request, signal)
         this.checkPermission('browsing')
         return result
       },
@@ -942,7 +1205,7 @@ export class BrowserSessionService extends Service implements BrowserService {
         await child.close()
         throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
       }
-      const currentSettings = nativeSettings(this.browserSettings(), this.settings.allowFullCdpAccess)
+      const currentSettings = nativeSettings(this.browserSettings(), this.fullCdpAccessAllowed)
       if (JSON.stringify(currentSettings) !== JSON.stringify(settingsAtLaunch)) {
         await child.call('configure_browser', currentSettings)
       }
@@ -961,28 +1224,10 @@ export class BrowserSessionService extends Service implements BrowserService {
     return ready
   }
 
-  /**
-   * @param options - deadlines, owner identity and lifecycle callbacks.
-   * @returns an isolated Browser connection for the running profile.
-   */
-  protected launchConnection(options: LaunchOptions): Promise<BrowserChild> {
-    if (this.rustDesktop || this.spawnChild !== undefined) return launchManagedBrowser(options)
-    return launchChromium(options, this.ctx.get('webServer')?.port)
-  }
-
-  /**
-   * @param _owner - agent that owns the requesting tab.
-   * @param _request - requested model exchange.
-   * @returns the provider response when supported.
-   */
-  protected runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest): Promise<unknown> {
-    return Promise.reject(new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED'))
-  }
-
   /** Revoke detached PageAgent loops when the user disables browser control. */
   private stopPageAgents(): void {
     for (const child of new Set(this.sessions.values())) {
-      void child.call('get_browser_state', {})
+      void child.call('get_browser_state', this.isCefBackend ? { inventoryOnly: true } : {})
         .then(async (state) => {
           await Promise.all((state as BrowserState).tabs.map(async (tab) => {
             await child.call('page_agent_stop', { tabId: tab.id })
@@ -996,7 +1241,7 @@ export class BrowserSessionService extends Service implements BrowserService {
 
   /** Apply profile-owned preferences to every already-connected Electron controller. */
   private configureChildren(): void {
-    const settings = nativeSettings(this.browserSettings(), this.settings.allowFullCdpAccess)
+    const settings = nativeSettings(this.browserSettings(), this.fullCdpAccessAllowed)
     for (const child of new Set(this.sessions.values())) {
       void child.call('configure_browser', settings).catch((error: unknown) => {
         if (!this.disposing) this.ctx.logger.warn(`browser-electron: failed to apply Browser settings: ${String(error)}`)
@@ -1064,15 +1309,43 @@ export class BrowserSessionService extends Service implements BrowserService {
     if (call !== undefined) this.browsingApprovals.set(owner, call)
   }
 
-  /** Bind upload approval to the resolved file and destination. */
-  private async approveUpload(
+  private async transferFiles(
     owner: Agent,
-    filePath: string,
-    target: { origin: string; tabId: number; index: number },
+    child: BrowserChild,
+    action: Extract<BrowserAction, { method: 'upload_file' | 'drop' }>,
     execution: BrowserExecutionContext,
-  ): Promise<void> {
-    await this.approveBrowserPermission(owner, 'uploads', 'browser_upload_file',
-      `Upload ${filePath} to ${target.origin} in tab [${target.tabId}] through input [${target.index}].`, execution)
+    observed?: { document: number; frame?: number },
+  ): Promise<ActionResult> {
+    execution.signal?.throwIfAborted()
+    if (this.disposing) throw new BrowserError('the embedded browser is shutting down', 'BROWSER_DISPOSING')
+    this.checkPermission('uploads')
+    const { method, ...args } = action
+    const target = await child.call('get_upload_target', {
+      ...action.tabId === undefined ? {} : { tabId: action.tabId },
+      index: action.index,
+      ...method === 'drop' ? { drop: true } : {},
+      ...observed,
+    }, execution.signal) as { origin?: unknown; tabId?: unknown; frame?: unknown; uploadTicket?: unknown } | null | undefined
+    if (typeof target?.origin !== 'string' || typeof target.tabId !== 'number' || !Number.isSafeInteger(target.tabId) || target.tabId < 1
+      || (action.tabId !== undefined && target.tabId !== action.tabId)
+      || target.frame !== observed?.frame
+      || ((target.uploadTicket !== undefined || observed !== undefined) &&
+        (typeof target.uploadTicket !== 'string' || !/^[1-9]\d{0,19}$/u.test(target.uploadTicket)))) {
+      throw new BrowserError('browser upload target is unavailable', 'BROWSER_POLICY_DENIED')
+    }
+    const frame = observed?.frame
+    const location = frame === undefined ? `tab [${target.tabId}]` : `tab [${target.tabId}] iframe [${frame}]`
+    for (const filePath of action.method === 'upload_file' ? [action.filePath] : action.filePaths) {
+      const context = action.method === 'drop' ? `Drop ${filePath} on ${target.origin} in tab [${target.tabId}] at control [${action.index}].`
+        : `Upload ${filePath} to ${target.origin} in ${location} through input [${action.index}].`
+      await this.approveBrowserPermission(owner, 'uploads', 'browser_upload_file',
+        context, execution)
+    }
+    execution.signal?.throwIfAborted()
+    this.checkPermission('uploads')
+    return await child.call(method, { ...args, expectedOrigin: target.origin, tabId: target.tabId,
+      ...frame === undefined ? {} : { frame },
+      ...target.uploadTicket === undefined ? {} : { uploadTicket: target.uploadTicket } }, execution.signal) as ActionResult
   }
 
   /** Apply the separate sensitive-history policy before any ledger row crosses to the model. */

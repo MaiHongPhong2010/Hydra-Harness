@@ -46,7 +46,8 @@
     "@hydraharness/harness-user-approval": "workspace:^",
     "@hydraharness/harness-user-questions": "workspace:^",
     "@hydraharness/schemastery": "workspace:^",
-    "@hydraharness/harness-native-command": "workspace:^"
+    "@hydraharness/harness-native-command": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^"
   },
   "devDependencies": {
     "@hydraharness/harness-browser": "workspace:^",
@@ -60,7 +61,8 @@
     "@hydraharness/harness-user-approval": "workspace:^",
     "@hydraharness/harness-user-questions": "workspace:^",
     "@hydraharness/schemastery": "workspace:^",
-    "@hydraharness/harness-native-command": "workspace:^"
+    "@hydraharness/harness-native-command": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^"
   },
   "dependencies": {
     "playwright-core": "1.61.1"

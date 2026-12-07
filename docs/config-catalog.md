@@ -412,51 +412,13 @@ Source: [`packages/browser/browser-decisions/src/index.ts:11`](../packages/brows
 ## `@hydraharness/harness-browser-electron`
 
 ```ts config-catalog
-/** Embedded browser configuration. */
-export interface Config {
-  /** Chromium profile directory; the default keeps SSO under the harness home. */
-  userDataDir?: string
-  /** Optional initial HTTP(S) page for each newly created browser window. */
-  homeUrl?: string
-  /** Promote session cookies into the persistent Chromium cookie store. */
-  persistSessionCookies?: boolean
-  /** Window width in pixels. */
-  width?: number
-  /** Window height in pixels. */
-  height?: number
-  /** Show the window. Headed by default: the user watches what the agent does. */
-  show?: boolean
-  /** How long one Electron start may take. */
-  startupTimeoutMs?: number
-  /** How long one action may take. */
-  actionTimeoutMs?: number
-  /** How long navigation/state reads wait for usable SPA content. */
-  readinessTimeoutMs?: number
-  /** Allow the experimental isolated-world JavaScript action. */
-  experimentalScriptExecution?: boolean
-  /** Organization ceiling for the elevated-risk full CDP setting. */
-  allowFullCdpAccess?: boolean
-  /** Explicit Electron binary; omitted resolves the optional `electron` package. */
-  electronPath?: string
-  /** Optional composition default for browser permissions; user settings override it. */
-  browserPermissions?: BrowserPermissions | undefined
-}
-
-/** Independent global permissions for Browser Use, shared by all agents and websites. */
-export interface BrowserPermissions {
-  /** Decision before browser navigation, page actions, and reads. */
-  browsing: BrowserDecision
-  /** Decision before Chromium writes downloaded files. */
-  downloads: BrowserDecision
-  /** Decision before selecting a local file for a website. */
-  uploads: BrowserDecision
-}
-
-/** Closed user decision used by native Browser permission checks. */
-export type BrowserDecision = 'allow' | 'ask' | 'block'
+/** Reference Browser configuration inherited from the shared provider. */
+export type Config = ManagedBrowserConfig
 ```
 
-Source: [`packages/browser/browser-electron/src/index.ts:130`](../packages/browser/browser-electron/src/index.ts)
+Depends on: [`ManagedBrowserConfig`](#hydraharness-browser-runtime)
+
+Source: [`packages/browser/browser-electron/src/index.ts:26`](../packages/browser/browser-electron/src/index.ts)
 
 <a id="hydraharness-browser-runtime"></a>
 
@@ -507,7 +469,7 @@ export interface BrowserPermissions {
 export type BrowserDecision = 'allow' | 'ask' | 'block'
 ```
 
-Source: [`packages/browser/browser-runtime/src/index.ts:126`](../packages/browser/browser-runtime/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:138`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="hydraharness-client-connection"></a>
 
@@ -941,7 +903,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/hooks/hooks-claude-code/src/index.ts:46`](../packages/hooks/hooks-claude-code/src/index.ts)
+Source: [`packages/hooks/hooks-claude-code/src/index.ts:43`](../packages/hooks/hooks-claude-code/src/index.ts)
 
 <a id="hydraharness-hooks-codex"></a>
 
@@ -971,7 +933,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/hooks/hooks-codex/src/index.ts:48`](../packages/hooks/hooks-codex/src/index.ts)
+Source: [`packages/hooks/hooks-codex/src/index.ts:45`](../packages/hooks/hooks-codex/src/index.ts)
 
 <a id="hydraharness-hooks-registry"></a>
 

@@ -25,7 +25,7 @@ describe('createDetachedRuns', () => {
   it('drain waits for a tracked run to settle', async () => {
     const detached = createDetachedRuns()
     const run = deferred()
-    detached.track(run.promise)
+    expect(detached.track(run.promise)).toBe(run.promise)
     let drained = false
     const draining = detached.drain().then(() => { drained = true })
     // Give the drain every chance to (wrongly) resolve before the run settles.
@@ -40,10 +40,10 @@ describe('createDetachedRuns', () => {
     const detached = createDetachedRuns()
     const first = deferred()
     const second = deferred()
-    detached.track(first.promise)
+    void detached.track(first.promise)
     // The late run enters the registry from the first run's own continuation —
     // after drain() snapshotted its first wave.
-    void first.promise.then(() => { detached.track(second.promise) })
+    void first.promise.then(() => { void detached.track(second.promise) })
     let drained = false
     const draining = detached.drain().then(() => { drained = true })
     first.resolve()
@@ -57,7 +57,7 @@ describe('createDetachedRuns', () => {
   it('a rejected tracked run is absorbed by the settlement bookkeeping (drain still resolves)', async () => {
     const detached = createDetachedRuns()
     const run = deferred()
-    detached.track(run.promise)
+    void detached.track(run.promise)
     // The caller-side handler every bridge attaches; the tracker's own
     // bookkeeping must not depend on it, but an UNHANDLED rejection would fail
     // the test run, which is exactly the guarantee under test.

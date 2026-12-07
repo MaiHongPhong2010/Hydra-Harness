@@ -2459,6 +2459,19 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
     return { presets: environment.presets, trusted: environment.trusted }
   }
 
+  /** Resolve an authoring target; reads use presetsForTarget without this trust requirement. */
+  async function writablePresetsForTarget(workspaceId: WorkspaceId | undefined, agentPreset: string): Promise<{
+    presets: AgentPresets
+  } | { error: RpcError }> {
+    const addressed = await presetsForTarget(workspaceId)
+    if ('error' in addressed) return addressed
+    if (!addressed.trusted) {
+      return { error: { code: 'agent-preset-read-only', message: 'trust this workspace before authoring its presets', details: { agentPreset, reason: 'workspace is not trusted' } } }
+    }
+    if (addressed.presets === undefined) return { error: noRoster(agentPreset) }
+    return { presets: addressed.presets }
+  }
+
   /** Byte cap on the personalization custom-instructions document (raw UTF-8 bytes). */
   const INSTRUCTIONS_MAX_BYTES = 65_536
 
@@ -3970,13 +3983,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       async copy(request) {
         const { from, agentPreset, name } = request.payload
-        const addressed = await presetsForTarget(request.payload.workspaceId)
+        const addressed = await writablePresetsForTarget(request.payload.workspaceId, agentPreset)
         if ('error' in addressed) return err(request, addressed.error)
         const { presets } = addressed
-        if (!addressed.trusted) {
-          return err(request, { code: 'agent-preset-read-only', message: 'trust this workspace before authoring its presets', details: { agentPreset, reason: 'workspace is not trusted' } })
-        }
-        if (presets === undefined) return err(request, noRoster(agentPreset))
         try {
           await presets.copy(from, agentPreset, name)
           return ok(request, { agentPreset })
@@ -3987,13 +3996,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       async openDocument(request, signal) {
         const { agentPreset } = request.payload
-        const addressed = await presetsForTarget(request.payload.workspaceId)
+        const addressed = await writablePresetsForTarget(request.payload.workspaceId, agentPreset)
         if ('error' in addressed) return err(request, addressed.error)
         const { presets } = addressed
-        if (!addressed.trusted) {
-          return err(request, { code: 'agent-preset-read-only', message: 'trust this workspace before authoring its presets', details: { agentPreset, reason: 'workspace is not trusted' } })
-        }
-        if (presets === undefined) return err(request, noRoster(agentPreset))
         try {
           const preset = await presets.resolve(agentPreset)
           // Same line as copy/remove draw: the shipped install is not the
@@ -4016,13 +4021,9 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       async remove(request) {
         const { agentPreset } = request.payload
-        const addressed = await presetsForTarget(request.payload.workspaceId)
+        const addressed = await writablePresetsForTarget(request.payload.workspaceId, agentPreset)
         if ('error' in addressed) return err(request, addressed.error)
         const { presets } = addressed
-        if (!addressed.trusted) {
-          return err(request, { code: 'agent-preset-read-only', message: 'trust this workspace before authoring its presets', details: { agentPreset, reason: 'workspace is not trusted' } })
-        }
-        if (presets === undefined) return err(request, noRoster(agentPreset))
         try {
           await presets.remove(agentPreset)
           return ok(request, {})

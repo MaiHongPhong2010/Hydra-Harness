@@ -8,6 +8,8 @@ Every `browser_*` result can put up to 16k characters of text DOM into the sessi
 
 ## Decision
 
+Browser permission checks, assigned-tab checks, per-agent action queues, cancellation and connection framing live in the [shared runtime provider](../../../../packages/browser/browser-runtime/README.md). The [Electron reference provider](../../../../packages/browser/browser-electron/README.md) extends that service with its launcher and explicit PageAgent model callbacks. The default provider advertises core tools; its experimental JavaScript and full CDP access remain unavailable even when saved settings opt in. A transport does not own a second copy of the authorization or lifecycle logic.
+
 Hydra is the only reasoning loop. The locally owned BrowserAgent source provides PageController: a numbered text DOM and indexed or named clicks, typing, and scrolls. `third-party/browseragent/` keeps the upstream APIs and attribution while carrying Hydra's mask changes. `browser_page_agent_run` remains an explicit tool and is demoted in the prompt; Hydra is not told to poll it. `PageAgentCore` is constructed only when that tool runs.
 
 `@hydraharness/harness-tool-browser` returns a full snapshot only for `browser_state` and `browser_navigate`. Every other action result is compact: the Hydra preload ranks `*[` lines, then typical form controls, then the rest, without changing PageController indices; the consumer cuts that ranked list to 4k characters, shortens the header, and uses a one-line tab summary when only one tab is open.

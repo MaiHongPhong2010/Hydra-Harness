@@ -8,7 +8,7 @@
  * @module @hydraharness/harness-mcp-registry
  */
 
-import type {} from '@hydraharness/harness-optional-plugins'
+import { observeOptionalPluginPolicy } from '@hydraharness/harness-optional-plugins'
 import { isAbsolute, resolve } from 'node:path'
 import { Service, type Context, type Fiber } from '@hydraharness/cordis'
 import z from '@hydraharness/schemastery'
@@ -271,14 +271,7 @@ export class McpServerRegistry extends Service {
   }
 
   protected async [Service.init](): Promise<void> {
-    this.ctx.inject(['optionalPlugins'], (pctx) => {
-      pctx.effect(() => pctx.optionalPlugins.subscribe((enabled) => {
-        void this.enqueue(async () => {
-          if (!enabled) await pctx.optionalPlugins.drain()
-          if (pctx.optionalPlugins.enabled === enabled) await this.reconcile()
-        }).catch((error: unknown) => { this.ctx.logger.error(error) })
-      }), 'mcp-registry: optional policy')
-    })
+    observeOptionalPluginPolicy(this.ctx, 'mcp-registry: optional policy', operation => this.enqueue(operation), () => this.reconcile())
     this.ctx.effect(() => () => this.shutdown(), 'mcpServers.dispose')
     this.ctx.effect(
       () => this.settings.watch(() => this.enqueue(() => this.reconcile())),

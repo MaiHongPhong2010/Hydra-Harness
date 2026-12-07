@@ -9,6 +9,9 @@ import SkillRegistry from '@hydraharness/harness-skill'
 import CommandRuntime from '@hydraharness/harness-commands'
 import type { CommandResult } from '@hydraharness/harness-commands'
 import ToolRuntime from '@hydraharness/harness-tools'
+import FileSettingsProvider from '@hydraharness/harness-settings-file'
+import { settingsNamespace } from '@hydraharness/harness-settings'
+import OptionalPluginPolicy from '@hydraharness/harness-optional-plugins'
 import { CallId } from '@hydraharness/harness-llm'
 import { publicToolName } from '@hydraharness/harness-mcp-client/src/tools.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -89,6 +92,37 @@ afterEach(async () => {
 })
 
 describe('PluginStore', () => {
+  it('drains admitted work before suspending imported contributions and preserves individual choices', async () => {
+    const home = await temp('policy-home')
+    const source = await temp('policy-enabled')
+    const inactive = await temp('policy-disabled')
+    await plugin(source)
+    await plugin(inactive, '1.0.0', { name: 'left-disabled' })
+    const { ctx, plugins } = await runtime(home)
+    try {
+      await ctx.plugin(FileSettingsProvider, { path: join(home, 'settings.yaml'), watch: false })
+      await ctx.plugin(OptionalPluginPolicy)
+      const identity = (await plugins.import(source)).plugins[0]!.identity
+      const inactiveId = (await plugins.import(inactive)).plugins.find(entry => entry.name === 'left-disabled')!.identity
+      await plugins.enable(identity)
+      expect((await plugins.info(identity)).lifecycle).toBe('loaded')
+      const release = ctx.optionalPlugins.acquire()
+      await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+      expect((await plugins.info(identity)).lifecycle).toBe('loaded')
+      release()
+      await vi.waitFor(async () => { expect((await plugins.info(identity)).lifecycle).toBe('enabled') })
+      expect((await plugins.info(identity)).enabled).toBe(true)
+      await plugins.enable(identity)
+      expect((await plugins.info(identity)).lifecycle).toBe('enabled')
+      await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+      await vi.waitFor(async () => { expect((await plugins.info(identity)).lifecycle).toBe('loaded') })
+      expect((await ctx.skills.list()).some(skill => skill.source === `codex-plugin:${identity}`)).toBe(true)
+      expect((await plugins.info(inactiveId)).lifecycle).toBe('disabled')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('projects independent bundles, empty capabilities, and missing persisted MCP defaults', async () => {
     const home = await temp('views-home')
     const empty = await temp('empty-plugin')

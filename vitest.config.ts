@@ -33,7 +33,6 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       // only the suites that execute real hook commands need a POSIX shell, so
       // hooks-registry — which mounts bridges against a stub shell and never
       // runs one — stays covered on Windows.
-      'packages/hooks/hook-protocol',
       'packages/hooks/hooks-claude-code',
       'packages/hooks/hooks-codex',
       'packages/sandbox/sandbox-local',

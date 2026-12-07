@@ -60,6 +60,8 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@hydraharness/harness-settings": "workspace:^",
+    "@hydraharness/harness-settings-file": "workspace:^",
     "@hydraharness/harness-optional-plugins": "workspace:^",
     "@hydraharness/harness-atomic-write": "workspace:^",
     "@hydraharness/harness-commands": "workspace:^",

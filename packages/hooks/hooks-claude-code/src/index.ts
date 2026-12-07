@@ -25,11 +25,8 @@ import {
   createDetachedRuns,
   DEFAULT_HOOK_TIMEOUT_MS,
   DEFAULT_STDERR_SUMMARY_MAX_CHARS,
-  matchesMatcher,
-  mergeHookOutputs,
   runHook,
-  type HookOutput,
-  type MatcherGroup,
+  runHookGroups,
   type MergedHookOutcome,
 } from '@hydraharness/harness-hook-protocol'
 // Pulls in the declaration-merged subagent events and the identity pairing their
@@ -127,11 +124,7 @@ export function apply(ctx: Context, config: Config): void {
   const subagentChildren = new Map<SubagentRunId, Agent>()
   ctx.effect(() => () => detached.drain(), 'hooks-claude-code: drain hook runs')
 
-  function runPoint(...args: Parameters<typeof executePoint>): ReturnType<typeof executePoint> {
-    const run = executePoint(...args)
-    detached.track(run)
-    return run
-  }
+  const runPoint = (...args: Parameters<typeof executePoint>) => detached.track(executePoint(...args))
 
   /**
    * Run every command hook configured for `point` whose matcher selects
@@ -148,8 +141,6 @@ export function apply(ctx: Context, config: Config): void {
     payload: unknown,
     opts: { agent?: Agent; turn?: number; readonly signal: AbortSignal },
   ): Promise<MergedHookOutcome> {
-    const groups: MatcherGroup[] = parsed[point] ?? []
-    const outputs: HookOutput[] = []
     // Run the hook in the agent's session workspace (the `session/new` cwd on the session
     // header), not the executor or entry-point process's launch dir.
     const workdir = config.cwd ?? opts.agent?.session.header.cwd
@@ -158,45 +149,37 @@ export function apply(ctx: Context, config: Config): void {
     // workspace (the same dir the hook runs in).
     const projectDir = config.projectDir ?? workdir
     const hookEnv = projectDir !== undefined ? { CLAUDE_PROJECT_DIR: projectDir } : undefined
-    for (const group of groups) {
-      if (!matchesMatcher(group.matcher, matchQuery, 'claude-code')) continue
-      for (const hook of group.hooks) {
-        if (signal.aborted || ctx.get('optionalPlugins')?.enabled === false) return mergeHookOutputs(outputs)
-        const release = ctx.get('optionalPlugins')?.acquire()
-        try {
-          const handlerId = nextHandlerId(point)
-          const session = opts.agent?.session
-          if (session && opts.turn !== undefined) {
-            appendHookInvoked(session, {
-              turn: opts.turn, point, dialect: 'claude-code', handlerId,
-              ...group.matcher !== undefined ? { matcher: group.matcher } : {},
-            })
-          }
-          const { output, durationMs } = await runHook(ctx.shell, hook, {
-            payload,
-            defaultTimeoutMs,
-            ...hookEnv ? { env: hookEnv } : {},
-            ...workdir !== undefined ? { cwd: workdir } : {},
-            signal,
-            trailingNewline: true,
-            // Discard a `hookSpecificOutput` block whose `hookEventName` names a
-            // different event than the one firing (the schemas key it by event).
-            expectedEventName: point,
-          }, () => performance.now())
-          outputs.push(output)
-          if (output.updatedInput !== undefined) {
-            ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is not yet honored (ignored)`)
-          }
-          if (output.systemMessage !== undefined) {
-            ctx.logger.warn(`hooks-claude-code: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
-          }
-          if (session && opts.turn !== undefined) {
-            appendHookResult(session, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
-          }
-        } finally { release?.() }
+    return runHookGroups(parsed[point] ?? [], matchQuery, 'claude-code', signal, () => ctx.get('optionalPlugins'), async (hook, matcher) => {
+      const handlerId = nextHandlerId(point)
+      const session = opts.agent?.session
+      if (session && opts.turn !== undefined) {
+        appendHookInvoked(session, {
+          turn: opts.turn, point, dialect: 'claude-code', handlerId,
+          ...matcher !== undefined ? { matcher } : {},
+        })
       }
-    }
-    return mergeHookOutputs(outputs)
+      const { output, durationMs } = await runHook(ctx.shell, hook, {
+        payload,
+        defaultTimeoutMs,
+        ...hookEnv ? { env: hookEnv } : {},
+        ...workdir !== undefined ? { cwd: workdir } : {},
+        signal,
+        trailingNewline: true,
+        // Discard a `hookSpecificOutput` block whose `hookEventName` names a
+        // different event than the one firing (the schemas key it by event).
+        expectedEventName: point,
+      }, () => performance.now())
+      if (output.updatedInput !== undefined) {
+        ctx.logger.warn(`hooks-claude-code: ${point} hook requested updatedInput, which is not yet honored (ignored)`)
+      }
+      if (output.systemMessage !== undefined) {
+        ctx.logger.warn(`hooks-claude-code: ${point} hook emitted a systemMessage, which is not yet surfaced (ignored)`)
+      }
+      if (session && opts.turn !== undefined) {
+        appendHookResult(session, { turn: opts.turn, point, handlerId, output, stderrSummaryMaxChars, durationMs })
+      }
+      return output
+    })
   }
 
   // TODO(hook-continue-false): `merged.stop` is logged but needs a run-level halt mechanism.
@@ -217,7 +200,7 @@ export function apply(ctx: Context, config: Config): void {
   // may miss the first request.
   // TODO(session-start-gating): add a startup gate before promising first-turn delivery.
   ctx.on('agent/session-start', ({ agent, source }) => {
-    detached.track(runPoint('SessionStart', source, sessionStartPayload(ctx, agent, source), { agent, signal: detached.signal })
+    void detached.track(runPoint('SessionStart', source, sessionStartPayload(ctx, agent, source), { agent, signal: detached.signal })
       .then((merged) => {
         const context = contextFrom(merged)
         if (context) agent.inject(context)
@@ -295,7 +278,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('subagent/start', (info) => {
     const child = ctx.get('agents')?.get(info.id)
     if (child !== undefined) subagentChildren.set(info.runId, child)
-    detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
+    void detached.track(runPoint('SubagentStart', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStart', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
       .then((merged) => {
         const context = contextFrom(merged)
         if (context && child) child.inject(context)
@@ -305,7 +288,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.on('subagent/end', (info) => {
     const child = subagentChildren.get(info.runId) ?? ctx.get('agents')?.get(info.id)
     subagentChildren.delete(info.runId)
-    detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
+    void detached.track(runPoint('SubagentStop', SUBAGENT_TYPE, subagentPayload(ctx, 'SubagentStop', info, child), { ...child ? { agent: child } : {}, signal: detached.signal })
       .catch((error: unknown) => { ctx.logger.warn(`hooks-claude-code: SubagentStop hook failed: ${String(error)}`) }))
   })
   /* jscpd:ignore-end */

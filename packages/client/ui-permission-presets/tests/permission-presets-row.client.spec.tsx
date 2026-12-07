@@ -54,7 +54,7 @@ const runtime = {
   useWorkspaces: (() => { throw new Error('unused') }) as never,
 }
 
-function mount(controller: PermissionPresetSettingsController) {
+function mount(controller: PermissionPresetSettingsController, overrides: Partial<PermissionRowProps> = {}) {
   return render(
     <PermissionRow
       {...runtime}
@@ -63,11 +63,55 @@ function mount(controller: PermissionPresetSettingsController) {
       reset={() => controller.reset()}
       usePermission={bindSnapshotSelector(controller.store)}
       t={t}
+      {...overrides}
     />,
   )
 }
 
 describe('PermissionRow', () => {
+  it('uses the full-access switch with confirmation and returns to workspace access when switched off', async () => {
+    const mutate = vi.fn(async (request: { ops: { value: string }[] }) => ok(view(request.ops[0]!.value, 1)))
+    const controller = derivedController({ settings: {
+      describe: async () => ok({ writable: true, hasDocument: true, namespaces: [view('workspace-write')] }), mutate,
+    } })
+    mount(controller, { fullAccess: true })
+    const toggle = await screen.findByRole('switch', { name: 'Full access' })
+    await waitFor(() => { expect((toggle as HTMLButtonElement).disabled).toBe(false) })
+    fireEvent.click(toggle)
+    expect(mutate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Enable Auto-Pilot' }))
+    await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('true') })
+    expect(screen.getByText(en['full.description'])).toBeDefined()
+    fireEvent.click(toggle)
+    await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('false') })
+    expect(mutate.mock.calls.map(([request]) => request.ops[0]!.value)).toEqual(['danger-full-access', 'workspace-write'])
+  })
+
+  it('reports failed open chats, retries the accepted default and resets a normal override', async () => {
+    const initial = { ...view('read-only'), user: { defaultPreset: 'read-only' } }
+    const mutate = vi.fn()
+      .mockResolvedValueOnce(ok({ ...view('workspace-write', 1), user: initial.user, permissionResults: [
+        { sessionId: 'busy-chat', ok: false, error: 'Chat is busy' },
+      ] }))
+      .mockResolvedValueOnce(ok({ ...view('workspace-write', 2), user: initial.user }))
+      .mockResolvedValueOnce(ok(view('read-only', 3)))
+    const controller = derivedController({ settings: {
+      describe: async () => ok({ writable: true, hasDocument: true, namespaces: [initial] }), mutate,
+    } })
+    mount(controller)
+    fireEvent.click(await screen.findByRole('button', { name: 'Read only' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Saved the default; 1 open session(s) still need updating.')
+    expect(screen.getByText('busy-chat: Chat is busy')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Retry open chats' }))
+    await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
+    expect(mutate.mock.calls[1]![0]).toMatchObject({ ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }] })
+    fireEvent.click(screen.getByRole('button', { name: 'Reset to inherited permission' }))
+    await screen.findByRole('button', { name: 'Read only' })
+    expect(mutate.mock.calls[2]![0]).toMatchObject({ ops: [{ op: 'unset', path: ['defaultPreset'] }] })
+  })
+
   it('requires acknowledgement when resetting an override would enable full access', async () => {
     const inherited = { ...view('read-only'), base: { defaultPreset: 'danger-full-access' }, user: { defaultPreset: 'read-only' } }
     const mutate = vi.fn(async (_request: unknown) => ok({ ...view('danger-full-access', 1), base: inherited.base }))

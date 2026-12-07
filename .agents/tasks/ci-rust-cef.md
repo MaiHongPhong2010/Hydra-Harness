@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T17:51:00+07:00
+Updated: 2026-12-07T18:02:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -54,6 +54,10 @@ Typed lint passes for all three changed test files (ui-controls-lint.log), and d
 Checkpoint 1fef84b35c commits the preference/filter/directory-picker batch. The subsequent Appearance/Personalization/Jev batch passes 126 cases across 15 suites with per-file 100% across all three packages (ui-preferences.log, coverage-ui-preferences/coverage-final.json), closing five more client paths and leaving 33 without later closure. Jev's failure state now retains the attempted choice explicitly, and its native disabled button supplies credential admission without an unreachable duplicate check. Tests prove read-only and pending Apply cannot send credentials. No coverage ignore, threshold, deadline or golden changes. Changed-file typed lint passes after replacing a void resolver with undefined and wrapping one long line (ui-preferences-lint.log). The first memory test incorrectly asserted on an unwrapped callback; vi.fn supplies a counted transport without changing production.
 
 The supported Jev package bundle rebuilds from src/client/index.ts into its existing output path (24.35 kB including map, ui-jev-bundle.log). All four assembled Jev Chromium/Host replay cases pass unchanged (jev-provider-replay.log), including real credential persistence, reload and browser-decision dispatch against scripted upstream replies. The required GUI suite passes 5,138 cases with two existing skips across 346 passing suites in 185.67 seconds (gui-preferences.log). Doc-sync passes all 27 leaves in 99.79 seconds (doc-sync-ui-preferences.log). The full client build-environment record has not been regenerated, so this narrow bundle is not a complete release-build claim.
+
+Checkpoint e126e94851 commits the Appearance/Personalization/Jev batch. Permission settings subsequently pass 21 cases with per-file 100% across the package (ui-permissions.log, coverage-ui-permissions/coverage-final.json), closing three more client paths and leaving 30 without later closure. The full-access switch requires confirmation, reverting it applies workspace access, saved-default propagation errors remain separately retryable, and normal resets unset the override. The controller filters successful session results and supplies a generic failure detail when the Host omits one. Real settings selection changes rebind and reuse the row's addressed controller. Changed-file typed lint passes (ui-permissions-lint.log). The initial label expectation was corrected to the existing dictionary's Default permissions; no production copy changed.
+
+The permission batch passes all 27 doc-sync leaves in 71.27 seconds (doc-sync-ui-permissions.log). The agent-preset diagnostic baseline passes 161 cases but reports its four known module gaps (ui-preset.log, coverage-ui-preset/coverage-final.json); these are the next source-check work, not failing behavioral assertions.
 
 Locale's 41 cases pass with per-file 100% across the selected package source, closing its client index.ts and LanguageRow.tsx gaps (locale-preference.log). The settings mirror verifies a successful Auto unset, refusal of an unchanged acknowledgement, the retained accepted value and the injected localized label. The component renders both Error and text rejections without changing its accepted selection. Typed lint passes (locale-preference-lint.log). This leaves 41 client paths from the last full inventory without later closure; no new full run certifies that count. No locale production implementation or visible copy changed.
 

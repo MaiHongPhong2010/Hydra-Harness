@@ -47,6 +47,29 @@ function permissionController(api: object) {
 }
 
 describe('permission settings store', () => {
+  it('retains failed-session details separately from an accepted default and clears them after retry', async () => {
+    const mutate = vi.fn()
+      .mockResolvedValueOnce(ok({ ...view('workspace-write', 1), permissionResults: [
+        { sessionId: 'accepted', ok: true },
+        { sessionId: 'refused', ok: false, error: 'Chat is running' },
+        { sessionId: 'missing-detail', ok: false },
+      ] }))
+      .mockResolvedValueOnce(ok({ ...view('workspace-write', 2), permissionResults: [] }))
+    const { controller } = permissionController({
+      describe: async () => ok({ writable: true, namespaces: [{ ...view('read-only'), base: {} }] }), mutate,
+    })
+    await controller.load()
+    expect(controller.store.getSnapshot().inheritedValue).toBeUndefined()
+    await controller.select('workspace-write')
+    expect(controller.store.getSnapshot()).toMatchObject({ status: 'error', currentValue: 'workspace-write', failedSessions: [
+      { sessionId: 'refused', error: 'Chat is running' },
+      { sessionId: 'missing-detail', error: 'Permission change failed' },
+    ] })
+    await controller.select('workspace-write')
+    expect(controller.store.getSnapshot()).toMatchObject({ status: 'ready', error: null, failedSessions: [] })
+    controller.dispose()
+  })
+
   it('derives dynamic options and preserves labels from the descriptor schema', () => {
     expect(resolveDefault(view('read-only'))).toEqual({
       currentValue: 'read-only',

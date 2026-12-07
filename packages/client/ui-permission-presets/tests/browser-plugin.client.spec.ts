@@ -21,6 +21,7 @@ import {
 } from '../src/client/PermissionRow.tsx'
 import { apply, inject } from '../src/client/index.ts'
 import { accessEn } from '../src/client/locales.ts'
+import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 
 const sid = (k: string): SessionId => k as SessionId
 
@@ -106,12 +107,31 @@ describe('ui-permission browser plugin', () => {
     expect(c.ui.kind).toBe('popupSelect')
     const row = b.permissionRow()!
     expect(row.options).toMatchObject({ id: 'permission', order: -20 })
+    expect(resolveSlotLabel(row.options.label)).toBe('Default permissions')
     const injected = row.inject?.() as PermissionRowInjected | undefined
     expect(injected?.hooks.permission).toBeDefined()
     expect(typeof injected?.load).toBe('function')
     expect(typeof injected?.select).toBe('function')
     await injected!.load()
     await injected!.select('read-only')
+    await injected!.reset!()
+    const full = b.ctx.slots.entries('settings.general.permissions.item').find(entry => entry.options.id === 'full-access')!
+    expect(resolveSlotLabel(full.options.label)).toBe('Full access')
+    expect((full.inject!() as PermissionRowInjected).fullAccess).toBe(true)
+  })
+
+  it('follows the addressed settings document and reuses its controller when returning', async () => {
+    const b = await bench()
+    const injected = b.permissionRow()!.inject!() as PermissionRowInjected
+    await injected.load()
+    expect(injected.hooks.permission.getSnapshot().status).toBe('unavailable')
+    await b.ctx.settingsScope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })
+    await injected.load()
+    expect(injected.hooks.permission.getSnapshot().status).toBe('unavailable')
+    await b.ctx.settingsScope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })
+    await b.ctx.settingsScope.selectTarget({})
+    expect(injected.hooks.permission.getSnapshot().status).toBe('unavailable')
+    await b.fiber.dispose()
   })
 
   it('availability follows the projection key; options mark the current value active and exclude custom', async () => {

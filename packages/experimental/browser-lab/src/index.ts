@@ -8,7 +8,7 @@ import type { Context } from '@hydraharness/cordis'
 import z from '@hydraharness/schemastery'
 import { installModelSelection, type Agent, type ModelSelection } from '@hydraharness/harness-agent'
 import type { ImageAttachmentRef } from '@hydraharness/harness-attachment'
-import BrowserSessionService, { launchBrowser, type BrowserChild, type BrowserScreenshot } from '@hydraharness/harness-browser-electron'
+import BrowserSessionService, { launchManagedBrowser, type BrowserChild, type BrowserScreenshot } from '@hydraharness/harness-browser-runtime'
 import type {} from '@hydraharness/harness-llm'
 import type {} from '@hydraharness/harness-session-reference'
 import type { SubagentRun } from '@hydraharness/harness-subagent'
@@ -684,7 +684,7 @@ export function apply(ctx: Context, config: Config): void {
         const navigationPolicy = await authorize(signal)
         signal.throwIfAborted()
         await browsers.close(parent)
-        browser = await launchBrowser({ signal, userDataDir: dirname(config.database), width: 640, height: 480, show: false,
+        browser = await launchManagedBrowser({ signal, userDataDir: dirname(config.database), width: 640, height: 480, show: false,
           startupTimeoutMs: 20_000, actionTimeoutMs: 10_000, readinessTimeoutMs: 4_000,
           experimentalScriptExecution: false,
           ...browsers.downloadDestination(), navigationPolicy, downloadPolicy: 'ask',

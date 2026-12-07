@@ -92,7 +92,7 @@ const cefPageActions = new Map([
 
 async function openAutofillVault(profile, crypt) {
   const { createAutofillVault } = require(join(
-    require.resolve('@hydraharness/harness-browser-electron/package.json'), '..', 'electron-app', 'autofill-vault.cjs',
+    require.resolve('@hydraharness/harness-browser-runtime/package.json'), '..', 'native', 'autofill-vault.cjs',
   ))
   const exchange = async (operation, bytes) => {
     try {
@@ -645,12 +645,14 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
   async function start() {
     if (stopped) throw new Error('The controlled browser is shutting down')
     if (worker !== undefined) return await worker.ready
-    const executable = labExecutable === undefined ? require('electron') : process.env.HYDRA_DESKTOP_CEF_SUPERVISOR
-    if (labExecutable !== undefined && (typeof executable !== 'string' || !isAbsolute(executable))) {
+    if (typeof labExecutable !== 'string' || !isAbsolute(labExecutable)) {
+      throw new Error('The CEF Browser requires an absolute worker executable')
+    }
+    const executable = process.env.HYDRA_DESKTOP_CEF_SUPERVISOR
+    if (typeof executable !== 'string' || !isAbsolute(executable)) {
       throw new Error('The CEF Browser requires its matching native Desktop supervisor')
     }
-    const args = labExecutable === undefined ? [join(__dirname, 'native-browser-worker.cjs'), profile]
-      : ['--cef-worker-supervisor', labExecutable, profile]
+    const args = ['--cef-worker-supervisor', labExecutable, profile]
     const env = childEnv()
     delete env.ELECTRON_RUN_AS_NODE
     delete env.HYDRA_DESKTOP_BROWSER_BRIDGE

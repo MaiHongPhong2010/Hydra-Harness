@@ -25,7 +25,6 @@
     "@hydraharness/harness-bash-local": "workspace:^",
     "@hydraharness/harness-brand": "workspace:^",
     "@hydraharness/harness-browser": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
     "@hydraharness/harness-code-runtime": "workspace:^",
     "@hydraharness/harness-code-runtime-worker-thread": "workspace:^",
     "@hydraharness/harness-command-compact": "workspace:^",
@@ -140,6 +139,7 @@
     "@hydraharness/schemastery": "workspace:^",
     "@hydraharness/harness-native-command": "workspace:^",
     "@hydraharness/harness-optional-plugins": "workspace:^",
-    "@hydraharness/harness-suggested-prompts": "workspace:^"
+    "@hydraharness/harness-suggested-prompts": "workspace:^",
+    "@hydraharness/harness-browser-runtime": "workspace:^"
   }
 }

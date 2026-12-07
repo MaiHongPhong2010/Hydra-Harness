@@ -1,6 +1,6 @@
 # @hydraharness/harness-tool-browser
 
-The model-facing half of the embedded browser: standard `browser_*` tools over controlled tabs, a selected-viewport screenshot, policy-gated history search, opt-in Full CDP controls, demoted `browser_page_agent_*` controls for the vendored ReAct engine, and the one browser prompt section. The user also has a native tab strip and omnibox; the window, the page, and the process live behind `ctx.browsers` in [@hydraharness/harness-browser-electron](../browser-electron/README.md).
+The model-facing half of the embedded browser: standard `browser_*` tools over controlled tabs, a selected-viewport screenshot, policy-gated history search, opt-in Full CDP controls, demoted `browser_page_agent_*` controls for the native CEF PageAgent, and the one browser prompt section. The user also has a native tab strip and omnibox; the window, the page, and the process live behind `ctx.browsers` in [@hydraharness/harness-browser-runtime](../browser-runtime/README.md).
 
 The split is the usual consumer/seam one. Everything the model can see — schema wording, the accessibility-snapshot guidance, the character cap, the card titles — is decided here; nothing here knows that the browser is Electron.
 
@@ -54,7 +54,7 @@ Rendered results expose `Snapshot captured at:` for full observations and `Metad
 | `consoleLevel` | `error` | Default diagnostic severity, overridable per call. |
 | `outputDir` | OS temp directory + `hydra-browser-output` | Absolute root for private per-call artifacts. |
 
-`experimentalScriptExecution` belongs to `@hydraharness/harness-browser-electron`, not this consumer. When the host enables it, `browser_execute_javascript` appears; it runs in PageController's isolated document world and is deliberately not a page-world scripting escape hatch.
+`experimentalScriptExecution` belongs to `@hydraharness/harness-browser-runtime`, not this consumer. When the host enables it, `browser_execute_javascript` appears; it runs in PageController's isolated document world and is deliberately not a page-world scripting escape hatch.
 
 The model cap bounds snapshot content and action/diagnostic messages; truncation includes recovery guidance. Headers, readiness, and dialog evidence remain visible. Find and diagnostics do not append the page tree.
 
@@ -62,7 +62,7 @@ The model cap bounds snapshot content and action/diagnostic messages; truncation
 
 `browser_navigate` accepts an absolute `http:` or `https:` URL. The Browser owner applies an exact-origin site override or the default navigation policy before a new top-level destination opens.
 
-The same policy covers direct loads, links, cross-origin redirects, the omnibox, the configured home page, and `window.open()`. An allowed popup is adopted into a controlled tab; use `browser_switch_tab` with the returned id. Back, Forward, and Reload do not ask again for existing history entries, but a remembered exact-origin block still vetoes them. See [the seam's security section](../browser-electron/README.md#security) for the persistent-profile risk.
+The same policy covers direct loads, links, cross-origin redirects, the omnibox, the configured home page, and `window.open()`. An allowed popup is adopted into a controlled tab; use `browser_switch_tab` with the returned id. Back, Forward, and Reload do not ask again for existing history entries, but a remembered exact-origin block still vetoes them. See [the seam's security section](../browser-runtime/README.md#security) for the persistent-profile risk.
 
 Every page-local browser tool accepts optional `tab_id`. Omission uses the agent's assigned tab and stays exclusive. An explicit id keeps the action and trailing snapshot there for that call. Opening or switching with an agent tool changes the assignment independently of which tab the user views. The scheduler may overlap calls for different explicit tabs, while the seam preserves call order within each tab. `browser_open_tab`, `browser_switch_tab`, `browser_close_tab`, and `browser_screenshot` remain window-wide lifecycle barriers.
 
@@ -84,7 +84,7 @@ For an independently requested browser coding/test deliverable, Microsoft's [Pla
 
 #### What the model sees
 
-One section, `tool:browser`, at order 115 — after the terminal guidance and beside `web_fetch`'s. Its element-list format is PageAgent's own. Hydra owns the loop: indexed and named PageController tools are the path; `browser_page_agent_run` starts the vendored ReAct engine only when the user asks for that upstream engine.
+One section, `tool:browser`, at order 115 — after the terminal guidance and beside `web_fetch`'s. Its element-list format is PageAgent's own. Hydra owns the loop: indexed and named PageController tools are the path; `browser_page_agent_run` starts the native CEF PageAgent only when the user asks for that upstream engine.
 
 ##### Browser accessibility guidance
 

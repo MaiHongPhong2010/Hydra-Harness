@@ -12,8 +12,8 @@ import { CallId, createUserMessage, ReasoningEffortId, type GenerateOptions } fr
 import { SessionId } from '@hydraharness/harness-session'
 import { scopeOf } from '@hydraharness/harness-scope'
 import { SettingsProvider, type SettingsNamespace } from '@hydraharness/harness-settings'
-import BrowserSessionService, * as browserProvider from '@hydraharness/harness-browser-electron'
-import type { BrowserChild } from '@hydraharness/harness-browser-electron'
+import BrowserSessionService, * as browserProvider from '@hydraharness/harness-browser-runtime'
+import type { BrowserChild } from '@hydraharness/harness-browser-runtime'
 import AttachmentStore, { AttachmentId } from '@hydraharness/harness-attachment'
 import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@hydraharness/harness-attachment'
 import SubagentRuntime from '@hydraharness/harness-subagent'
@@ -26,7 +26,7 @@ import type { ToolDispatchExecution } from '@hydraharness/harness-tools'
 type Script = ConstructorParameters<typeof MockAdapter>[0]
 type FixtureOptions = { images?: boolean; reasoning?: boolean; cwd?: string; manualProvider?: boolean }
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
-const UPLOAD = fileURLToPath(new URL('../../../browser/browser-electron/tests/fixtures/form.html', import.meta.url))
+const UPLOAD = fileURLToPath(new URL('../../../browser/browser-runtime/tests/fixtures/form.html', import.meta.url))
 
 class Images extends AttachmentStore {
   readonly stored = new Map<string, StoredImageAttachment>()
@@ -128,7 +128,7 @@ async function setup(script: Script, config: Partial<BrowserLab.Config> = {}, op
   vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'stdio')
   vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
   const connection = new CefConnection()
-  const launch = vi.spyOn(browserProvider, 'launchBrowser').mockResolvedValue(connection)
+  const launch = vi.spyOn(browserProvider, 'launchManagedBrowser').mockResolvedValue(connection)
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(MemorySettings)
   await ctx.plugin(AgentLoop, { agents: [] })

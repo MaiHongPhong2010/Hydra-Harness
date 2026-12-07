@@ -45,7 +45,7 @@ function bootstrapWslHost(removeBrowserLab) {
     let patch = spec.patch
     if (patch !== undefined && (typeof patch !== 'string' || !patch.startsWith('/') || patch.includes('\0')
       || posix.normalize(patch) !== patch)) throw new Error('Invalid WSL Host patch')
-    if (spec.browserBackend !== 'electron' && spec.browserBackend !== 'cef') throw new Error('Invalid Desktop browser backend')
+    if (spec.browserBackend !== 'cef') throw new Error('Invalid Desktop browser backend')
 
     const entryUrl = pathToFileURL(spec.entry).href
     if (patch === undefined && spec.browserLab !== undefined) {
@@ -206,7 +206,7 @@ function createEnvironmentLauncher({ storePath, platform = process.platform, run
 }
 
 /** Exposes authenticated Host pipe messages and cleanup for the launcher-owned CEF overlay after a failed exit. */
-function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'electron', browserLab, cefLabWslScope } = {}) {
+function launchWslHost(selection, spawn, onLine, { patch, browserBackend = 'cef', browserLab, cefLabWslScope } = {}) {
   const scope = resolveCefLabWslScope(cefLabWslScope)
   if (scope !== undefined && browserBackend !== 'cef') throw new Error('The WSL scope requires the CEF lab backend')
   const token = randomBytes(32).toString('hex')

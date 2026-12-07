@@ -4,7 +4,7 @@ Hydra Desktop opens the conversation and workspace Web UI in a native Rust/Tauri
 
 ## Build and launch
 
-Install Node.js **22.19 or later in the 22.x line, or 24 and newer**, stable Rust, Git, pnpm, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux, Windows or macOS. Before installing, run `export ELECTRON_SKIP_BINARY_DOWNLOAD=1` in a POSIX shell or `$env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1'` in PowerShell. Run in a graphical session:
+Install Node.js **22.19 or later in the 22.x line, or 24 and newer**, stable Rust, Git, pnpm, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux, Windows or macOS. Run in a graphical session:
 
 ```sh
 pnpm install --frozen-lockfile

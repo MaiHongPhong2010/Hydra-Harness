@@ -51,7 +51,7 @@
     "@hydraharness/harness-browser": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-browser-runtime": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",

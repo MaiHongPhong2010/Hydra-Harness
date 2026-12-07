@@ -58,7 +58,6 @@ jobs:
             arch: arm64
     env:
       HYDRA_TELEMETRY_DISABLED: '1'
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       DESKTOP_BINARY: hydra-desktop-rust${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
       DESKTOP_STAGE: apps/desktop-rust/target/package-${{ matrix.target }}
       DESKTOP_ARCHIVE: hydra-desktop-rust-${{ matrix.target }}.tar.gz

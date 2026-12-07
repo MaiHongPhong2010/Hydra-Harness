@@ -31,7 +31,7 @@ Source copies tracked inside the repository and bundled into the sandboxed prelo
 
 | Directory | Upstream name | Upstream | License | Role |
 | --- | --- | --- | --- | --- |
-| [`packages/browser/browser-electron/third-party/browseragent`](packages/browser/browser-electron/third-party/browseragent) | `page-agent` | [github.com/alibaba/page-agent](https://github.com/alibaba/page-agent) | MIT | BrowserAgent source derived from Alibaba PageAgent v1.12.4 (Core ReAct loop, LLM client, PageController, and simulator mask), with the Electron integration, private package namespace, and cursor/mask changes maintained by the Hydra fork of DeepSeek Harness (DSH). The DOM-extraction implementation also derives from [browser-use](https://github.com/browser-use/browser-use) (MIT, Gregor Zunic), whose attribution rides along. |
+
 
 ## Runtime npm dependencies
 
@@ -62,15 +62,12 @@ External packages that a workspace package resolves at runtime. The tier covers 
 | [`@vscode/ripgrep`](https://github.com/microsoft/vscode-ripgrep) | MIT |
 | [`@xterm/addon-fit`](https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit) | MIT |
 | [`@xterm/xterm`](https://github.com/xtermjs/xterm.js) | MIT |
-| [`ai-motion`](https://github.com/gaomeng1900/ai-motion) | MIT |
 | [`anser`](https://github.com/IonicaBizau/anser) | MIT |
-| [`chalk`](https://github.com/chalk/chalk) | MIT |
 | [`chokidar`](https://github.com/paulmillr/chokidar) | MIT |
 | [`clsx`](https://github.com/lukeed/clsx) | MIT |
 | [`commander`](https://github.com/tj/commander.js) | MIT |
 | [`diff`](https://github.com/kpdecker/jsdiff) | BSD-3-Clause |
 | [`e2b`](https://github.com/e2b-dev/e2b) | MIT |
-| [`electron`](https://github.com/electron/electron) | MIT |
 | [`eventsource-parser`](https://github.com/rexxars/eventsource-parser) | MIT |
 | [`fflate`](https://github.com/101arrowz/fflate) | MIT |
 | [`immer`](https://github.com/immerjs/immer) | MIT |
@@ -169,7 +166,6 @@ External packages **directly declared** only by repository tooling, test infrast
 | [`eslint-plugin-sonarjs`](https://github.com/SonarSource/SonarJS) | LGPL-3.0-only |
 | [`execa`](https://github.com/sindresorhus/execa) | MIT |
 | [`fast-check`](https://github.com/dubzzz/fast-check) | MIT |
-| [`happy-dom`](https://github.com/capricorn86/happy-dom) | MIT |
 | [`istanbul-lib-report`](https://github.com/istanbuljs/istanbuljs) | BSD-3-Clause |
 | [`jscpd`](https://github.com/kucherenko/jscpd) | MIT |
 | [`jsdom`](https://github.com/jsdom/jsdom) | MIT |

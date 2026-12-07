@@ -250,7 +250,7 @@ Source: [`packages/core/session/src/types.ts:294`](../packages/core/session/src/
 'browser/page-agent-navigation': { tabId: number; origin: string; outcome: 'allowed-once' | 'denied' | 'cancelled' }
 ```
 
-Source: [`packages/browser/browser-runtime/src/index.ts:34`](../packages/browser/browser-runtime/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:35`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="browserpage-agent-request--log-only"></a>
 
@@ -261,7 +261,7 @@ Source: [`packages/browser/browser-runtime/src/index.ts:34`](../packages/browser
 'browser/page-agent-request': Pick<GenerateOptions, 'provider' | 'model' | 'reasoningEffort' | 'messages' | 'system' | 'tools'> & { tabId: number }
 ```
 
-Source: [`packages/browser/browser-electron/src/page-agent-llm.ts:15`](../packages/browser/browser-electron/src/page-agent-llm.ts)
+Source: [`packages/browser/browser-runtime/src/page-agent-llm.ts:15`](../packages/browser/browser-runtime/src/page-agent-llm.ts)
 
 ### `command/*`
 

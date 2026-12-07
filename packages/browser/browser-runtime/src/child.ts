@@ -31,7 +31,7 @@ export interface BrowserChildProcess {
 export interface BrowserChild {
   /**
    * Send one request and await its reply.
-   * @param method - protocol method the Electron main process understands.
+   * @param method - protocol method the Browser worker understands.
    * @param args - JSON-safe arguments.
    * @param signal - cancels the native request and its permission questions; rejection waits for the child to finish it.
    * @returns the JSON-safe result.
@@ -83,7 +83,7 @@ export interface LaunchOptions {
   readonly localDestination?: 'hydra' | 'system' | undefined
   /** Screenshot behavior for browser annotations. */
   readonly annotationScreenshots?: 'include' | 'ask' | 'never' | undefined
-  /** Directory used for downloads; an empty value keeps Electron's default. */
+  /** Directory used for downloads; an empty value keeps the system default. */
   readonly downloadDirectory?: string | undefined
   /** Whether Chromium asks for a path for every download. */
   readonly askWhereToSave?: boolean | undefined
@@ -91,9 +91,7 @@ export interface LaunchOptions {
   readonly navigationPolicy?: 'allow' | 'ask' | 'block' | undefined
   /** Default decision before a website download starts. */
   readonly downloadPolicy?: 'allow' | 'ask' | 'block' | undefined
-  /** Explicit Electron binary; omitted resolves the `electron` package. */
-  readonly electronPath?: string | undefined
-  /** Test seam standing in for the real Electron spawn. */
+  /** Fixture process implementing the managed Browser protocol. */
   readonly spawnChild?: ((command: string, args: string[]) => BrowserChildProcess) | undefined
   /** Route PageAgent's private model request to the owning Hydra agent. */
   readonly onPageAgentLlm?: ((request: PageAgentLlmRequest, signal: AbortSignal) => Promise<unknown>) | undefined
@@ -136,7 +134,7 @@ interface DesktopParentPort {
   off(event: 'message', listener: (event: unknown) => void): void
 }
 
-/** Adapt Electron utility messages to the established NDJSON child contract. */
+/** Adapt private Desktop messages to the managed NDJSON connection. */
 function connectDesktopBrowser(port: DesktopParentPort, settings: Record<string, unknown>): BrowserChildProcess {
   const connectionId = randomUUID()
   const stdout = new PassThrough()
@@ -285,7 +283,7 @@ export async function launchManagedBrowser(
       if (typeof value !== 'object' || value === null || Array.isArray(value)) return
       reply = value
     } catch {
-      // Electron writes its own noise to stdout before the app starts.
+      // Ignore diagnostic lines emitted before the worker starts.
       return
     }
     if (reply.event === 'ready') {

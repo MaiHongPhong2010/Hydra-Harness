@@ -8,19 +8,13 @@ Every `browser_*` result can put up to 16k characters of text DOM into the sessi
 
 ## Decision
 
-Browser permission checks, assigned-tab checks, per-agent action queues, cancellation and connection framing live in the [shared runtime provider](../../../../packages/browser/browser-runtime/README.md). The [Electron reference provider](../../../../packages/browser/browser-electron/README.md) extends that service with its launcher and explicit PageAgent model callbacks. The default provider advertises core tools; its experimental JavaScript and full CDP access remain unavailable even when saved settings opt in. A transport does not own a second copy of the authorization or lifecycle logic.
+Browser permission checks, assigned-tab checks, per-agent action queues, cancellation and connection framing live in the [shared runtime provider](../../../../packages/browser/browser-runtime/README.md). The [native runtime ownership decision](2026-12-07-native-browser-runtime.md) owns CEF model callbacks and assets. Standalone profiles expose core tools; CEF's experimental JavaScript and Full CDP remain separately gated. A transport does not own a second copy of authorization or lifecycle logic.
 
 A model-call ID identifies one in-flight cancellation controller. Duplicate active IDs retain that controller, and transport shutdown closes admission before canceling pending work. This keeps every admitted model request in the cancellation set and prevents permission questions from appearing after the connection closes.
 
-Hydra is the only reasoning loop. The locally owned BrowserAgent source provides PageController: a numbered text DOM and indexed or named clicks, typing, and scrolls. `third-party/browseragent/` keeps the upstream APIs and attribution while carrying Hydra's mask changes. `browser_page_agent_run` remains an explicit tool and is demoted in the prompt; Hydra is not told to poll it. `PageAgentCore` is constructed only when that tool runs.
+Hydra's ordinary Browser tools operate directly on an observation's controls. Explicit `browser_page_agent_run` tasks use the native CEF executor and the model captured from the owning session. Compact action reports and per-tab diffs reduce repeated observations without changing document-scoped element authority. Taking over a tab revokes pending agent input.
 
-`@hydraharness/harness-tool-browser` returns a full snapshot only for `browser_state` and `browser_navigate`. Every other action result is compact: the Hydra preload ranks `*[` lines, then typical form controls, then the rest, without changing PageController indices; the consumer cuts that ranked list to 4k characters, shortens the header, and uses a one-line tab summary when only one tab is open.
-
-Hydra-owned PageController actions close the index-churn gap without a second model: `browser_find` matches a visible name and may scroll internally; click/type/select accept `name` as well as `index`; `browser_fill` types several fields in one call and re-resolves each field after the previous one; `browser_forward` is a first-class tool beside `browser_back`.
-
-The first agent page action reveals the desktop Browser panel. Native chrome follows the desktop light/dark theme and shows an agent status line, HTTPS lock, loading spinner, tab favicons, and PageController index highlights (`highlightOpacity` / `highlightLabelOpacity` on the public PageController config). Hydra's preload hit-tests through those highlights and the simulator mask, rejects an indexed click whose center is covered by another page element, and follows a matched label to its control. The upstream PageAgent Panel is not embedded in the webpage.
-
-This does not reverse the text-DOM decision in [embedded-browser-page-agent](../feature/2026-08-22-embedded-browser-page-agent.md).
+This retains the independent context-cost and permission rationale while the native runtime owns observation and input implementation.
 
 ## Alternatives considered
 
@@ -34,18 +28,8 @@ This does not reverse the text-DOM decision in [embedded-browser-page-agent](../
 
 ## Consequences
 
-A long browsing run still produces a fresh, differently numbered list after every action, but ordinary actions no longer append a 16k dump to the session. The model must call `browser_state` when a control is missing from the compact list.
-
-Name resolution and fill re-index after `updateTree`, so a `name` is valid across one autocomplete refresh where a stale index is not. An index from the previous result remains the address for an index-only call; Hydra must not mix a previous index with a post-`updateTree` name lookup in the same call.
-
-`PageAgentCore` idle cost is gone on tabs that never run `page_agent_run`. The explicit tool still exists for a user who asks for the upstream engine.
-
-Native chrome height is 96px to fit the status row. Desktop `openBrowser()` runs on the first agent page method, not only on a user-opened URL. Isolated-world link clicks update `window.history` even when Electron's `navigationHistory` does not; agent `back`/`forward` follow the document session.
+Ordinary actions return bounded reports and reuse a per-tab baseline when the document remains valid. A missing control or invalid baseline requires another observation of the relevant page. Compact output never permits using an element reference from another document. Explicit PageAgent work remains separate from ordinary Browser actions and uses the owning session's captured model route.
 
 ## Testing
 
-Package tests cover compact vs full snapshots, ranking, named click validation, and find/fill/forward forwarding. Real Electron tests drive named type/fill/click, find, and forward against the form fixture, and the chrome-ui driver asserts the agent HUD and panel reveal. The ACP `browser-tool-turn` snapshot pins the updated schemas and prompt.
-
-## Related
-
-Ownership, text DOM, and Electron process shape remain in [embedded-browser-page-agent](../feature/2026-08-22-embedded-browser-page-agent.md). Visual mask behavior remains in [embedded-browser-visual-automation-mask](../feature/2026-08-24-embedded-browser-visual-automation-mask.md).
+Runtime tests cover permissions, assigned-tab checks, queueing, cancellation and captured model routing. Real Chromium correctness covers form input, inactive-tab targeting, stale refs, viewport captures and Host denial. Native CEF fixtures own its UI and input behavior. The ACP Browser snapshots pin the assembled tool reports and prompt.

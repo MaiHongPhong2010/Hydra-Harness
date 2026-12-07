@@ -4,7 +4,7 @@ The service runs controlled Browser operations for the owning agent. Rust Deskto
 
 The Browser service owns approval checks and the lifetime of each connection. The shared settings section reads the durable `browser-electron` namespace so saved Browser preferences still apply across the change of runtime.
 
-The Electron reference provider extends this service and supplies its process launcher and explicit PageAgent model callbacks. Permissions, assigned-tab checks, action queues, cancellation, and connection framing have one implementation. The default provider advertises core tools and keeps experimental JavaScript and full CDP unavailable even when those settings are enabled.
+The Windows CEF preview uses this service's managed native transport and captured PageAgent model callbacks. Permissions, assigned-tab checks, action queues, cancellation, and connection framing have one implementation. Standalone Chromium and the regular Rust Desktop advertise core tools. CEF exposes its additional capabilities only under their explicit settings and permissions.
 
 Closing a connection stops admission of model requests and permission questions. Duplicate active PageAgent call IDs retain their original cancellation owner and do not start another model request. Non-object protocol frames are ignored.
 
@@ -18,5 +18,9 @@ Tool schemas remain stable while the provider remains selected. Browser observat
 
 ## Known Limitations and Deferred Work
 
-- The default Browser provider supports the core actions. Diagnostic tools, file transfer, and PageAgent are outside this provider's tool set.
+- Standalone Chromium and regular Rust Desktop support the core actions. File transfer, diagnostic tools and PageAgent require the CEF preview.
 - Chromium profiles start with fresh cookies.
+
+## Security
+
+The Host checks settings, origin policy, approval and assigned-tab ownership before native dispatch. Taking over a native tab revokes pending agent authority. Native profiles may hold signed-in website sessions, so page content must remain untrusted even on approved origins. Autofill passwords remain inside native storage; the UI receives only login metadata. Standalone Chromium blocks Host addresses, popups, service workers and ordinary tool access to file or password inputs.

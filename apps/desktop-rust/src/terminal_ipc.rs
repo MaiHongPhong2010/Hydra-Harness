@@ -19,6 +19,7 @@ const MAX_READ: usize = 64 * 1024;
 struct Output {
     bytes: VecDeque<u8>,
     finished: bool,
+    code: Option<u32>,
 }
 
 type Streams = HashMap<String, Arc<Mutex<Output>>>;
@@ -207,13 +208,21 @@ pub fn terminal_read(window: WebviewWindow, state: State<'_, TerminalIpc>, termi
     let Some(stream) = streams.get(&terminal_id).cloned() else {
         return Ok(ReadResult { bytes: vec![], exited: false, code: None });
     };
-    let mut output = stream.lock().map_err(|_| "terminal output unavailable")?;
-    let count = output.bytes.len().min(MAX_READ);
-    let bytes = output.bytes.drain(..count).collect();
     let status = ptys.get(owner, &terminal_id)
         .map(|term| term.try_wait()).transpose().map_err(|error| error.to_string())?.flatten();
-    let exited = status.is_some() && output.finished && output.bytes.is_empty();
-    let code = status.map(|status| status.exit_code());
+    #[cfg(windows)]
+    if status.is_some() {
+        // ConPTY closes its output pipe only after its owner is released; keep the reader unlocked.
+        ptys.stop(owner, &terminal_id).map_err(|error| error.to_string())?;
+    }
+    let mut output = stream.lock().map_err(|_| "terminal output unavailable")?;
+    if let Some(status) = status {
+        output.code = Some(status.exit_code());
+    }
+    let count = output.bytes.len().min(MAX_READ);
+    let bytes = output.bytes.drain(..count).collect();
+    let code = output.code;
+    let exited = code.is_some() && output.finished && output.bytes.is_empty();
     if exited {
         ptys.stop(owner, &terminal_id).map_err(|error| error.to_string())?;
         streams.remove(&terminal_id);

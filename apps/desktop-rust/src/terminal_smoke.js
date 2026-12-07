@@ -1,6 +1,8 @@
-((windows, startupAvailable) => {
+((windows, startupAvailable, expected) => {
   // This script is entered only via --smoke-terminal-window with a temporary profile.
   let output = ''
+  let queryTail = ''
+  let phase = 0
   let finished = false
   const finish = ok => {
     if (finished) return
@@ -12,7 +14,6 @@
   const settings = window.hydraNativeSettings
   if (!settings || (typeof settings.openStartup === 'function') !== startupAvailable) return finish(false)
   const id = 'term-9002'
-  let code = 7
   let selectedShell
   const runningProcess = async () => (await api.list()).find(process => process.id === id)
   const start = async () => {
@@ -20,7 +21,8 @@
     const process = await runningProcess()
     if (!running || !created || !process?.pid) throw new Error('expected a new PTY with a process ID')
     const name = process.shell.toLowerCase()
-    if (code === 7) {
+    const code = expected[phase].exitCode
+    if (phase === 0) {
       const { shells, startup } = await settings.status()
       if (startup.available !== startupAvailable) throw new Error('unexpected startup settings availability')
       selectedShell = shells.find(shell => shell.label.toLowerCase() !== name &&
@@ -52,13 +54,16 @@
   }
   api.onEvent(id, event => {
     if (event.type === 'data') {
+      const queries = queryTail + event.data
+      for (const _request of queries.matchAll(/\x1b\[6n/g)) api.write(id, '\x1b[1;1R')
+      queryTail = queries.slice(-3)
       output = (output + event.data).slice(-4096)
       return
     }
-    if (event.code !== code || !output.includes('__HYDRA_PTY_RESULT__')) return finish(false)
-    if (code === 0) return finish(true)
-    code = 0
+    if (event.code !== expected[phase].exitCode || !output.includes(expected[phase].marker)) return finish(false)
+    if (++phase === expected.length) return finish(true)
     output = ''
+    queryTail = ''
     startOrFail()
   })
   startOrFail()

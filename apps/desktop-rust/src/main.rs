@@ -193,8 +193,9 @@ fn open_window(
             ) };
             ("terminal-smoke", script, success)
         }
-        (Some(WindowSmoke::Terminal), None) => ("terminal-smoke", format!("{}({}, {});",
-            include_str!("terminal_smoke.js"), cfg!(windows), cfg!(any(windows, target_os = "macos"))),
+        (Some(WindowSmoke::Terminal), None) => ("terminal-smoke", format!("{}({}, {}, {});",
+            include_str!("terminal_smoke.js"), cfg!(windows), cfg!(any(windows, target_os = "macos")),
+            include_str!("../tests/snapshots/terminal-lifecycle.expected.json")),
             "native terminal shell selection, restart and startup preferences WebView checks passed"),
         (Some(WindowSmoke::General), _) => {
             let reopening = env::var("HYDRA_DESKTOP_GENERAL_REOPEN").as_deref() == Ok("reopen");

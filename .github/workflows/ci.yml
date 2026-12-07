@@ -174,6 +174,9 @@ jobs:
           if (( install_status != 0 )); then exit "$install_status"; fi
           exit "$sandbox_status"
 
+      - name: Install standalone Browser Chromium
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install --with-deps chromium
+
       - name: Run exhaustive coverage
         run: pnpm run check:ci:coverage
 
@@ -478,6 +481,10 @@ jobs:
       - name: Install (immutable)
         shell: pwsh
         run: pnpm install --frozen-lockfile
+
+      - name: Install standalone Browser Chromium
+        shell: pwsh
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
 
       - name: Run complete native Windows gate inventory
         shell: pwsh

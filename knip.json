@@ -15,7 +15,6 @@
   ],
   "ignoreWorkspaces": [
     "vendor/*",
-    "packages/browser/browser-electron/third-party/browseragent/packages/*",
     "python/sdk-runtime"
   ],
   "ignoreDependencies": [
@@ -23,53 +22,57 @@
     "lightningcss"
   ],
   "ignoreIssues": {
-    "scripts/release/verify-packed-install.ts": ["unlisted"]
+    "scripts/release/verify-packed-install.ts": [
+      "unlisted"
+    ]
   },
   "workspaces": {
     "packages/client/ui-suggested-prompts": {
       "entry": [],
-      "project": ["src/**/*.{ts,tsx}"]
+      "project": [
+        "src/**/*.{ts,tsx}"
+      ]
     },
     "packages/host/optional-plugins": {
       "entry": [],
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "packages/interaction/notifications": {
       "entry": [],
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "packages/interaction/suggested-prompts": {
       "entry": [],
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "packages/interaction/toys": {
       "entry": [],
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "apps/desktop": {
       "entry": [
         "preload.cjs",
-        "windows-identity.cjs",
-        "native-browser-worker.cjs",
         "native/src/{benchmark-browser,renderer-ready,renderer-transport,smoke-browser,smoke-files,smoke-windows-main,smoke-windows-popout}.js"
-      ],
-      "ignoreBinaries": [
-        "electron"
       ]
     },
     "packages/browser/{browser,browser-runtime}": {
       "entry": [],
-      "project": ["src/**/*.ts"]
+      "project": [
+        "src/**/*.ts"
+      ]
     },
     "packages/experimental/browser-lab": {
-      "entry": ["tests/**/*.spec.ts", "tests/**/*.e2e.ts"],
-      "project": ["src/**/*.ts", "tests/**/*.ts"]
-    },
-    "packages/browser/browser-electron": {
       "entry": [
         "tests/**/*.spec.ts",
-        "electron-app/preload.entry.js",
-        "electron-app/playwright.cjs"
+        "tests/**/*.e2e.ts"
       ],
       "project": [
         "src/**/*.ts",

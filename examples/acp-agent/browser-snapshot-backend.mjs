@@ -1,5 +1,5 @@
 /**
- * Deterministic stand-in for the Electron process behind `ctx.browsers`.
+ * Deterministic stand-in for the native Browser worker behind `ctx.browsers`.
  *
  * Only the child process is faked, through the service's own `spawnChild` test
  * seam: the real service, its per-owner queue, the real NDJSON framing, the
@@ -53,7 +53,7 @@ class ScriptedChild extends EventEmitter {
   }
 
   /**
-   * What the Electron main process would reply to one protocol method.
+   * What the Browser worker would reply to one protocol method.
    * @param {string} method - the protocol method name.
    * @param {Record<string, unknown>} args - projected snapshot or action arguments.
    * @returns {Record<string, unknown>} a state object, or an action report.
@@ -101,7 +101,7 @@ export const name = 'browser-snapshot-backend'
 /** The embedded-browser service whose spawn seam this replaces. */
 export const inject = ['browsers']
 
-/** Point the real service at a scripted child instead of Electron. */
+/** Point the real service at a scripted child instead of the native worker. */
 export function apply(ctx) {
   ctx.browsers.spawnChild = () => new ScriptedChild()
 }

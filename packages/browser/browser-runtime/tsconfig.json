@@ -24,6 +24,9 @@
       "path": "../../core/agent"
     },
     {
+      "path": "../../llm/llm"
+    },
+    {
       "path": "../../host/webserver"
     },
     {

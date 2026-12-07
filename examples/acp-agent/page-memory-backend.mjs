@@ -3,7 +3,7 @@
  *
  * The real BrowserSessionService, NDJSON protocol, tools, live selector
  * checks, and page-memory store remain in the composition. This child only
- * replaces the Electron process at its existing spawn seam.
+ * replaces the native Browser worker at its existing spawn seam.
  */
 
 import { EventEmitter } from 'node:events'
@@ -180,7 +180,7 @@ export const name = 'page-memory-snapshot-backend'
 /** Browser service whose spawn seam this test plugin replaces. */
 export const inject = ['browsers']
 
-/** Replace Electron with the deterministic child. */
+/** Replace the native worker with the deterministic child. */
 export function apply(ctx) {
   ctx.browsers.spawnChild = () => new ScriptedChild()
 }

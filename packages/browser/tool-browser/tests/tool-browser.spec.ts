@@ -23,8 +23,8 @@ import SystemPrompt from '@hydraharness/harness-system-prompt'
 import ToolRuntime from '@hydraharness/harness-tools'
 import { SettingsProvider } from '@hydraharness/harness-settings'
 import type { SettingsNamespace } from '@hydraharness/harness-settings'
-import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-electron'
-import type { BrowserChildProcess } from '@hydraharness/harness-browser-electron'
+import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-runtime'
+import type { BrowserChildProcess } from '@hydraharness/harness-browser-runtime'
 import * as ToolBrowser from '@hydraharness/harness-tool-browser'
 import {
   BROWSER_PROMPT_NAME, BROWSER_PROMPT_TEXT, COMPACT_NOTICE, compactHeader, dropIgnoredNodes, formatBrowserOutput,
@@ -131,7 +131,7 @@ class ScriptedChild extends EventEmitter implements BrowserChildProcess {
 }
 
 const PAGE = '[0]<input id=who/>\n[1]<button id=submit>Order</button>'
-const UPLOAD_FIXTURE = fileURLToPath(new URL('../../browser-electron/tests/fixtures/form.html', import.meta.url))
+const UPLOAD_FIXTURE = fileURLToPath(new URL('../../browser-runtime/tests/fixtures/form.html', import.meta.url))
 const PNG_1X1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64')
 
 it('removes an allocated artifact directory when writing fails', async () => {
@@ -211,7 +211,7 @@ async function harness(
     }),
   })
   if (options.attachments !== false) await ctx.plugin(TestAttachmentStore)
-  await ctx.plugin(BrowserSessionService, { electronPath: '/fake/electron', show: false, ...browserConfig })
+  await ctx.plugin(BrowserSessionService, { show: false, ...browserConfig })
   const children: ScriptedChild[] = []
   electronBrowser(ctx).spawnChild = () => {
     const child = new ScriptedChild(PAGE)

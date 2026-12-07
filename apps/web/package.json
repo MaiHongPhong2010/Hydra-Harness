@@ -26,7 +26,7 @@
   },
   "license": "MIT",
   "devDependencies": {
-    "@hydraharness/harness-browser-electron": "workspace:^",
+    "@hydraharness/harness-browser-runtime": "workspace:^",
     "@hydraharness/harness-atomic-write": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-tools": "workspace:^",

@@ -152,17 +152,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@hydraharness/harness-client-ui-theme': ['lib/styles'],
   // The CPython side ships as source .py files, published as-is rather than built.
   '@hydraharness/harness-code-runtime-python': ['py/**/*.py'],
-  // The Electron half runs in Electron, not Node: its main process, native
-  // chrome, and committed preload bundle ship as-is rather than through tsdown.
-  '@hydraharness/harness-browser-electron': [
-    'electron-app/autofill-vault.cjs',
-    'electron-app/main.cjs',
-    'electron-app/playwright.cjs',
-    'electron-app/hydra.png',
-    'electron-app/chrome.html',
-    'electron-app/newtab.html',
-    'electron-app/chrome-preload.cjs',
-    'electron-app/preload.cjs',
+  // The native preview loads the OS-backed credential vault beside the runtime bundle.
+  '@hydraharness/harness-browser-runtime': [
+    'native/autofill-vault.cjs',
   ],
   // The Python runtime uses a distinct closed-resolution bin; the public CLI
   // keeps config-owned bare-package resolution through lib/bin.js.

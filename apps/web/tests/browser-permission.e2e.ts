@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import type { default as BrowserSessionService, BrowserChildProcess } from '@hydraharness/harness-browser-electron'
+import type { default as BrowserSessionService, BrowserChildProcess } from '@hydraharness/harness-browser-runtime'
 import type { SessionId } from '@hydraharness/harness-session/types'
 import { settingsNamespace } from '@hydraharness/harness-settings'
 import { chromium, type Browser, type Page } from 'playwright'
@@ -30,7 +30,7 @@ describe('browser permission in chat', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
       replayFixture: FIXTURE, paceMs: 15, toolsMode: 'native',
-      extraPatches: [{ id: 'browser-runtime', disabled: true }, { id: 'browser-electron', disabled: false }],
+      extraPatches: [{ id: 'browser-runtime', disabled: false }],
     })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)

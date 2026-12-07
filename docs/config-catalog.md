@@ -407,19 +407,6 @@ export interface Config {
 
 Source: [`packages/browser/browser-decisions/src/index.ts:11`](../packages/browser/browser-decisions/src/index.ts)
 
-<a id="hydraharness-browser-electron"></a>
-
-## `@hydraharness/harness-browser-electron`
-
-```ts config-catalog
-/** Reference Browser configuration inherited from the shared provider. */
-export type Config = ManagedBrowserConfig
-```
-
-Depends on: [`ManagedBrowserConfig`](#hydraharness-browser-runtime)
-
-Source: [`packages/browser/browser-electron/src/index.ts:26`](../packages/browser/browser-electron/src/index.ts)
-
 <a id="hydraharness-browser-runtime"></a>
 
 ## `@hydraharness/harness-browser-runtime`
@@ -439,7 +426,7 @@ export interface Config {
   height?: number
   /** Show the window. Headed by default: the user watches what the agent does. */
   show?: boolean
-  /** How long one Electron start may take. */
+  /** Deadline for Browser connection startup. */
   startupTimeoutMs?: number
   /** How long one action may take. */
   actionTimeoutMs?: number
@@ -449,8 +436,6 @@ export interface Config {
   experimentalScriptExecution?: boolean
   /** Organization ceiling for the elevated-risk full CDP setting. */
   allowFullCdpAccess?: boolean
-  /** Explicit Electron binary; omitted resolves the optional `electron` package. */
-  electronPath?: string
   /** Optional composition default for browser permissions; user settings override it. */
   browserPermissions?: BrowserPermissions | undefined
 }
@@ -469,7 +454,7 @@ export interface BrowserPermissions {
 export type BrowserDecision = 'allow' | 'ask' | 'block'
 ```
 
-Source: [`packages/browser/browser-runtime/src/index.ts:138`](../packages/browser/browser-runtime/src/index.ts)
+Source: [`packages/browser/browser-runtime/src/index.ts:139`](../packages/browser/browser-runtime/src/index.ts)
 
 <a id="hydraharness-client-connection"></a>
 

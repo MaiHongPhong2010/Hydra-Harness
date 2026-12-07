@@ -33,6 +33,7 @@
   "files": [
     "lib/index.js",
     "lib/invariant.js",
+    "native/autofill-vault.cjs",
     "lib/types/**/*.d.ts"
   ],
   "license": "MIT",
@@ -42,6 +43,7 @@
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-home-paths": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-settings": "workspace:^",
     "@hydraharness/harness-user-approval": "workspace:^",
     "@hydraharness/harness-user-questions": "workspace:^",

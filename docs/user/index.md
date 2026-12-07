@@ -86,7 +86,7 @@ npx @hydraharness/harness
 
 The first interactive run installs the `hydra` command through npm. After that, run `hydra` from your workspace; [the installation reference](../../apps/cli/reference/README.md#persistent-command) covers PATH, updates, and removal.
 
-The interactive launcher offers Web, Headless, and Desktop. Desktop opens the Electron app with its embedded browser, terminals, and workspace files; see the [desktop guide](./guide/desktop.md). For scripts, CI, or redirected input, use `npx @hydraharness/harness web` or `npx @hydraharness/harness --profile headless "<task>"`; the Web UI starts at `http://127.0.0.1:3080`, and `--no-open` prevents the browser from opening automatically.
+The interactive launcher offers Web, Headless, and Desktop. Desktop opens the Rust app with its Browser panel, terminals, and workspace files; see the [desktop guide](./guide/desktop.md). For scripts, CI, or redirected input, use `npx @hydraharness/harness web` or `npx @hydraharness/harness --profile headless "<task>"`; the Web UI starts at `http://127.0.0.1:3080`, and `--no-open` prevents the browser from opening automatically.
 
 ### From source
 

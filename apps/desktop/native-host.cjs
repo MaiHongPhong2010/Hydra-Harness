@@ -317,7 +317,7 @@ async function main() {
       }
     })()
   })
-  const browserBackend = labExecutable === undefined ? 'electron' : 'cef'
+  const browserBackend = 'cef'
   if (!native) {
     const browserLab = labPatch === undefined && nativeLabPatch !== undefined ? await readWslBrowserLab(nativeLabPatch) : undefined
     environment.startRemote({ patch: labPatch, browserBackend, labHome: wslLabHome, browserLab })

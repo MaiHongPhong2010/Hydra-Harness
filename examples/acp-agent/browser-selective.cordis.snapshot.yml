@@ -11,17 +11,14 @@
         name: '@hydraharness/harness-llm-deepseek'
         disabled: true
       - insert:
-          - id: browser-electron
-            name: '@hydraharness/harness-browser-electron'
+          - id: browser-runtime
+            name: '@hydraharness/harness-browser-runtime'
             config:
               show: false
               browserPermissions:
                 browsing: allow
                 downloads: allow
                 uploads: allow
-              # Never spawned: the scripted child replaces the spawn itself,
-              # and this only keeps the launcher from resolving a real binary.
-              electronPath: /snapshot/electron
           - id: browser-snapshot-backend
             name: './browser-snapshot-backend.mjs'
           - id: tool-browser

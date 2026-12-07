@@ -1,5 +1,5 @@
 # Keyless counterpart to page-memory.cordis.yml. Browser protocol, tools, and
-# page-memory verification remain real; only Electron and the model are replayed.
+# page-memory verification remain real; only native replies and the model are replayed.
 - id: base
   name: '@hydraharness/cordis-plugin-include'
   config:
@@ -9,15 +9,14 @@
         name: '@hydraharness/harness-llm-deepseek'
         disabled: true
       - insert:
-          - id: browser-electron
-            name: '@hydraharness/harness-browser-electron'
+          - id: browser-runtime
+            name: '@hydraharness/harness-browser-runtime'
             config:
               show: false
               browserPermissions:
                 browsing: allow
                 downloads: allow
                 uploads: allow
-              electronPath: /snapshot/electron
           - id: page-memory-snapshot-backend
             name: './page-memory-backend.mjs'
           - id: page-memory

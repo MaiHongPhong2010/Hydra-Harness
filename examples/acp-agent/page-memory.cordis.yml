@@ -6,8 +6,8 @@
     path: ./cordis.yml
     patches:
       - insert:
-          - id: browser-electron
-            name: '@hydraharness/harness-browser-electron'
+          - id: browser-runtime
+            name: '@hydraharness/harness-browser-runtime'
             config:
               show: false
           - id: tool-browser

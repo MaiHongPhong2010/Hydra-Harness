@@ -13,7 +13,7 @@ The setup tutorial takes a new contributor from prerequisites to a checked check
 
 ### First-time setup
 
-The checkout includes the locally owned BrowserAgent source at `packages/browser/browser-electron/third-party/browseragent`.
+The controlled Browser uses the [shared runtime](../packages/browser/browser-runtime/README.md) and the [Windows CEF lab](../packages/experimental/browser-lab/README.md).
 
 Install dependencies from the repo root:
 
@@ -123,6 +123,10 @@ The keyless [CI workflow](../.github/workflows/ci.yml) groups independent gates 
 ### Daily commands
 
 The root [contributor instructions](../AGENTS.md#commands) summarize common commands, while [`package.json`](../package.json) and [scripts/run-gates.ts](../scripts/run-gates.ts) own the current script and gate inventories. Select the smallest checks that cover the changed surface. Documentation changes use `pnpm run doc-sync`; package-public behavior changes also update the owning README or JSDoc, and built-artifact checks require `pnpm run build` first.
+
+Reuse the active checkout and its dependency install across iterations. Run source tests first, then build once for the built-artifact checks that need it. Reuse Cargo target directories for sequential builds of the same crate and platform, and record the commit and command in the test result. Create archives and extracted copies for packaging verification or delivery. Retain the test result and any evidence needed to reproduce a failure, then remove disposable staging and profiles after their processes exit.
+
+Review the checkout before removing a Git worktree. `pnpm run clean` resets generated checkout output and removes the entire `.hydra-build` directory; review it for profiles and nested checkouts before running the command. See the [CEF preview packer](../packages/experimental/browser-lab/README.md#windows-preview-archive) for building and packaging against external Cargo target directories.
 
 ### Demos
 

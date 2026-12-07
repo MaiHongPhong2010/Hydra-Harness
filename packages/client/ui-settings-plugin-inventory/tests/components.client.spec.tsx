@@ -43,7 +43,7 @@ const NATIVE_SNAPSHOT = {
   entries: [
     {
       entryId: 'browser' as never,
-      moduleName: '@hydraharness/harness-browser-electron',
+      moduleName: '@hydraharness/harness-browser-runtime',
       enabled: false,
       restartRequired: false,
       toggleable: true,
@@ -124,7 +124,7 @@ describe('PluginInventorySettingsTab', () => {
 
   it.each([false, true])('resets inherited plugin enablement from its details (reject: %s)', async (reject) => {
     const snapshot: PluginInventorySnapshot = { entries: [{ ...NATIVE_SNAPSHOT.entries[0],
-      presetId: 'standard', presetRowId: 'browser', moduleName: '@hydraharness/harness-browser-electron',
+      presetId: 'standard', presetRowId: 'browser', moduleName: '@hydraharness/harness-browser-runtime',
     }] }
     const reset = vi.fn(async () => {
       if (reject) throw new Error('Reset refused')
@@ -204,7 +204,7 @@ describe('PluginInventorySettingsTab', () => {
   it('filters compact rows and opens the selected plugin dialog', async () => {
     const native = nativeControls()
     vi.mocked(native.list).mockResolvedValue({ entries: [
-      { ...NATIVE_SNAPSHOT.entries[0], pluginType: 'normal', moduleName: '@hydraharness/harness-browser-electron' },
+      { ...NATIVE_SNAPSHOT.entries[0], pluginType: 'normal', moduleName: '@hydraharness/harness-browser-runtime' },
       { ...NATIVE_SNAPSHOT.entries[1], pluginType: 'core', moduleName: '@hydraharness/harness-settings' },
     ] })
     render(<PluginInventorySettingsTab {...({ active: true, t, nativePlugins: native, query: '' } as PluginInventorySettingsTabProps)} />)

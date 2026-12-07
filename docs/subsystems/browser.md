@@ -6,7 +6,7 @@ Source: [`packages/browser/browser/src/types.ts`](../../packages/browser/browser
 
 ## Runtime selection
 
-Each Host has one Browser provider. The Windows Desktop supervisor creates a private connection to WebView2 and binds Agent tabs to the window that displays their conversation. Standalone Web and Headless use separate Chromium contexts. The [legacy Electron provider](../../packages/browser/browser-electron) is available for migration fixtures.
+Each Host has one Browser provider. The Windows Desktop supervisor creates a private connection to WebView2 and binds Agent tabs to the window that displays their conversation. Standalone Web and Headless use separate Chromium contexts. The Windows CEF preview uses a sandboxed Rust worker through the same provider.
 
 The core tools observe page text and usable controls. Element indexes are valid for the current tab and document. On Windows, the user can take over an Agent tab and suspend Browser operations for that conversation until they return control from the Browser panel. Website views cannot invoke Hydra shell commands or open the local Hydra Host. The core Browser captures viewport screenshots.
 
@@ -150,9 +150,9 @@ type BrowserAction =
   | { method: 'close_tab'; tabId: number }
 ```
 
-The wire names are page-agent's own where possible. `navigate`, `back`, `forward`, `press`, bounded `wait`, and tab actions are answered by the Electron main process; Page actions — including Hydra-owned `find_element` and `fill_fields` — reach the targeted view's preload and land in `PageController`. Click, type, and select accept an index or a visible `name`. `execute_javascript` is host-gated and runs only in PageController's isolated document world. `page_agent_*` starts the vendored ReAct engine only when requested explicitly.
+The native worker dispatches tab, input and page operations. CEF reads the Chromium accessibility tree and sends input through its internal DevTools connection. Element references belong to one observed document. Experimental JavaScript and Full CDP require explicit settings and permissions. Explicit PageAgent tasks use the model captured from their owning Hydra session.
 
-An action without `tabId` is a window-wide barrier and captures the selected tab when Electron receives it. Explicit targets are serialized per tab and may overlap across different tabs; switching the visible tab does not retarget or cancel them. Navigation, renderer loss, or tab closure rejects only the affected tab's calls.
+Explicit targets are serialized per tab and may overlap across different tabs; switching the visible tab does not retarget them. Navigation, renderer loss, tab closure and takeover invalidate authority for affected pending operations.
 
 ```ts type-equiv
 /** One action's report plus the page as it stands afterwards. */
@@ -165,7 +165,7 @@ interface BrowserOutcome {
 }
 ```
 
-Every `perform` ends with a state read for the same explicit target, or for the selected tab after a lifecycle action. The trailing snapshot is load-bearing rather than convenient: `PageController` assigns element indices while it builds the tree, so an action that did not re-read would leave the caller holding indices that address nothing. Navigation, state reads, and tab transitions wait boundedly for Chromium to be idle and usable SPA content to appear; an exhausted wait returns `settled: false` rather than treating an empty shell as final evidence. A navigation, renderer crash, tab close, or window close invalidates the affected indices; in-flight calls reject rather than resolving against a document that no longer exists.
+Every `perform` ends with a state read for the same explicit target, or for the selected tab after a lifecycle action. The trailing snapshot is load-bearing rather than convenient: the runtime assigns element indices while it builds the observation, so an action that did not re-read would leave the caller holding indices that address nothing. Navigation, state reads, and tab transitions wait boundedly for Chromium to be idle and usable SPA content to appear; an exhausted wait returns `settled: false` rather than treating an empty shell as final evidence. A navigation, renderer crash, tab close, or window close invalidates the affected indices; in-flight calls reject rather than resolving against a document that no longer exists.
 
 An action the page rejects is not an error. `{success: false, message}` is a fact the caller can act on — a missing index, a `select` with no such option — and only the transport and the process lifecycle throw.
 
@@ -173,13 +173,13 @@ An action the page rejects is not an error. `{success: false, message}` is a fac
 
 The durable `browser-electron` namespace covers agent control; separate public-web and loopback URL destinations; annotation screenshots; download location and prompting; navigation, download, upload, and model-history decisions; and Full CDP opt-in. Agent control defaults on, both URL classes default to Hydra harness, annotation screenshots default to include, Full CDP defaults off, and every `allow | ask | block` policy defaults to `ask`.
 
-`BrowserSessionService` checks `controlEnabled` at the shared action seam and pushes native-relevant setting changes to every active Electron controller. Turning control off stops detached PageAgent loops and makes their racing model requests fail with `BROWSER_DISABLED`. Upload always requires a user-literal, absolute, readable regular file; `block` rejects and `ask` delegates to `ctx.approval` with the exact file, HTTP(S) origin, tab, input index, tool-call id, and cancellation signal. Model history search has its own `allow | ask | block` policy and returns at most 20 ledger matches only after any `allowed-once` approval. Every policy denial reports `BROWSER_POLICY_DENIED`.
+`BrowserSessionService` checks `controlEnabled` at the shared action seam and pushes native-relevant setting changes to every active native controller. Turning control off stops detached PageAgent loops and makes their racing model requests fail with `BROWSER_DISABLED`. Upload always requires a user-literal, absolute, readable regular file; `block` rejects and `ask` delegates to `ctx.approval` with the exact file, HTTP(S) origin, tab, input index, tool-call id, and cancellation signal. Model history search has its own `allow | ask | block` policy and returns at most 20 ledger matches only after any `allowed-once` approval. Every policy denial reports `BROWSER_POLICY_DENIED`.
 
 The desktop intercepts trusted-renderer HTTP(S) links and routes non-loopback and loopback URLs independently to a controlled Hydra harness tab or the system browser; the Hydra harness route still passes navigation policy. Quick annotate emits bounded element metadata. Interactive Annotate emits that metadata for a click or short drag, or bounded viewport-rectangle metadata for a dragged region. The annotation setting includes, asks for, or omits the corresponding bounded PNG that the conversation queues beside the text context.
 
-Full CDP is available only below the deployment's organization ceiling and after a disabled-by-default user opt-in with native risk confirmation. Even then, every raw command or event read needs a fresh approval bound to its tab, origin, and operation, and Electron rejects cross-target domains and stale targets. Disabling either gate removes the model-facing CDP tools.
+Full CDP is available only below the deployment's organization ceiling and after a disabled-by-default user opt-in with native risk confirmation. Even then, every raw command or event read needs a fresh approval bound to its tab, origin, and operation, and the native worker rejects cross-target domains and stale targets. Disabling either gate removes the model-facing CDP tools.
 
-The Electron owner persists `browser-management.json` beside the Chromium profile. It bounds navigation history at 1,000 entries, the download ledger at 500 entries, and exact canonical HTTP(S)-origin site overrides at 500 entries; each override stores top-level navigation `access` and camera/microphone `media` as `allow` or `block`, without overriding download/upload policy or filtering subresources. Removing a history or download entry changes only its app-owned ledger, never an open tab's navigation history or a downloaded file. Clearing browser data runs Chromium's data clear, clears open-tab navigation history, and empties the history and download ledgers while retaining durable Browser settings, site overrides, and downloaded files. Desktop Settings exposes password-free login metadata and allowlisted contact fields only when Electron secure storage and the current preload management methods are available; saved passwords never return to the renderer. Older preloads and unavailable or failed secure storage keep both managers disabled and fail closed.
+Desktop owns its bounded history, downloads, site rules and encrypted autofill data. Removing a ledger entry does not delete a downloaded file. Clearing cache or site data preserves Browser preferences and approved site rules. Password managers expose login metadata and selected contact fields through the native API; password values remain inside native storage. Unavailable secure storage fails closed. Legacy profile import preserves the source files for manual recovery.
 
 ## Errors
 
@@ -204,19 +204,17 @@ type BrowserErrorCode =
   | 'BROWSER_POLICY_DENIED'
 ```
 
-`BROWSER_UNAVAILABLE` is the ordinary case on a host without a separately installed `electron` package: the plugin still loads and the tools still register, so nothing else in the harness changes shape. `BROWSER_LAUNCH_FAILED` carries the child's stderr tail, because a GUI-less host fails at exactly this point and the reason is in that output. `BROWSER_POLICY_DENIED` identifies an upload, sensitive-history search, or Full CDP operation that settings, organization policy, missing approval support, or a non-`allowed-once` decision denied.
+`BROWSER_UNAVAILABLE` reports a missing Chromium installation or native worker connection. `BROWSER_LAUNCH_FAILED` reports startup failure and retains the worker diagnostic tail. `BROWSER_POLICY_DENIED` identifies operations denied by settings, organization policy or approval.
 
 ## The transport
 
-In standalone use, `BrowserSessionService` talks to the Electron child in NDJSON over stdin/stdout — one JSON object per line, `{id, method, args}` out and `{id, ok, result|error}` back. There is no port to ask for, no `EADDRINUSE`, and the channel dies with the process; stdout is the protocol, so diagnostics go to stderr. The desktop app instead hosts the same browser controller inside its Electron main process, routes renderer requests through narrow preload methods and validated IPC handlers, and calls the controller directly rather than starting a second browser child.
+Desktop uses private, supervised IPC. Managed Browser framing sends `{id, method, args}` and receives `{id, ok, result|error}`; diagnostics are not model evidence. Standalone Web and Headless call Playwright Chromium directly. The Host owns permissions, pending operations and model routing for each agent.
 
 ## Security
 
-The controlled view runs with `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, and the preload never calls `contextBridge` — `ipcRenderer` never leaves module scope, so a hostile document has no handle on the control channel. The window is headed by default: the user watches what the agent does.
+Website views have no Hydra shell bindings. Native Browser workers remain sandboxed and supervised; an embedded website cannot reach the active Host port. Agent input targets the assigned tab and document. User takeover revokes pending agent authority.
 
-Every new top-level destination is policy-checked: direct tool/tab loads, the omnibox, and the configured home page check before `loadURL`; popups check before adoption; and Chromium's navigation events and main-frame network requests cover page links and redirects. An exact-origin site block takes precedence over same-origin access and vetoes Back, Forward, and Reload; otherwise same-origin HTTP(S) navigation proceeds automatically, non-HTTP(S) navigation is blocked, and each other destination uses its exact-origin `access` override or the default navigation policy. The `ask` policy offers Allow once, Always allow, and Block in the owning chat; remembered allow/block choices are persisted for that canonical origin.
-
-Downloads are approved or blocked before Chromium writes them, receive a unique destination under the configured or system Downloads directory, and may open a native save dialog. Only camera and microphone media permission can be granted, by exact-origin override or chat answer; blocking media never grants site access and reloads every matching controlled document or frame before the update returns. Every other permission, device-permission, and display-capture request fails closed.
+The Browser service checks navigation, upload, download and history policy before dispatch. Native site permissions and Full CDP have separate settings. The CEF runtime enforces origin and tab checks at execution, including document changes while approval is pending. Standalone Chromium blocks popups, service workers, file inputs and password entry through ordinary actions.
 
 **The profile carries real SSO cookies** and persists across sessions by design, so a prompt-injected page can act as the signed-in user on any reachable site that profile is authenticated to. Navigation approval reduces accidental cross-origin movement but does not make an allowed or remembered origin trustworthy. This is the same class of exposure as the deferred SSRF protection on `web_fetch`; do not enable the embedded browser where untrusted content can share a profile authenticated to sensitive internal systems.
 

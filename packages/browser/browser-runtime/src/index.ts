@@ -16,6 +16,7 @@ import type { ApprovalRequest } from '@hydraharness/harness-user-approval'
 import '@hydraharness/harness-user-questions'
 import { launchManagedBrowser } from './child.ts'
 import { launchChromium } from './chromium.ts'
+import { executePageAgentLlm, selectPageAgentModel } from './page-agent-llm.ts'
 import type {} from '@hydraharness/harness-host-webserver'
 import type { BrowserChild, BrowserChildProcess, LaunchOptions, PageAgentLlmRequest } from './child.ts'
 import { BrowserError } from '@hydraharness/harness-browser'
@@ -64,7 +65,7 @@ export type BrowserDestination = 'hydra' | 'system'
 /** Whether a browser annotation carries a bounded element screenshot. */
 export type BrowserAnnotationScreenshots = 'include' | 'ask' | 'never'
 
-/** User-controlled Browser settings consumed by Host and Electron operations. */
+/** User-controlled Browser settings consumed by Host and native Browser operations. */
 export interface BrowserSettings {
   /** Global action permissions; absent values inherit the existing saved policies. */
   browserPermissions: BrowserPermissions | undefined
@@ -148,7 +149,7 @@ export interface Config {
   height?: number
   /** Show the window. Headed by default: the user watches what the agent does. */
   show?: boolean
-  /** How long one Electron start may take. */
+  /** Deadline for Browser connection startup. */
   startupTimeoutMs?: number
   /** How long one action may take. */
   actionTimeoutMs?: number
@@ -158,23 +159,21 @@ export interface Config {
   experimentalScriptExecution?: boolean
   /** Organization ceiling for the elevated-risk full CDP setting. */
   allowFullCdpAccess?: boolean
-  /** Explicit Electron binary; omitted resolves the optional `electron` package. */
-  electronPath?: string
   /** Optional composition default for browser permissions; user settings override it. */
   browserPermissions?: BrowserPermissions | undefined
 }
 
 /** Config after schemastery's defaults, with the profile path resolved. */
-type ResolvedSettings = Omit<Required<Config>, 'homeUrl' | 'electronPath'> & Pick<Config, 'homeUrl' | 'electronPath'>
+type ResolvedSettings = Omit<Required<Config>, 'homeUrl'> & Pick<Config, 'homeUrl'>
 
-/** Normalize the optional browser home before an Electron child receives it. */
+/** Normalize the optional home URL before starting a Browser connection. */
 function homeUrl(value: string | undefined): string | undefined {
   if (value === undefined) return undefined
   try {
     const url = new URL(value)
     if (url.protocol === 'http:' || url.protocol === 'https:') return url.href
   } catch {}
-  throw new Error('browser-electron: homeUrl must be an absolute http(s) URL')
+  throw new Error('browser-runtime: homeUrl must be an absolute http(s) URL')
 }
 
 const MAX_HISTORY_SEARCH_RESULTS = 20
@@ -189,7 +188,7 @@ const MAX_CDP_EVENT_RESULTS = 100
 const CDP_METHOD = /^[A-Za-z][A-Za-z0-9]*\.[A-Za-z][A-Za-z0-9]*$/u
 const CROSS_TARGET_CDP_DOMAINS = new Set(['Browser', 'SystemInfo', 'Target', 'Tethering'])
 
-/** Validate the transient Electron capture before any consumer can persist it. */
+/** Validate the transient Browser capture before any consumer can persist it. */
 function browserScreenshotOf(value: unknown): BrowserScreenshot {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new Error('embedded browser returned an invalid screenshot')
@@ -388,7 +387,7 @@ function stateTabId(action: BrowserAction): number | undefined {
   return action.tabId
 }
 
-/** Settings enforced inside the Electron-owned profile and navigation paths. */
+/** Settings enforced inside the native profile and navigation paths. */
 function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean): Pick<
   BrowserSettings,
   'webDestination' | 'localDestination' | 'annotationScreenshots'
@@ -407,7 +406,7 @@ function nativeSettings(settings: BrowserSettings, fullCdpAccessAllowed: boolean
   }
 }
 
-/** One Electron window per agent, started lazily and closed with its owner. */
+/** Agent-owned Browser connections, started lazily and closed with their owner. */
 export class BrowserSessionService extends Service implements BrowserService {
   static Config: z<Config> = z.object({
     userDataDir: z.string(),
@@ -421,7 +420,6 @@ export class BrowserSessionService extends Service implements BrowserService {
     readinessTimeoutMs: z.number().step(1).min(1).default(45_000),
     experimentalScriptExecution: z.boolean().default(false),
     allowFullCdpAccess: z.boolean().default(true),
-    electronPath: z.string(),
     browserPermissions: z.union([z.const(undefined), z.object({
       browsing: z.union(['allow', 'ask', 'block'] as const).default('ask'),
       downloads: z.union(['allow', 'ask', 'block'] as const).default('ask'),
@@ -437,32 +435,32 @@ export class BrowserSessionService extends Service implements BrowserService {
   }
 
   protected get usesCoreBrowser(): boolean {
-    return this.rustDesktop || this.spawnChild === undefined
+    return !this.isCefBackend && (this.rustDesktop || this.spawnChild === undefined)
   }
 
   protected launchConnection(options: LaunchOptions): Promise<BrowserChild> {
-    if (this.rustDesktop || this.spawnChild !== undefined) return launchManagedBrowser(options)
+    if (this.rustDesktop || this.isCefBackend || this.spawnChild !== undefined) return launchManagedBrowser(options)
     return launchChromium(options, this.ctx.get('webServer')?.port)
   }
 
   /**
    * Resolve the model fixed for an explicit native PageAgent task.
-   * @param _owner - agent owning the Browser task.
+   * @param owner - agent owning the Browser task.
    * @returns the model selection when this provider supports PageAgent.
    */
-  protected pageAgentModelSelection(_owner: Agent): unknown {
-    throw new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED')
+  protected pageAgentModelSelection(owner: Agent): unknown {
+    return selectPageAgentModel(owner)
   }
 
   /**
    * Route one explicit PageAgent model exchange through the owning agent.
-   * @param _owner - agent owning the requesting tab.
-   * @param _request - requested model exchange.
-   * @param _signal - cancellation for the native model request.
+   * @param owner - agent owning the requesting tab.
+   * @param request - requested model exchange.
+   * @param signal - cancellation for the native model request.
    * @returns the provider response when PageAgent is supported.
    */
-  protected runPageAgentModel(_owner: Agent, _request: PageAgentLlmRequest, _signal: AbortSignal): Promise<unknown> {
-    return Promise.reject(new BrowserError('PageAgent is unavailable in this Browser', 'BROWSER_POLICY_DENIED'))
+  protected runPageAgentModel(owner: Agent, request: PageAgentLlmRequest, signal: AbortSignal): Promise<unknown> {
+    return executePageAgentLlm(owner, request, { signal, retainRequest: true })
   }
 
   private readonly sessions = new Map<Agent, BrowserChild>()
@@ -478,7 +476,7 @@ export class BrowserSessionService extends Service implements BrowserService {
   private lastFullCdpAccess = false
   private disposing = false
 
-  /** Test seam standing in for the real Electron spawn. */
+  /** Fixture transport for the native Browser protocol. */
   spawnChild?: (command: string, args: string[]) => BrowserChildProcess
 
   /** Whether this host explicitly enabled the experimental JavaScript action. */
@@ -497,6 +495,9 @@ export class BrowserSessionService extends Service implements BrowserService {
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'browsers')
+    if (process.env.HYDRA_DESKTOP_BROWSER_BACKEND === 'electron') {
+      throw new Error('browser-runtime: Electron backend has been removed')
+    }
     // Schemastery filled every default before construction, so only the
     // profile path is resolved here — deliberately per boot, because its
     // default reads the harness home rather than a constant.
@@ -515,7 +516,7 @@ export class BrowserSessionService extends Service implements BrowserService {
     installSettingsSection(ctx, BROWSER_SETTINGS_NAMESPACE, BrowserSettingsSchema, settingsEntry, {
       validate: (value) => {
         if (value.fullCdpAccess && !this.settings.allowFullCdpAccess) {
-          throw new Error('browser-electron: organization policy disables full CDP access')
+          throw new Error('browser-runtime: organization policy disables full CDP access')
         }
       },
       setSource: (source) => {
@@ -1189,10 +1190,9 @@ export class BrowserSessionService extends Service implements BrowserService {
           ))
         }
         if (!this.isCefBackend) {
-          await this.approveBrowserPermission(owner, 'browsing', 'page_agent_run', undefined, { signal })
-        } else {
-          this.checkPermission('browsing')
+          throw new BrowserError('PageAgent requires the native CEF Browser', 'BROWSER_POLICY_DENIED')
         }
+        this.checkPermission('browsing')
         const result = await this.runPageAgentModel(owner, request, signal)
         this.checkPermission('browsing')
         return result
@@ -1234,17 +1234,17 @@ export class BrowserSessionService extends Service implements BrowserService {
           }))
         })
         .catch((error: unknown) => {
-          if (!this.disposing) this.ctx.logger.warn(`browser-electron: failed to stop PageAgent after control was disabled: ${String(error)}`)
+          if (!this.disposing) this.ctx.logger.warn(`browser-runtime: failed to stop PageAgent after control was disabled: ${String(error)}`)
         })
     }
   }
 
-  /** Apply profile-owned preferences to every already-connected Electron controller. */
+  /** Apply profile-owned preferences to every already-connected native controller. */
   private configureChildren(): void {
     const settings = nativeSettings(this.browserSettings(), this.fullCdpAccessAllowed)
     for (const child of new Set(this.sessions.values())) {
       void child.call('configure_browser', settings).catch((error: unknown) => {
-        if (!this.disposing) this.ctx.logger.warn(`browser-electron: failed to apply Browser settings: ${String(error)}`)
+        if (!this.disposing) this.ctx.logger.warn(`browser-runtime: failed to apply Browser settings: ${String(error)}`)
       })
     }
   }

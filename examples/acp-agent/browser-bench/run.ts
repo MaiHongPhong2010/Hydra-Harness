@@ -8,8 +8,8 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@hydraharness/cordis'
 import AgentRegistry, { Inbox } from '@hydraharness/harness-agent'
 import type { Agent } from '@hydraharness/harness-agent'
-import BrowserSessionService from '@hydraharness/harness-browser-electron'
-import type { BrowserOutcome } from '@hydraharness/harness-browser-electron'
+import BrowserSessionService from '@hydraharness/harness-browser-runtime'
+import type { BrowserOutcome } from '@hydraharness/harness-browser-runtime'
 import { CallId, createMessage, createToolResultMessage } from '@hydraharness/harness-llm'
 import { Session, SessionId } from '@hydraharness/harness-session'
 import SystemPrompt from '@hydraharness/harness-system-prompt'
@@ -53,7 +53,7 @@ try {
       await ctx.plugin(ToolRuntime)
       await ctx.plugin(TokenMeter)
       await ctx.plugin(ToolResultPruner)
-      await ctx.plugin(BrowserSessionService, { electronPath: '/scripted/electron', show: false,
+      await ctx.plugin(BrowserSessionService, { show: false,
         browserPermissions: { browsing: 'allow', downloads: 'allow', uploads: 'allow' },
       })
       electronBrowser(ctx).spawnChild = () => child

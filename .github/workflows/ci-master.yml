@@ -119,6 +119,10 @@ jobs:
           git cat-file -e "${REQUESTED_REF}^{commit}"
           echo "ref=$REQUESTED_REF" >> "$GITHUB_OUTPUT"
 
+      - name: Install standalone Browser Chromium
+        if: runner.os != 'Linux'
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
+
       - name: Run complete unsharded primary Node CI serially
         env:
           HYDRA_ARCHIVE_BASE_REF: ${{ steps.archive-baseline.outputs.ref }}
@@ -153,6 +157,10 @@ jobs:
 
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
+
+      - name: Install standalone Browser Chromium
+        if: runner.os != 'Linux'
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
 
       - name: Run complete unsharded primary Node CI serially
         env:
@@ -207,6 +215,10 @@ jobs:
       - name: Install (immutable)
         shell: pwsh
         run: pnpm install --frozen-lockfile
+
+      - name: Install standalone Browser Chromium
+        shell: pwsh
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
 
       - name: Run complete unsharded Windows gate inventory serially
         shell: pwsh
@@ -408,6 +420,10 @@ jobs:
         if: matrix.platform == 'windows'
         shell: pwsh
         run: pnpm install --frozen-lockfile
+
+      - name: Install standalone Browser Chromium
+        if: matrix.platform == 'linux'
+        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install --with-deps chromium
 
       - name: Run complete unsharded primary Node CI concurrently
         if: matrix.platform == 'linux'

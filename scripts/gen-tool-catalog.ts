@@ -67,7 +67,7 @@ import * as ToolTodo from '@hydraharness/harness-tool-todo'
 import * as ToolMedia from '../packages/media/tool-media/src/index.ts'
 import * as ToolSubagent from '@hydraharness/harness-tool-subagent'
 import * as ToolWeb from '@hydraharness/harness-tool-web'
-import BrowserSessionService from '@hydraharness/harness-browser-electron'
+import BrowserSessionService from '@hydraharness/harness-browser-runtime'
 import * as ToolBrowser from '@hydraharness/harness-tool-browser'
 import * as BrowserDecisions from '../packages/browser/browser-decisions/src/index.ts'
 import * as PageMemory from '@hydraharness/harness-page-memory'
@@ -652,13 +652,13 @@ const TOOL_PACKAGES: ToolPackage[] = [
     requires: ['ctx.tools', 'ctx.browsers', 'ctx.systemPrompt', 'a calling Agent (the window is owned per agent)'],
     writes: ['tool/call', 'tool/result'],
     async mount(ctx) {
-      // The seam starts no window until an action asks for one, so mounting it
-      // here harvests the schemas without needing an Electron binary.
+      // Harvest native Browser schemas without starting a worker.
       await ctx.plugin(BrowserSessionService)
+      ;(ctx.browsers as BrowserSessionService).spawnChild = () => { throw new Error('Catalog transport cannot execute actions') }
       await ctx.plugin(ToolBrowser)
     },
     note:
-      'The embedded browser window opens on the first browser_* call of an agent and closes with it. Without the optional electron package the tools still register and every call fails with BROWSER_UNAVAILABLE.',
+      'Browser connections open on the first operation and close with their owner. The catalog includes native CEF tools; standalone Chromium and regular Rust Desktop expose their supported core subset.',
   },
   {
     pkg: '@hydraharness/harness-page-memory',

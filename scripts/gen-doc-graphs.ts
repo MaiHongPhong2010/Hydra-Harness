@@ -562,9 +562,9 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'browser',
     title: 'Embedded browser sessions',
     mode: 'seam',
-    implementations: ['browser-runtime', 'browser-electron'],
+    implementations: ['browser-runtime'],
     consumers: ['tool-browser', 'page-memory'],
-    note: 'The default provider controls tabs in the owning Windows Desktop conversation or in a standalone Chromium context. Electron remains a migration reference.',
+    note: 'The default provider controls tabs in the owning Windows Desktop conversation or in a standalone Chromium context.',
   },
   {
     key: 'spillStore',

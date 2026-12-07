@@ -582,15 +582,10 @@
         fetch: true
         searchTimeoutMs: 60000
 
-    # Start standalone Chromium on the agent's first Browser action. An owned
+    # Use the owned native Browser connection or start standalone Chromium on first use.
     - id: browser-runtime
       name: '@hydraharness/harness-browser-runtime'
-      disabled: !!js "['cef', 'electron'].includes(process.env.HYDRA_DESKTOP_BROWSER_BACKEND) || (process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio')"
-      pluginType: core
-
-    - id: browser-electron
-      name: '@hydraharness/harness-browser-electron'
-      disabled: !!js "!['cef', 'electron'].includes(process.env.HYDRA_DESKTOP_BROWSER_BACKEND)"
+      disabled: !!js "process.env.HYDRA_RUST_DESKTOP_HOST === '1' && process.env.HYDRA_DESKTOP_BROWSER_BRIDGE !== 'stdio'"
       pluginType: core
 
     # Recalls graph-linked Obsidian knowledge through MCP, plus approval-gated

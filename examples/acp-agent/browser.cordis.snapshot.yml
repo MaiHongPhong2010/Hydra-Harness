@@ -1,7 +1,6 @@
 # Keyless replay counterpart to browser.cordis.yml. The seam, its NDJSON
-# framing, the tools, the cap and the rendering all stay real; only the Electron
-# process is scripted (a real window needs a 200 MB binary and a display, and
-# reports host-dependent viewport metrics) and the model adapter is replay.
+# framing, the tools, the cap and the rendering all stay real; only the native
+# worker replies and the model adapter are replayed.
 - id: base
   name: '@hydraharness/cordis-plugin-include'
   config:
@@ -11,17 +10,14 @@
         name: '@hydraharness/harness-llm-deepseek'
         disabled: true
       - insert:
-          - id: browser-electron
-            name: '@hydraharness/harness-browser-electron'
+          - id: browser-runtime
+            name: '@hydraharness/harness-browser-runtime'
             config:
               show: false
               browserPermissions:
                 browsing: allow
                 downloads: allow
                 uploads: allow
-              # Never spawned: the scripted child replaces the spawn itself,
-              # and this only keeps the launcher from resolving a real binary.
-              electronPath: /snapshot/electron
           - id: browser-snapshot-backend
             name: './browser-snapshot-backend.mjs'
           - id: tool-browser

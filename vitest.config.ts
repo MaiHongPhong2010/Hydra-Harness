@@ -109,11 +109,11 @@ const coverageExemptExcludes = coverageExemptRaw === '1'
   ? coverageExemptHeavySuites.map(suite => suite.exclude)
   : []
 
-// Native Electron correctness runs in its own uninstrumented gate. Keeping
+// Real Chromium correctness runs in its own uninstrumented gate. Keeping
 // its suite out of the instrumented lane avoids starting Chromium while V8
 // coverage workers are compiling the workspace.
 const coverageInstrumentedExcludes = coverageExemptRaw === '1'
-  ? ['packages/browser/browser-electron/tests/electron.spec.ts']
+  ? ['packages/browser/browser-runtime/tests/chromium-correctness.spec.ts']
   : []
 
 const coveragePartitionRaw = process.env[COVERAGE_PARTITION_MODE_ENV]

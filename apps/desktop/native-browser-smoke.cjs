@@ -2990,12 +2990,12 @@ function createBrowserSmoke(browserPanel, scenario, workerPid, profile) {
       if (menu === 'List print windows' || menu === 'Cancel print') return result.stdout.trim()
       return true
     }
-    const { launchBrowser } = await import('@hydraharness/harness-browser-electron')
+    const { launchManagedBrowser } = await import('@hydraharness/harness-browser-runtime')
     const downloadPrefix = !saveAs && process.env.HYDRA_CEF_LAB_SMOKE_REVEAL_DOWNLOAD === '1'
       ? 'hydra-cef-download, tệp-' : 'hydra-cef-download-'
     const directory = downloads ? await mkdtemp(join(shutdownWithSaveAs ? profile : tmpdir(), downloadPrefix)) : ''
     const permissions = []
-    const launch = (experimentalScriptExecution = false) => launchBrowser({
+    const launch = (experimentalScriptExecution = false) => launchManagedBrowser({
         width: 640, height: 480, show: false, startupTimeoutMs: 12_000, actionTimeoutMs: 12_000, readinessTimeoutMs: 8_000,
         experimentalScriptExecution,
         downloadDirectory: directory, askWhereToSave: false, navigationPolicy: media ? 'allow' : 'ask', downloadPolicy: 'ask',

@@ -8,7 +8,7 @@ The desktop launcher uses Rust and Tauri 2. It starts the existing Hydra Host wi
 
 Install stable Rust and the system tools for the operating system where the app will run. Linux needs WebKitGTK 4.1, version 2.40 or later. Windows needs the MSVC C++ build tools and WebView2. macOS needs the Xcode command-line tools and uses the system WKWebView. [Tauri 2 prerequisites](https://v2.tauri.app/start/prerequisites/)
 
-Before installing, run `export ELECTRON_SKIP_BINARY_DOWNLOAD=1` in a POSIX shell or `$env:ELECTRON_SKIP_BINARY_DOWNLOAD = '1'` in PowerShell. Then run from the repository root:
+Run from the repository root:
 
 ```sh
 pnpm install --frozen-lockfile

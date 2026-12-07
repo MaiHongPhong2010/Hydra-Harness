@@ -52,7 +52,6 @@
     "@hydraharness/harness-authorization": "workspace:^",
     "@hydraharness/harness-bash-sandbox": "workspace:^",
     "@hydraharness/harness-browser-decisions": "workspace:^",
-    "@hydraharness/harness-browser-electron": "workspace:^",
     "@hydraharness/harness-browser-runtime": "workspace:^",
     "@hydraharness/harness-command-compact": "workspace:^",
     "@hydraharness/harness-command-feedback": "workspace:^",

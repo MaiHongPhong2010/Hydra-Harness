@@ -33,7 +33,6 @@ def main() -> None:
     for destination in [
         "apps/desktop/assets/hydra.png",
         "apps/desktop-rust/icons/hydra.png",
-        "packages/browser/browser-electron/electron-app/hydra.png",
         "apps/web/public/hydra.png",
         "website/public/hydra.png",
         "packages/client/ui-primitives/src/hydra-logo.png",

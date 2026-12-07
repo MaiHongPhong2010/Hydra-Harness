@@ -1,13 +1,13 @@
 # Embedded-browser composition for the browser snapshot scenario: the seam that
-# owns the Electron window and the model-facing `browser_*` tools.
+# owns the controlled browser and the model-facing `browser_*` tools.
 - id: base
   name: '@hydraharness/cordis-plugin-include'
   config:
     path: ./cordis.yml
     patches:
       - insert:
-          - id: browser-electron
-            name: '@hydraharness/harness-browser-electron'
+          - id: browser-runtime
+            name: '@hydraharness/harness-browser-runtime'
             config:
               show: false
           - id: tool-browser

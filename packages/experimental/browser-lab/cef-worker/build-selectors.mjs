@@ -6,9 +6,9 @@ import { build } from 'tsdown'
 const output = process.argv[2]
 if (!output) throw new Error('Expected a Cargo output directory')
 
-const electron = new URL('../../../browser/browser-electron/', import.meta.url)
-const playwright = new URL('node_modules/playwright-core/', electron)
-const browserPackage = JSON.parse(await readFile(new URL('package.json', electron), 'utf8'))
+const browser = new URL('../../../browser/browser-runtime/', import.meta.url)
+const playwright = new URL('node_modules/playwright-core/', browser)
+const browserPackage = JSON.parse(await readFile(new URL('package.json', browser), 'utf8'))
 const playwrightPackage = JSON.parse(await readFile(new URL('package.json', playwright), 'utf8'))
 if (playwrightPackage.version !== browserPackage.dependencies['playwright-core']) {
   throw new Error('Install the Playwright version pinned by the Hydra Browser package')

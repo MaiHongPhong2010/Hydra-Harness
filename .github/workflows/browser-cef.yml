@@ -47,7 +47,6 @@ jobs:
         shell: pwsh
     env:
       HYDRA_TELEMETRY_DISABLED: '1'
-      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v6
         with:
@@ -63,6 +62,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
+      - name: Verify preview packaging lifecycle
+        run: ./packages/experimental/browser-lab/tests/pack-preview.test.ps1
       - name: Verify standard-user process and profile access
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'

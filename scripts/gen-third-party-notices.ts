@@ -404,15 +404,7 @@ interface PackageVendored {
   role: string
 }
 
-const PACKAGE_VENDORED: PackageVendored[] = [
-  {
-    dir: 'packages/browser/browser-electron/third-party/browseragent',
-    upstreamName: 'page-agent',
-    upstream: 'https://github.com/alibaba/page-agent',
-    license: 'MIT',
-    role: 'BrowserAgent source derived from Alibaba PageAgent v1.12.4 (Core ReAct loop, LLM client, PageController, and simulator mask), with the Electron integration, private package namespace, and cursor/mask changes maintained by the Hydra fork of DeepSeek Harness (DSH). The DOM-extraction implementation also derives from [browser-use](https://github.com/browser-use/browser-use) (MIT, Gregor Zunic), whose attribution rides along.',
-  },
-]
+const PACKAGE_VENDORED: PackageVendored[] = []
 
 /**
  * Assert every source tree under a package's `third-party/` is disclosed above.

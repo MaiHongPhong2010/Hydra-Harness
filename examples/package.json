@@ -20,7 +20,7 @@
     "@hydraharness/harness-shell-env": "workspace:*",
     "@hydraharness/harness-bash-local": "workspace:*",
     "@hydraharness/harness-bash-sandbox": "workspace:*",
-    "@hydraharness/harness-browser-electron": "workspace:*",
+    "@hydraharness/harness-browser-runtime": "workspace:*",
     "@hydraharness/harness-page-memory": "workspace:*",
     "@hydraharness/harness-code-runtime-worker-thread": "workspace:*",
     "@hydraharness/harness-command-feedback": "workspace:*",

@@ -1,6 +1,6 @@
 'use strict'
 
-const { contextBridge, ipcRenderer } = typeof nativeTransport === 'undefined' ? require('electron') : nativeTransport
+const { contextBridge, ipcRenderer } = nativeTransport
 
 contextBridge.exposeInMainWorld('hydraDesktop', {
   environment: {
@@ -28,7 +28,7 @@ contextBridge.exposeInMainWorld('hydraDesktop', {
     confirmFullCdpAccess: () => ipcRenderer.invoke('hydra-desktop:browser-confirm-full-cdp'),
     clearData: scope => ipcRenderer.invoke('hydra-desktop:browser-clear-data', { scope }),
     openUrl: url => ipcRenderer.invoke('hydra-desktop:browser-open-url', { url }),
-    ...typeof nativeTransport === 'undefined' ? {} : {
+    ...{
       labStatus: () => ipcRenderer.invoke('hydra-desktop:browser-lab-status'),
       labTabs: () => ipcRenderer.invoke('hydra-desktop:browser-lab-tabs'),
       newLabTab: () => ipcRenderer.invoke('hydra-desktop:browser-lab-new-tab'),

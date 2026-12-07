@@ -92,7 +92,7 @@ describe('Desktop environment launcher', () => {
     expect(b.run).not.toHaveBeenCalled()
     const spawn = vi.fn()
     expect(() => launchWslHost({ distro: 'Other' }, spawn, vi.fn(), { browserBackend: 'cef', cefLabWslScope: scope })).toThrow('another distro')
-    expect(() => launchWslHost({ distro: 'Ubuntu' }, spawn, vi.fn(), { cefLabWslScope: scope })).toThrow('CEF lab backend')
+    expect(() => launchWslHost({ distro: 'Ubuntu' }, spawn, vi.fn(), { browserBackend: 'electron', cefLabWslScope: scope })).toThrow('CEF lab backend')
     expect(spawn).not.toHaveBeenCalled()
   })
 
@@ -171,7 +171,7 @@ describe('Desktop environment launcher', () => {
     const message = vi.fn()
     port.on('message', message)
     const launch = JSON.parse(handshake) as { token: string; browserBackend: string }
-    expect(launch.browserBackend).toBe('electron')
+    expect(launch.browserBackend).toBe('cef')
     child.stdout.write('Host ready\n')
     child.stdout.write(`HYDRA_DESKTOP_BRIDGE:${JSON.stringify({ token: 'wrong', message: { type: 'privileged' } })}\n`)
     child.stdout.write(`HYDRA_DESKTOP_BRIDGE:${JSON.stringify({ token: launch.token, message: { type: 'ready' } })}\n`)
@@ -231,7 +231,7 @@ process.stdin.destroy()
       (_command, args) => spawn(process.execPath, args.slice(-3), { cwd: root, windowsHide: true, stdio: 'pipe' }),
       line => lines.push(line), { browserBackend: 'cef', browserLab: {
         rows: [{ insert: [{ id: 'browser-lab', name: 'file:///C:/unused/browser-lab.mjs', config }] },
-          { id: 'browser-electron', config: browser }],
+          { id: 'browser-runtime', config: browser }],
         source: 'export { peer } from "@hydraharness/test-peer";\n',
       } })
     const [code, signal] = await once(port, 'close') as [number | null, NodeJS.Signals | null]

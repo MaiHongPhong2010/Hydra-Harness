@@ -11,6 +11,23 @@ const runnerPrivatePnpmDestination = '${{ runner.temp }}/setup-pnpm'
 const nativeWindowsPnpmDestination = '${{ runner.temp }}/setup-pnpm-js'
 
 describe('CI workflow', () => {
+  it.each([
+    ['.github/workflows/ci.yml', 'node-24-coverage', 'Run exhaustive coverage'],
+    ['.github/workflows/ci.yml', 'windows-native', 'Run complete native Windows gate inventory'],
+    ['.github/workflows/ci-master.yml', 'serial-macos', 'Run complete unsharded primary Node CI serially'],
+    ['.github/workflows/ci-master.yml', 'serial-windows', 'Run complete unsharded Windows gate inventory serially'],
+  ])('provisions Chromium before the real Browser gate in %s / %s', (path, id, gate) => {
+    const job = workflowJob(loadWorkflow(path), id)
+    if (!Array.isArray(job.steps)) throw new TypeError('Browser gate steps are missing')
+    const steps = job.steps.filter(isRecord)
+    const provision = steps.findIndex(step => typeof step.run === 'string' && step.run.includes('playwright install'))
+    const execution = steps.findIndex(step => step.name === gate)
+    expect(provision).toBeGreaterThanOrEqual(0)
+    expect(execution).toBeGreaterThan(provision)
+    expect(steps[provision]?.run).toContain('install')
+    expect(steps[provision]?.run).toContain('chromium')
+  })
+
   it('resolves policy API calls to the event repository while retaining trusted policy settings', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/issue-policy.yml'), 'policy')
     if (!Array.isArray(job.steps)) throw new TypeError('policy steps are missing')

@@ -12,9 +12,9 @@ fn main() {
     let script = crate_dir.join("build-selectors.mjs");
     let output = env::var_os("OUT_DIR").expect("Cargo output path");
     println!("cargo:rerun-if-changed=build-selectors.mjs");
-    println!("cargo:rerun-if-changed=../../../browser/browser-electron/package.json");
+    println!("cargo:rerun-if-changed=../../../browser/browser-runtime/package.json");
     println!(
-        "cargo:rerun-if-changed=../../../browser/browser-electron/node_modules/playwright-core/lib/coreBundle.js"
+        "cargo:rerun-if-changed=../../../browser/browser-runtime/node_modules/playwright-core/lib/coreBundle.js"
     );
     println!("cargo:rerun-if-changed=../../../../pnpm-lock.yaml");
     let status = Command::new("node")

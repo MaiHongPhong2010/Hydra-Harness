@@ -30,12 +30,12 @@ pub(crate) fn node_on_path() -> Option<PathBuf> {
 /// Paths and Host environment for a checkout or portable Browser lab run.
 pub(crate) struct CefLab {
     pub(crate) home: PathBuf,
-    pub(crate) worker: Option<PathBuf>,
+    pub(crate) worker: PathBuf,
     patch: Option<PathBuf>,
 }
 
 impl CefLab {
-    pub(crate) fn prepare(root: &Path, electron: bool, smoke: bool, fixture: bool) -> io::Result<Self> {
+    pub(crate) fn prepare(root: &Path, smoke: bool, fixture: bool) -> io::Result<Self> {
         if !cfg!(all(windows, target_arch = "x86_64")) {
             return Err(io::Error::other(
                 "The Desktop Browser lab runs on Windows x64",
@@ -48,21 +48,15 @@ impl CefLab {
                 "Run --cef-lab from the Hydra checkout root",
             ));
         }
-        let worker = if electron {
-            None
-        } else {
-            Some(
-                [
-                    build.join("debug/build/hydra_cef_worker.exe"),
-                    build.join("debug/hydra_cef_worker.exe"),
-                ]
-                .into_iter()
-                .find(|path| path.is_file())
-                .ok_or_else(|| {
-                    io::Error::other("Build the Windows x64 lab worker with build-cef.ps1 first")
-                })?,
-            )
-        };
+        let worker = [
+            build.join("debug/build/hydra_cef_worker.exe"),
+            build.join("debug/hydra_cef_worker.exe"),
+        ]
+        .into_iter()
+        .find(|path| path.is_file())
+        .ok_or_else(|| {
+            io::Error::other("Build the Windows x64 lab worker with build-cef.ps1 first")
+        })?;
         let home = if smoke || fixture {
             let mut nonce = [0u8; 16];
             getrandom::fill(&mut nonce).map_err(|error| io::Error::other(error.to_string()))?;
@@ -85,10 +79,7 @@ impl CefLab {
             fs::create_dir_all(&path)?;
             path
         };
-        let patch = if !smoke
-            && worker.is_some()
-            && env::var("HYDRA_CEF_LAB_SCRIPTED").as_deref() != Ok("1")
-        {
+        let patch = if !smoke && env::var("HYDRA_CEF_LAB_SCRIPTED").as_deref() != Ok("1") {
             let plugin = lab.join("lib/index.js");
             if !plugin.is_file() {
                 return Err(io::Error::other(
@@ -123,7 +114,7 @@ impl CefLab {
                 browser.insert("readinessTimeoutMs".into(), json!(timeout));
             }
             if !browser.is_empty() {
-                rows.push(json!({ "id": "browser-electron", "config": browser }));
+                rows.push(json!({ "id": "browser-runtime", "config": browser }));
             }
             let patch = home.join("cef-lab.patch.yml");
             fs::write(&patch, serde_json::to_vec_pretty(&rows)?)?;
@@ -142,11 +133,8 @@ impl CefLab {
         command
             .env("HYDRA_HOME", &self.home)
             .env("HYDRA_AGENTS_HOME", self.home.join("agents"))
-            .env_remove(WORKER)
+            .env(WORKER, &self.worker)
             .env_remove(PATCH);
-        if let Some(worker) = &self.worker {
-            command.env(WORKER, worker);
-        }
         if let Some(patch) = &self.patch {
             command.env(PATCH, patch);
         } else {

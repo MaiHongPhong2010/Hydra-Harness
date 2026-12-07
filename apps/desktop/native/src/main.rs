@@ -88,8 +88,7 @@ fn main() -> ExitCode {
             #[cfg(windows)]
             {
                 let mut arguments = env::args_os().skip(1);
-                if arguments.next().is_none_or(|argument| argument == "--electron")
-                    && arguments.next().is_none()
+                if arguments.next().is_none()
                     && env::current_exe()
                         .ok()
                         .as_deref()
@@ -172,11 +171,14 @@ fn run() -> Result<(), Box<dyn Error>> {
                 })
             })
     })?;
-    let electron = args.iter().any(|argument| argument == "--electron")
-        || (portable.is_none() && env::var("HYDRA_CEF_LAB_BACKEND").as_deref() == Ok("electron"));
+    if args.iter().any(|argument| argument == "--electron")
+        || env::var("HYDRA_CEF_LAB_BACKEND").as_deref() == Ok("electron")
+    {
+        return Err("The Electron backend has been removed".into());
+    }
     let lab = lab_root
         .as_deref()
-        .map(|root| cef_lab::CefLab::prepare(root, electron, smoke, browser_benchmark))
+        .map(|root| cef_lab::CefLab::prepare(root, smoke, browser_benchmark))
         .transpose()?;
     #[cfg(windows)]
     {

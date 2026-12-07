@@ -269,6 +269,39 @@ def phase(windows, command, environment, home, restore, scenario='site-permissio
     return report
 
 
+def permission_diagnostics(home):
+    """Read persisted permission values and Windows location policy without changing consent."""
+    import winreg
+
+    report = {'preferences': [], 'windowsLocation': {}}
+    for path in home.rglob('Preferences'):
+        item = {'path': str(path.relative_to(home))}
+        try:
+            preferences = json.loads(path.read_text(encoding='utf-8'))
+            profile = preferences['profile']
+            item['exceptions'] = {key: value for key, value in profile.get('content_settings', {}).get('exceptions', {}).items()
+                                  if 'geolocation' in key or key == 'notifications'}
+            item['defaults'] = {key: value for key, value in profile.get('default_content_setting_values', {}).items()
+                                if 'geolocation' in key or key == 'notifications'}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            item['error'] = str(error)
+        report['preferences'].append(item)
+    for name, hive, path, value in (
+        ('userConsent', winreg.HKEY_CURRENT_USER, r'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location', 'Value'),
+        ('machineConsent', winreg.HKEY_LOCAL_MACHINE, r'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\location', 'Value'),
+        ('disabledByPolicy', winreg.HKEY_LOCAL_MACHINE, r'Software\Policies\Microsoft\Windows\LocationAndSensors', 'DisableLocation'),
+        ('serviceStart', winreg.HKEY_LOCAL_MACHINE, r'SYSTEM\CurrentControlSet\Services\lfsvc', 'Start'),
+    ):
+        try:
+            with winreg.OpenKey(hive, path) as key:
+                report['windowsLocation'][name] = winreg.QueryValueEx(key, value)[0]
+        except FileNotFoundError:
+            report['windowsLocation'][name] = 'unset'
+        except OSError as error:
+            report['windowsLocation'][name] = {'error': str(error)}
+    return report
+
+
 def main(scenario='site-permissions'):
     parser = argparse.ArgumentParser(description=__doc__ if scenario == 'site-permissions' else
                                      'Run assigned-tab input and takeover acceptance on a private Windows desktop.')
@@ -346,6 +379,8 @@ def main(scenario='site-permissions'):
         report['error'] = str(error)
     finally:
         windows.close()
+        if scenario == 'site-permissions' and not args.probe_only:
+            report['permissionDiagnostics'] = permission_diagnostics(home)
         if home.parent != args.temporary_root or home.is_symlink():
             raise RuntimeError('Refusing cleanup outside the disposable Desktop home')
         for attempt in range(51):

@@ -40,6 +40,8 @@ The General shell owns layout and search, not another copy of feature configurat
 
 ## Verification
 
+The locale package's 41 source and component cases reach per-file 100%. The real settings mirror clears the explicit preference for Auto, refuses an unchanged acknowledgement and retains the accepted selection after either Error or text failures. Slot labels use the registered dictionary. These checks do not certify native window behavior.
+
 The skill group's 98 source cases reach per-file 100% across the registry and parser modules. Real common-policy settings block new provider discovery and loads while an already admitted read retains its lease. Drain waits for that read, and re-enabling permits a fresh catalog lookup.
 
 Notification settings retain accepted choices across plugin replacement and reject invalid writes without changing the last accepted value. The API workspace composition rejects arguments to `/confetti` before delivering an effect and does not replay effects on history reads. The combined 13 cases pass with per-file 100% for notification policy and toys. Browser and OS delivery remain separate checks.

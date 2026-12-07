@@ -45,9 +45,9 @@ function mount(active = 'en') {
 }
 
 describe('LanguageRow', () => {
-  it('keeps the accepted locale when an Auto save fails and shows the error', async () => {
+  it.each([new Error('Settings revision conflict'), 'Settings revision conflict'])('keeps the accepted locale when an Auto save fails and shows the error: %s', async (failure) => {
     const b = mount('en')
-    b.setLocale.mockRejectedValueOnce(new Error('Settings revision conflict'))
+    b.setLocale.mockRejectedValueOnce(failure)
     fireEvent.click(screen.getByRole('button', { name: /English/ }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Auto' }))
     expect(b.setLocale).toHaveBeenCalledWith('auto')

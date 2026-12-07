@@ -36,7 +36,7 @@ async function bench() {
       value: { writable: true, hasDocument: true, namespaces: [namespace()] },
     },
   }))
-  const mutate = vi.fn(async (request: { ops: { value: string }[] }) => {
+  const mutate = vi.fn(async (request: { ops: { value?: string }[] }) => {
     preference = request.ops[0]!.value
     revision += 1
     return {
@@ -73,6 +73,27 @@ function faceOf(slots: SlotRegistry) {
 }
 
 describe('locale apply', () => {
+  it('clears an explicit locale for Auto and refuses an acknowledgement that retains the old preference', async () => {
+    const b = await bench()
+    try {
+      declareItems(b.slots)
+      await b.ctx.plugin({ inject: [...inject], apply }).await()
+      const { entry, instance, face } = faceOf(b.slots)
+      await face.setLocale('en')
+      expect(instance.getSnapshot().active).toBe('en')
+      const previous = (await b.describe()).result.value.namespaces[0]!
+      b.mutate.mockResolvedValueOnce({ rpcId: 'locale-unchanged' as never, result: { ok: true, value: previous } })
+      await expect(face.setLocale('auto')).rejects.toThrow('Could not save language. Try again.')
+      expect(instance.getSnapshot().active).toBe('en')
+      await face.setLocale('auto')
+      expect(instance.getSnapshot().active).toBe('auto')
+      expect(b.mutate.mock.calls.at(-1)?.[0].ops).toEqual([{ op: 'unset', path: ['preference'] }])
+      const label = entry.options.label
+      expect(typeof label).toBe('function')
+      if (typeof label === 'function') expect(label()).toBe('Language')
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
   // These are wiring specs, not default-language specs. A fresh LocaleRuntime
   // with no jsdom `window` skips browser detection and opens on FALLBACK_LOCALE
   // (en); each test that reads localized copy stages its locale explicitly via

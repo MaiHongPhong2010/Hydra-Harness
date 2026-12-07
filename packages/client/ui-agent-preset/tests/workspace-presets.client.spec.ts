@@ -6,6 +6,63 @@ import { AgentPresetSettingsController } from '../src/client/settings-store.ts'
 import { AgentPresetSectionController } from '../src/client/section-store.ts'
 import { AgentPresetSeatController } from '../src/client/seat-store.ts'
 
+it.each(['accepted', 'business-error', 'transport-error', 'read-only'] as const)('resets the addressed override: %s', async (outcome) => {
+  const target: SettingsTarget = { workspaceId: 'project' as never, layer: 'shared' }
+  let namespace: SettingsNamespaceView = { ...target, ns: 'agent-presets', schema: {}, value: { default: 'local' },
+    user: { default: 'local' }, applies: 'live', secrets: [], revision: 3 }
+  const mutate = vi.fn(async () => {
+    if (outcome === 'transport-error') throw new Error('Connection closed')
+    if (outcome === 'business-error') return { rpcId: 'r', result: {
+      ok: false, error: { code: 'internal', message: 'Write refused', details: {} },
+    } }
+    namespace = { ...namespace, value: { default: 'standard' }, user: {}, revision: 4 }
+    return { rpcId: 'r', result: { ok: true, value: namespace } }
+  })
+  const api = { agentPresets: { list: async () => ({ rpcId: 'r', result: { ok: true, value: {
+    presets: [{ id: 'standard', trust: 'system', isDefault: true }, { id: 'local', trust: 'user', isDefault: false }],
+  } } }) }, settings: { mutate, describe: async () => ({ rpcId: 'r', result: { ok: true, value: {
+    ...target, writable: outcome !== 'read-only', namespaces: [namespace],
+  } } }) } } as never
+  const controller = new AgentPresetSettingsController(api, new SettingsDescribeMirror(api, 'host', target))
+  await controller.reset()
+  expect(mutate).not.toHaveBeenCalled()
+  await controller.load()
+  expect(controller.store.getSnapshot()).toMatchObject({ currentValue: 'local', overridden: true })
+  await controller.reset()
+  if (outcome === 'read-only') { expect(mutate).not.toHaveBeenCalled(); return }
+  expect(mutate).toHaveBeenCalledExactlyOnceWith({ ...target, ns: 'agent-presets', expectedRevision: 3,
+    ops: [{ op: 'unset', path: ['default'] }] })
+  expect(controller.store.getSnapshot()).toMatchObject(outcome === 'accepted'
+    ? { status: 'ready', currentValue: 'standard', overridden: false, error: null }
+    : { status: 'ready', currentValue: 'local', error: outcome === 'business-error' ? 'Write refused' : 'Connection closed' })
+})
+
+it.each(['resolve', 'reject'] as const)('ignores a roster settling after its workspace target changes: %s', async (outcome) => {
+  let target: SettingsTarget = { workspaceId: 'a' as never }
+  const pending = Promise.withResolvers<{ result: { ok: true; value: { presets: [] } } }>()
+  const seat = new AgentPresetSeatController({ agentPresets: { list: () => pending.promise } } as never,
+    () => undefined, undefined, () => target)
+  const loading = seat.load()
+  target = { workspaceId: 'b' as never }
+  if (outcome === 'resolve') pending.resolve({ result: { ok: true, value: { presets: [] } } })
+  else pending.reject(new Error('Old workspace disconnected'))
+  await loading
+  expect(seat.store.getSnapshot()).toMatchObject({ current: '', options: [], error: null })
+})
+
+it('keeps a new workspace stage when an earlier selection rejects', async () => {
+  let target: SettingsTarget = { workspaceId: 'a' as never }
+  const pending = Promise.withResolvers<never>()
+  const seat = new AgentPresetSeatController({ agentPresets: { select: () => pending.promise } } as never,
+    () => ({ id: 'sa', blank: true, agentPreset: 'standard' }), undefined, () => target)
+  const selecting = seat.select('first')
+  target = { workspaceId: 'b' as never }
+  seat.stage('second')
+  pending.reject(new Error('Old selection disconnected'))
+  await selecting
+  expect(seat.store.getSnapshot()).toMatchObject({ current: 'second', error: null, busy: false })
+})
+
 it('shows and writes the shared default when local sessions use another preset', async () => {
   const target: SettingsTarget = { workspaceId: 'a' as never, layer: 'shared' }
   let namespace: SettingsNamespaceView = { ...target, ns: 'agent-presets', schema: {}, value: { default: 'standard' },

@@ -44,15 +44,16 @@ const SEAT_READY: AgentPresetSeatState = {
   introduce: false,
 }
 
-function renderRow(state: Partial<AgentPresetSettingsState> = {}) {
+function renderRow(state: Partial<AgentPresetSettingsState> = {}, overrides: Partial<AgentPresetRowProps> = {}) {
   const store = createSnapshotStore<AgentPresetSettingsState>({ ...ROW_READY, ...state })
   const actions = { load: vi.fn(() => Promise.resolve()), select: vi.fn(() => Promise.resolve()) }
   render(<AgentPresetRow {...({
     ...actions,
     useAgentPreset: bindSnapshotSelector(store),
     t: (key: keyof typeof en) => en[key],
+    ...overrides,
   } as unknown as AgentPresetRowProps)} />)
-  return actions
+  return { ...actions, store }
 }
 
 function renderSeat(state: Partial<AgentPresetSeatState> = {}) {
@@ -91,6 +92,18 @@ function renderLabel(
 }
 
 describe('the General-settings row', () => {
+  it('resets an explicit default and disables reset when its document becomes read-only', () => {
+    const reset = vi.fn(async () => {})
+    const { store } = renderRow({ overridden: true }, { reset })
+    const button = screen.getByRole<HTMLButtonElement>('button', { name: en.reset })
+    fireEvent.click(button)
+    expect(reset).toHaveBeenCalledOnce()
+    act(() => { store.update((state) => { state.writable = false }) })
+    expect(button.disabled).toBe(true)
+    fireEvent.click(button)
+    expect(reset).toHaveBeenCalledOnce()
+  })
+
   it('reads the roster once and shows the current default', async () => {
     const actions = renderRow()
 

@@ -21,6 +21,7 @@ import { AgentPresetSection } from '../src/client/AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from '../src/client/AgentPresetSection.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from '../src/client/AgentPresetSeat.tsx'
+import type { ConnectionHandle } from '@hydraharness/harness-api-remotes/client'
 
 const ROSTER_ONE = {
   rpcId: 'r',
@@ -141,11 +142,11 @@ function declareConversation(slots: SlotRegistry): () => void {
 }
 
 /** A workspaces double recording new-session starts. */
-function workspacesDouble() {
+function workspacesDouble(items: { workspaceId: string; sessionIds: string[] }[] = [], recentWorkspaceId?: string) {
   const starts: unknown[] = []
   return {
     starts,
-    list: createSnapshotStore({ items: [], recentWorkspaceId: undefined }),
+    list: createSnapshotStore({ items, recentWorkspaceId }),
     startSession: (workspaceId?: unknown) => { starts.push(workspaceId ?? null) },
   }
 }
@@ -176,6 +177,61 @@ function sessionsDouble(state: {
 }
 
 describe('ui-agent-preset apply', () => {
+  it('keeps Settings selection separate from the current session and workspace label rosters', async () => {
+    const { ctx, slots } = await bench()
+    declareRoot(slots)
+    declareConversation(slots)
+    const state = { current: 'project-session', byId: {
+      'project-session': { id: 'project-session', blank: true, agentPreset: 'standard' },
+    } }
+    const sessions = sessionsDouble(state)
+    const workspaces = workspacesDouble([{ workspaceId: 'project', sessionIds: ['project-session'] }], 'recent')
+    ctx.provide('conversation', {} as never)
+    ctx.provide('sessions', sessions as never)
+    ctx.provide('workspaces', workspaces as never)
+    const list = vi.spyOn((ctx.get('connection') as ConnectionHandle).api.agentPresets, 'list')
+    const fiber = ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'workspaces'], apply })
+    await fiber.await()
+    const label = slots.entries('conversation.session.header.actions')[0]!.inject as unknown as
+      (sessionId: string) => AgentPresetLabelInjected
+    const project = label('project-session')
+    expect(label('project-session').hooks.agentPresets).toBe(project.hooks.agentPresets)
+    await project.load()
+    expect(list).toHaveBeenLastCalledWith({ workspaceId: 'project', layer: 'local' })
+    const global = label('orphan-session')
+    expect(label('other-orphan').hooks.agentPresets).toBe(global.hooks.agentPresets)
+    await global.load()
+    expect(list).toHaveBeenLastCalledWith({})
+    const rowEntry = slots.entries('settings.general.general.item')[0]!
+    expect(resolveSlotLabel(rowEntry.options.label)).toBe('Agent preset')
+    const row = (rowEntry.inject as unknown as () => AgentPresetRowInjected)()
+    await ctx.settingsScope.selectTarget({ workspaceId: 'settings-document' as never, layer: 'shared' })
+    await row.load()
+    expect(list).toHaveBeenLastCalledWith({ workspaceId: 'settings-document', layer: 'shared' })
+    await row.reset!()
+    const section = (slots.entries('settings.section')[0]!.inject as unknown as () => AgentPresetSectionInjected)()
+    await section.load()
+    section.closeView()
+    ctx.remote.$dispatch('settings/document-updated', ['agent-presets', 1])
+    await vi.waitFor(() => { expect(row.hooks.agentPreset.getSnapshot().status).toBe('ready') })
+    await ctx.settingsScope.selectTarget({ workspaceId: 'settings-document' as never, layer: 'shared' })
+    const seat = (slots.entries('conversation.hero.agentPreset')[0]!.inject as unknown as () => AgentPresetSeatInjected)()
+    await seat.load()
+    expect(list).toHaveBeenLastCalledWith({ workspaceId: 'project', layer: 'local' })
+    state.current = 'orphan-session'
+    sessions.notify()
+    await vi.waitFor(() => { expect(list).toHaveBeenLastCalledWith({ workspaceId: 'recent', layer: 'local' }) })
+    for (const workspace of ['project', 'recent', 'unrelated']) {
+      ctx.remote.$dispatch('workspace-config/updated', [workspace, 'local'])
+      ctx.remote.$dispatch('workspace-config/trust-updated', [workspace, true])
+    }
+    await ctx.settingsScope.selectTarget({})
+    ctx.remote.$dispatch('settings/document-updated', ['agent-presets', 1])
+    await vi.waitFor(() => { expect(row.hooks.agentPreset.getSnapshot().status).toBe('ready') })
+    expect(project.hooks.agentPresets.getSnapshot().currentValue).toBe('standard')
+    await fiber.dispose()
+  })
+
   it('declares the services it uses', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope'])
   })

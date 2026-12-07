@@ -191,6 +191,9 @@ describe('workspace trust recovery through real API sessions', () => {
     const signal = new AbortController().signal
     expect((await ctx.commands.execute(agent, '/confetti', [], signal))?.result.kind).toBe('error')
     await ctx.settings.update(settingsNamespace('toys'), { confetti: true })
+    expect((await ctx.commands.execute(agent, '/confetti unexpected', [], signal))?.result)
+      .toEqual({ kind: 'error', text: '/confetti takes no arguments.' })
+    expect(effect).not.toHaveBeenCalled()
     expect((await ctx.commands.execute(agent, '/confetti', [], signal))?.result.kind).toBe('success')
     expect(effect).toHaveBeenCalledOnce()
     await api.sessions.history(request({ sessionId: agent.id }))

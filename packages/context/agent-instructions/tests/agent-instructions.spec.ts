@@ -1014,7 +1014,7 @@ describe('workspace context rendering', () => {
 })
 
 describe('workspace context request injection', () => {
-  it('bounds selected workspace guidance when the session cwd uses a directory alias', async () => {
+  it('bounds selected workspace guidance and file touches when the session cwd uses a directory alias', async () => {
     const container = await tempRepo()
     const root = join(container, 'workspace')
     const alias = join(container, 'alias')
@@ -1022,16 +1022,28 @@ describe('workspace context request injection', () => {
     try {
       await write(join(container, 'AGENTS.md'), 'outside selected workspace')
       await write(join(root, 'nested/AGENTS.md'), 'nested workspace guidance')
+      await write(join(root, 'nested/deeper/AGENTS.md'), 'deeper workspace guidance')
+      await write(join(root, 'nested/deeper/task.txt'), 'task content')
       await write(join(root, '.hydra/AGENTS.md'), 'selected workspace guidance')
       await symlink(root, alias, process.platform === 'win32' ? 'junction' : 'dir')
       ctx.provide('workspaceConfig', { resolveRoot: async () => root })
-      await mountWorkspaceContext(ctx, { hydraHome: join(container, 'home'), maxBytes: 65536 })
+      await mountFileToolsAndWorkspaceContext(ctx, { hydraHome: join(container, 'home'), maxBytes: 65536 })
       const agent = stubAgent(join(alias, 'nested'))
       await composeBaselinePrefix(ctx, agent)
 
       expect(derivedText(agent)).toContain('selected workspace guidance')
       expect(derivedText(agent)).toContain('nested workspace guidance')
       expect(derivedText(agent)).not.toContain('outside selected workspace')
+      expect(derivedText(agent)).not.toContain('deeper workspace guidance')
+      const read = await ctx.tools.execute({ name: 'read', callId: CallId('aliased-touch'),
+        arguments: { file_path: 'deeper/task.txt' }, agent, signal: testToolSignal })
+      expect(read.isError).toBe(false)
+      const projected = await syncedWorkspaceContext(ctx, agent)
+      expect(blocksText(projected.content)).toContain('deeper workspace guidance')
+      expect(blocksText(projected.content)).not.toContain('outside selected workspace')
+      expect(projected.source).toMatchObject({ kind: 'agent-instructions', changes: [
+        { action: 'set', scope: sk(join('nested', 'deeper'), 'AGENTS.md'), path: join('nested', 'deeper', 'AGENTS.md') },
+      ] })
     } finally {
       await ctx.fiber.dispose()
       await rm(container, { recursive: true, force: true })

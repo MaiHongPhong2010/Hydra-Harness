@@ -512,6 +512,23 @@ describe('BrowserSessionService', () => {
     await dispose()
   })
 
+  it('captures the owner model when starting an explicit CEF PageAgent task', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness()
+      dispose = harnessed.dispose
+      const owner = { ...stubAgent(harnessed.ctx, 'cef-model'),
+        options: { provider: 'selected-provider', model: 'selected-model' } }
+      await harnessed.ctx.browsers.perform(owner, { method: 'page_agent_run', task: 'Inspect the assigned tab' })
+      expect(harnessed.spawned[0]?.requests.find(request => request.method === 'page_agent_run')?.args).toMatchObject({
+        task: 'Inspect the assigned tab', modelSelection: { provider: 'selected-provider', model: 'selected-model' },
+      })
+    } finally {
+      try { await dispose?.() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
   it('applies settings changed during startup and fails closed when control is revoked', async () => {
     const { ctx, dispose } = await harness()
     const spawned = Promise.withResolvers<ScriptedChild>()

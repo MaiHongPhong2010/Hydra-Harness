@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { StreamChunk } from '@hydraharness/harness-llm'
+import type { GenerateOptions, StreamChunk } from '@hydraharness/harness-llm'
+import type { Api, Model } from '@earendil-works/pi-ai'
 
 const streamSimple = vi.hoisted(() => vi.fn())
 
@@ -10,6 +11,9 @@ const streamSimple = vi.hoisted(() => vi.fn())
 vi.mock('@earendil-works/pi-ai/api/openai-completions.lazy', () => ({
   openAICompletionsApi: () => ({ stream: streamSimple, streamSimple }),
 }))
+vi.mock('@earendil-works/pi-ai/api/openai-responses.lazy', () => ({
+  openAIResponsesApi: () => ({ stream: streamSimple, streamSimple }),
+}))
 
 import { PiAiAdapter } from '../src/adapter.ts'
 import { resolveProfiles } from '../src/config.ts'
@@ -18,11 +22,11 @@ import { memoryAuth } from './auth-double.ts'
 afterEach(() => { streamSimple.mockReset() })
 
 /** A hand-declared OpenAI-compatible route with one fully described model. */
-function gatewayAdapter(): PiAiAdapter {
+function gatewayAdapter(api: 'openai-completions' | 'openai-responses' = 'openai-completions'): PiAiAdapter {
   return new PiAiAdapter({
     profiles: () => resolveProfiles({
       'local-gateway': {
-        api: 'openai-completions',
+        api,
         baseURL: 'http://127.0.0.1:9/v1',
         models: [{ id: 'local-model', contextWindow: 8192, maxTokens: 1024 }],
       },
@@ -32,17 +36,28 @@ function gatewayAdapter(): PiAiAdapter {
   })
 }
 
-async function drain(adapter: PiAiAdapter): Promise<StreamChunk[]> {
+async function drain(adapter: PiAiAdapter, controls: Pick<GenerateOptions, 'maxTokens' | 'serviceTier'> = {}): Promise<StreamChunk[]> {
   const chunks: StreamChunk[] = []
   for await (const chunk of adapter.stream({
     provider: 'local-gateway',
     model: 'local-model',
     messages: [],
+    ...controls,
   })) chunks.push(chunk)
   return chunks
 }
 
 describe('pi-ai SDK retry boundary', () => {
+  it.each([{ payload: null }, { payload: [] }, { payload: 'invalid' }, { payload: 1 }])('rejects malformed SDK payloads before adding the processing tier: $payload', async ({ payload }) => {
+    streamSimple.mockImplementation((model: Model<Api>, _context: unknown, options: {
+      onPayload: (payload: unknown, model: Model<Api>) => unknown
+    }) => options.onPayload(payload, model))
+    const chunks = await drain(gatewayAdapter('openai-responses'), { maxTokens: 512, serviceTier: 'priority' })
+    expect(streamSimple).toHaveBeenCalledOnce()
+    expect(chunks.at(-1)).toMatchObject({ type: 'finish',
+      reason: { kind: 'error', failure: { code: 'PI_AI_ERROR', message: 'Invalid Responses request payload.' } } })
+  })
+
   it('pins one SDK attempt even when the installed provider currently defaults to zero retries', async () => {
     streamSimple.mockImplementation(() => { throw new Error('mock SDK boundary') })
 

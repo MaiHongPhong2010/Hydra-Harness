@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T16:52:00+07:00
+Updated: 2026-12-07T16:59:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -44,6 +44,10 @@ Fix every remaining integration CI failure without lowering test thresholds, the
 - Core tools and agent-loop pass 731 cases across 31 suites; tools/src/index.ts and agent-loop/src/agent.ts reach per-file 100% in all four metrics. Native/Code Mode cases use real file-backed policy settings, verify schemas and denied dispatch, and inspect empty/restored runtime bindings through a scripted CodeRuntime provider. The two-provider loop checks both tier fields are absent from the next proposal and persisted header markers stay reconstructable. Two workspace-only test dependencies install offline with zero downloads. Receipts: core-policy-coverage.log, core-policy-types.log and core-policy-lint.log. No core production logic changed. Host-library build and all 27 doc-sync leaves pass in 65.99 seconds (doc-sync-core-policy.log).
 
 ## Current Source State
+
+Five LLM gap paths have focused closure without production logic changes: account-auth antigravity.ts/chatgpt.ts/config.ts, llm/src/index.ts and llm-pi-ai/src/adapter.ts. All 671 account-auth tests pass with the three selected modules at per-file 100% (account-models.log). The whole LLM group passes 1,705 cases with runtime and pi-ai adapter at per-file 100% (llm-metadata.log). Tests cover HTTP-date rate-limit delays, explicit ChatGPT modalities and unsupported routes, fallback for unmatched models, propagation of account storage errors, detached discovered arrays, stale requested-tier removal and malformed SDK payload rejection. The SDK converts callback failures to terminal PI_AI_ERROR; no production error mapping was changed. Wrapping table rows in objects ensures the empty-array payload remains an array instead of becoming an empty Vitest argument row. Provider responses are scripted/local, with no live inference. Six changed test files pass typed lint (llm-metadata-lint.log). Sixteen paths from the latest 64-file full inventory now have later focused closure; 48 still need it. No fresh full source run certifies the new remainder.
+
+All 27 doc-sync leaves pass in 71.45 seconds after the LLM documentation updates, including the Host build (doc-sync-llm-metadata.log). No native executable was rebuilt. Remaining non-client gap paths are the two agent-preset modules, SDK server, JSONL persistence and workspace registry; the other 43 paths are client modules.
 
 Seven additional old gap paths have focused per-file 100% evidence: native-path-opener.ts, API sessions.schema.ts, fetch/client.ts, fetch/handler.ts, subagent child-agent.ts, skill index.ts and terminal tool index.ts. The API proxy suite passes 508 cases and its existing Windows skip (api-gateways.log). The subagent group passes 673 cases with two existing skips and 100% for child composition (subagent-composition.log); package-only selection initially omitted sibling providers' existing coverage, so the wider owning group supplies it. These Codex subprocess fixtures use a local scripted model, not live-provider inference. The skill group passes 98 cases with all three core modules at 100% (skill-policy.log); parser tests live under the filesystem sibling, which must be included for the package-wide scope. One workspace-only settings dev dependency links offline with zero downloads. Terminal tools pass 20 cases and their existing Windows skip with both source modules at 100% (terminal-abort.log). Its cancellation test now awaits actual backend admission instead of one microtask, preserving the abort assertion. Together with the prior four closures, 53 paths in the last 64-file full inventory remain without later focused closure. No fresh full run has certified that count.
 

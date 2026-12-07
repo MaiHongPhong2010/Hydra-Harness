@@ -90,7 +90,21 @@ describe('account provider settings', () => {
     expect(models[1]?.endpoints).toBeUndefined()
     expect(models[2]?.endpoints).toEqual(endpoints)
     expect(models[2]?.endpoints).not.toBe(endpoints)
-    expect(() => resolveProfiles({ antigravity: { models: [{ id: 'alias', endpoints: ['https://wrong.test'] }] } })).toThrow('invalid endpoints')
+    for (const endpoint of ['https://wrong.test', 'invalid path']) {
+      expect(() => resolveProfiles({ antigravity: { models: [{ id: 'alias', endpoints: [endpoint] }] } })).toThrow('invalid endpoints')
+    }
+  })
+
+  it('detaches and deduplicates explicit ChatGPT inputs while rejecting them on other account routes', () => {
+    const inputs: ('text' | 'image')[] = ['text', 'image', 'image']
+    const model = resolveProfiles({ chatgpt: { models: [{ id: 'alias', inputModalities: inputs }] } })
+      .get('chatgpt')?.models?.[0]
+    expect(model?.inputModalities).toEqual(['text', 'image'])
+    expect(model?.inputModalities).not.toBe(inputs)
+    inputs.splice(0)
+    expect(model?.inputModalities).toEqual(['text', 'image'])
+    expect(() => resolveProfiles({ antigravity: { models: [{ id: 'alias', inputModalities: ['text'] }] } }))
+      .toThrow('does not support model input modalities')
   })
 
   it.each<[keyof AccountProviderProfile, unknown[], string]>([

@@ -274,6 +274,19 @@ describe('Antigravity stream edge cases', () => {
     })
   })
 
+  it('honors an HTTP-date retry instruction for a Google request rate limit', async () => {
+    const now = Date.parse('2026-12-03T00:00:00Z')
+    vi.spyOn(Date, 'now').mockReturnValue(now)
+    const response = Response.json({ error: { details: [
+      { '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'RATE_LIMIT_EXCEEDED' },
+      { '@type': 'type.googleapis.com/google.rpc.RetryInfo', retryDelay: 'later' },
+    ] } }, { status: 429, headers: { 'Retry-After': new Date(now + 5000).toUTCString() } })
+    await expect(collect(streamAntigravity(options([]), credentials, async () => response))).rejects.toMatchObject({
+      code: 'RATE_LIMIT', failure: { status: 429, providerRetryAfterMs: 5000 },
+      message: 'Antigravity could not generate with "gemini-test" (HTTP 429). Google reports a request rate limit. Retry after 5 seconds.',
+    })
+  })
+
   it('falls back before output and classifies an unreadable final error response', async () => {
     const fetch = vi.fn<typeof globalThis.fetch>().mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce(new Response(sseBody([JSON.stringify(frame([{ text: 'ok' }], 'STOP'))])))

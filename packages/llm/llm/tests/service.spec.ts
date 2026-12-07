@@ -17,6 +17,7 @@ import LlmRuntime, {
   createUserMessage,
 } from '@hydraharness/harness-llm'
 import type {
+  LlmDiscoveredModel,
   LlmModelContext,
   LlmModelInfo,
   LlmModelReasoningInfo,
@@ -673,6 +674,26 @@ describe('LlmRuntime', () => {
     await expect(ctx.llm.listModels('catalog')).resolves.toEqual([{
       provider: 'catalog', id: 'fast', name: 'source mutated', description: 'Low latency',
     }])
+  })
+
+  it('detaches discovered endpoint, processing-tier and input metadata from the provider arrays', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(LlmRuntime)
+      const model = { id: 'advertised', endpoints: ['responses'], serviceTiers: ['standard', 'priority'],
+        inputModalities: ['text', 'image'] } satisfies LlmDiscoveredModel
+      ctx.llm.registerModelDiscovery('fixture', async () => [model])
+      const [discovered] = await ctx.llm.discoverModels('fixture', { provider: 'route' })
+      expect(discovered).toEqual(model)
+      expect(discovered?.endpoints).not.toBe(model.endpoints)
+      expect(discovered?.serviceTiers).not.toBe(model.serviceTiers)
+      expect(discovered?.inputModalities).not.toBe(model.inputModalities)
+      model.endpoints.splice(0)
+      model.serviceTiers.splice(0)
+      model.inputModalities.splice(0)
+      expect(discovered).toEqual({ id: 'advertised', endpoints: ['responses'], serviceTiers: ['standard', 'priority'],
+        inputModalities: ['text', 'image'] })
+    } finally { await ctx.fiber.dispose() }
   })
 
   it('defaults adapters to their route name and an empty advisory model list', async () => {

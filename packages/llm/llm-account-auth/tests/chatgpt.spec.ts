@@ -126,6 +126,23 @@ it('retains the text fallback when the connected catalog is unavailable', async 
   expect(fetcher).toHaveBeenCalledTimes(1)
 })
 
+it('retains configured text inputs when the connected catalog has no matching model', async () => {
+  const pool = await poolFixture()
+  await pool.add('Connected', { ...grant, expires: Date.now() + 60_000, accountId: 'fixture-account' })
+  vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({ models: [
+    { slug: 'other-fixture', input_modalities: ['image'] },
+  ] }))
+  const profile = await buildChatGptProfile({ models: [{ id: 'unlisted-fixture', maxTokens: 4096 }] }, pool)
+  expect(profile.piProvider.getModels()).toMatchObject([{ id: 'unlisted-fixture', maxTokens: 4096, input: ['text'] }])
+})
+
+it('propagates unexpected account storage failures instead of accepting a fallback profile', async () => {
+  const pool = await poolFixture()
+  const failure = new Error('account storage unreadable')
+  vi.spyOn(pool.accounts, 'list').mockRejectedValueOnce(failure)
+  await expect(buildChatGptProfile({ models: [{ id: 'unlisted-fixture' }] }, pool)).rejects.toBe(failure)
+})
+
 it('asks for the account model catalog with a client version the endpoint accepts', async () => {
   // A partial version ("0.85") is refused outright and a stale one is answered
   // with an empty catalog, so the value has to be a full release version.
@@ -137,11 +154,13 @@ it('fetches the account model catalog from ChatGPT', async () => {
     { slug: 'live-model', display_name: 'Live model', context_window: 128000, input_modalities: ['text', 'image', 'audio', 'image'] },
     { id: 'live-model' },
     { id: 'second-model', max_output_tokens: 4096, input_modalities: ['text'] },
+    { id: 'unsupported-input', input_modalities: ['audio'] },
   ] }))
   const models = await discoverChatGptModels({ accessToken: 'access-token', accountId: 'account-id' })
   expect(models).toEqual([
     { id: 'live-model', name: 'Live model', contextWindow: 128000, inputModalities: ['text', 'image'] },
     { id: 'second-model', maxTokens: 4096, inputModalities: ['text'] },
+    { id: 'unsupported-input', inputModalities: ['text'] },
     ...CHATGPT_IMAGE_MODELS,
   ])
   const profile = await buildChatGptProfile({ models: models.map(({ inputModalities, ...entry }) => ({

@@ -379,6 +379,7 @@ const SCENARIOS: Scenario[] = [
     recorded: false,
     pinsHeader: true,
     headerClass: 'browser-cef',
+    systemPromptSource: 'browser-tool-turn',
     configPath: BROWSER_SELECTIVE_CONFIG,
     env: { HYDRA_DESKTOP_BROWSER_BACKEND: 'cef' },
   },

@@ -1,12 +1,14 @@
 import { createUserMessage } from '@hydraharness/harness-llm'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@hydraharness/cordis'
 import AgentRegistry, { type Agent, type AgentHandle } from '@hydraharness/harness-agent'
+import Loader from '@hydraharness/cordis-plugin-loader'
+import AgentPresets from '@hydraharness/harness-agent-presets'
 
 import SessionStore, { SessionId } from '@hydraharness/harness-session'
 import * as agentCore from '@hydraharness/harness-agent-spine-demo'
@@ -111,6 +113,33 @@ async function settleSubagent(
 }
 
 describe('HarnessSdkJsonRpcServer', () => {
+  it('mounts the composed default preset before dispatching an explicitly bounded SDK turn', async () => {
+    const storageDir = await mkdtemp(join(tmpdir(), 'hydra-jsonrpc-preset-'))
+    const llmServer = await mockCompletionServer()
+    vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
+    vi.stubEnv('DEEPSEEK_BASE_URL', llmServer.url)
+    const ctx = await makeHarness(storageDir)
+    try {
+      const root = join(storageDir, 'presets')
+      await mkdir(join(root, 'plain'), { recursive: true })
+      await writeFile(join(root, 'plain', 'agent.cordis.yml'), '[]\n')
+      await ctx.plugin(Loader)
+      await ctx.plugin(AgentPresets, { default: 'plain', roots: [{ path: root, trust: 'system' }], includeUserRoot: false })
+      const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
+      await server.initialize({ cwd: storageDir, provider: 'deepseek-official', model: 'preset-model', maxTokens: 512 })
+      await server.prompt({ sessionId: 'preset', contentBlocks: [{ type: 'text', text: 'use the composed preset' }] })
+      const agent = ctx.agents.get(SessionId('preset'))!
+      await agent.whenIdle()
+      expect(agent.session.header.agentPreset).toBe('plain')
+      expect(agent.options.maxTokens).toBe(512)
+      expect(llmServer.requests[0]).toMatchObject({ model: 'preset-model', max_tokens: 512 })
+      await server.shutdown()
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(storageDir, { recursive: true, force: true })
+    }
+  })
+
   it('pins global model defaults per session and applies changed defaults only to new sessions', async () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'hydra-jsonrpc-default-model-'))
     const llmServer = await mockCompletionServer()

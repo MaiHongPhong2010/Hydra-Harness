@@ -9,6 +9,7 @@ import { DomainFacility } from '@hydraharness/harness-storage-domain'
 import type { DomainChanged } from '@hydraharness/harness-storage-domain'
 import SessionStore, { SessionId } from '@hydraharness/harness-session'
 import type { SessionHeader } from '@hydraharness/harness-session'
+import SettingsProvider, { settingsNamespace } from '@hydraharness/harness-settings'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import WorkspaceRegistry, {
   WorkspaceId,
@@ -185,6 +186,43 @@ afterEach(async () => {
 })
 
 describe('WorkspaceRegistry lifecycle and bootstrap', () => {
+  it.skipIf(process.platform === 'win32')('rejects a Windows task root on a POSIX Host before creating a directory', async () => {
+    class MemorySettings extends SettingsProvider {
+      readonly writable = true
+      protected load() { return Promise.resolve({}) }
+      protected persist() { return Promise.resolve() }
+    }
+    const h = await harness()
+    try {
+      await h.ctx.plugin(MemorySettings)
+      await h.ctx.settings.update(settingsNamespace('projectless-tasks'), { root: 'C:/Tasks' })
+      await expect(h.registry.createTask()).rejects.toThrow('Projectless task root must be an absolute path')
+      expect(h.registry.list()).toEqual([])
+    } finally { await h.fiber.dispose() }
+  })
+
+  it('preserves creation and cleanup failures when a refused task directory is no longer empty', async () => {
+    const home = await makeDir('occupied-task-home')
+    vi.stubEnv('HYDRA_HOME', home)
+    const h = await harness()
+    const refused = new Error('root refused after fixture write')
+    try {
+      h.ctx.on('workspace/pre-create', async (path) => {
+        await writeFile(join(path, 'retained.txt'), 'must survive failed empty-directory cleanup')
+        throw refused
+      })
+      const failure: unknown = await h.registry.createTask().catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(AggregateError)
+      expect((failure as AggregateError).errors).toEqual([
+        expect.objectContaining({ errors: [refused] }), expect.objectContaining({ code: 'ENOTEMPTY' }),
+      ])
+      const retained = await readdir(join(home, 'tasks'))
+      expect(retained).toHaveLength(1)
+      expect(await readdir(join(home, 'tasks', retained[0]!))).toEqual(['retained.txt'])
+      expect(h.registry.list()).toEqual([])
+    } finally { await h.fiber.dispose() }
+  })
+
   it('allocates distinct task roots, retains existing paths after changing home, and reloads their kind', async () => {
     const firstHome = await makeDir('first-home')
     vi.stubEnv('HYDRA_HOME', firstHome)

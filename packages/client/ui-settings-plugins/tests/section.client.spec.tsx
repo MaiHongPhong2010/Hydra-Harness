@@ -5,7 +5,7 @@
  * unavailable, and the save footer that decides when staged edits are written.
  */
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
@@ -61,6 +61,7 @@ function renderSection(rows: readonly PluginsSettingsTabEntry[]) {
     ),
   } as unknown as PluginsSettingsSectionProps
   render(<PluginsSettingsSection {...props} />)
+  return { selection }
 }
 
 /**
@@ -115,6 +116,18 @@ function renderPageMemory(state: Partial<PageMemoryCardState> = {}) {
 }
 
 describe('PluginsSettingsSection', () => {
+  it('shows only project-capable tabs while a workspace document is selected', () => {
+    const { selection } = renderSection([
+      { id: 'all', order: 0, label: 'All plugins' }, { id: 'mcp', order: 1, label: 'MCP' },
+      { id: 'hooks', order: 2, label: 'Hooks' }, { id: 'skills', order: 3, label: 'Skills' },
+    ])
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['All plugins', 'MCP', 'Hooks', 'Skills'])
+    act(() => { selection.set({ target: { workspaceId: 'project' as never, layer: 'local' }, loading: false, error: null }) })
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['All plugins', 'MCP', 'Hooks'])
+    act(() => { selection.set({ target: {}, loading: false, error: null }) })
+    expect(screen.getByRole('tab', { name: 'Skills' })).toBeDefined()
+  })
+
   it('says so when no plugin contributed a tab', () => {
     renderSection([])
 

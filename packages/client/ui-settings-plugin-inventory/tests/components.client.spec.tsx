@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState, useSyncExternalStore } from 'react'
-import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
+import { createSnapshotStore, type SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import type { ImportedPluginSnapshot, PluginInventorySnapshot } from '@hydraharness/harness-api-remotes/client'
 import { PluginInventoryController } from '../src/client/inventory-controller.ts'
@@ -14,6 +14,7 @@ import {
   type PluginInventorySettingsTabProps,
 } from '../src/client/PluginInventorySettingsTab.tsx'
 import { en, type PluginInventoryLocaleKey } from '../src/client/locales.ts'
+import { OptionalPluginsRow } from '../src/client/OptionalPluginsRow.tsx'
 
 afterEach(cleanup)
 
@@ -100,6 +101,44 @@ function PluginInventorySettingsTab(props: PluginInventorySettingsTabProps) {
 }
 
 describe('PluginInventorySettingsTab', () => {
+  it('shows only accepted optional-plugin policy and blocks read-only writes', async () => {
+    const store = createSnapshotStore<SettingsScopeSnapshot<{ enabled: boolean }>>({ status: 'unavailable',
+      value: undefined, base: undefined, user: undefined, revision: 0, writable: false, mode: 'host' })
+    const save = vi.fn(async () => {})
+    const unused = (() => { throw new Error('unused') }) as never
+    render(<OptionalPluginsRow useSessions={unused} useWorkspaces={unused} usePolicy={bindSnapshotSelector(store)} save={save} t={t} />)
+    expect(screen.queryByRole('switch')).toBeNull()
+    act(() => { store.update((state) => { state.status = 'ready'; state.value = { enabled: true } }) })
+    const control = screen.getByRole<HTMLButtonElement>('switch', { name: en['optional.title'] })
+    expect(control.disabled).toBe(true)
+    fireEvent.click(control)
+    expect(save).not.toHaveBeenCalled()
+    act(() => { store.update((state) => { state.writable = true }) })
+    fireEvent.click(control)
+    await screen.findByText(en['optional.applies'])
+    expect(save).toHaveBeenCalledExactlyOnceWith(false)
+    expect(control.getAttribute('aria-checked')).toBe('true')
+    act(() => { store.update((state) => { state.value = { enabled: false } }) })
+    expect(control.getAttribute('aria-checked')).toBe('false')
+  })
+
+  it.each([false, true])('resets inherited plugin enablement from its details (reject: %s)', async (reject) => {
+    const snapshot: PluginInventorySnapshot = { entries: [{ ...NATIVE_SNAPSHOT.entries[0],
+      presetId: 'standard', presetRowId: 'browser', moduleName: '@hydraharness/harness-browser-electron',
+    }] }
+    const reset = vi.fn(async () => {
+      if (reject) throw new Error('Reset refused')
+      return snapshot
+    })
+    const native = { ...nativeControls(), list: async () => snapshot, reset, overridden: () => true }
+    render(<PluginInventorySettingsTab {...({ active: true, t, nativePlugins: native, query: '' } as PluginInventorySettingsTabProps)} />)
+    fireEvent.click((await screen.findByText('browser-electron')).closest('[role="button"]')!)
+    fireEvent.click(screen.getByRole('button', { name: en.resetInherited }))
+    await waitFor(() => { expect(reset).toHaveBeenCalledExactlyOnceWith('browser') })
+    if (reject) expect((await screen.findByRole('alert')).textContent).toBe(en.toggleError)
+    else await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: en.resetInherited }).disabled).toBe(false) })
+  })
+
   it.each([false, true])('drops native and imported listings after unmount (reject: %s)', async (reject) => {
     const pending = Promise.withResolvers<undefined>()
     const native = { ...nativeControls(), list: async () => { await pending.promise; return NATIVE_SNAPSHOT } }

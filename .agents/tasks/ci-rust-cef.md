@@ -45,6 +45,8 @@ Fix every remaining integration CI failure without lowering test thresholds, the
 
 ## Current Source State
 
+Checkpoint d568950378 commits Models routing/acknowledgement coverage. The pending Plugins/inventory checkpoint contains only its already-verified component/controller tests, explicit private reset operation and README. Both packages have focused per-file 100%, all new tests pass typechecking, the complete GUI rerun passes and their assembled replays are green. Native terminal files remain unstaged.
+
 All 41 client paths from coverage-source-a8d8693f-gaps.json now have later focused per-file 100% evidence. Models is the final package: 422 cases pass across 20 suites with all four metrics at 100% across its source modules (ui-models.log, coverage-ui-models/coverage-final.json). This is not yet a fresh combined full-source result. No coverage exclusion, threshold, timeout or golden changed.
 
 The final Models/inventory doc-sync passes 27/27 in 197.54 seconds, including typechecking every new test (doc-sync-ui-models-inventory.log). The simultaneous GUI run passes 5,214 cases and two configured skips, but its unchanged Host file-bounds test times out at 5,000 ms (gui-models-inventory.log, 275.55 seconds total). Running that exact case alone passes in 540 ms with the same 4,001-file fixture and 5,000 ms timeout (plugin-runtime-file-bounds-isolated.log). The other 183 cases in its file are filtered in that diagnostic. A complete GUI rerun without concurrent doc/build work is required; no timeout or Host source change is made.

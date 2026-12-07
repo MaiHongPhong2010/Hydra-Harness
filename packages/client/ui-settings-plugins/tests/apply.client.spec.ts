@@ -91,6 +91,22 @@ function declareRoot(slots: SlotRegistry): () => void {
 }
 
 describe('ui-settings-plugins apply', () => {
+  it('addresses MCP and hook removals to the selected workspace layer', async () => {
+    const { ctx, slots, pluginInventory } = await bench()
+    declareRoot(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const mcp = (slots.entries('settings.plugins.tab').find(entry => entry.options.id === 'mcp')!.inject as unknown as
+      () => UserMcpSettingsFace)()
+    const hooks = (slots.entries('settings.plugins.tab').find(entry => entry.options.id === 'hooks')!.inject as unknown as
+      () => HooksSettingsFace)()
+    await ctx.settingsScope.selectTarget({ workspaceId: 'project' as never, layer: 'shared' })
+    await mcp.userMcp!.remove('server')
+    await hooks.userHooks!.remove('hook')
+    expect(pluginInventory.removeMcpServer).toHaveBeenCalledExactlyOnceWith({ name: 'server', workspaceId: 'project', layer: 'shared' })
+    expect(pluginInventory.removeHookRecord).toHaveBeenCalledExactlyOnceWith({ name: 'hook', workspaceId: 'project', layer: 'shared' })
+    await ctx.fiber.dispose()
+  })
+
   it.each([false, true])('routes local registry controls and preserves Host errors (failure: %s)', async (failure) => {
     const { ctx, slots, pluginInventory } = await bench()
     declareRoot(slots)

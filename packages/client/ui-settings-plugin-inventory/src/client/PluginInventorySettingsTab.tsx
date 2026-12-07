@@ -232,11 +232,11 @@ function NativePluginCatalog({
       () => { setMutationFailed(true) },
     ).finally(() => { setMutating(null) })
   }
-  const reset = (entry: PluginInventoryEntry): void => {
-    if (nativePlugins?.reset === undefined) return
+  const resetNative = nativePlugins?.reset
+  const reset = (entry: PluginInventoryEntry, operation: NonNullable<NativePluginControls['reset']>): void => {
     setMutating(entry.entryId)
     setMutationFailed(false)
-    void nativePlugins.reset(entry.entryId).then((snapshot) => {
+    void operation(entry.entryId).then((snapshot) => {
       setState({ status: 'ready', snapshot })
       onRestartRequiredChange(snapshot.entries.filter(candidate => candidate.restartRequired).length)
     }, () => { setMutationFailed(true) }).finally(() => { setMutating(null) })
@@ -293,9 +293,9 @@ function NativePluginCatalog({
       {drafts.changedNative.includes(entry.entryId) ? <p className={css.status}>{t('changedSinceStart')}</p> : null}
       {entry.restartRequired ? <p className={css.status}>{t('restartRequired')}</p> : null}
       {!entry.toggleable ? <p className={css.status}>{t('requiredPlugin')}</p> : null}
-      {nativePlugins?.reset === undefined || entry.presetId === undefined ? null : <Button
+      {resetNative === undefined || entry.presetId === undefined ? null : <Button
         variant="outline" size="sm" disabled={drafts.saving || mutating !== null || !nativePlugins.overridden?.(entry.entryId)}
-        onClick={() => { reset(entry) }}
+        onClick={() => { reset(entry, resetNative) }}
       >{t('resetInherited')}</Button>}
     </>
   )

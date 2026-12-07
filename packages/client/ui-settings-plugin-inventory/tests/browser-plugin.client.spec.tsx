@@ -15,6 +15,7 @@ import { MarketplaceSettingsTab } from '../src/client/MarketplaceSettingsTab.tsx
 import type { MarketplaceSettingsTabInjected } from '../src/client/MarketplaceSettingsTab.tsx'
 import { PluginInventorySettingsTab } from '../src/client/PluginInventorySettingsTab.tsx'
 import type { PluginInventorySettingsTabInjected } from '../src/client/PluginInventorySettingsTab.tsx'
+import type { OptionalPluginsRowInjected } from '../src/client/OptionalPluginsRow.tsx'
 
 usePinnedBrowserLanguages('en-US')
 afterEach(cleanup)
@@ -65,12 +66,13 @@ async function bench(isLoopback = true) {
   const settingsScope = { bind: () => policy.scope, selection: () => selection, describe: () => ({ ensure: async () => {},
     getSnapshot: () => ({ view: { namespaces: [] } }), acceptView: () => {} }) }
   ctx.provide('settingsScope', settingsScope as never)
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, selection, settingsScope, ...remote }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, selection, settingsScope, policy, ...remote }
 }
 
 function declare(slots: SlotRegistry): () => void {
   return slots.register({ name: 'root', children: {
     'settings.plugins.tab': { kind: 'list', scope: 'root' },
+    'settings.general.general.item': { kind: 'list', scope: 'root' },
     // The real owner of this key is the Hooks tab in ui-settings-plugins; the
     // root stub declares it so this package's contribution has a seat.
     'settings.plugins.hooks.item': { kind: 'list', scope: 'root' },
@@ -78,18 +80,40 @@ function declare(slots: SlotRegistry): () => void {
 }
 
 describe('ui-settings-plugin-inventory browser plugin', () => {
+  it('requires a writable acknowledged policy before reporting optional plugins saved', async () => {
+    const b = await bench()
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = b.slots.entries('settings.general.general.item')[0]!
+    expect(resolveSlotLabel(entry.options.label)).toBe('Plugins')
+    const face = (entry.inject as unknown as () => OptionalPluginsRowInjected)()
+    b.policy.publish({ writable: false })
+    await expect(face.save(false)).rejects.toThrow('Settings are read only')
+    b.policy.publish({ writable: true })
+    await expect(face.save(false)).rejects.toThrow('Could not save plugin policy. Try again.')
+    vi.spyOn(b.policy.scope, 'set').mockImplementation(async (_field, value) => {
+      b.policy.publish({ value: { enabled: value === true } })
+    })
+    await face.save(false)
+    expect(face.hooks.policy.getSnapshot().value?.enabled).toBe(false)
+    await b.ctx.fiber.dispose()
+  })
+
   it('captures workspace enablement writes and resets only its selected document', async () => {
     const b = await bench()
     const entryId = 'agent-preset:standard:tool' as never
     const target: SettingsTarget = { workspaceId: 'workspace-a' as never, layer: 'shared' }
     let namespace = { ...target, ns: 'agent-presets', revision: 3, user: { pluginEnablement: { standard: { tool: false } } } as unknown }
-    const mirror = { ensure: async () => {}, getSnapshot: () => ({ view: { namespaces: [namespace] } }),
+    let present = true
+    const mirror = { ensure: async () => {}, getSnapshot: () => ({ view: { namespaces: present ? [namespace] : [] } }),
       acceptView: (view: typeof namespace) => { namespace = view } }
     Object.assign(b.settingsScope, { describe: () => mirror })
     const mutate = vi.fn(async () => ({ rpcId: 'r', result: { ok: true, value: { ...namespace, revision: 4, user: undefined } } }))
     Object.assign((b.ctx.get('connection') as ConnectionHandle).api, { settings: { mutate } })
     const snapshot = { entries: [{ entryId, presetId: 'standard', presetRowId: 'tool', moduleName: 'tool',
-      enabled: true, toggleable: true, restartRequired: false, fiberPhase: null }] }
+      enabled: true, toggleable: true, restartRequired: false, fiberPhase: null },
+    { entryId: 'incomplete' as never, presetId: 'standard', moduleName: 'incomplete', enabled: false,
+      toggleable: false, restartRequired: false, fiberPhase: null }] }
     b.list.mockResolvedValue({ ok: true, value: snapshot })
     b.setEnabled.mockResolvedValue({ ok: true, value: { snapshot, restartRequired: false } })
     declare(b.slots)
@@ -103,8 +127,30 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     await face.savePlugins()
     expect(b.setEnabled).toHaveBeenLastCalledWith({ ...target, entryId, enabled: false })
     expect(face.nativePlugins!.overridden?.(entryId)).toBe(true)
+    expect(face.nativePlugins!.overridden?.('unknown' as never)).toBe(false)
+    expect(face.nativePlugins!.overridden?.('incomplete' as never)).toBe(false)
+    await expect(face.nativePlugins!.reset!('unknown' as never)).rejects.toThrow('The preset plugin is no longer available.')
+    b.list.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'List refused' } })
+    await expect(face.nativePlugins!.list()).rejects.toThrow('List refused')
+    b.setEnabled.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Write refused' } })
+    await face.nativePlugins!.setEnabled(entryId, false)
+    await face.savePlugins()
+    expect(face.hooks.pluginDrafts.getSnapshot().error).toContain('Write refused')
+    face.discardPluginChanges()
+    const refusal = { rpcId: 'refused', result: { ok: false, error: { message: 'Reset refused' } } }
+    mutate.mockResolvedValueOnce(refusal as never)
+    await expect(face.nativePlugins!.reset!(entryId)).rejects.toThrow('Reset refused')
+    present = false
+    await expect(face.nativePlugins!.reset!(entryId)).rejects.toThrow('The preset plugin is no longer available.')
+    present = true
+    b.list.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'Refresh refused' } })
+    await expect(face.nativePlugins!.reset!(entryId)).rejects.toThrow('Refresh refused')
+    namespace = { ...namespace, user: null }
+    expect(face.nativePlugins!.overridden?.(entryId)).toBe(false)
+    namespace = { ...namespace, user: {} }
+    expect(face.nativePlugins!.overridden?.(entryId)).toBe(false)
     await face.nativePlugins!.reset!(entryId)
-    expect(mutate).toHaveBeenCalledWith({ ...target, ns: 'agent-presets', expectedRevision: 3,
+    expect(mutate).toHaveBeenLastCalledWith({ ...target, ns: 'agent-presets', expectedRevision: 4,
       ops: [{ op: 'unset', path: ['pluginEnablement', 'standard', 'tool'] }] })
     expect(face.nativePlugins!.overridden?.(entryId)).toBe(false)
     expect(face.importedPlugins).toBeUndefined()
@@ -112,6 +158,25 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     const other = (entry.inject as unknown as () => PluginInventorySettingsTabInjected)()
     await other.nativePlugins!.list()
     expect(b.list).toHaveBeenLastCalledWith({ workspaceId: 'workspace-b', layer: 'local' })
+    b.selection.set({ target: { workspaceId: 'workspace-b' as never, layer: 'local' }, loading: true, error: null })
+    const before = other.hooks.pluginDrafts.getSnapshot().revision
+    b.ctx.remote.$dispatch('workspace-config/updated', ['workspace-a', 'shared'])
+    expect(other.hooks.pluginDrafts.getSnapshot().revision).toBe(before)
+    b.ctx.remote.$dispatch('workspace-config/updated', ['workspace-b', 'local'])
+    b.ctx.remote.$dispatch('workspace-config/trust-updated', ['workspace-b', true])
+    expect(other.hooks.pluginDrafts.getSnapshot().revision).toBe(before + 2)
+    await b.ctx.fiber.dispose()
+  })
+  it('offers no workspace mutation controls to a remote browser', async () => {
+    const b = await bench(false)
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    b.selection.set({ target: { workspaceId: 'remote-project' as never, layer: 'local' }, loading: false, error: null })
+    const entry = b.slots.entries('settings.plugins.tab').find(entry => entry.options.id === 'all')!
+    const face = (entry.inject as unknown as () => PluginInventorySettingsTabInjected)()
+    expect(face.nativePlugins).toBeUndefined()
+    expect(face.importedPlugins).toBeUndefined()
+    expect(b.list).not.toHaveBeenCalled()
     await b.ctx.fiber.dispose()
   })
   it.each([false, true])('routes marketplace and imported-plugin controls (failure: %s)', async (failure) => {

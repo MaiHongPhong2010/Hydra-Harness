@@ -61,6 +61,30 @@ function fixture() {
 }
 
 describe('plugin settings drafts', () => {
+  it('invalidates active catalogs and remains inert after disposal', () => {
+    const b = fixture()
+    const before = b.controller.store.getSnapshot().revision
+    b.controller.invalidate()
+    expect(b.controller.store.getSnapshot().revision).toBe(before + 1)
+    b.controller.dispose()
+    const disposed = b.controller.store.getSnapshot()
+    b.controller.invalidate()
+    expect(b.controller.store.getSnapshot()).toBe(disposed)
+  })
+
+  it('ignores a reset result after its controller is disposed', async () => {
+    const pending = Promise.withResolvers<PluginInventorySnapshot>()
+    const b = fixture()
+    const controller = new PluginInventoryController({ ...b.api, reset: () => pending.promise })
+    await controller.nativePlugins!.list()
+    const resetting = controller.nativePlugins!.reset!('normal' as never)
+    controller.dispose()
+    const disposed = controller.store.getSnapshot()
+    pending.resolve({ entries: [] })
+    await resetting
+    expect(controller.store.getSnapshot()).toBe(disposed)
+  })
+
   it('saves imported enablement and disablement while retaining the app-start comparison', async () => {
     const b = importedFixture()
     const original = await b.controls.list()

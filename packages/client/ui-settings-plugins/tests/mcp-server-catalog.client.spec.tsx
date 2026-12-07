@@ -43,6 +43,14 @@ function controls(overrides: Partial<UserMcpControls> = {}): UserMcpControls {
 }
 
 describe('McpServerCatalog', () => {
+  it('explains the workspace-relative process directory when adding a project server', async () => {
+    render(<McpServerCatalog controls={controls()} query="" t={t} workspace />)
+    await screen.findByText(en.userMcpEmpty)
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpAdd }))
+    expect(screen.getByText(en.userMcpWorkspaceCwdHint)).toBeDefined()
+    expect(screen.queryByText(en.userMcpCwdHint)).toBeNull()
+  })
+
   it('preserves a stored HTTP endpoint on unchanged edits and submits explicit replacements', async () => {
     const { command: _command, args: _args, ...stored } = STORED.servers[0]!
     const snapshot: McpServerSnapshot = { servers: [{ ...stored, transport: 'streamable-http', url: 'https://example.test/mcp' }] }

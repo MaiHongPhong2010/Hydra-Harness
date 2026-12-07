@@ -1,4 +1,4 @@
-import { chmod, mkdtemp, mkdir, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, realpath, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { describe, expect, it, vi } from 'vitest'
@@ -49,7 +49,7 @@ const sk = (directory: string, candidateName: string): string => candidateScopeK
 const testToolSignal = new AbortController().signal
 
 async function tempRepo(): Promise<string> {
-  return mkdtemp(join(tmpdir(), 'hydra-workspace-context-'))
+  return realpath(await mkdtemp(join(tmpdir(), 'hydra-workspace-context-')))
 }
 
 async function write(path: string, content: string): Promise<void> {

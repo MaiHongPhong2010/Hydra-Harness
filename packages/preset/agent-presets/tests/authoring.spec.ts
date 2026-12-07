@@ -6,7 +6,7 @@
  * stays read-only.
  */
 
-import { chmod, mkdtemp, mkdir, readFile, stat, symlink, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -62,7 +62,7 @@ beforeEach(async () => {
 
 describe('copying a preset', () => {
   it('confines workspace authoring even while project discovery is untrusted', async () => {
-    const workspaceRoot = await mkdtemp(join(tmpdir(), 'hydra-workspace-presets-'))
+    const workspaceRoot = await realpath(await mkdtemp(join(tmpdir(), 'hydra-workspace-presets-')))
     await seedPreset(userRoot, 'global-personal')
     const scope = createScope(ctx, { workspace: workspaceRoot })
     const owner = scope.ctx.isolate('agentPresets')
@@ -85,7 +85,7 @@ describe('copying a preset', () => {
   })
 
   it('refuses a workspace preset root linked outside the workspace before copying', async () => {
-    const workspaceRoot = await mkdtemp(join(tmpdir(), 'hydra-workspace-presets-link-'))
+    const workspaceRoot = await realpath(await mkdtemp(join(tmpdir(), 'hydra-workspace-presets-link-')))
     const outside = await mkdtemp(join(tmpdir(), 'hydra-workspace-presets-outside-'))
     await mkdir(join(workspaceRoot, '.hydra'))
     const root = join(workspaceRoot, '.hydra', 'agent-presets')

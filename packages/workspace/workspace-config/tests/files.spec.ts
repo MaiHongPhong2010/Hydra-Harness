@@ -1,4 +1,4 @@
-import { chmod, lstat, mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ afterEach(async () => {
 })
 
 async function directory(): Promise<string> {
-  const result = await mkdtemp(join(tmpdir(), 'hydra-workspace-files-'))
+  const result = await realpath(await mkdtemp(join(tmpdir(), 'hydra-workspace-files-')))
   directories.push(result)
   return result
 }

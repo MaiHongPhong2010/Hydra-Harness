@@ -102,6 +102,27 @@ describe('automation-only ACP bridge', () => {
     expect(harness.ctx.agents.get(SessionId(sessionId))?.options).toEqual({})
   })
 
+  it.each([false, true])('selects the workspace or global preset for a fresh ACP session, workspace roster=%s', async (workspace) => {
+    harness = await makeBridgeHarness({ script: [textResponse('preset answer')] })
+    const roster = (id: string) => ({
+      defaultId: id,
+      mount: vi.fn((_agentCtx: Context, _selected?: string) => Promise.resolve({ id, trust: 'system' as const, path: 'fixture/cordis.yml' })),
+    })
+    const global = roster('global')
+    const local = roster('workspace')
+    harness.ctx.provide('agentPresets', global as never)
+    if (workspace) harness.ctx.provide('workspaceConfig', { environment: () => Promise.resolve({ presets: local }) } as never)
+    await harness.client.initialize({ protocolVersion: PROTOCOL_VERSION, clientCapabilities: {} })
+    const { sessionId } = await harness.client.newSession({ cwd: process.cwd(), mcpServers: [] })
+    const selected = workspace ? local : global
+    expect(selected.mount).toHaveBeenCalledOnce()
+    expect(selected.mount.mock.calls[0]?.[1]).toBe(selected.defaultId)
+    expect((workspace ? global : local).mount).not.toHaveBeenCalled()
+    expect(harness.ctx.agents.get(SessionId(sessionId))?.session.header.agentPreset).toBe(selected.defaultId)
+    await expect(harness.client.prompt({ sessionId, prompt: [{ type: 'text', text: 'use the selected preset' }] }))
+      .resolves.toEqual({ stopReason: 'end_turn' })
+  })
+
   it('uses the global model when both ACP target fields are absent', async () => {
     harness = await makeBridgeHarness({
       config: { provider: undefined, model: undefined },

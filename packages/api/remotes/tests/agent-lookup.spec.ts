@@ -39,6 +39,27 @@ function stubAgent(ctx: Context, session: Session): Agent {
 }
 
 describe('API Remote Agent resolver races', () => {
+  it.each([false, true])('routes concurrent hot lookups without cold resume (prepareLive=%s)', async (withPreparation) => {
+    const ctx = await createContext()
+    const sessionId = sid('prepared-hot-agent')
+    const session = ctx.sessions.create(sessionId, { meta: { cwd: '/proj' } })
+    const live = stubAgent(ctx, session)
+    ctx.agents.register(live)
+    const ready = Promise.withResolvers<undefined>()
+    const prepareLive = vi.fn(() => ready.promise)
+    const resume = vi.spyOn(ctx.agents, 'resume')
+    const resolver = createApiRemoteAgentResolver(ctx, withPreparation ? { prepareLive } : {})
+    const pending = [resolver(sessionId), resolver(sessionId)]
+    if (withPreparation) await vi.waitFor(() => { expect(prepareLive).toHaveBeenCalledOnce() })
+    expect(resume).not.toHaveBeenCalled()
+    ready.resolve(undefined)
+    expect(await Promise.all(pending)).toEqual([{ agent: live }, { agent: live }])
+    expect(prepareLive).toHaveBeenCalledTimes(withPreparation ? 1 : 0)
+    expect(ctx.agents.get(sessionId)).toBe(live)
+    expect(resume).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
+  })
+
   it('prepares an ordinary hot Agent once before deduplicated cold resume', async () => {
     const ctx = await createContext()
     const sessionId = sid('retired-project')

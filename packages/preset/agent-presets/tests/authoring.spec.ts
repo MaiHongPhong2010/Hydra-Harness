@@ -106,6 +106,24 @@ describe('copying a preset', () => {
     expect(existsSync(join(outside, 'protected', COMPOSITION_FILE))).toBe(true)
   })
 
+  it('refuses a linked preset directory even when its target stays within the authoring root', async () => {
+    await seedPreset(userRoot, 'original')
+    const dir = join(userRoot, 'linked')
+    await symlink(join(userRoot, 'original'), dir, process.platform === 'win32' ? 'junction' : 'dir')
+    await expect(authoringDirectory([{ path: userRoot, trust: 'user' }], {
+      id: 'linked', trust: 'user', path: join(dir, COMPOSITION_FILE),
+    })).rejects.toThrow('its directory is a symlink or junction')
+    expect(await readFile(join(userRoot, 'original', COMPOSITION_FILE), 'utf8')).toBe(VALID)
+  })
+
+  it('reports a filesystem error when the configured authoring root is a file', async () => {
+    const file = join(userRoot, 'not-a-directory')
+    await writeFile(file, 'retained root file')
+    await expect(copyComposition([{ path: file, trust: 'user' }], await ctx.agentPresets.resolve('standard'), 'copy'))
+      .rejects.toMatchObject({ code: process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR' })
+    expect(await readFile(file, 'utf8')).toBe('retained root file')
+  })
+
   it('copies a shipped preset into the user root and lists it', async () => {
     await ctx.agentPresets.copy('standard', 'mine')
 

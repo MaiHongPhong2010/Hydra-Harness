@@ -58,6 +58,19 @@ const toolNames = (ctx: Context, agent?: unknown): string[] =>
   ctx.tools.schemas(agent as never).map(schema => schema.name).sort()
 
 describe('the default preset as a user setting', () => {
+  it('refuses plugin edits through a settings layer with no preset namespace', async () => {
+    const { ctx, settingsFile } = await harness()
+    const scope = createScope(ctx, { settings: 'unregistered' })
+    const owner = scope.ctx.isolate('settings')
+    try {
+      await owner.plugin(FileSettingsProvider, { path: `${settingsFile}.unregistered.yaml`, watch: false })
+      const settings = owner.get('settings')!
+      await expect(ctx.agentPresets.listPluginEntries(settings)).rejects.toThrow('plugin settings are unavailable')
+      await expect(ctx.agentPresets.setPluginEnabled('agent-preset:standard:alpha', false, settings))
+        .rejects.toThrow('plugin settings are unavailable')
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('writes only the selected shared preset leaf without copying local overrides', async () => {
     const { ctx, settingsFile } = await harness()
     const sharedScope = createScope(ctx, { settings: 'shared' })

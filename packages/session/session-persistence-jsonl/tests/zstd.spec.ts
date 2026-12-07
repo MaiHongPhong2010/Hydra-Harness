@@ -698,17 +698,33 @@ describe('JsonlSessionPersistence: default Zstandard encoding', () => {
 })
 
 describe('JsonlSessionPersistence: encoding selection', () => {
+  it('resolves the default encoding for a programmatic wrapper without schema normalization', async () => {
+    const root = await freshRoot('hydra-jsonl-programmatic-')
+    const ctx = new Context()
+    contexts.push(ctx)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySettings, { doc: {} })
+    let backend!: JsonlSessionPersistence
+    await ctx.plugin({ inject: ['sessions'], apply(owner) { backend = new JsonlSessionPersistence(owner, { root }) } })
+    const header = meta('programmatic-default')
+    await backend.create(header)
+    await backend.append(header.id, oneTurnLog())
+    expect((await readFile(logPath(root, header.cwd, header.id, 'zstd'))).subarray(0, 4)).toEqual(MAGIC)
+  })
+
   it('adopts a saved default only on restart and preserves older artifact encoding', async () => {
     const root = await freshRoot()
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySettings, { doc: { 'session-history': { compression: 'none' } } })
-    await ctx.plugin(JsonlSessionPersistence, { root })
+    const settings = await ctx.plugin(MemorySettings, { doc: { 'session-history': { compression: 'none' } } })
+    await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
     const before = meta('before-restart')
     await ctx.sessionPersistence.create(before)
     await ctx.sessionPersistence.append(before.id, oneTurnLog())
     await ctx.settings.update(settingsNamespace('session-history'), { compression: 'zstd' })
+    await settings.dispose()
+    await ctx.plugin(MemorySettings, { doc: { 'session-history': { compression: 'zstd' } } })
     const waiting = meta('waiting-for-restart')
     await ctx.sessionPersistence.create(waiting)
     await ctx.sessionPersistence.append(waiting.id, oneTurnLog())
@@ -727,6 +743,17 @@ describe('JsonlSessionPersistence: encoding selection', () => {
     await restarted.sessionPersistence.append(before.id, [{ type: 'turn/start', seq: 6, time: 10, data: { turn: 2 } }])
     expect(await readFile(logPath(root, before.cwd, before.id, 'none'), 'utf8')).toContain('turn/start')
   })
+  it('rejects duplicate physical encodings for one session instead of choosing an artifact', async () => {
+    const root = await freshRoot('hydra-jsonl-duplicate-encoding-')
+    const ctx = await mount(root, 'none')
+    const header = meta('duplicate-encoding')
+    await mkdir(sessionDir(root, header.cwd, header.id), { recursive: true })
+    const content = JSON.stringify(toHeaderLine(header)) + '\n'
+    await writeFile(logPath(root, header.cwd, header.id, 'none'), content)
+    await writeFile(logPath(root, header.cwd, header.id, 'zstd'), await compressZstdFrame(content))
+    await expect(ctx.sessionPersistence.load(header.id)).rejects.toThrow('duplicate JSONL session artifacts')
+  })
+
   it('reads both encodings regardless of the new-session default', async () => {
     const rawRoot = await freshRoot('hydra-jsonl-raw-mismatch-')
     const raw = await mount(rawRoot, 'none')

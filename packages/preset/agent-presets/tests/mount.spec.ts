@@ -85,6 +85,39 @@ beforeEach(async () => {
 })
 
 describe('composing an agent from a preset', () => {
+  it('notifies once for each committed selection even if the same event is delivered again', () => {
+    const session = ctx.sessions.create(SessionId('selection-notifications'))
+    const selected = vi.fn()
+    ctx.on('agent-preset/selected', selected)
+    const first = session.append('agent-preset/selected', { agentPreset: 'standard' })
+    ctx.emit('session/event', session, first)
+    ctx.emit('session/event', session, first)
+    const second = session.append('agent-preset/selected', { agentPreset: 'minimal' })
+    ctx.emit('session/event', session, second)
+    expect(selected.mock.calls).toEqual([[session.id, 'standard'], [session.id, 'minimal']])
+  })
+
+  it('rejects a preset whose root is disabled after discovery before publishing an agent', async () => {
+    await ctx.agentPresets.setProjectRoot(ROOTS[1]!.path, true)
+    const discovered = Promise.withResolvers<undefined>()
+    const resume = Promise.withResolvers<undefined>()
+    const resolve = ctx.agentPresets.resolve.bind(ctx.agentPresets)
+    const lookup = vi.spyOn(ctx.agentPresets, 'resolve').mockImplementationOnce(async (id) => {
+      const preset = await resolve(id)
+      discovered.resolve(undefined)
+      await resume.promise
+      return preset
+    })
+    const creating = agentOn(ctx, 'revoked-during-discovery', 'standard')
+    try {
+      await discovered.promise
+      await ctx.agentPresets.setProjectRoot(ROOTS[1]!.path, false)
+      resume.resolve(undefined)
+      await expect(creating).rejects.toThrow('the preset root is no longer enabled')
+      expect(ctx.agents.get(SessionId('revoked-during-discovery'))).toBeUndefined()
+    } finally { resume.resolve(undefined); lookup.mockRestore() }
+  })
+
   it('revokes project generations while preserving inherited agents and their origin identity', async () => {
     const inherited = await agentOn(ctx, 'workspace-inherited', 'standard')
     const projectRoot = ROOTS[1]!.path
@@ -103,6 +136,10 @@ describe('composing an agent from a preset', () => {
     expect(ctx.agentPresets.isProjectContext(project.ctx, projectRoot.slice(0, -1))).toBe(false)
     expect(ctx.agentPresets.isProjectContext(project.ctx, `${projectRoot}-sibling`)).toBe(false)
     expect(ctx.agentPresets.isProjectContext(ctx, projectRoot)).toBe(false)
+
+    await ctx.agentPresets.setProjectRoot(ROOTS[0]!.path, true)
+    await ctx.agentPresets.setProjectRoot(projectRoot, true)
+    expect(toolNames(ctx, project)).toEqual(['shadowed'])
 
     await ctx.agentPresets.setProjectRoot(projectRoot, false)
     expect(toolNames(ctx, project)).toEqual([])

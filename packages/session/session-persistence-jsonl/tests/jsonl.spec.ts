@@ -268,6 +268,36 @@ describe('JsonlSessionPersistence: durability and crash semantics', () => {
   })
   afterEach(async () => { await ctx.fiber.dispose() })
 
+  it('resolves uncached storage-hook artifacts and refuses append or repair after the artifact is missing', async () => {
+    const persistence = ctx.sessionPersistence as JsonlSessionPersistence
+    const appended = meta('uncached-append')
+    const appendedPath = rawLogPath(root, appended.cwd, appended.id)
+    await mkdir(dirname(appendedPath), { recursive: true })
+    await writeFile(appendedPath, JSON.stringify(toHeaderLine(appended)) + '\n')
+    await persistence.appendBatch(appended, oneTurnLog(), true)
+    expect(scanLog(await readFile(appendedPath)).events).toEqual(oneTurnLog())
+    const prepared = await persistence.prepare(appended.id)
+    try {
+      expect(prepared.session.events.slice(0, -1)).toEqual(oneTurnLog())
+      expect(prepared.session.events.at(-1)).toMatchObject({ type: 'session/end-seed', seq: 6 })
+      expect(ctx.sessions.get(appended.id)).toBeUndefined()
+    }
+    finally { prepared[Symbol.dispose]() }
+
+    const repaired = meta('uncached-repair')
+    const repairedPath = rawLogPath(root, repaired.cwd, repaired.id)
+    const header = JSON.stringify(toHeaderLine(repaired)) + '\n'
+    await mkdir(dirname(repairedPath), { recursive: true })
+    await writeFile(repairedPath, header + 'torn tail')
+    await persistence.commitRepair(repaired, { truncateTo: Buffer.byteLength(header), recoveredEvents: [] }, [])
+    expect(await readFile(repairedPath, 'utf8')).toBe(header)
+
+    const missing = meta('missing-storage-hook-artifact')
+    await expect(persistence.appendBatch(missing, oneTurnLog(), true)).rejects.toThrow('has no stored log to append')
+    await expect(persistence.commitRepair(missing, { truncateTo: 0, recoveredEvents: [] }, [])).rejects.toThrow('has no stored log to repair')
+    await expect(stat(rawLogPath(root, missing.cwd, missing.id))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
   it('lazy materialization: create() writes no file until the first append', async () => {
     const m = meta('lazy', '/work')
     const location = ctx.sessionPersistence.locate(m)

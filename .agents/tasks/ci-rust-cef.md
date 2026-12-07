@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T13:47:31+07:00
+Updated: 2026-12-07T14:08:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -34,7 +34,7 @@ Hook protocol owns runHookGroups matching, cancellation, leases and merging. Dia
 
 The latest combined 12-suite run passes 379 tests with per-file 100% for hook protocol, optional-policy index, Hook/MCP index and invariant modules, and imported-plugin runtime index. Coverage includes error logging, multiple/idempotent leases, delayed unload, re-enable, and individual desired choices. Selected source scope does not claim repository-wide coverage. Protocol's 88 recorder-based tests now run on Windows; the two real POSIX bridge packages remain excluded there. WSL replay did not start because its Linux Rolldown binding is absent (hooks-wsl.log).
 
-Browser's latest five source suites pass 186 cases and the five transport/reference/Chromium modules listed above reach 100%. browser-runtime/src/index.ts still requires coverage for native assigned-tab helpers, site permissions, PageAgent navigation and default launch selection; do not claim the complete Browser package passes coverage. Other focused UI evidence: Browser settings 22 component cases and verify-ui-controls pass; mapped controls have no intended DOM change.
+Browser's latest five source suites pass 186 cases and the five transport/reference/Chromium modules listed above reach 100%. The service/settings run now passes 143 tests and browser-runtime/src/index.ts reaches per-file 100% for statements, branches, functions and lines. It exercises exact-site choices, delayed cancellation/policy revocation, PageAgent navigation audit events, assigned-document uploads/drop/capture, CEF navigation/tab confirmations, scoped CDP and default Chromium/native transport selection. Receipt: coverage-browser-service.log. The new test code has no Host type diagnostics; the same seven stale declaration errors remain in Hook/optional-policy tests. This does not certify full repository coverage or native CEF UI. Other focused UI evidence: Browser settings 22 component cases and verify-ui-controls pass; mapped controls have no intended DOM change.
 
 Full current Oxlint, export JSDoc, package companions, workspace constraints, note format/budgets, and Markdown wrapping pass. Regenerated config, event, persistence and module catalogs pass freshness checks. CodeGraph CLI sync is current; MCP is unavailable. No emitting build was added during this continuation. Per-package no-emit checks pass for Browser runtime/reference and hook protocol. The Host no-emit check sees stale declaration outputs lacking runHookGroups/observeOptionalPluginPolicy; current standard Host/client/artifact builds remain required before a push. The prior successful Host build/doc-sync precedes these exports.
 
@@ -56,5 +56,5 @@ Working changes in apps/desktop-rust/src/{main.rs,terminal_ipc.rs,terminal_smoke
 1. After manual cleanup, rerun check-storage.py on the same three roots. Never certify the global budget by excluding D:/Hydra-Archive.
 2. Build the current Host/client and run relevant artifact/doc checks with existing outputs; validate new exports and strict types before pushing. Unverified native changes remain outside the source-refactor commits.
 3. Rebuild regular Tauri using E:/Hydra-Build-Test/current/ci/tauri, run the raw terminal lifecycle smoke on a private desktop, then address the Linux/macOS and CEF permission failures.
-4. Cover browser-runtime/src/index.ts through the existing service harness (default launch, native assigned-tab transfer/capture, site permission and PageAgent navigation). Chromium and the model/transport modules are already at 100%; rerun those only if later edits affect them. Finish remaining repository coverage and Linux snapshot replay. Keep BrowserGym stopped.
+4. Finish remaining repository coverage and Linux snapshot replay. Browser runtime service, Chromium and the model/transport modules have focused per-file 100% evidence; rerun those only if later edits affect them. Keep BrowserGym stopped.
 5. Push normally through the incremental typecheck hook only after relevant checks pass, verify remote HEAD, follow its CI, repair failures, and merge PR #1 only when every exact-head check is green.

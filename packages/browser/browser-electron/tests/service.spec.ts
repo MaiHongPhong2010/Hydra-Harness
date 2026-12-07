@@ -17,6 +17,9 @@ import LlmRuntime, { LlmAdapter, type StreamChunk } from '@hydraharness/harness-
 import type { ApprovalOutcome, ApprovalRequest } from '@hydraharness/harness-user-approval'
 import BrowserSessionService, { BROWSER_SETTINGS_NAMESPACE } from '@hydraharness/harness-browser-electron'
 import type { BrowserChild, BrowserChildProcess, Config } from '@hydraharness/harness-browser-electron'
+import ManagedBrowserSessionService from '@hydraharness/harness-browser-runtime'
+import * as chromiumTransport from '@hydraharness/harness-browser-runtime/src/chromium.ts'
+import * as managedTransport from '@hydraharness/harness-browser-runtime/src/child.ts'
 
 const agentScopeDisposers = new WeakMap<Agent, () => Promise<void>>()
 const electronBrowser = (ctx: Context) => ctx.browsers as BrowserSessionService
@@ -192,6 +195,7 @@ interface HarnessOptions {
   approval?: ApprovalOutcome | false | ((request: ApprovalRequest) => Promise<ApprovalOutcome>)
   allowFullCdpAccess?: boolean
   config?: Config
+  managed?: boolean
 }
 
 async function harness(options: HarnessOptions = {}) {
@@ -204,7 +208,7 @@ async function harness(options: HarnessOptions = {}) {
       typeof approval === 'function' ? approval(request) : Promise.resolve(approval))
   }
   await ctx.plugin(MemorySettings)
-  const fiber = await ctx.plugin(BrowserSessionService, {
+  const fiber = await ctx.plugin(options.managed === true ? ManagedBrowserSessionService : BrowserSessionService, {
     electronPath: '/fake/electron',
     show: false,
     ...options.allowFullCdpAccess === undefined ? {} : { allowFullCdpAccess: options.allowFullCdpAccess },
@@ -221,6 +225,147 @@ async function harness(options: HarnessOptions = {}) {
 }
 
 describe('BrowserSessionService', () => {
+  it.each([false, true])('selects the default Browser transport for Rust Desktop=%s', async (native) => {
+    vi.stubEnv('HYDRA_RUST_DESKTOP_HOST', native ? '1' : '0')
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', native ? 'stdio' : '')
+    const call = vi.fn<BrowserChild['call']>().mockResolvedValue({ url: 'https://runtime.test', title: 'runtime', tabs: [] })
+    const child: BrowserChild = { call, close: () => Promise.resolve(), closed: new Promise(() => {}) }
+    const chromium = vi.spyOn(chromiumTransport, 'launchChromium').mockResolvedValue(child)
+    const managed = vi.spyOn(managedTransport, 'launchManagedBrowser').mockResolvedValue(child)
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness({ managed: true })
+      dispose = harnessed.dispose
+      const service = harnessed.ctx.browsers as ManagedBrowserSessionService
+      delete service.spawnChild
+      expect(service.supportedTools).toContain('browser_navigate')
+      const owner = stubAgent(harnessed.ctx, 'default-transport')
+      await service.perform(owner, { method: 'get_browser_state' })
+      const launcher = native ? managed : chromium
+      expect(launcher).toHaveBeenCalledOnce()
+      expect((native ? chromium : managed)).not.toHaveBeenCalled()
+      expect(launcher.mock.calls[0]?.[0]).toMatchObject(native ? { ownerSession: owner.session.id } : { show: false })
+      await expect(launcher.mock.calls[0]?.[0].onPermission?.({ kind: 'navigation', origin: 'https://destination.test', scope: 'page-agent' },
+        new AbortController().signal)).resolves.toBeUndefined()
+    } finally {
+      try { await dispose?.() } finally { chromium.mockRestore(); managed.mockRestore(); vi.unstubAllEnvs() }
+    }
+  })
+
+  it('supports fixture transport controls while denying unsupported native PageAgent model calls', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness({ managed: true })
+      dispose = harnessed.dispose
+      const { ctx, spawned } = harnessed
+      const service = ctx.browsers as ManagedBrowserSessionService
+      expect(service.supportedTools).toBeUndefined()
+      const owner = stubAgent(ctx, 'runtime-model')
+      await expect(service.perform(owner, { method: 'page_agent_run', task: 'Inspect this page' }))
+        .rejects.toMatchObject({ code: 'BROWSER_POLICY_DENIED' })
+      const child = spawned[0]!
+      child.stdout.write(`${JSON.stringify({ event: 'page-agent:llm', id: 1, tabId: 2,
+        request: { model: 'default', messages: [{ role: 'user', content: 'Inspect this page' }] } })}\n`)
+      await vi.waitFor(() => {
+        expect(child.requests.find(request => request.method === 'page_agent_llm_response')?.args)
+          .toMatchObject({ callId: 1, ok: false, error: 'PageAgent is unavailable in this Browser' })
+      })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+      child.stdout.write(`${JSON.stringify({ event: 'page-agent:llm', id: 2, tabId: 2,
+        request: { messages: [{ role: 'user', content: 'Inspect this page' }] } })}\n`)
+      await vi.waitFor(() => {
+        expect(child.requests.find(request => request.method === 'page_agent_llm_response' && request.args.callId === 2)?.args)
+          .toMatchObject({ callId: 2, ok: false, error: 'embedded browser control is disabled in settings' })
+      })
+    } finally {
+      try { await dispose?.() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
+  it.each([
+    { reply: null, error: /did not report a navigation result/ },
+    { reply: {}, error: /did not report a navigation result/ },
+    { reply: { success: false, message: 'Navigation denied' }, success: false },
+    { reply: { success: true, tabId: 2 }, success: true },
+    { reply: { success: false }, error: /did not confirm navigation/ },
+    { reply: { success: true, tabId: '2' }, error: /did not confirm navigation/ },
+    { reply: { success: true, tabId: 0 }, error: /did not confirm navigation/ },
+    { reply: { success: true, tabId: 1.5 }, error: /did not confirm navigation/ },
+    { reply: { success: true, tabId: 3 }, error: /did not confirm navigation/ },
+  ])('requires CEF navigation confirmation on the assigned tab: %j', async ({ reply, error, success }) => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness()
+      dispose = harnessed.dispose
+      const { ctx, spawned } = harnessed
+      const owner = stubAgent(ctx, 'cef-navigation')
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      spawned[0]!.responses.set('navigate', reply)
+      const pending = ctx.browsers.perform(owner, { method: 'navigate', tabId: 2, url: 'https://destination.test' })
+      if (error === undefined) {
+        const outcome = await pending
+        expect(outcome.action).toEqual({ success, message:  success ? 'Opened the page.' : 'Navigation denied' })
+        expect(outcome.state.tabId).toBe(2)
+      } else await expect(pending).rejects.toThrow(error)
+    } finally {
+      try { await dispose?.() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
+  it.each([
+    { tabId: undefined, confirmedTab: 2 }, { tabId: 2, confirmedTab: 2 },
+    { tabId: 2, confirmedTab: 3, invalid: true }, { tabId: 2, confirmedTab: 0, invalid: true },
+    { tabId: 2, confirmedTab: 1.5, invalid: true },
+  ])('binds CEF PageAgent status to its confirmed tab: %j', async ({ tabId, confirmedTab, invalid }) => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness()
+      dispose = harnessed.dispose
+      const { ctx, spawned } = harnessed
+      const owner = stubAgent(ctx, 'cef-status')
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      spawned[0]!.responses.set('page_agent_status', { success: true, tabId: confirmedTab })
+      const pending = ctx.browsers.perform(owner, { method: 'page_agent_status', ...tabId === undefined ? {} : { tabId } })
+      if (invalid === true) await expect(pending).rejects.toThrow('different PageAgent tab or an invalid tab ID')
+      else expect((await pending).state.tabId).toBe(confirmedTab)
+    } finally {
+      try { await dispose?.() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
+  it.each([undefined, '2', 0, 1.5, 2])('binds CEF CDP approval to a valid scope %s', async (cdpScope) => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let dispose: (() => Promise<void>) | undefined
+    try {
+      const harnessed = await harness()
+      dispose = harnessed.dispose
+      const { ctx, spawned } = harnessed
+      const owner = stubAgent(ctx, 'cef-cdp')
+      owner.session.append('turn/start', { turn: 1 })
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { fullCdpAccess: true })
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      const child = spawned[0]!
+      child.responses.set('get_cdp_target', { origin: 'https://assigned.test', tabId: 2, cdpScope })
+      const command = ctx.browsers.sendCdpCommand(owner, 'Runtime.evaluate', { expression: '1 + 1' }, 2)
+      if (cdpScope !== 2) {
+        await expect(command).rejects.toThrow('CDP target is unavailable')
+        expect(child.seen).not.toContain('cdp_command')
+      } else {
+        await command
+        await ctx.browsers.readCdpEvents(owner, { tabId: 2 })
+        expect(child.requests.find(request => request.method === 'cdp_command')?.args)
+          .toMatchObject({ tabId: 2, expectedOrigin: 'https://assigned.test', cdpScope: 2 })
+        expect(child.requests.find(request => request.method === 'cdp_read_events')?.args)
+          .toMatchObject({ tabId: 2, expectedOrigin: 'https://assigned.test', cdpScope: 2 })
+      }
+    } finally {
+      try { await dispose?.() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
   it.each([{ success: true, tabId: 2 }, { success: false, tabId: 2 }, { success: true, tabId: undefined }])('preserves the action result when its trailing page observation fails %j', async ({ success, tabId }) => {
     const { ctx, dispose } = await harness()
     const child = new ScriptedChild('observation', async (method, args) => {
@@ -465,6 +610,7 @@ describe('BrowserSessionService', () => {
       [1, { kind: 'media', origin: 'https://example.test' }],
       [2, { kind: 'download', origin: 'https://example.test', filename: 'report.pdf' }],
       [3, { kind: 'navigation', origin: 'https://example.test' }],
+      [4, { kind: 'download', origin: 'https://example.test' }],
     ] as const) {
       child.stdout.write(`${JSON.stringify({ event: 'browser:permission', id, request })}\n`)
       await vi.waitFor(() => { expect(child.requests.find(row => row.method === 'browser_permission_response' && row.args.id === id))
@@ -510,6 +656,181 @@ describe('BrowserSessionService', () => {
     expect(response.error).toBeUndefined()
     expect(response).toMatchObject({ callId: 1, ok: true })
     await dispose()
+  })
+
+  it.each<{
+    kind: 'geolocation' | 'notifications'
+    selected: string[]
+    custom?: string
+    choice?: string
+  }>([
+    { kind: 'geolocation', selected: ['Allow this site'], choice: 'always' },
+    { kind: 'notifications', selected: ['Block this site'], choice: 'block' },
+    { kind: 'notifications', selected: ['Dismiss'] },
+    { kind: 'geolocation', selected: [] },
+    { kind: 'geolocation', selected: ['Allow this site', 'Block this site'] },
+    { kind: 'notifications', selected: ['Allow this site'], custom: 'typed approval' },
+  ])('binds profile permission choices to the requested site: %j', async ({ kind, selected, custom, choice }) => {
+    const { ctx, spawned, dispose } = await harness()
+    try {
+      await ctx.plugin(UserQuestionService)
+      const ask = vi.fn<UserQuestionService['ask']>().mockResolvedValue({
+        answers: [{ id: 'browser-site-permission', selected, ...custom === undefined ? {} : { custom } }],
+      })
+      ctx.userQuestions.registerProvider({ ask })
+      const owner = stubAgent(ctx, 'site-permission')
+      ctx.agents.register(owner)
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      const child = spawned[0]!
+      child.stdout.write(`${JSON.stringify({ event: 'browser:permission', id: 1,
+        request: { kind, origin: 'https://child-0.test', scope: 'site' } })}\n`)
+      await vi.waitFor(() => {
+        expect(child.requests.find(request => request.method === 'browser_permission_response')?.args)
+          .toEqual(choice === undefined ? { id: 1 } : { id: 1, choice })
+      })
+      expect(ask.mock.calls[0]?.[0].questions[0]).toMatchObject({
+        id: 'browser-site-permission', header: kind === 'geolocation' ? 'Location' : 'Notifications',
+      })
+      expect(ask.mock.calls[0]?.[0].questions[0]?.question).toContain('https://child-0.test')
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('skips unavailable site questions and accepts an unanswered dismissal', async () => {
+    const { ctx, dispose } = await harness()
+    try {
+      const owner = stubAgent(ctx, 'site-unavailable')
+      ctx.agents.register(owner)
+      const service = electronBrowser(ctx)
+      await expect(service.authorizeSitePermission(owner, 'geolocation', 'https://example.test', new AbortController().signal))
+        .resolves.toBeUndefined()
+      await ctx.plugin(UserQuestionService)
+      const ask = vi.fn<UserQuestionService['ask']>().mockResolvedValue({ answers: [] })
+      ctx.userQuestions.registerProvider({ ask })
+      await expect(service.authorizeSitePermission(owner, 'notifications', 'https://example.test', AbortSignal.abort()))
+        .resolves.toBeUndefined()
+      expect(ask).not.toHaveBeenCalled()
+      await expect(service.authorizeSitePermission(owner, 'geolocation', 'https://example.test', new AbortController().signal))
+        .resolves.toBeUndefined()
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+      await expect(service.authorizeSitePermission(owner, 'notifications', 'https://example.test', new AbortController().signal))
+        .resolves.toBeUndefined()
+      expect(ask).toHaveBeenCalledOnce()
+    } finally {
+      await dispose()
+    }
+  })
+
+  it.each(['cancel', 'disable'])('discards a late site approval after %s', async (change) => {
+    const { ctx, dispose } = await harness()
+    const answer = Promise.withResolvers<Awaited<ReturnType<UserQuestionService['ask']>>>()
+    try {
+      await ctx.plugin(UserQuestionService)
+      const ask = vi.fn<UserQuestionService['ask']>().mockReturnValue(answer.promise)
+      ctx.userQuestions.registerProvider({ ask })
+      const owner = stubAgent(ctx, 'site-late-answer')
+      ctx.agents.register(owner)
+      const controller = new AbortController()
+      const pending = electronBrowser(ctx).authorizeSitePermission(owner, 'geolocation', 'https://example.test', controller.signal)
+      await vi.waitFor(() => { expect(ask).toHaveBeenCalledOnce() })
+      if (change === 'cancel') controller.abort()
+      else await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+      answer.resolve({ answers: [{ id: 'browser-site-permission', selected: ['Allow this site'] }] })
+      await expect(pending).resolves.toBeUndefined()
+    } finally {
+      answer.resolve({ answers: [] })
+      await dispose()
+    }
+  })
+
+  it.each<{
+    selected?: string[]
+    custom?: string
+    choice?: string
+  }>([
+    { selected: ['Allow once'], choice: 'once' },
+    { selected: ['Cancel'] }, { selected: [] }, {},
+    { selected: ['Allow once', 'Cancel'] },
+    { selected: ['Allow once'], custom: 'typed approval' },
+  ])('records a tab-bound PageAgent navigation decision: %j', async ({ selected, custom, choice }) => {
+    const { ctx, spawned, dispose } = await harness()
+    try {
+      await ctx.plugin(UserQuestionService)
+      const ask = vi.fn<UserQuestionService['ask']>().mockResolvedValue({
+        answers: selected === undefined ? [] : [{ id: 'page-agent-navigation', selected, ...custom === undefined ? {} : { custom } }],
+      })
+      ctx.userQuestions.registerProvider({ ask })
+      const owner = stubAgent(ctx, 'page-agent-navigation')
+      ctx.agents.register(owner)
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      const child = spawned[0]!
+      child.stdout.write(`${JSON.stringify({ event: 'browser:permission', id: 1, tabId: 2,
+        request: { kind: 'navigation', origin: 'https://destination.test', scope: 'page-agent' } })}\n`)
+      await vi.waitFor(() => {
+        expect(child.requests.find(request => request.method === 'browser_permission_response')?.args)
+          .toEqual(choice === undefined ? { id: 1 } : { id: 1, choice })
+      })
+      expect(ask.mock.calls[0]?.[0].questions[0]?.question).toBe('Allow PageAgent to open https://destination.test in tab 2?')
+      expect(owner.session.events.find(event => event.type === 'browser/page-agent-navigation')?.data)
+        .toEqual({ tabId: 2, origin: 'https://destination.test', outcome: choice === undefined ? 'denied' : 'allowed-once' })
+    } finally {
+      await dispose()
+    }
+  })
+
+  it.each(['approval', 'questions', 'never', 'tab'])('denies PageAgent navigation without %s authority', async (missing) => {
+    const { ctx, spawned, dispose } = await harness({ approval: missing === 'approval' ? false : 'allowed-once' })
+    try {
+      const ask = vi.fn<UserQuestionService['ask']>().mockResolvedValue({ answers: [] })
+      if (missing !== 'questions') {
+        await ctx.plugin(UserQuestionService)
+        ctx.userQuestions.registerProvider({ ask })
+      }
+      const owner = stubAgent(ctx, 'page-agent-unavailable')
+      ctx.agents.register(owner)
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      if (missing === 'never') owner.session.append('approval/policy', { policy: 'never' })
+      const child = spawned[0]!
+      child.stdout.write(`${JSON.stringify({ event: 'browser:permission', id: 1, ...missing === 'tab' ? {} : { tabId: 2 },
+        request: { kind: 'navigation', origin: 'https://destination.test', scope: 'page-agent' } })}\n`)
+      await vi.waitFor(() => {
+        expect(child.requests.find(request => request.method === 'browser_permission_response')?.args).toEqual({ id: 1 })
+      })
+      expect(ask).not.toHaveBeenCalled()
+      expect(owner.session.events.some(event => event.type === 'browser/page-agent-navigation')).toBe(false)
+    } finally {
+      await dispose()
+    }
+  })
+
+  it.each(['cancel', 'never', 'disable'])('discards PageAgent navigation approval after %s', async (change) => {
+    const { ctx, spawned, dispose } = await harness()
+    const answer = Promise.withResolvers<Awaited<ReturnType<UserQuestionService['ask']>>>()
+    try {
+      await ctx.plugin(UserQuestionService)
+      const ask = vi.fn<UserQuestionService['ask']>().mockReturnValue(answer.promise)
+      ctx.userQuestions.registerProvider({ ask })
+      const owner = stubAgent(ctx, 'page-agent-late')
+      ctx.agents.register(owner)
+      await ctx.browsers.perform(owner, { method: 'get_browser_state' })
+      const child = spawned[0]!
+      child.stdout.write(`${JSON.stringify({ event: 'browser:permission', id: 1, tabId: 2,
+        request: { kind: 'navigation', origin: 'https://destination.test', scope: 'page-agent' } })}\n`)
+      await vi.waitFor(() => { expect(ask).toHaveBeenCalledOnce() })
+      if (change === 'cancel') child.stdout.write('{"event":"browser:permission-cancelled","id":1}\n')
+      else if (change === 'never') owner.session.append('approval/policy', { policy: 'never' })
+      else await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { controlEnabled: false })
+      answer.resolve({ answers: [{ id: 'page-agent-navigation', selected: ['Allow once'] }] })
+      await vi.waitFor(() => {
+        expect(owner.session.events.find(event => event.type === 'browser/page-agent-navigation')?.data)
+          .toEqual({ tabId: 2, origin: 'https://destination.test', outcome: change === 'cancel' ? 'cancelled' : 'denied' })
+      })
+      expect(child.requests.some(request => request.method === 'browser_permission_response' && request.args.choice === 'once')).toBe(false)
+    } finally {
+      answer.resolve({ answers: [] })
+      await dispose()
+    }
   })
 
   it('captures the owner model when starting an explicit CEF PageAgent task', async () => {
@@ -893,6 +1214,56 @@ describe('BrowserSessionService', () => {
     await dispose()
   })
 
+  it.each([
+    { tabId: 1, visualToken: '18446744073709551615' },
+    { tabId: 2, visualToken: '17', error: /different tab/ },
+    { tabId: 1, visualToken: undefined, error: /bind the screenshot/ },
+    { tabId: 1, visualToken: '0', error: /bind the screenshot/ },
+    { tabId: 1, visualToken: '100000000000000000000', error: /bind the screenshot/ },
+  ])('validates the assigned screenshot tab and visual token: %j', async ({ tabId, visualToken, error }) => {
+    const { ctx, dispose } = await harness()
+    try {
+      const response = { ...screenshot('assigned'), tabId, visualToken }
+      const call = vi.fn<BrowserChild['call']>().mockResolvedValue(response)
+      const child: BrowserChild = { call, close: () => Promise.resolve(), closed: Promise.resolve() }
+      const signal = new AbortController().signal
+      const pending = electronBrowser(ctx).takeAssignedScreenshot(child, { tabId: 1, document: 3 }, { fullPage: false }, signal)
+      if (error === undefined) await expect(pending).resolves.toEqual(response)
+      else await expect(pending).rejects.toThrow(error)
+      expect(call.mock.calls).toEqual([['lab_screenshot', { tabId: 1, document: 3, fullPage: false }, signal]])
+    } finally {
+      await dispose()
+    }
+  })
+
+  it.each(['cancel', 'block', 'dispose'])('rejects assigned captures after %s', async (change) => {
+    const { ctx, dispose } = await harness()
+    const captured = Promise.withResolvers<unknown>()
+    try {
+      const call = vi.fn<BrowserChild['call']>().mockReturnValue(captured.promise)
+      const child: BrowserChild = { call, close: () => Promise.resolve(), closed: Promise.resolve() }
+      const controller = new AbortController()
+      const service = electronBrowser(ctx)
+      if (change === 'dispose') {
+        await dispose()
+        await expect(service.takeAssignedScreenshot(child, { tabId: 1, document: 3 }, {}, controller.signal))
+          .rejects.toMatchObject({ code: 'BROWSER_DISPOSING' })
+        expect(call).not.toHaveBeenCalled()
+        return
+      }
+      const pending = service.takeAssignedScreenshot(child, { tabId: 1, document: 3 }, {}, controller.signal)
+      const rejected = expect(pending).rejects.toThrow()
+      if (change === 'cancel') controller.abort()
+      else await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { navigationPolicy: 'block' })
+      captured.resolve({ ...screenshot('assigned'), visualToken: '17' })
+      await rejected
+      expect(call).toHaveBeenCalledOnce()
+    } finally {
+      captured.resolve(undefined)
+      await dispose()
+    }
+  })
+
   it('rejects experimental JavaScript before starting a browser unless the host enabled it', async () => {
     const { ctx, spawned, dispose } = await harness()
     const owner = stubAgent(ctx, 'agent-a')
@@ -995,6 +1366,65 @@ describe('BrowserSessionService', () => {
     expect(approval).not.toHaveBeenCalled()
     expect(call.mock.calls).toEqual([['get_upload_target', { tabId: 2, document: 3, frame: 4, index: 5 }, undefined]])
     await dispose()
+  })
+
+  it.each([undefined, 4])('uploads to the approved assigned document and frame %s', async (frame) => {
+    const approval = vi.fn(async (_request: ApprovalRequest) => 'allowed-once' as const)
+    const { ctx, dispose } = await harness({ approval })
+    try {
+      const origin = 'https://assigned.test'
+      const call = vi.fn<BrowserChild['call']>()
+        .mockResolvedValueOnce({ tabId: 2, origin, ...frame === undefined ? {} : { frame }, uploadTicket: '17' })
+        .mockResolvedValueOnce({ success: true })
+      const child: BrowserChild = { call, close: () => Promise.resolve(), closed: Promise.resolve() }
+      const owner = stubAgent(ctx, 'assigned-upload')
+      owner.session.append('turn/start', { turn: 1 })
+      const signal = new AbortController().signal
+      await expect(electronBrowser(ctx).uploadToAssignedTab(owner, child, {
+        tabId: 2, document: 3, ...frame === undefined ? {} : { frame }, index: 5, filePath: UPLOAD_FIXTURE,
+      }, { signal })).resolves.toEqual({ success: true })
+      expect(call.mock.calls).toEqual([
+        ['get_upload_target', { tabId: 2, document: 3, ...frame === undefined ? {} : { frame }, index: 5 }, signal],
+        ['upload_file', { tabId: 2, index: 5, filePath: realpathSync(UPLOAD_FIXTURE),
+          expectedOrigin: origin, ...frame === undefined ? {} : { frame }, uploadTicket: '17' }, signal],
+      ])
+      expect(approval.mock.calls[0]?.[0].reason).toContain(frame === undefined ? 'in tab [2] through input [5]' : 'in tab [2] iframe [4] through input [5]')
+    } finally {
+      await dispose()
+    }
+  })
+
+  it('authorizes assigned file drops and rejects empty or cancelled requests before reading the tab', async () => {
+    const approval = vi.fn(async (_request: ApprovalRequest) => 'allowed-once' as const)
+    const { ctx, dispose } = await harness({ approval })
+    try {
+      const call = vi.fn<BrowserChild['call']>()
+        .mockResolvedValueOnce({ tabId: 2, origin: 'https://assigned.test', uploadTicket: '17' })
+        .mockResolvedValueOnce({ success: true })
+      const child: BrowserChild = { call, close: () => Promise.resolve(), closed: Promise.resolve() }
+      const owner = stubAgent(ctx, 'assigned-drop')
+      owner.session.append('turn/start', { turn: 1 })
+      const target = { tabId: 2, document: 3, index: 5, filePaths: [UPLOAD_FIXTURE], data: { 'text/plain': 'attachment' } }
+      const service = electronBrowser(ctx)
+      await expect(service.dropFilesToAssignedTab(owner, child, { ...target, filePaths: [] }, {})).rejects.toThrow('Provide local files')
+      await expect(service.dropFilesToAssignedTab(owner, child, target, { signal: AbortSignal.abort() })).rejects.toThrow()
+      await expect(service.uploadToAssignedTab(owner, child, { ...target, filePath: UPLOAD_FIXTURE }, { signal: AbortSignal.abort() }))
+        .rejects.toThrow()
+      expect(call).not.toHaveBeenCalled()
+      await expect(service.dropFilesToAssignedTab(owner, child, target, {})).resolves.toEqual({ success: true })
+      expect(call.mock.calls).toEqual([
+        ['get_upload_target', { tabId: 2, document: 3, index: 5, drop: true }, undefined],
+        ['drop', { tabId: 2, index: 5, filePaths: [realpathSync(UPLOAD_FIXTURE)], data: target.data,
+          expectedOrigin: 'https://assigned.test', uploadTicket: '17' }, undefined],
+      ])
+      expect(approval.mock.calls[0]?.[0].reason).toContain(`Drop ${realpathSync(UPLOAD_FIXTURE)} on https://assigned.test in tab [2] at control [5].`)
+      await ctx.settings.update(BROWSER_SETTINGS_NAMESPACE, { downloadDirectory: 'C:/downloads', askWhereToSave: true })
+      expect(service.downloadDestination()).toEqual({ downloadDirectory: 'C:/downloads', askWhereToSave: true })
+      await dispose()
+      await expect(service.dropFilesToAssignedTab(owner, child, target, {})).rejects.toMatchObject({ code: 'BROWSER_DISPOSING' })
+    } finally {
+      await dispose()
+    }
   })
 
   it('blocks uploads before exposing a file to Electron', async () => {

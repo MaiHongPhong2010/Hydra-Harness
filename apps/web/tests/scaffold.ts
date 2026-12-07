@@ -577,6 +577,12 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     await ctx.loader.await()
     assertEntriesLoaded(ctx, 'web e2e scaffold')
     await ctx.settings.update(settingsNamespace('projectless-tasks'), { root: join(workspaceCwd, 'projectless-tasks') })
+    // Presets mount after boot, outside the Host Include patch tree.
+    for (const entry of await ctx.agentPresets.listPluginEntries()) {
+      if (entry.moduleName === '@hydraharness/harness-agent-instructions') {
+        await ctx.agentPresets.setPluginEnabled(entry.entryId, false)
+      }
+    }
     if (options.welcomeNoticePending !== true) {
       await ctx.settings.mutate(settingsNamespace(WELCOME_NOTICE_SETTINGS_NAMESPACE), [{
         op: 'set', path: [WELCOME_NOTICE_ACK_FIELD], value: WELCOME_NOTICE_VERSION,

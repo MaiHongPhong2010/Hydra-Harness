@@ -6,7 +6,7 @@ The plugin injects `connection` and `remote` and owns the one `settings.describe
 
 `settings.plugins.tab` owners pass `query` and `active` to contributors. Retained tabs use `active` to refresh Host lists on selection while preserving local drafts. The Hooks tab forwards these props through `settings.plugins.hooks.item`.
 
-`acceptView` ignores a write acknowledgment whose namespace revision is older than the held view, including when a newer invalidation refresh completes before the write response arrives.
+The read/fold face always carries its document target, including `{}` for the global document. `acceptView` ignores a write acknowledgment whose namespace revision is older than the held view, including when a newer invalidation refresh completes before the write response arrives.
 
 The Settings panel addresses the global document. Programmatic callers can request a fixed workspace document; omitted targets remain global. Cached mirrors and revision-checked write queues retain their addressed document. Workspace and trust invalidations refresh matching mirrors; unknown workspace reads report an error without falling back to global settings.
 

@@ -100,7 +100,8 @@ export function apply(ctx: ClientContext): void {
         generalVersion = version
         generalItems = GENERAL_GROUPS.flatMap(group => ctx.slots.entries(group.slot).map(entry => ({
           slot: group.slot,
-          id: entry.options.id ?? '',
+          // List-slot registration rejects entries without an id.
+          id: entry.options.id as string,
           label: `${t(group.title)} ${resolveSlotLabel(entry.options.label) ?? ''}`,
           order: entry.options.order ?? 0,
         }))).sort((a, b) => a.order - b.order)

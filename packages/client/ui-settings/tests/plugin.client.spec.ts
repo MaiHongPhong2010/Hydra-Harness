@@ -59,4 +59,16 @@ describe('settings domain base plugin', () => {
     await Promise.resolve()
     expect(describeCall).toHaveBeenCalledTimes(1)
   })
+
+  it('refreshes addressed documents after workspace configuration and trust notifications', async () => {
+    const { ctx, describeCall, fiber } = bench()
+    await fiber.await()
+    await ctx.settingsScope.selectTarget({ workspaceId: 'project' as never })
+    const before = describeCall.mock.calls.length
+    ctx.remote.$dispatch('workspace-config/updated', ['project', 'local'])
+    await vi.waitFor(() => { expect(describeCall).toHaveBeenCalledTimes(before + 1) })
+    ctx.remote.$dispatch('workspace-config/trust-updated', ['project', true])
+    await vi.waitFor(() => { expect(describeCall).toHaveBeenCalledTimes(before + 2) })
+    await fiber.dispose()
+  })
 })

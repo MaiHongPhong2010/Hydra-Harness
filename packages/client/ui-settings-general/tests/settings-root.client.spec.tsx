@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, useState } from 'react'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts'
@@ -33,7 +33,8 @@ function mount({
     { id: 'welcome', order: -100 },
     { id: 'credential', order: 0 },
   ],
-}: { wide?: boolean; onboardingActive?: boolean; rows?: Row[]; steps?: Step[] } = {}) {
+  overrides = {},
+}: { wide?: boolean; onboardingActive?: boolean; rows?: Row[]; steps?: Step[]; overrides?: Partial<SettingsRootComponentProps> } = {}) {
   // Mutable row source standing in for the bound useSections hook; bump()
   // plays a ledger change through the same observable contract.
   let current = rows
@@ -71,6 +72,7 @@ function mount({
       return select(current)
     },
     renderSlot,
+    ...overrides,
   }
   const view = render(<SettingsRoot {...props} />)
   const bump = (next: Row[]) => {
@@ -87,6 +89,64 @@ function openPanel() {
 }
 
 describe('SettingsRoot trigger', () => {
+  const project = { workspaceId: 'project' as never, path: 'C:/fixture/project', sessionIds: ['active-session'] }
+  const status = { workspaceId: project.workspaceId, trusted: false, trustDecided: false, hasProjectConfig: true }
+  const workspaceProps = { useWorkspaces: ((select: (value: unknown) => unknown) => select({ items: [project] })) as never }
+
+  it.each([new Error('Trust write failed'), 'Trust write failed'])('retains a trust prompt after a refused decision and accepts retry: %s', async (failure) => {
+    const pending = Promise.withResolvers<undefined>()
+    const trustWorkspace = vi.fn<SettingsRootComponentProps['trustWorkspace']>()
+      .mockReturnValueOnce(pending.promise).mockResolvedValueOnce(undefined)
+    mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus: async () => status, trustWorkspace } })
+    await screen.findByRole('dialog', { name: 'Trust workspace?' })
+    expect(screen.getByText(project.path)).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Trust', exact: true }))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Trust', exact: true }).disabled).toBe(true)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(trustWorkspace).toHaveBeenCalledExactlyOnceWith('project', true)
+    await act(async () => { pending.reject(failure) })
+    expect((await screen.findByRole('alert')).textContent).toBe('Trust write failed')
+    fireEvent.click(screen.getByRole('button', { name: 'Trust', exact: true }))
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Trust workspace?' })).toBeNull() })
+    expect(trustWorkspace).toHaveBeenCalledTimes(2)
+  })
+
+  it.each(['cancel', 'escape'] as const)('records explicit refusal when the trust dialog closes: %s', async (method) => {
+    const trustWorkspace = vi.fn(async () => {})
+    mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus: async () => status, trustWorkspace } })
+    await screen.findByRole('dialog', { name: 'Trust workspace?' })
+    if (method === 'cancel') fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    else fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Trust workspace?' })).toBeNull() })
+    expect(trustWorkspace).toHaveBeenCalledExactlyOnceWith('project', false)
+  })
+
+  it.each([
+    { trusted: true }, { trustDecided: true }, { hasProjectConfig: false },
+  ])('does not prompt when a trust decision is unnecessary: %o', async (answer) => {
+    const workspaceStatus = vi.fn(async () => ({ ...status, ...answer }))
+    mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus } })
+    await waitFor(() => { expect(workspaceStatus).toHaveBeenCalledOnce() })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('ignores a workspace status that arrives after unmount', async () => {
+    const pending = Promise.withResolvers<typeof status>()
+    const { view } = mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus: () => pending.promise } })
+    view.unmount()
+    await act(async () => { pending.resolve(status); await pending.promise })
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('keeps the shell usable when workspace status cannot be read', async () => {
+    const workspaceStatus = vi.fn(async () => { throw new Error('Host unavailable') })
+    mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus } })
+    await waitFor(() => { expect(workspaceStatus).toHaveBeenCalledOnce() })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    fireEvent(window, new CustomEvent('hydra:open-settings'))
+    expect(screen.getByRole('dialog', { name: 'Settings Title' })).toBeDefined()
+  })
+
   it('renders the trigger seat content as the accessible name (no aria-label of its own)', () => {
     const { renderSlot } = mount()
     const trigger = screen.getByRole('button', { name: 'Settings' })
@@ -169,6 +229,20 @@ describe('SettingsPanel close paths', () => {
 })
 
 describe('SettingsPanel navigation', () => {
+  it('ignores a missing destination and can open a section without a heading', () => {
+    const { renderSlot } = mount()
+    renderSlot.mockImplementation(((key: string, owner: SettingsSectionOwnerProps) => {
+      if (key !== 'settings.section') return SEAT_CONTENT[key]
+      return <div><button onClick={() => { owner.openSection('missing') }}>Missing page</button>
+        <button onClick={() => { owner.openSection('models') }}>Manage</button></div>
+    }) as SettingsRootComponentProps['renderSlot'])
+    openPanel()
+    fireEvent.click(screen.getByRole('button', { name: 'Missing page' }))
+    expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+    fireEvent.click(screen.getByRole('button', { name: 'Manage' }))
+    expect(screen.getByRole('button', { name: 'Models' }).getAttribute('aria-current')).toBe('true')
+  })
+
   it('lets a section clear sidebar search, open another page, and focus its heading', () => {
     const { renderSlot } = mount({ rows: [
       { id: 'models', order: 10, label: 'Models' }, { id: 'accounts', order: 11, label: 'Accounts' },

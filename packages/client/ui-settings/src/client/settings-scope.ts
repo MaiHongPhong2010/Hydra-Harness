@@ -349,7 +349,7 @@ export class SettingsScopeBinder extends Service {
     if (mirror === undefined) {
       const connection = this.ctx.get('connection') as ConnectionHandle
       mirror = new SettingsDescribeMirror(connection.api, connection.isLoopback ? 'host' : 'memory',
-        target.workspaceId === undefined ? {} : { workspaceId: target.workspaceId, layer: target.layer ?? 'local' })
+        { ...target, layer: target.layer ?? 'local' })
       this.mirrors.set(key, mirror)
     }
     return mirror

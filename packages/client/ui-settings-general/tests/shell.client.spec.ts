@@ -6,6 +6,7 @@ import { apply as settingsApply, inject as settingsInject } from '@hydraharness/
 import { apply, inject } from '../src/client/index.ts'
 import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
+import type { GeneralSectionInjected } from '../src/client/GeneralSection.tsx'
 
 async function bench() {
   const ctx = new Context()
@@ -18,13 +19,17 @@ async function bench() {
     getSnapshot: () => ({ active: 'en', locales: [], revision: 0 }),
     subscribe: () => () => {},
   } as never)
+  const workspaceStatus = vi.fn().mockResolvedValue({ result: { ok: true, value: {
+    workspaceId: 'project', trusted: false, trustDecided: false, hasProjectConfig: true,
+  } } })
+  const setWorkspaceTrust = vi.fn().mockResolvedValue({ result: { ok: true, value: {} } })
   ctx.provide('connection', {
-    api: { settings: { describe: async () => ({ result: { ok: false } }) } },
+    api: { settings: { describe: async () => ({ result: { ok: false } }), workspaceStatus, setWorkspaceTrust } },
     isLoopback: false,
   } as never)
   ctx.provide('remote', { $on: () => () => {} } as never)
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, workspaceStatus, setWorkspaceTrust }
 }
 
 function declare(slots: SlotRegistry): () => void {
@@ -50,6 +55,50 @@ const CHILD_SPECS = {
 } as const
 
 describe('ui-settings apply', () => {
+  it('projects preference labels into a cached, ordered search source shared with General', async () => {
+    const b = await bench()
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const source = injectedOf(b.slots).hooks.generalItems
+    const empty = source.getSnapshot()
+    expect(empty).toEqual([])
+    expect(source.getSnapshot()).toBe(empty)
+    const listener = vi.fn()
+    const off = source.subscribe(listener)
+    b.slots.register({ name: 'settings.general.permissions.item', id: 'safety', label: 'Safety', order: 10 } as never, () => null)
+    b.slots.register({ name: 'settings.general.general.item', id: 'language' } as never, () => null)
+    const rows = source.getSnapshot()
+    expect(rows).toEqual([
+      { slot: 'settings.general.general.item', id: 'language', label: 'general.general ', order: 0 },
+      { slot: 'settings.general.permissions.item', id: 'safety', label: 'general.permissions Safety', order: 10 },
+    ])
+    expect(source.getSnapshot()).toBe(rows)
+    await vi.waitFor(() => { expect(listener).toHaveBeenCalled() })
+    const section = b.slots.entries('settings.section').find(entry => entry.options.id === 'general')!
+    const face = (section.inject as unknown as () => GeneralSectionInjected)()
+    expect(face.hooks.generalItems).toBe(source)
+    off()
+    await b.ctx.fiber.dispose()
+  })
+
+  it('routes workspace status and explicit trust decisions to the Host and propagates refusals', async () => {
+    const b = await bench()
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const face = injectedOf(b.slots)
+    const id = 'project' as never
+    await expect(face.workspaceStatus(id)).resolves.toMatchObject({ workspaceId: id, hasProjectConfig: true })
+    expect(b.workspaceStatus).toHaveBeenCalledExactlyOnceWith({ workspaceId: id })
+    await face.trustWorkspace(id, true)
+    expect(b.setWorkspaceTrust).toHaveBeenCalledExactlyOnceWith({ workspaceId: id, trusted: true })
+    const refusal = { result: { ok: false, error: { message: 'Host refused' } } }
+    b.workspaceStatus.mockResolvedValueOnce(refusal)
+    b.setWorkspaceTrust.mockResolvedValueOnce(refusal)
+    await expect(face.workspaceStatus(id)).rejects.toThrow('Host refused')
+    await expect(face.trustWorkspace(id, false)).rejects.toThrow('Host refused')
+    await b.ctx.fiber.dispose()
+  })
+
   it('declares only the slot registry (a pure composition face, no locale)', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'settingsScope'])
   })

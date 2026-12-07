@@ -14,7 +14,7 @@ The native desktop's `hydra:open-settings` event opens the same Settings dialog 
 
 When a background onboarding check finishes, Settings keeps the page the user already selected. The onboarding result can choose the initial page of the dialog.
 
-Settings edits the global user configuration and shows every registered section regardless of the active workspace. Project files in `.hydra/` supply automatic workspace overrides; the panel has no workspace or storage-layer selector. Selecting a workspace with executable configuration opens an explicit trust confirmation only when the Host has no saved decision. Trust and refusal remain saved on the Host.
+Settings edits the global user configuration and shows every registered section regardless of the active workspace. Project files in `.hydra/` supply automatic workspace overrides; the panel has no workspace or storage-layer selector. Selecting a workspace with executable configuration opens an explicit trust confirmation only when the Host has no saved decision. The dialog sends the displayed workspace's id, keeps a failed decision available for retry and blocks duplicate submissions while the Host acknowledges it. Trust and refusal remain saved on the Host.
 
 General contributes Permissions, General, Composer, Popout Window, Notifications, and Toys list slots under settings.general.{group}.item. A localized contribution label makes each row searchable beside section names. Empty groups collapse; cards use a 680px content column and stack controls on narrow screens. The shell retains one global Settings surface and stores no feature values.
 

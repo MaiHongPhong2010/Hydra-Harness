@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T18:02:00+07:00
+Updated: 2026-12-07T18:16:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -62,6 +62,11 @@ The permission batch passes all 27 doc-sync leaves in 71.27 seconds (doc-sync-ui
 Checkpoint 2a2d6735d0 commits the permission batch. Agent-preset tests subsequently pass 170 cases across nine suites with per-file 100% across all source modules (ui-preset.log, coverage-ui-preset/coverage-final.json), closing four more paths and leaving 26 client paths without later closure. New cases cover reset success/business refusal/transport failure/read-only refusal, global and workspace roster ownership, stale success/failure after a workspace change, label-cache reuse, current-session/recent-workspace targeting, workspace trust/config notifications and section close. No production source, threshold or golden changed.
 
 The agent-preset batch passes changed-file typed lint (ui-preset-lint.log) and all 27 doc-sync leaves in 72.98 seconds (doc-sync-ui-preset.log). Lint removed two unnecessary type assertions from the remote event arguments and added required arrow parentheses. The next diagnostic settings-shell run passes 107 cases across 13 suites; its six known source gaps remain and no behavioral assertion fails (ui-settings-shell.log, coverage-ui-settings-shell/coverage-final.json).
+
+Checkpoint 537526dfb0 commits the preset batch. Settings base/shell subsequently pass 126 cases across 13 suites with per-file 100% across both packages (ui-settings-shell.log, coverage-ui-settings-shell/coverage-final.json), closing six more paths and leaving 20 client paths from the full inventory without later closure. Cases cover selected-reader/cache ownership, cross-document reply refusal, remote-browser RPC refusal, trust persistence and failure retirement, source subscriptions, section search projection, native Settings events, navigation without a heading and DOM trust accept/refuse/retry/pending dismissal. Production changes remove unreachable typed fallbacks and mount the trust dialog only with a concrete workspace id. No ignore, threshold, timeout or golden changes. Required GUI and assembled Settings evidence are pending for these client changes.
+
+Settings changed-file typed lint passes (ui-settings-shell-lint.log); required GUI passes 5,170 cases and two existing skips across 346 suites in 185.68 seconds (gui-settings-shell.log). Both supported client bundles rebuild into their existing paths (ui-settings-shell-bundle.log). All 14 Settings-chrome and workspace-settings Chromium/Host replay cases pass with unchanged goldens (settings-shell-replay.log). The first replay had three identical platform-path mismatches: scaffold join() produced a backslash suffix in the visible task-root setting on Windows. Pinning the fixture's suffix spelling to /projectless-tasks fixes them; no normalizer, golden or native production path conversion changed. Fixture typed lint passes (settings-scaffold-lint.log). All 27 doc-sync leaves pass in 93.84 seconds (doc-sync-ui-settings-shell.log), before the subsequent fixture-only separator change and next test batch. No complete release-build/environment-record or native verification claim.
+
 
 Locale's 41 cases pass with per-file 100% across the selected package source, closing its client index.ts and LanguageRow.tsx gaps (locale-preference.log). The settings mirror verifies a successful Auto unset, refusal of an unchanged acknowledgement, the retained accepted value and the injected localized label. The component renders both Error and text rejections without changing its accepted selection. Typed lint passes (locale-preference-lint.log). This leaves 41 client paths from the last full inventory without later closure; no new full run certifies that count. No locale production implementation or visible copy changed.
 

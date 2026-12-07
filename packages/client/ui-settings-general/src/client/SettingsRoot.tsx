@@ -20,6 +20,7 @@ import {
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
 import css from './SettingsRoot.module.css'
 import type { GeneralItem } from './GeneralSection.tsx'
+import type { WorkspaceId } from '@hydraharness/harness-api-remotes/client'
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
@@ -155,11 +156,11 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
     }, () => { /* A failed status read leaves project execution disabled on the Host. */ })
     return () => { active = false }
   }, [workspace, props.workspaceStatus])
-  const answerTrust = (trusted: boolean): void => {
-    if (trustPrompt === undefined || trustSaving) return
+  const answerTrust = (workspaceId: WorkspaceId, trusted: boolean): void => {
+    if (trustSaving) return
     setTrustSaving(true)
     setTrustError(undefined)
-    void props.trustWorkspace(trustPrompt.workspaceId, trusted).then(() => { setTrustPrompt(undefined) },
+    void props.trustWorkspace(workspaceId, trusted).then(() => { setTrustPrompt(undefined) },
       (error: unknown) => { setTrustError(error instanceof Error ? error.message : String(error)) })
       .finally(() => { setTrustSaving(false) })
   }
@@ -232,14 +233,15 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
         complete: () => { completeOnboardingStep(onboardingStep.id) },
         openSection,
       }, { only: onboardingStep.id })}
-      <Modal open={trustPrompt !== undefined} onClose={() => { answerTrust(false) }} title={props.trustCopy.title}
+      {trustPrompt !== undefined && <Modal open onClose={() => { answerTrust(trustPrompt.workspaceId, false) }}
+        title={props.trustCopy.title}
         description={props.trustCopy.description} footer={<>
-          <Button variant="outline" disabled={trustSaving} onClick={() => { answerTrust(false) }}>{props.trustCopy.cancel}</Button>
-          <Button disabled={trustSaving} onClick={() => { answerTrust(true) }}>{props.trustCopy.allow}</Button>
+          <Button variant="outline" disabled={trustSaving} onClick={() => { answerTrust(trustPrompt.workspaceId, false) }}>{props.trustCopy.cancel}</Button>
+          <Button disabled={trustSaving} onClick={() => { answerTrust(trustPrompt.workspaceId, true) }}>{props.trustCopy.allow}</Button>
         </>}>
-        <p>{trustPrompt?.path}</p>
+        <p>{trustPrompt.path}</p>
         {trustError !== undefined && <p role="alert">{trustError}</p>}
-      </Modal>
+      </Modal>}
     </>
   )
 }

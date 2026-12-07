@@ -178,6 +178,20 @@ function recorderInto(seen: { method: string; payload: unknown }[]) {
 }
 
 describe('unary round trip', () => {
+  it('round-trips suggestion refresh and pairs the response with the receiving session request', async () => {
+    let seen: RpcRequest<{ sessionId: SessionId; refresh?: boolean }> | undefined
+    const api = scriptedApi({ sessions: {
+      suggestions: (request) => {
+        seen = request
+        return ok(request, { items: ['Inspect the workspace', 'Run its checks'] })
+      },
+    } })
+    const response = await client(api).sessions.suggestions({ sessionId: sid('suggestions'), refresh: true })
+    expect(seen?.payload).toEqual({ sessionId: 'suggestions', refresh: true })
+    expect(response.rpcId).toBe(seen?.rpcId)
+    expect(response.result).toEqual({ ok: true, value: { items: ['Inspect the workspace', 'Run its checks'] } })
+  })
+
   it('carries payload out and value back through the full wire form', async () => {
     let seen: RpcRequest<{ cursor?: string }> | undefined
     const api = scriptedApi({

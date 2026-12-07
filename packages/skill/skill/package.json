@@ -54,6 +54,7 @@
   },
   "devDependencies": {
     "@hydraharness/harness-optional-plugins": "workspace:^",
+    "@hydraharness/harness-settings": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-scope": "workspace:^",

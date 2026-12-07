@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@hydraharness/cordis'
 import { bindScopeParent, createScope, scopeOf } from '@hydraharness/harness-scope'
+import OptionalPlugins from '@hydraharness/harness-optional-plugins'
+import SettingsProvider, { settingsNamespace } from '@hydraharness/harness-settings'
 import SkillRegistry, {
   isModelInvocable,
   isUserInvocable,
@@ -58,6 +60,45 @@ function scopedSkills(ctx: Context): SkillRegistry {
 }
 
 describe('SkillRegistry registry', () => {
+  it('blocks new discovery and loads while common policy drains an admitted read', async () => {
+    class MemorySettings extends SettingsProvider {
+      readonly writable = true
+      protected load() { return Promise.resolve({}) }
+      protected persist() { return Promise.resolve() }
+    }
+    const ctx = new Context()
+    try {
+      await ctx.plugin(MemorySettings)
+      await ctx.plugin(OptionalPlugins)
+      await ctx.plugin(SkillRegistry)
+      const candidate = memorySkill('memo', 'A retained skill', 1)
+      const provider = new MemoryProvider([candidate])
+      registerProvider(ctx, provider)
+      expect((await ctx.skills.snapshot()).skills.map(skill => skill.name)).toEqual(['memo'])
+      const pendingDefinition = Promise.withResolvers<SkillDefinition>()
+      const get = vi.spyOn(provider, 'get').mockReturnValueOnce(pendingDefinition.promise)
+      const reading = ctx.skills.get('memo')
+      await vi.waitFor(() => { expect(get).toHaveBeenCalledOnce() })
+      await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+      let drained = false
+      const drain = ctx.optionalPlugins.drain().then(() => { drained = true })
+      expect(await ctx.skills.snapshot()).toEqual({ skills: [], complete: true })
+      expect(await ctx.skills.list()).toEqual([])
+      expect(await ctx.skills.get('memo')).toBeUndefined()
+      expect(provider.listCalls).toBe(1)
+      expect(get).toHaveBeenCalledOnce()
+      expect(drained).toBe(false)
+      pendingDefinition.resolve({ ...candidate, content: 'retained body' })
+      expect((await reading)?.content).toBe('retained body')
+      await drain
+      expect(drained).toBe(true)
+      await ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+      expect((await ctx.skills.get('memo'))?.content).toBe('memo body.')
+      expect(get).toHaveBeenCalledTimes(2)
+      expect(provider.listCalls).toBe(2)
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('registers providers, resolves duplicates first-wins, and disposes providers', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

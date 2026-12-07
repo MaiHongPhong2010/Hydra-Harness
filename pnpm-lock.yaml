@@ -8661,6 +8661,9 @@ importers:
       '@hydraharness/harness-scope':
         specifier: workspace:^
         version: link:../../core/scope
+      '@hydraharness/harness-settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
 
   packages/skill/skill-badge:
     devDependencies:

@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T16:44:00+07:00
+Updated: 2026-12-07T16:52:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -44,6 +44,10 @@ Fix every remaining integration CI failure without lowering test thresholds, the
 - Core tools and agent-loop pass 731 cases across 31 suites; tools/src/index.ts and agent-loop/src/agent.ts reach per-file 100% in all four metrics. Native/Code Mode cases use real file-backed policy settings, verify schemas and denied dispatch, and inspect empty/restored runtime bindings through a scripted CodeRuntime provider. The two-provider loop checks both tier fields are absent from the next proposal and persisted header markers stay reconstructable. Two workspace-only test dependencies install offline with zero downloads. Receipts: core-policy-coverage.log, core-policy-types.log and core-policy-lint.log. No core production logic changed. Host-library build and all 27 doc-sync leaves pass in 65.99 seconds (doc-sync-core-policy.log).
 
 ## Current Source State
+
+Seven additional old gap paths have focused per-file 100% evidence: native-path-opener.ts, API sessions.schema.ts, fetch/client.ts, fetch/handler.ts, subagent child-agent.ts, skill index.ts and terminal tool index.ts. The API proxy suite passes 508 cases and its existing Windows skip (api-gateways.log). The subagent group passes 673 cases with two existing skips and 100% for child composition (subagent-composition.log); package-only selection initially omitted sibling providers' existing coverage, so the wider owning group supplies it. These Codex subprocess fixtures use a local scripted model, not live-provider inference. The skill group passes 98 cases with all three core modules at 100% (skill-policy.log); parser tests live under the filesystem sibling, which must be included for the package-wide scope. One workspace-only settings dev dependency links offline with zero downloads. Terminal tools pass 20 cases and their existing Windows skip with both source modules at 100% (terminal-abort.log). Its cancellation test now awaits actual backend admission instead of one microtask, preserving the abort assertion. Together with the prior four closures, 53 paths in the last 64-file full inventory remain without later focused closure. No fresh full run has certified that count.
+
+The second batch's typed lint passes and doc-sync passes all 27 leaves in 76.57 seconds, including the Host library build (api-policy-lint.log and doc-sync-api-policy.log). Production source is unchanged. Account-auth diagnostic coverage then passes 667 tests but still reports three expected module gaps; account-models.log and coverage-account-models/coverage-final.json preserve their current locations for the next fix.
 
 Four more source gaps have focused per-file 100% evidence without production logic changes: notification policy and toys (13 combined cases), agent-instructions (156 passing cases and its existing Windows skip), and Web app (27 cases). Notification tests use the real settings validator and prove disposal/remount choices. The API composition rejects arguments before a confetti effect. Real filesystem alias touches retain the selected workspace root. Real HTTP requests reject wrong methods and a literal noncanonical Host; Fetch normalizes Host, so that assertion uses node:http. Receipts: notifications-toys.log, agent-instructions-current.log and web-app-instance.log. This does not replace the last full-source inventory of 64 gaps; sixty of those paths remain without later focused closure.
 

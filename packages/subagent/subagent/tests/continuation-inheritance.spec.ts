@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@hydraharness/cordis'
 import { bindScopeParent, createScope, scopeChainOf, scopeOf } from '@hydraharness/harness-scope'
+import { applyChildComposition } from '../src/child-agent.ts'
 import type { Agent } from '@hydraharness/harness-agent'
 import AgentLoop from '@hydraharness/harness-agent-loop'
 import { mountAgentLoopTestDependencies } from '@hydraharness/harness-agent-loop-testkit'
@@ -75,6 +76,14 @@ function policyEvents(events: readonly SessionEvent[]) {
 }
 
 describe('continuable policy inheritance', () => {
+  it('rejects workspace inheritance into a context without an agent scope', async () => {
+    const { ctx, parent } = await setup([])
+    const workspace = createScope(ctx, {})
+    bindScopeParent(scopeOf(parent.ctx)!, scopeOf(workspace.ctx)!)
+    expect(() => { applyChildComposition(ctx, parent, {}) }).toThrow('child composition requires an agent scope')
+    await workspace.dispose()
+  })
+
   it('inherits a rosterless workspace scope on creation and cold continuation', { timeout: 20_000 }, async () => {
     const { ctx, parent } = await setup([textResponse('first'), textResponse('continued')])
     const workspace = createScope(ctx, {})

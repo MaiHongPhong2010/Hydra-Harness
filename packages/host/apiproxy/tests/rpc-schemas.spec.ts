@@ -166,6 +166,14 @@ describe('rpcReceiptSchema', () => {
 })
 
 describe('sessions domain schemas', () => {
+  it('accepts a fresh projectless session and rejects existing project or session coordinates', () => {
+    expect(sessionCreateRequestSchema.parse({ projectless: true })).toEqual({ projectless: true })
+    for (const target of [{ workspaceId: 'w1' }, { sessionId: 's1' }, { cwd: '/project' }]) {
+      expect(() => sessionCreateRequestSchema.parse({ projectless: true, ...target }))
+        .toThrow('projectless requires a new session outside a project')
+    }
+  })
+
   it('requires durable revision identities and a positive turn', () => {
     const revision = { sessionId: 'edited', conversationId: 'original', previousSessionId: 'original', turn: 1, createdAt: 0 }
     expect(conversationRevisionSchema.parse(revision)).toEqual(revision)

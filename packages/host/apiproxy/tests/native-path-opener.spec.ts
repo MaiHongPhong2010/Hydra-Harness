@@ -11,16 +11,38 @@ type ExecFileMock = (
 ) => void
 
 const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn<ExecFileMock>() }))
+const { desktopPortMock, desktopRequestMock } = vi.hoisted(() => ({
+  desktopPortMock: vi.fn<() => number | undefined>(),
+  desktopRequestMock: vi.fn<(action: string, path: string, signal: AbortSignal) => Promise<unknown>>(),
+}))
 
 vi.mock('node:child_process', () => ({ execFile: execFileMock }))
+vi.mock('@hydraharness/harness-native-command/desktop-bridge', () => ({
+  desktopPort: desktopPortMock, desktopNativeRequest: desktopRequestMock,
+}))
 
 import { release as osRelease } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { canOpenNativePath, openNativePath, openNativeTextFile, type PathOpenerRunner } from '../src/native-path-opener.ts'
 
 const signal = () => new AbortController().signal
+afterEach(() => { desktopPortMock.mockReset(); desktopRequestMock.mockReset() })
 
 describe('native path opener', () => {
+  it.each([
+    { open: openNativePath, action: 'open-path' },
+    { open: openNativeTextFile, action: 'open-text' },
+  ])('relays $action to Desktop and retains its cancellation and failure', async ({ open, action }) => {
+    desktopPortMock.mockReturnValue(12345)
+    desktopRequestMock.mockResolvedValueOnce({ accepted: true })
+    const lifetime = signal()
+    await expect(open('/workspace/task.txt', lifetime)).resolves.toBeUndefined()
+    expect(desktopRequestMock).toHaveBeenCalledWith(action, '/workspace/task.txt', lifetime)
+    const failure = new Error('Desktop request cancelled')
+    desktopRequestMock.mockRejectedValueOnce(failure)
+    await expect(open('/workspace/task.txt', lifetime)).rejects.toBe(failure)
+  })
+
   it('opens with macOS open(1)', async () => {
     const run = vi.fn<PathOpenerRunner>(async () => ({ stdout: '', stderr: '' }))
     await openNativePath('/Users/test/file.txt', signal(), { platform: 'darwin', run })

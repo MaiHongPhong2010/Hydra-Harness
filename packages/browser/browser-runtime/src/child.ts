@@ -37,7 +37,7 @@ export interface BrowserChild {
    * @returns the JSON-safe result.
    */
   call(method: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown>
-  /** Ask the child to exit, killing it if it will not. */
+  /** Stop child-originated work, cancel model calls and questions, then exit or kill the child. */
   close(): Promise<void>
   /** Settles when the child ends, however it ends. Never rejects. */
   readonly closed: Promise<void>
@@ -278,9 +278,12 @@ export async function launchManagedBrowser(
   })
 
   createInterface({ input: child.stdout }).on('line', (line: string) => {
+    if (ended !== undefined || closing) return
     let reply: Reply
     try {
-      reply = JSON.parse(line) as Reply
+      const value = JSON.parse(line) as unknown
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return
+      reply = value
     } catch {
       // Electron writes its own noise to stdout before the app starts.
       return
@@ -346,8 +349,9 @@ export async function launchManagedBrowser(
     if (reply.event === 'page-agent:llm') {
       const callId = reply.id
       const tabId = reply.tabId
+      if (typeof callId === 'number' && pageAgentCalls.has(callId)) return
       const respond = (args: Record<string, unknown>): void => {
-        if (ended === undefined) child.stdin.write(`${JSON.stringify({ method: 'page_agent_llm_response', args })}\n`)
+        child.stdin.write(`${JSON.stringify({ method: 'page_agent_llm_response', args })}\n`)
       }
       if (typeof callId !== 'number' || !Number.isSafeInteger(callId) || typeof tabId !== 'number' || !Number.isSafeInteger(tabId) || options.onPageAgentLlm === undefined) {
         respond({ callId, ok: false, error: 'PageAgent model bridge is unavailable' })

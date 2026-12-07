@@ -8,6 +8,8 @@ The Electron reference provider extends this service and supplies its process la
 
 ## Model Experience
 
+Closing a connection stops admission of model requests and permission questions. Duplicate active PageAgent call IDs retain their original cancellation owner and do not start another model request. Non-object protocol frames are ignored.
+
 Indirectly, through [Browser tools](../tool-browser/README.md) that expose the provider's available operations and render their results.
 
 #### KV Cache effect

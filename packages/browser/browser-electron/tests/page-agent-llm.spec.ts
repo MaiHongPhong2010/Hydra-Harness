@@ -19,6 +19,22 @@ describe('executePageAgentLlm', () => {
     expect(stream).not.toHaveBeenCalled()
   })
 
+  it.each(['', 0])('rejects an invalid captured model effort from the private wire: %j', async (reasoningEffort) => {
+    const { owner, stream } = model()
+    await expect(executePageAgentLlm(owner, { tabId: 1,
+      modelSelection: { provider: 'selected-provider', model: 'selected-model', reasoningEffort },
+      request: { messages: [{ role: 'user', content: 'Continue' }] },
+    }, { retainRequest: true })).rejects.toThrow('selected provider and model')
+    expect(stream).not.toHaveBeenCalled()
+  })
+
+  it('uses the selected owner route before a request header exists and refuses an unselected owner', () => {
+    const { owner } = model()
+    const session = { requestHeader: () => undefined } as unknown as Agent['session']
+    expect(selectPageAgentModel({ ...owner, session })).toEqual(owner.options)
+    expect(() => selectPageAgentModel({ ...owner, session, options: {} })).toThrow('selected provider and model')
+  })
+
   it.each([null, [], 'request'])('rejects invalid wire requests: %j', async (request) => {
     const { owner, stream } = model()
     await expect(executePageAgentLlm(owner, { tabId: 1, request })).rejects.toThrow('invalid model request')

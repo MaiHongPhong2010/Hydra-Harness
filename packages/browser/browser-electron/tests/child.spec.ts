@@ -1,14 +1,20 @@
 import { EventEmitter } from 'node:events'
 import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { createInterface } from 'node:readline'
 import { PassThrough } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BrowserError, launchBrowser, resolveElectronPath } from '@hydraharness/harness-browser-electron'
 import type { BrowserChild, BrowserChildProcess } from '@hydraharness/harness-browser-electron'
+import { launchManagedBrowser } from '@hydraharness/harness-browser-runtime'
 
 vi.mock('node:child_process', async importOriginal => ({
   ...await importOriginal<typeof import('node:child_process')>(), spawn: vi.fn(),
 }))
+vi.mock('node:module', async (importOriginal) => {
+  const original = await importOriginal<typeof import('node:module')>()
+  return { createRequire: vi.fn(original.createRequire) }
+})
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllEnvs(); vi.useRealTimers() })
 
 interface Request {
@@ -271,6 +277,50 @@ describe('launchBrowser startup', () => {
 })
 
 describe('launchBrowser lifecycle edges', () => {
+  it('resolves the separately installed Electron binary when no path was configured', async () => {
+    const fake = new FakeElectron()
+    const load = vi.fn(() => 'installed-electron')
+    vi.mocked(createRequire).mockReturnValueOnce(load as unknown as NodeJS.Require)
+    const spawnChild = vi.fn((_command: string, _args: string[]) => fake)
+    const launching = launchBrowser(options(fake, { electronPath: undefined, spawnChild }))
+    fake.say({ event: 'ready' })
+    const child = await launching
+    expect(load).toHaveBeenCalledWith('electron')
+    expect(spawnChild.mock.calls[0]?.[0]).toBe('installed-electron')
+    await child.close()
+  })
+
+  it('forwards the owner session through the runtime-selected desktop channel', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'parent-port')
+    const port = new FakeParentPort()
+    const descriptor = Object.getOwnPropertyDescriptor(process, 'parentPort')
+    Object.defineProperty(process, 'parentPort', { configurable: true, value: port })
+    try {
+      const child = await launchManagedBrowser(options(new FakeElectron(), { ownerSession: 'assigned-session' }))
+      expect(port.sent[0]).toMatchObject({
+        type: 'hydra-browser-connect', settings: { ownerSession: 'assigned-session' },
+      })
+      await child.close()
+      expect(port.listenerCount('message')).toBe(0)
+    } finally {
+      if (descriptor === undefined) Reflect.deleteProperty(process, 'parentPort')
+      else Object.defineProperty(process, 'parentPort', descriptor)
+    }
+  })
+
+  it('requires a transport and supports an explicitly supplied managed child', async () => {
+    const fake = new FakeElectron()
+    const launching = launchManagedBrowser(options(fake))
+    fake.say({ event: 'ready' })
+    const child = await launching
+    await child.close()
+    await expect(launchManagedBrowser({ ...options(fake), spawnChild: undefined }))
+      .rejects.toMatchObject({ code: 'BROWSER_UNAVAILABLE' })
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BRIDGE', 'parent-port')
+    await expect(launchManagedBrowser(options(fake), undefined, () => undefined))
+      .rejects.toMatchObject({ code: 'BROWSER_LAUNCH_FAILED' })
+  })
+
   it('uses the platform spawner for the configured legacy browser binary', async () => {
     const fake = new FakeElectron()
     vi.mocked(spawn).mockReturnValueOnce(fake as never)
@@ -517,6 +567,84 @@ describe('launchBrowser requests', () => {
       args: { callId: 71, ok: true, result: { choices: [] } },
     })
     await child.close()
+  })
+
+  it('preserves captured model selection and returns string model failures on the owning call', async () => {
+    const onPageAgentLlm = vi.fn(() => Promise.reject(new Error('model failed')))
+    const { fake, child } = await started({ onPageAgentLlm })
+    const modelSelection = { provider: 'start-provider', model: 'start-model' }
+    fake.say({ event: 'page-agent:llm', id: 72, tabId: 3, request: { messages: [] }, modelSelection })
+    expect((await fake.next()).args).toEqual({ callId: 72, ok: false, error: 'model failed' })
+    expect(onPageAgentLlm).toHaveBeenCalledWith({ tabId: 3, request: { messages: [] }, modelSelection }, expect.any(AbortSignal))
+    await child.close()
+  })
+
+  it.each([null, [], 42])('ignores a non-object protocol reply: %j', async (reply) => {
+    const { fake, child } = await started()
+    try {
+      expect(() => { fake.say(reply) }).not.toThrow()
+    } finally {
+      await child.close()
+    }
+  })
+
+  it.each(['closing', 'closed'])('does not admit model calls or permission questions from a %s transport', async (phase) => {
+    const onPermission = vi.fn(async () => 'once' as const)
+    const onPageAgentLlm = vi.fn(async () => ({ choices: [] }))
+    const { fake, child } = await started({ onPermission, onPageAgentLlm })
+    fake.exitOnStdinEnd = phase === 'closed'
+    const closing = child.close()
+    if (phase === 'closed') await closing
+    try {
+      fake.say({ event: 'browser:permission', id: 102, request: { kind: 'media', origin: 'https://example.test' } })
+      fake.say({ event: 'page-agent:llm', id: 74, tabId: 3, request: { messages: [] } })
+      await Promise.resolve()
+      expect(onPermission).not.toHaveBeenCalled()
+      expect(onPageAgentLlm).not.toHaveBeenCalled()
+    } finally {
+      if (phase === 'closing') fake.emit('exit')
+      await closing
+    }
+  })
+
+  it('preserves cancellation ownership when a duplicate model call arrives', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const signals: AbortSignal[] = []
+    const onPageAgentLlm = vi.fn((_request: unknown, signal: AbortSignal) => {
+      signals.push(signal)
+      return answer.promise
+    })
+    const { fake, child } = await started({ onPageAgentLlm })
+    const request = { event: 'page-agent:llm', id: 75, tabId: 3, request: { messages: [] } }
+    try {
+      fake.say(request)
+      fake.say(request)
+      fake.say({ event: 'page-agent:llm-cancelled', id: 75 })
+      expect(onPageAgentLlm).toHaveBeenCalledOnce()
+      expect(signals[0]?.aborted).toBe(true)
+    } finally {
+      await child.close()
+      answer.resolve({ choices: [] })
+      await answer.promise
+    }
+  })
+
+  it('forwards site permission scope and discards model failures received after shutdown', async () => {
+    const answer = Promise.withResolvers<unknown>()
+    const onPageAgentLlm = vi.fn(() => answer.promise)
+    const onPermission = vi.fn(async () => 'always' as const)
+    const { fake, child } = await started({ onPageAgentLlm, onPermission })
+    fake.say({ event: 'browser:permission', id: 101,
+      request: { kind: 'geolocation', origin: 'https://example.test', scope: 'site' } })
+    expect((await fake.next()).args).toEqual({ id: 101, choice: 'always' })
+    expect(onPermission).toHaveBeenCalledWith({ kind: 'geolocation', origin: 'https://example.test', scope: 'site' }, expect.any(AbortSignal))
+    fake.say({ event: 'page-agent:llm', id: 73, tabId: 3, request: { messages: [] } })
+    expect(onPageAgentLlm).toHaveBeenCalledOnce()
+    const writes = vi.spyOn(fake.stdin, 'write')
+    await child.close()
+    answer.reject('late provider failure')
+    await answer.promise.catch(() => undefined)
+    expect(writes).not.toHaveBeenCalled()
   })
 
   it('aborts a stopped PageAgent model request and drops its late response', async () => {

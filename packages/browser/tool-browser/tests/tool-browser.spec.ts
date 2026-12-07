@@ -192,7 +192,7 @@ class MemorySettings extends SettingsProvider {
 async function harness(
   config: ToolBrowser.Config = {},
   browserConfig: { experimentalScriptExecution?: boolean; allowFullCdpAccess?: boolean } = {},
-  options: { attachments?: boolean; imageInput?: boolean | 'unknown'; llm?: boolean; direct?: boolean } = {},
+  options: { attachments?: boolean; imageInput?: boolean | 'unknown'; llm?: boolean; direct?: boolean; supportedTools?: ReadonlySet<string> } = {},
 ) {
   const ctx = new Context()
   await ctx.plugin(AgentRegistry)
@@ -217,6 +217,9 @@ async function harness(
     const child = new ScriptedChild(PAGE)
     children.push(child)
     return child
+  }
+  if (options.supportedTools !== undefined) {
+    vi.spyOn(electronBrowser(ctx), 'supportedTools', 'get').mockReturnValue(options.supportedTools)
   }
   await ctx.plugin(options.direct === true
     ? { inject: ToolBrowser.inject, apply: (scope) => { ToolBrowser.apply(scope) } }
@@ -268,6 +271,59 @@ function text(content: readonly ContentBlock[]): string {
 }
 
 describe('tool-browser registration', () => {
+  it('exposes only the core provider tools and viewport capture options', async () => {
+    const supportedTools = new Set(['browser_state', 'browser_snapshot', 'browser_screenshot', 'browser_take_screenshot'])
+    const { ctx, call } = await harness({}, {}, { supportedTools })
+    try {
+      expect(ctx.tools.schemas().map(tool => tool.name).sort()).toEqual([...supportedTools].sort())
+      const capture = ctx.tools.schemas().find(tool => tool.name === 'browser_screenshot')!
+      expect(capture.description).toContain('visible viewport')
+      expect(capture.parameters).not.toHaveProperty('properties.full_page')
+      expect(capture.parameters).not.toHaveProperty('properties.clip')
+      expect((await call('browser_screenshot', {})).isError).toBe(false)
+      const prompt = (await ctx.systemPrompt.assemble()).sections.find(section => section.name === BROWSER_PROMPT_NAME)?.text
+      expect(prompt).not.toBe(BROWSER_PROMPT_TEXT)
+      expect(prompt).toContain('browser_snapshot')
+      expect(prompt).not.toContain('browser_page_agent_run')
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('returns CEF PageAgent reports without snapshots and invalidates that tab baseline', async () => {
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
+    let ctx: Context | undefined
+    try {
+      const harnessed = await harness()
+      ctx = harnessed.ctx
+      const { call, children } = harnessed
+      await call('browser_state', {})
+      const state = { url: 'https://shop.test/order', title: 'Order', header: 'Current Page: Order', content: PAGE, footer: '',
+        tabs: [{ id: 1, url: 'https://shop.test/order', title: 'Order', status: 'complete', active: true, controlled: true }],
+        tabId: 1, activeTabId: 1, settled: true, capturedAt: '2026-12-07T00:00:00.000Z', snapshotFingerprint: 'document:1' }
+      const child = children[0]!
+      child.responses.set('get_browser_state', state)
+      expect(text((await call('browser_tabs', { action: 'list' })).content)).toContain('(agent) Order')
+      await call('browser_state', {})
+      expect(text((await call('browser_click', { index: 1 })).content)).toContain('Page content unchanged')
+      for (const [name, args, reply] of [
+        ['browser_page_agent_run', { task: 'Inspect this tab' }, { success: true, message: 'Task running', tabId: 1 }],
+        ['browser_page_agent_status', {}, { success: false, message: 'Task failed' }],
+        ['browser_page_agent_stop', { tab_id: 1 }, { success: true, message: 'Task stopped', tabId: 1 }],
+      ] as const) {
+        child.responses.set(name.replace('browser_', ''), reply)
+        const result = await call(name, args)
+        expect(result.isError).toBe(false)
+        expect(result.value).toMatchObject({ response: 'action', content: '', header: '', truncated: false, action: reply })
+        expect(text(result.content)).toBe(`${reply.success ? '' : 'Action failed: '}${reply.message}${'tabId' in reply ? '\nPageAgent tab: [1]' : ''}`)
+        expect(text(result.content)).not.toContain('id=submit')
+      }
+      expect(child.requests.filter(request => request.method === 'get_browser_state').slice(-3).every(request =>
+        request.args.metadataOnly === true && request.args.inventoryOnly === true)).toBe(true)
+      expect(text((await call('browser_click', { index: 1 })).content)).toContain('id=submit')
+    } finally {
+      try { await ctx?.fiber.dispose() } finally { vi.unstubAllEnvs() }
+    }
+  })
+
   it('renders the action separately from an observation error and does not save unread page content', async () => {
     const { ctx, call } = await harness()
     const state = {
@@ -1185,6 +1241,17 @@ describe('browser snapshot ranking', () => {
     const { action: _action, revision: _revision, ...legacy } = value
     expect(formatBrowserOutput({ ...legacy, response: 'result' })).toContain('Browser action completed.')
     expect(formatBrowserOutput({ ...legacy, mode: 'diff' })).toContain('Snapshot revision: 1 → 1\nAdded:\n\nChanged:\n\nRemoved:\n')
+  })
+
+  it('labels the agent-controlled tab in compact and full snapshots and tolerates an absent action report', () => {
+    const value = toValue({ state: {
+      url: 'https://shop.test/order', title: 'Order', header: 'Current Page: Order', content: PAGE, footer: '',
+      tabs: [{ id: 1, url: 'https://shop.test/order', title: 'Order', status: 'complete', active: false, controlled: true }],
+      tabId: 1, activeTabId: 2, settled: true, capturedAt: '2026-12-07T00:00:00.000Z',
+    } }, 16000)
+    expect(formatBrowserOutput(value)).toContain('- [1] (agent) Order')
+    expect(formatBrowserOutput({ ...value, compact: true })).toContain('Tab [1] (agent) Order')
+    expect(formatBrowserOutput({ ...value, response: 'action' })).toContain('Snapshot tab: [1] (background)')
   })
 
   it('falls back to a full snapshot when the claimed revision is stale', () => {

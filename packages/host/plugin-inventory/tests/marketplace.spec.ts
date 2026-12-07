@@ -156,10 +156,12 @@ describe('OpenAI/Codex marketplace sources', () => {
       [() => inventory.defineMcpServer(server), mcp.define, [server]],
       [() => inventory.setMcpServerEnabled({ name: 'server', enabled: true }), mcp.setEnabled, [{ name: 'server', enabled: true }]],
       [() => inventory.removeMcpServer('server'), mcp.remove, ['server']],
+      [() => inventory.removeMcpServer({ name: 'server' }), mcp.remove, ['server']],
       [() => inventory.listHookRecords(), hooks.list, []],
       [() => inventory.defineHookRecord(hook), hooks.define, [hook]],
       [() => inventory.setHookRecordEnabled({ name: 'hook', enabled: true }), hooks.setEnabled, [{ name: 'hook', enabled: true }]],
       [() => inventory.removeHookRecord('hook'), hooks.remove, ['hook']],
+      [() => inventory.removeHookRecord({ name: 'hook' }), hooks.remove, ['hook']],
     ] as const
     for (const [call, handler, args] of calls) {
       await expect(call()).resolves.toBeDefined()

@@ -40,4 +40,6 @@ The General shell owns layout and search, not another copy of feature configurat
 
 ## Verification
 
+The Host inventory's 80 source cases reach per-file 100% for all four coverage metrics. Real temporary package manifests establish required dependency and peer-subpath closure, cyclic dependency termination, bundle isolation, repeated suspension, restart-only restoration and recovery after manifest errors. Private workspace projections require the layer already resolved by the gateway, keeping initial-state keys independent of request defaults.
+
 Suggestion source tests run real agents, scoped services, local filesystem reads and auxiliary model preparation with scripted replies. The 19 cases reach per-file 100% for the suggestion service and verify exact logged input, UTF-8/separator budgets, malformed replies, shared cached batches, scope filtering, deadlines and optional-plugin lease drainage. These checks do not establish real-model suggestion quality or native window behavior.

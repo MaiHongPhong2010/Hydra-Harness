@@ -1039,7 +1039,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/host/plugin-inventory/src/index.ts:378`](../packages/host/plugin-inventory/src/index.ts)
+Source: [`packages/host/plugin-inventory/src/index.ts:380`](../packages/host/plugin-inventory/src/index.ts)
 
 <a id="hydraharness-host-webserver"></a>
 

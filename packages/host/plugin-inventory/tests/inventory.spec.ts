@@ -65,6 +65,84 @@ async function harness(): Promise<{
 }
 
 describe('PluginInventoryGateway', () => {
+  it('keeps required package dependencies and peer subpaths active without enabling a bundle dependency', async () => {
+    const manifests: Record<string, object> = {
+      '@fixture/required': { dependencies: { '@fixture/dependency': '*', '@fixture/bundle': '*' }, peerDependencies: { '@fixture/peer': '*' } },
+      '@fixture/dependency': { dependencies: { '@fixture/required': '*' } },
+      '@fixture/peer': { hydra: { plugin: {} } },
+      '@fixture/bundle': { dependencies: { '@fixture/optional': '*' }, hydra: { bundle: {} } },
+      '@fixture/optional': {},
+    }
+    const modules = ['@fixture/required', '@fixture/dependency/consumer', '@fixture/peer', '@fixture/bundle', '@fixture/optional']
+    const h = await profile(modules.map((name, index) => ({ id: String(index), name, disabled: true, pluginRequired: index === 0 })))
+    for (const [name, manifest] of Object.entries(manifests)) {
+      const directory = join(h.directory, 'node_modules', name)
+      await mkdir(directory, { recursive: true })
+      await writeFile(join(directory, 'package.json'), JSON.stringify({ name, type: 'module',
+        exports: { '.': './index.js', './consumer': './index.js', './package.json': './package.json' }, ...manifest }))
+      await writeFile(join(directory, 'index.js'), 'export default function () {}\n')
+    }
+    for (let index = 0; index < modules.length; index++) await h.entry(String(index)).update({ disabled: false })
+    await h.ctx.loader.await()
+    await h.ctx.plugin(OptionalPluginPolicy)
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    await vi.waitFor(() => { expect(h.entry('4').disabled).toBe(true) })
+    for (let index = 0; index < 4; index++) {
+      expect(h.entry(String(index)).disabled).toBe(false)
+      expect((await h.inventory.list()).entries.find(entry => entry.moduleName === modules[index])?.fiberPhase).toBe('active')
+    }
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await vi.waitFor(() => { expect(h.entry('4').disabled).toBe(false) })
+  })
+
+  it('logs package failures from startup, policy and config observers and recovers on a valid manifest', async () => {
+    const h = await profile([{ id: 'required', name: '@fixture/missing', disabled: true, pluginRequired: true },
+      { id: 'optional', name: 'cordis:active' }])
+    const errors = vi.spyOn(h.ctx.logger, 'error').mockImplementation(() => {})
+    h.ctx.emit('loader/config-update')
+    expect(errors).not.toHaveBeenCalled()
+    await h.ctx.plugin(OptionalPluginPolicy)
+    await vi.waitFor(() => { expect(errors).toHaveBeenCalledTimes(1) })
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    await vi.waitFor(() => { expect(errors).toHaveBeenCalledTimes(2) })
+    h.ctx.emit('loader/config-update')
+    await vi.waitFor(() => { expect(errors).toHaveBeenCalledTimes(3) })
+    const directory = join(h.directory, 'node_modules', '@fixture', 'missing')
+    await mkdir(directory, { recursive: true })
+    await writeFile(join(directory, 'package.json'), '{"name":"@fixture/missing"}')
+    h.ctx.emit('loader/config-update')
+    await vi.waitFor(() => { expect(h.entry('optional').disabled).toBe(true) })
+    expect(errors).toHaveBeenCalledTimes(3)
+  })
+
+  it('discards queued gate work when its policy service unloads', async () => {
+    const h = await profile([{ id: 'optional', name: 'cordis:active' }])
+    const policy = await h.ctx.plugin(OptionalPluginPolicy)
+    const release = Promise.withResolvers<undefined>()
+    const update = h.entry('optional').update.bind(h.entry('optional'))
+    const delayed = vi.spyOn(h.entry('optional'), 'update').mockImplementationOnce(async (patch) => {
+      await release.promise
+      await update(patch)
+    })
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    try {
+      await vi.waitFor(() => { expect(delayed).toHaveBeenCalledOnce() })
+      await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+      await policy.dispose()
+    } finally { release.resolve(undefined) }
+    await h.inventory.setEnabled({ entryId: h.entry('optional').id as PluginEntryId, enabled: true })
+    expect(h.entry('optional').disabled).toBe(false)
+  })
+
+  it('restores the running state of a restart-only optional entry after suspension', async () => {
+    const h = await profile([{ id: 'core', name: 'cordis:active', pluginType: 'core' }])
+    await h.ctx.plugin(OptionalPluginPolicy)
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: false })
+    await vi.waitFor(() => { expect(h.entry('core').disabled).toBe(true) })
+    await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
+    await vi.waitFor(() => { expect(h.entry('core').disabled).toBe(false) })
+  })
+
   it('logs failed contribution updates and keeps observing accepted policy', async () => {
     const { ctx } = await harness()
     await ctx.plugin(OptionalPluginPolicy)
@@ -116,6 +194,9 @@ describe('PluginInventoryGateway', () => {
   it('drains optional work, preserves individual choices, and keeps required entries available', async () => {
     const h = await profile([{ id: 'required', name: 'cordis:active', pluginRequired: true, pluginGroup: 'features' },
       { id: 'optional', name: 'cordis:second', pluginGroup: 'features' }])
+    await h.gatewayFiber.dispose()
+    await h.ctx.plugin(PluginInventoryGateway)
+    h.inventory = h.ctx.get('pluginInventory') as PluginInventoryGateway
     await h.ctx.plugin(OptionalPluginPolicy)
     const release = h.ctx.optionalPlugins.acquire()
     const releaseOther = h.ctx.optionalPlugins.acquire()
@@ -133,8 +214,12 @@ describe('PluginInventoryGateway', () => {
     await draining
     await vi.waitFor(() => { expect(h.entry('optional').disabled).toBe(true) })
     expect(h.entry('required').disabled).toBe(false)
+    h.ctx.emit('loader/config-update')
+    await h.inventory.setEnabled({ entryId: h.entry('optional').id as PluginEntryId, enabled: true })
+    expect(h.entry('optional').disabled).toBe(true)
     expect((await h.inventory.list()).entries.find(entry => entry.moduleName === 'cordis:active')?.toggleable).toBe(false)
     expect((await h.inventory.list()).entries.find(entry => entry.moduleName === 'cordis:second')?.toggleable).toBe(true)
+    await h.ctx.settings.update(settingsNamespace('plugins'), { enabled: { 'cordis:second': true } })
     await h.ctx.settings.update(settingsNamespace('optional-plugins'), { enabled: true })
     await vi.waitFor(() => { expect(h.entry('optional').disabled).toBe(false) })
     await h.inventory.setEnabled({ entryId: h.entry('optional').id as PluginEntryId, enabled: false })
@@ -185,6 +270,7 @@ describe('PluginInventoryGateway', () => {
     const shared = { ...first, layer: 'shared' } as const
     const entryId = 'agent-preset:standard:leaf' as PluginEntryId
     expect((await inventory.list(first)).entries).toMatchObject([{ entryId, enabled: true, initialEnabled: true, presetRowId: 'leaf' }])
+    expect((await inventory.list({ workspaceId: first.workspaceId })).entries[0]?.initialEnabled).toBe(true)
     expect((await inventory.list(second)).entries).toMatchObject([{ entryId, enabled: false, initialEnabled: false }])
     const sharedResult = await inventory.setEnabled({ entryId, enabled: false, ...shared })
     expect(sharedResult.snapshot).toMatchObject({ ...shared, entries: [{ entryId, enabled: false }] })
@@ -422,11 +508,11 @@ describe('PluginInventoryGateway', () => {
   })
 
   it('rejects invalid lifecycle declarations before exposing plugin controls', async () => {
-    for (const metadata of [{ pluginType: 'critical' }, { pluginGroup: '' }, { plugin_type: 'core' }]) {
+    for (const metadata of [{ pluginType: 'critical' }, { pluginGroup: '' }, { plugin_type: 'core' }, { pluginRequired: 'true' }]) {
       const { ctx, inventory } = await harness()
       const options = { name: 'cordis:active', ...metadata }
       await ctx.loader.create(options as Parameters<typeof ctx.loader.create>[0])
-      await expect(inventory.list()).rejects.toThrow(/pluginType|pluginGroup|plugin_type/)
+      await expect(inventory.list()).rejects.toThrow(/pluginType|pluginGroup|plugin_type|pluginRequired/)
     }
   })
   it('publishes list and enablement methods under the pluginInventory namespace', async () => {

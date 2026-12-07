@@ -44,6 +44,8 @@ import type {
 
 export type * from './types.ts'
 
+type ResolvedInventoryTarget = Required<SettingsTarget> | { workspaceId?: never; layer?: never }
+
 declare module '@hydraharness/cordis-plugin-loader' {
   interface EntryOptions {
     /** Optional composition-specific summary, overriding the package description. */
@@ -758,7 +760,7 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   private async presetEntries(
-    presets: AgentPresetPluginControls | undefined, settings?: SettingsProvider, target: SettingsTarget = {},
+    presets: AgentPresetPluginControls | undefined, settings?: SettingsProvider, target: ResolvedInventoryTarget = {},
   ): Promise<PluginInventoryEntry[]> {
     if (presets === undefined) return []
     const entries = settings === undefined ? await presets.listPluginEntries() : await presets.listPluginEntries(settings)
@@ -787,7 +789,7 @@ export class PluginInventoryGateway extends TypertRemoteService {
     const target = request ?? {}
     this.assertTarget(target)
     const workspace = target.workspaceId === undefined ? undefined : await this.workspaceTarget(target.workspaceId, target.layer)
-    const selected = workspace?.target ?? {}
+    const selected: ResolvedInventoryTarget = workspace?.target ?? {}
     const entries = workspace === undefined
       ? [...await this.hostEntries(), ...await this.presetEntries(this.agentPresets())]
       : await this.presetEntries(workspace.presets, workspace.settings, selected)
@@ -799,8 +801,8 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   /** Keep initial preset states separate for global and workspace settings files. */
-  private initialKey(entryId: string, target: SettingsTarget): string {
-    return target.workspaceId === undefined ? entryId : `${target.workspaceId}:${target.layer ?? 'local'}:${entryId}`
+  private initialKey(entryId: string, target: ResolvedInventoryTarget): string {
+    return target.workspaceId === undefined ? entryId : `${target.workspaceId}:${target.layer}:${entryId}`
   }
 
   /** Group only explicitly related entries, preferring a persistently editable owner. */
@@ -810,8 +812,11 @@ export class PluginInventoryGateway extends TypertRemoteService {
       const key = entry.options.pluginGroup === undefined ? `module:${entry.options.name}`
         : `group:${entry.options.pluginGroup}:${entry.options.pluginRequired === true || this.required.has(entry.options.name) ? 'required' : 'optional'}`
       const group = groups.get(key) ?? []
-      if (this.isToggleable(entry, rootInclude) && group[0] !== undefined && !this.isToggleable(group[0], rootInclude)) group.unshift(entry)
-      else group.push(entry)
+      if (this.isToggleable(entry, rootInclude) && group[0] !== undefined && !this.isToggleable(group[0], rootInclude)) {
+        group.unshift(entry)
+      } else {
+        group.push(entry)
+      }
       groups.set(key, group)
     }
     return [...groups.values()]
@@ -1232,7 +1237,12 @@ export class PluginInventoryGateway extends TypertRemoteService {
   /** Resolve one workspace's runtime services and selected editable settings file. */
   private async workspaceTarget(
     workspaceId: NonNullable<SettingsTarget['workspaceId']>, layer: SettingsTarget['layer'] = 'local',
-  ): Promise<{ ctx: Context; presets: AgentPresetPluginControls | undefined; settings: SettingsProvider; target: SettingsTarget }> {
+  ): Promise<{
+    ctx: Context
+    presets: AgentPresetPluginControls | undefined
+    settings: SettingsProvider
+    target: Required<SettingsTarget>
+  }> {
     const service = this.ctx.get('workspaceConfig')
     if (service === undefined) throw new Error('pluginInventory: workspace configuration is unavailable')
     const environment = await service.environmentFor(workspaceId)

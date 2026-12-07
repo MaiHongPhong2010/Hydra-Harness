@@ -68,6 +68,8 @@
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-scope": "workspace:^",
+    "@hydraharness/harness-settings": "workspace:^",
+    "@hydraharness/harness-settings-file": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-system-prompt": "workspace:^",
     "@hydraharness/harness-user-approval": "workspace:^",

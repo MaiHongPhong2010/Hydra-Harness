@@ -4,6 +4,8 @@ Tool registry and execution pipeline. Tool plugins register their schemas and ex
 
 ## Service: `ToolRuntime` (ctx key: `tools`)
 
+Disabling the common optional-plugin policy removes ordinary tools from schemas and denies their dispatch before execution. In Code Mode, `run_code` remains available with an empty tool-binding table. Re-enabling the policy restores the registered tools.
+
 ### Config
 
 ```yaml

@@ -40,6 +40,8 @@ The General shell owns layout and search, not another copy of feature configurat
 
 ## Verification
 
+The combined core tool and loop suites pass 731 cases across 31 suites with per-file 100% for the tool registry and concrete agent driver. Real settings writes suppress Native dispatch and Code Mode bindings while preserving the presentation transport, then restore them on re-enable. A real two-provider loop records adapter-derived tier markers and removes both effective and requested tier values before proposing the next route. Provider replies and the Code Mode backend are scripted; these cases establish policy and request reconstruction, not provider performance.
+
 The Host inventory's 80 source cases reach per-file 100% for all four coverage metrics. Real temporary package manifests establish required dependency and peer-subpath closure, cyclic dependency termination, bundle isolation, repeated suspension, restart-only restoration and recovery after manifest errors. Private workspace projections require the layer already resolved by the gateway, keeping initial-state keys independent of request defaults.
 
 Suggestion source tests run real agents, scoped services, local filesystem reads and auxiliary model preparation with scripted replies. The 19 cases reach per-file 100% for the suggestion service and verify exact logged input, UTF-8/separator budgets, malformed replies, shared cached batches, scope filtering, deadlines and optional-plugin lease drainage. These checks do not establish real-model suggestion quality or native window behavior.

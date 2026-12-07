@@ -71,6 +71,36 @@ function registerEcho(ctx: Context) {
 }
 
 describe('request stability across the loop', () => {
+  it('drops adapter-owned processing tiers before proposing a different provider route', async () => {
+    const first = new MockAdapter([textResponse('first')])
+    const second = new MockAdapter([textResponse('second')])
+    vi.spyOn(first, 'resolveModel').mockResolvedValue({ provider: 'first', id: 'a', name: 'A', serviceTiers: ['standard'] })
+    const ctx = await harnessRoutes([['first', first], ['second', second]])
+    const agent = ctx.agentLoop.create(SessionId('adapter-tier-switch'), { provider: 'first', model: 'a' })
+    let proposed: unknown
+    ctx.on('agent/request', async ({ turn }, next) => {
+      const config = await next()
+      if (turn !== 2) return config
+      proposed = config
+      return { ...config, provider: 'second', model: 'b' }
+    })
+    try {
+      send(agent, 'first')
+      await agent.whenIdle()
+      send(agent, 'second')
+      await agent.whenIdle()
+      expect(first.requests).toHaveLength(1)
+      expect(first.requests[0]).toMatchObject({ serviceTier: 'standard', requestedServiceTier: 'standard' })
+      expect(proposed).not.toHaveProperty('serviceTier')
+      expect(proposed).not.toHaveProperty('requestedServiceTier')
+      expect(second.requests).toHaveLength(1)
+      expect(second.requests[0]).not.toHaveProperty('serviceTier')
+      expect(second.requests[0]).not.toHaveProperty('requestedServiceTier')
+      const headers = agent.session.events.filter(event => event.type === 'request/header')
+      expect(headers.map(event => event.data.header.adapterDefaults)).toEqual([{ serviceTier: true }, undefined])
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('each step request within a turn append-extends the previous, frozen end to end', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('c1', 'echo', { text: 'one' }, 'first'),

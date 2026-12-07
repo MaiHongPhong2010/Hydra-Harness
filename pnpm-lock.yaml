@@ -4591,6 +4591,12 @@ importers:
       '@hydraharness/harness-session':
         specifier: workspace:^
         version: link:../session
+      '@hydraharness/harness-settings':
+        specifier: workspace:^
+        version: link:../../settings/settings
+      '@hydraharness/harness-settings-file':
+        specifier: workspace:^
+        version: link:../../settings/settings-file
       '@hydraharness/harness-system-prompt':
         specifier: workspace:^
         version: link:../system-prompt

@@ -58,6 +58,12 @@ Both rebuilt Settings bundles pass 14 assembled Chromium/Host replay cases with 
 
 Workspace UI and suggested prompts pass 188 source/component cases with per-file 100% across both packages. Task storage remains outside folder groups and search labels; chooser failures, disappearance and typed roots stay owned by the task-root preference. Suggested choices fill drafts, refresh explicitly, ignore late batches after disablement, retain accepted settings after refused acknowledgements and send requests to the receiving session.
 
+Plugin configuration passes 161 cases and inventory passes 86, each with per-file 100% across its source package. Workspace tabs and MCP/hook removals retain their selected document. Inventory verifies policy acknowledgements, partial-save failures, inherited resets, remote-browser refusal and matching workspace invalidations. Reset buttons capture their supplied operation, removing the private handler's unreachable absence check while preserving failed-reset feedback and disposal behavior.
+
+Models passes 422 source/component cases with per-file 100% across the package. Processing speed follows the receiving session's recorded request route and reported finish tier, ignores late catalog/history responses and refuses unchanged save acknowledgements. Account fetching distinguishes missing accounts, unsupported transport and read-only state; model defaults retain failed drafts through conflict recovery. Discovery retains input modalities for existing and new models. The generation submit callback passes its rendered namespace explicitly, removing an unreachable missing-namespace check.
+
+Both rebuilt Models/inventory bundles pass 24 existing assembled Chromium/Host replay cases with unchanged goldens. The GUI suite passes 5,215 cases and two configured skips when run separately from documentation builds. A prior simultaneous run timed out on the unchanged 4,001-file Host fixture; the exact case passes in 540 ms alone with its 5,000 ms timeout retained. No Host test or timeout changes are needed.
+
 
 The Web app's 27 source cases reach per-file 100% across its modules. Real HTTP requests verify the Desktop identifier's canonical Host and method checks, one-time environment consumption and route disposal. The instruction loader's 156 passing source cases and one existing Windows skip retain per-file 100%, including file-touch projection through an aliased session directory. Local POSIX replay still times out without changing expected outputs or deadlines.
 

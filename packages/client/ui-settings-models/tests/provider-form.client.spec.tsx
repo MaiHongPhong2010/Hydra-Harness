@@ -205,6 +205,22 @@ describe('protocolChoices', () => {
 })
 
 describe('model list editing', () => {
+  it('retains discovered input modalities on new and existing draft models', async () => {
+    const candidates = [{ id: 'existing', inputModalities: ['text', 'image'], endpoints: ['chat/completions'] },
+      { id: 'new', inputModalities: ['text'], endpoints: ['messages'] }]
+    const discoverModels = vi.fn(async () => ok({ models: candidates }))
+    const change = vi.fn()
+    render(<ModelListEditor models={[{ id: 'existing' }]} onChange={change}
+      probe={{ settingsNs: 'llm-pi-ai', baseURL: 'https://fixture.test' }}
+      api={{ llm: { discoverModels } } as never} t={t} disabled={false} />)
+    fireEvent.click(screen.getByRole('button', { name: en.getAllModels }))
+    await waitFor(() => { expect(change).toHaveBeenCalled() })
+    expect(change).toHaveBeenLastCalledWith([
+      { id: 'existing', inputModalities: ['text', 'image'] },
+      { id: 'new', inputModalities: ['text'], endpoints: ['messages'] },
+    ])
+  })
+
   it('fetches the complete provider listing without adding generation dropdowns to its editor', async () => {
     const discover = vi.fn(() => Promise.resolve(ok({ models: [
       { id: 'chat', name: 'Chat', endpoints: ['chat/completions'] },

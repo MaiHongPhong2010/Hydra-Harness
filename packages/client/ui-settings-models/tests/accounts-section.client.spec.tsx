@@ -10,6 +10,45 @@ import { en } from '../src/client/locales.ts'
 import { settingsSchema } from './settings-schema.client.ts'
 
 afterEach(cleanup)
+
+it('waits for injected Accounts dependencies before rendering', () => {
+  const view = render(<AccountsSection />)
+  expect(view.container.textContent).toBe('')
+})
+
+it('explains why model fetching is disabled for a missing account or unsupported account transport', async () => {
+  const { controller } = mount()
+  await screen.findByText('Alice')
+  act(() => { controller.store.update((state) => { state.rows[0]!.accountCount = 0 }) })
+  expect(screen.getByRole('button', { name: en.fetchAccountModels }).getAttribute('title')).toBe(en.accountMissing)
+  act(() => { controller.store.update((state) => {
+    state.rows[0]!.accountCount = 1
+    state.rows[0]!.entry.provider = 'cursor'
+  }) })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.fetchAccountModels }).disabled).toBe(true)
+  expect(screen.getByRole('button', { name: en.fetchAccountModels }).getAttribute('title')).toBe(en.accountTransportUnavailable)
+})
+
+it('offers retry for an account-directory error and distinguishes loading from an empty directory', async () => {
+  const { controller, view, api } = mount()
+  await screen.findByText('Alice')
+  const load = vi.spyOn(controller, 'load').mockResolvedValue(undefined)
+  act(() => { controller.store.update((state) => { state.status = 'idle' }) })
+  expect(load).toHaveBeenCalledOnce()
+  act(() => { controller.store.update((state) => { state.status = 'error'; state.error = 'Directory unavailable' }) })
+  expect(screen.getByRole('alert').textContent).toContain('Directory unavailable')
+  fireEvent.click(screen.getByRole('button', { name: en.retry }))
+  expect(load).toHaveBeenCalledTimes(2)
+  act(() => { controller.store.update((state) => { state.status = 'ready'; state.writable = false }) })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.fetchAccountModels }).disabled).toBe(true)
+  view.rerender(<AccountsSection controller={controller} api={api as never} schema={settingsSchema}
+    useSnapshot={bindSnapshotSelector(controller.store)} t={key => en[key]} />)
+  fireEvent.click(screen.getByRole('button', { name: en.manageModels }))
+  act(() => { controller.store.update((state) => { state.rows = [] }) })
+  expect(screen.getByText(en.accountsUnavailable)).toBeDefined()
+  act(() => { controller.store.update((state) => { state.status = 'loading' }) })
+  expect(screen.getByText(en.accountsLoading)).toBeDefined()
+})
 const ok = <T,>(value: T) => ({ result: { ok: true, value } })
 
 function mount() {

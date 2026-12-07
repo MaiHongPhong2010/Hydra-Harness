@@ -6,6 +6,11 @@ import { onboardingReadiness, providerUsable } from '../src/client/store.ts'
 
 const missingCredential: CredentialView = { configured: false, writable: true }
 
+it('keeps an account provider unavailable until its account inventory is known', () => {
+  expect(providerUsable(row({ entry: { provider: 'chatgpt', displayName: 'ChatGPT', settingsNs: 'llm-account-auth',
+    settingsPath: ['providers', 'chatgpt'], active: true }, credential: { configured: true, writable: true } }))).toBe(false)
+})
+
 function row(overrides: Partial<ProviderRow> = {}): ProviderRow {
   return {
     entry: {

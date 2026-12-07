@@ -276,17 +276,28 @@ describe('ModelsSection', () => {
     expect(screen.queryByText(en.add)).toBeNull()
     expect(scripted.mutate).not.toHaveBeenCalled()
   })
-  it('renders the decision contribution separately from API-key providers', async () => {
+  it.each([false, true])('renders the decision contribution with an optional navigation owner: %s', async (withNavigation) => {
     const openSection = vi.fn()
     const renderSlot = ((_name: string, props: ModelsDecisionOwnerProps) =>
       <button onClick={() => { props.openSection('plugins') }}>Decision configuration</button>
     ) as NonNullable<ModelsSectionProps['renderSlot']>
     const scripted = scriptedFace()
-    await mountFace(scripted, { renderSlot, openSection, useDecisions: selector => selector(1) })
+    await mountFace(scripted, { renderSlot, ...withNavigation ? { openSection } : {}, useDecisions: selector => selector(1) })
     fireEvent.click(screen.getByRole('button', { name: 'Decision configuration' }))
-    expect(openSection).toHaveBeenCalledWith('plugins')
+    if (withNavigation) expect(openSection).toHaveBeenCalledWith('plugins')
+    else expect(openSection).not.toHaveBeenCalled()
     expect(screen.getByRole('region', { name: en.decisionModel })).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'Jev' })).toBeNull()
+  })
+
+  it('keeps partial presentation usable without a renderer and routes the unavailable decision shortcut', async () => {
+    await mountFace(scriptedFace(), { useDecisions: selector => selector(1) })
+    expect(screen.getByRole('region', { name: en.decisionModel })).toBeDefined()
+    cleanup()
+    const openSection = vi.fn()
+    await mountFace(scriptedFace(), { openSection })
+    fireEvent.click(screen.getByRole('button', { name: en.managePlugins }))
+    expect(openSection).toHaveBeenCalledExactlyOnceWith('plugins')
   })
 
   it.each([0, 1])('keeps model editors separate with %s connected accounts', async (count) => {
@@ -304,9 +315,12 @@ describe('ModelsSection', () => {
       key: 'llm-account-auth/chatgpt', label: 'ChatGPT', methods: [{ id: 'oauth', label: 'Sign in' }], inFlight: false,
       accounts: count === 0 ? [] : [{ id: 'a', label: 'Alice' }],
     }] }), usage: async () => ok({}) } })
-    await mountFace(scripted)
+    const openSection = vi.fn()
+    await mountFace(scripted, { openSection })
     expect(screen.getByRole('img', { name: count === 0 ? en.accountMissing : en.accountConfigured })).not.toBeNull()
     expect(screen.getByRole('button', { name: en.manageAccounts })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: en.manageAccounts }))
+    expect(openSection).toHaveBeenCalledExactlyOnceWith('accounts')
     fireEvent.click(screen.getByRole('button', { name: 'Edit ChatGPT (chatgpt)' }))
     expect(screen.queryByRole('button', { name: en.accountAdd })).toBeNull()
     expect(screen.queryByRole('list', { name: en.accounts })).toBeNull()

@@ -24,6 +24,44 @@ function owner() {
     api: { settings: { mutate: vi.fn(async () => ok(namespace)), describe: vi.fn() } } as never,
     onSaved: vi.fn(async () => {}) }
 }
+
+it('retains a refused selection without treating other errors as a revision conflict', async () => {
+  const props = owner()
+  const mutate = vi.fn(async () => ({ result: { ok: false, error: { code: 'internal', message: 'Write refused' } } }))
+  const describe = vi.fn()
+  render(<DefaultChatModel {...props} api={{ settings: { mutate, describe } } as never} />)
+  fireEvent.change(screen.getByRole('combobox', { name: en.defaultModel }), { target: { value: '["p","plain"]' } })
+  expect((await screen.findByRole('alert')).textContent).toBe('Write refused')
+  expect(describe).not.toHaveBeenCalled()
+  expect(props.onSaved).not.toHaveBeenCalled()
+})
+
+it('retains model-specific effort when reselecting the accepted default', async () => {
+  const props = owner()
+  const mutate = vi.fn(async () => ok(props.namespace))
+  render(<DefaultChatModel {...props} api={{ settings: { mutate } } as never} />)
+  fireEvent.change(screen.getByRole('combobox', { name: en.defaultModel }), { target: { value: '["p","old"]' } })
+  await screen.findByText(en.defaultModelSaved)
+  expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ ops: [
+    { op: 'set', path: ['provider'], value: 'p' }, { op: 'set', path: ['model'], value: 'old' },
+    { op: 'set', path: ['reasoningEffort'], value: 'high' },
+  ] }))
+})
+
+it.each(['missing', 'refused'] as const)('retains a refused draft when conflict recovery is %s', async (outcome) => {
+  const props = owner()
+  const mutate = vi.fn(async () => ({ result: { ok: false, error: { code: 'settings-conflict', message: 'Revision conflict' } } }))
+  const describe = vi.fn(async () => outcome === 'refused'
+    ? { result: { ok: false, error: { message: 'Read refused' } } }
+    : ok({ namespaces: [{ ...props.namespace, ns: 'unrelated' }] }))
+  render(<DefaultChatModel {...props} api={{ settings: { mutate, describe } } as never} />)
+  const select = screen.getByRole('combobox', { name: en.defaultModel })
+  fireEvent.change(select, { target: { value: '["p","plain"]' } })
+  expect((await screen.findByRole('alert')).textContent).toBe(outcome === 'refused' ? 'Read refused' : 'Revision conflict')
+  expect(props.onSaved).not.toHaveBeenCalled()
+  fireEvent.change(select, { target: { value: 'unavailable-selection' } })
+  expect(mutate).toHaveBeenCalledOnce()
+})
 it('filters non-chat models and saves a complete selection only after acknowledgement', async () => {
   const props = owner()
   let finish!: (value: unknown) => void

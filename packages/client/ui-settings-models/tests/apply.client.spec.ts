@@ -2,7 +2,8 @@
 import { Context } from '@hydraharness/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
-import { SlotRegistry } from '@hydraharness/harness-client-runtime/client'
+import { createSnapshotStore, SlotRegistry } from '@hydraharness/harness-client-runtime/client'
+import Schema from '@hydraharness/schemastery'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { TestRemote } from '@hydraharness/harness-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@hydraharness/harness-client-ui-settings/client'
@@ -14,6 +15,7 @@ import { ModelsSection } from '../src/client/ModelsSection.tsx'
 import { AccountsSection } from '../src/client/AccountsSection.tsx'
 import { ProviderOnboarding } from '../src/client/ProviderOnboarding.tsx'
 import { WelcomeNotice } from '../src/client/WelcomeNotice.tsx'
+import type { SpeedPreferenceRowInjected } from '../src/client/SpeedPreferenceRow.tsx'
 
 // The package ships an English-only dictionary, and 'en' is the only
 // registered locale; the lane has no jsdom `window`, so browser-language
@@ -46,6 +48,7 @@ function declare(slots: SlotRegistry): () => void {
       children: {
         'settings.section': { kind: 'list', scope: 'root' },
         'settings.onboarding': { kind: 'list', scope: 'root' },
+        'settings.general.general.item': { kind: 'list', scope: 'root' },
       },
     } as never,
     () => null,
@@ -53,6 +56,43 @@ function declare(slots: SlotRegistry): () => void {
 }
 
 describe('ui-settings-models apply', () => {
+  it('owns speed acknowledgements and observes decision contributions without changing the selected model', async () => {
+    let tier = 'standard'
+    const namespace = () => ({ ns: 'llm-speed', value: { tier }, revision: 1, applies: 'live', secrets: [],
+      schema: Schema.object({ tier: Schema.union(['standard', 'priority']) }).toJSON() })
+    const mutate = vi.fn(async (request: { ops: { value: string }[] }) => {
+      tier = request.ops[0]!.value
+      return { result: { ok: true, value: namespace() } }
+    })
+    const { ctx, slots } = await bench(true, {
+      describe: async () => ({ result: { ok: true, value: { writable: true, namespaces: [namespace()] } } }), mutate,
+    })
+    declare(slots)
+    await ctx.plugin({ inject: [...inject], apply }).await()
+    const entry = slots.entries('settings.general.general.item')[0]!
+    expect(resolveSlotLabel(entry.options.label)).toBe('Speed')
+    const speed = (entry.inject as unknown as () => SpeedPreferenceRowInjected)()
+    expect(speed.current()).toBeUndefined()
+    ctx.provide('sessions', { list: createSnapshotStore({ current: 'owner-session' }) } as never)
+    expect(speed.current()).toBe('owner-session')
+    await vi.waitFor(() => { expect(speed.hooks.speed.getSnapshot().status).toBe('ready') })
+    mutate.mockResolvedValueOnce({ result: { ok: true, value: namespace() } })
+    await expect(speed.save('priority')).rejects.toThrow('Could not save the processing speed. Try again.')
+    await speed.save('priority')
+    expect(speed.hooks.speed.getSnapshot().value?.tier).toBe('priority')
+    const section = (slots.entries('settings.section')[0]!.inject as unknown as
+      () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected)()
+    section.acceptSettings?.({ ...namespace(), value: { tier: 'standard' }, revision: 2 } as never)
+    expect(speed.hooks.speed.getSnapshot().value?.tier).toBe('standard')
+    const changed = vi.fn()
+    const off = section.hooks.decisions.subscribe(changed)
+    const remove = slots.register({ name: 'settings.models.decision', id: 'fixture' } as never, () => null)
+    await vi.waitFor(() => { expect(changed).toHaveBeenCalled() })
+    off()
+    remove()
+    await ctx.fiber.dispose()
+  })
+
   it('declares the services it uses', () => {
     expect(inject).toEqual(['slots', 'locale', 'connection', 'remote', 'settingsScope', 'settingsSchema'])
   })

@@ -14,6 +14,8 @@ Every edit lands as `settings.mutate` path ops against the stored section — a 
 
 ## Model list and endpoint interrogation
 
+Generation-role saves use the editor's addressed namespace and retain the draft's starting revision through acknowledgement.
+
 Applying an explicit pi-ai model list clears shared Image/Video model choices targeting removed or renamed IDs on that provider in the same revision-checked settings write. Choices whose IDs remain, including those on other providers, are retained. Cancel saves neither the catalog edit nor preference changes.
 
 In discovery editors, catalog actions share one row beneath the Models heading: **Restore** uses an amber button, **Get all** uses the primary fill, and **Fetch** uses a neutral outline. Hover explanations distinguish restoring defaults, adopting all available models, and choosing models to add; model changes are saved with **Apply**. Unavailable discovery actions explain the missing endpoint or invalid key. Narrow panels retain equal button heights.

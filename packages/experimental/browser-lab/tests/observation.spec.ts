@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { describe, expect, it, vi } from 'vitest'
 import { BrowserMemory, type MemoryScope } from '../src/memory.ts'
-import { evidenceFingerprint, Observations, projectPage } from '../src/observation.ts'
+import { evidenceFingerprint, evidenceUrl, Observations, projectPage } from '../src/observation.ts'
 
 function page(amount = '17', node = 10, settled = true, document = 2, focused = false) {
   return projectPage({ tabId: 1, document, url: 'http://shop.test/orders?token=secret', title: 'Orders', settled, nodes: [
@@ -18,6 +18,118 @@ function page(amount = '17', node = 10, settled = true, document = 2, focused = 
 }
 
 describe('Browser lab observation', () => {
+  it.each([undefined, {}, { tabId: 0 }, { tabId: 1, document: 0 }, { tabId: 1, document: 1, nodes: {} }])
+  ('rejects an incomplete worker observation %j', (value) => {
+    expect(() => projectPage(value, 'Read')).toThrow('incomplete page observation')
+  })
+
+  it.each([undefined, 'x'.repeat(8193), 'invalid', 'file:///private', 'https://user@example.test/', 'https://:secret@example.test/'])
+  ('refuses unsafe evidence URLs %s', (url) => { expect(evidenceUrl(url)).toBe('') })
+
+  it('redacts long URL path tokens without retaining the query or fragment', () => {
+    expect(evidenceUrl(`https://example.test/${'a'.repeat(32)}/details?token=private#secret`))
+      .toBe('https://example.test/[redacted]/details')
+  })
+
+  it.each(['alert', 'confirm', 'prompt', 'before-unload'])('projects the %s dialog without a supplied origin', (kind) => {
+    const current = projectPage({ tabId: 1, document: 2, nodes: [], url: 'https://example.test/page',
+      dialog: { id: 1, kind, message: 'Continue?' } }, 'Read')
+    expect(current.dialog).toEqual({ id: 1, kind, origin: '', message: 'Continue?' })
+  })
+
+  it.each([{ id: 0, kind: 'alert' }, { id: 1, kind: 'unsupported' }])('rejects a malformed worker dialog %j', (dialog) => {
+    expect(() => projectPage({ tabId: 1, document: 2, nodes: [], dialog }, 'Read')).toThrow('invalid page dialog')
+  })
+
+  it('filters malformed and disabled AX controls while retaining their meaningful state', () => {
+    const current = projectPage({ tabId: 1, document: 2, url: 'https://example.test/', settled: true, matches: 0,
+      blocker: 'Need password=private-value', nodes: [
+        null, {}, { nodeId: 'ignored', ignored: true, role: { value: 'main' }, name: { value: 'Hidden' } },
+        { nodeId: 'root', role: { value: 'main' }, childIds: ['control', 'empty', 'blank', 17, 'missing'] },
+        { nodeId: 'empty', role: { value: 'StaticText' }, name: { value: '' } },
+        { nodeId: 'control', role: { value: 'checkbox' }, backendDOMNodeId: 3, name: { value: 'Remember' }, childIds: ['leaf'],
+          properties: [{ name: 17 }, { name: 'disabled', value: { value: true } }, { name: 'checked', value: { value: 'mixed' } },
+            { name: 'focused', value: { value: 'true' } }, { name: 'expanded', value: { value: false } }] },
+        { nodeId: 'leaf', role: { value: 'StaticText' }, name: { value: 'Remember' } },
+        { nodeId: 'blank', role: { value: 'button' }, backendDOMNodeId: 4 },
+        { nodeId: 'extra', role: { value: 'generic' }, name: { value: 'Matched explanatory context' } },
+        { nodeId: 'no-role', name: { value: 'No role' } },
+        { nodeId: 'blank-context', role: { value: 'generic' } },
+      ] }, '-', 'search')
+    const observation = new Observations().publish(current)
+    expect(observation).toMatchObject({ matches: 0, blocker: 'Need [redacted]' })
+    expect(current.regions.find(region => region.label === 'main')).toBeDefined()
+    const entries = observation.regions.flatMap(region => region.text)
+    expect(entries.filter(entry => entry.text.startsWith('Remember'))).toEqual([
+      { role: 'checkbox', text: 'Remember · checked · disabled · focused' },
+    ])
+    expect(entries.find(entry => entry.role === 'button')?.ref).toBeDefined()
+    expect(entries.find(entry => entry.text === 'Matched explanatory context')).toBeDefined()
+    expect(JSON.stringify(entries)).not.toMatch(/Hidden|No role/)
+    for (const matches of [-1, 0.5, '2']) {
+      expect(projectPage({ tabId: 1, document: 2, nodes: [], matches }, '-')).not.toHaveProperty('matches')
+    }
+    expect(projectPage({ tabId: 1, document: 2, nodes: Array.from({ length: 2001 }, () => ({})) }, '-').truncated).toBe(true)
+  })
+
+  it('publishes a successful post-action read and gives a bounded fallback for non-error failures', async () => {
+    const state = new Observations()
+    const signal = new AbortController().signal
+    await expect(state.publishAfterAction(async () => page(), { tabId: 1 }, signal, true)).resolves.toHaveProperty('status', 'full')
+    for (const error of ['read failed', new Error('')]) {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- Capture callbacks can reject with an untyped non-Error value.
+      await expect(state.publishAfterAction(() => Promise.reject(error), { tabId: 1 }, signal, false))
+        .resolves.toMatchObject({ status: 'pending', observationError: 'The Browser could not read the page after the action.' })
+    }
+  })
+
+  it('rereads only an explicitly selected region after full delivery', () => {
+    const state = new Observations()
+    const current = page()
+    state.publish(current)
+    const region = current.regions[0]!
+    const scoped = state.publish(current, { region: region.key })
+    expect(scoped).toMatchObject({ status: 'full', truncated: false, regions: [{ key: region.key }] })
+    expect(scoped.regions).toHaveLength(1)
+    expect(state.publish(current, { region: 'missing' }).regions).toEqual([])
+  })
+
+  it('continues a region whose first entry could not fit after an earlier complete region', () => {
+    const controls = Array.from({ length: 24 }, (_, index) => ({
+      nodeId: `control-${index}`, backendDOMNodeId: index + 1, role: { value: 'button' }, name: { value: 'A'.repeat(240) },
+    }))
+    const current = projectPage({ tabId: 1, document: 2, url: 'https://example.test/', settled: true, nodes: [
+      { nodeId: 'first', role: { value: 'main' }, name: { value: 'First region' }, childIds: controls.map(node => node.nodeId) },
+      ...controls,
+      { nodeId: 'second', role: { value: 'region' }, name: { value: 'Second region' }, childIds: ['last'] },
+      { nodeId: 'last', backendDOMNodeId: 100, role: { value: 'button' }, name: { value: '界'.repeat(240) } },
+    ] }, 'Read')
+    const state = new Observations()
+    const first = state.publish(current)
+    expect(first.regions).toHaveLength(1)
+    expect(first.regions[0]?.text).toHaveLength(24)
+    expect(first.hasMore).toBe(true)
+    const next = state.publish(current)
+    expect(next.regions[0]).toMatchObject({ label: 'Second region', text: [{ text: '界'.repeat(240) }] })
+    expect(next.hasMore).toBeUndefined()
+    expect(Buffer.byteLength(JSON.stringify(first))).toBeLessThanOrEqual(8000)
+  })
+
+  it('renews text-selection refs when another region changes', () => {
+    const capture = (amount: string) => projectPage({ tabId: 1, document: 2, url: 'https://example.test/', settled: true, nodes: [
+      { nodeId: 'selected', backendDOMNodeId: 7, matched: true, role: { value: 'StaticText' }, name: { value: 'Invoice terms' } },
+      { nodeId: 'status', role: { value: 'status' }, name: { value: amount } },
+    ] }, 'Read invoice', 'invoice')
+    const state = new Observations()
+    const first = state.publish(capture('17'))
+    const old = first.regions.flatMap(region => region.text).find(entry => entry.selectionRef)?.selectionRef
+    expect(old).toBeDefined()
+    const current = capture('19')
+    const refreshed = state.publish(current).refUpdates?.[old!]
+    expect(refreshed).toBeDefined()
+    expect(state.target(refreshed!, current, true)).toBe(7)
+  })
+
   it('reports a focus change while retaining the source evidence fingerprint', () => {
     const focused = page('17', 10, true, 2, true)
     const unfocused = page()
@@ -225,6 +337,11 @@ describe('Browser lab observation', () => {
     expect(updated.length).toBeLessThan(emitted.size)
     expect(updated.every(([old, replacement]) => emitted.has(old) && old !== replacement)).toBe(true)
     expect(second.truncated).toBe(true)
+    const abandoned = new Observations()
+    abandoned.publish(capture('Starting'))
+    abandoned.publish(capture('Settled'))
+    const withoutControls = { ...capture('Settled'), regions: capture('Settled').regions.filter(region => region.label !== 'Page') }
+    expect(abandoned.publish(withoutControls).refUpdates).toBeUndefined()
     expect(Buffer.byteLength(JSON.stringify(second))).toBeLessThanOrEqual(8_000)
     const withoutRef = [...emitted].find(ref => second.refUpdates?.[ref] === undefined)!
     expect(() => state.target(withoutRef, capture('Settled'))).toThrow('expired')
@@ -242,6 +359,94 @@ describe('Browser lab memory', () => {
     const rows = await store.recall(owner, { page: current, source: undefined, read: () => { throw new Error('Unexpected page read') } }, query)
     return rows.map(row => row.evidence)
   }
+
+  async function durable(check: (store: BrowserMemory, database: DatabaseSync) => Promise<void>) {
+    const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
+    const path = join(folder, 'memory.sqlite')
+    const store = new BrowserMemory(path)
+    const database = new DatabaseSync(path)
+    try { await check(store, database) }
+    finally { database.close(); store.close(); await rm(folder, { recursive: true, force: true }) }
+  }
+
+  function totalRegion(current: ReturnType<typeof page>) {
+    return current.regions.find(region => region.entries.some(entry => entry.text.startsWith('Total is ')))!
+  }
+
+  it('rejects incomplete, absent and redacted evidence and does not retain secret search text', async () => {
+    await durable(async (store, database) => {
+      const current = page()
+      const region = totalRegion(current)
+      expect(store.save(scope, { ...current, settled: false }, region.key)).toBeUndefined()
+      expect(store.save(scope, { ...current, truncated: true }, region.key)).toBeUndefined()
+      expect(store.save(scope, { ...current, url: '' }, region.key)).toBeUndefined()
+      expect(store.save(scope, current, 'missing')).toBeUndefined()
+      const empty = { ...current, regions: [{ ...region, label: '', entries: [] }] }
+      expect(store.save(scope, empty, region.key)).toBeUndefined()
+      const secret = { ...current, regions: [{ ...region, label: 'password=private-value' }] }
+      expect(store.save(scope, secret, region.key)).toBeUndefined()
+      store.save(scope, current, region.key, [], { regex: 'password=private-value' })
+      expect(database.prepare('SELECT source FROM browser_memory').get()?.source).toBeNull()
+      expect(await recall(store, scope, { ...current, settled: false }, 'total')).toEqual([])
+      expect(await recall(store, scope, { ...current, url: '' }, 'total')).toEqual([])
+      expect(await recall(store, scope, current, '-')).toEqual([])
+    })
+  })
+
+  it('replays a retained regular expression in its original source scope', async () => {
+    await durable(async (store) => {
+      const current = page()
+      const source = { regex: 'total.*17' }
+      const read = vi.fn(async () => current)
+      store.save(scope, current, totalRegion(current).key, [], source)
+      const results = await store.recall(scope, { page: { ...current, regions: [] }, source: undefined, read }, 'total')
+      expect(results).toHaveLength(1)
+      expect(results[0]?.source).toEqual(source)
+      expect(read).toHaveBeenCalledExactlyOnceWith(source)
+    })
+  })
+
+  it.each(['{"regex":17}', '{"text":17}', '{"text":"total","regex":"x"}', '[]', '42'])
+  ('rejects a malformed retained search %s', async (source) => {
+    await durable(async (store, database) => {
+      const current = page()
+      store.save(scope, current, totalRegion(current).key)
+      database.prepare('UPDATE browser_memory SET source=?').run(source)
+      await expect(recall(store, scope, current, 'total')).rejects.toThrow('Invalid retained Browser search')
+    })
+  })
+
+  it.each(['{}', '[17]'])('rejects malformed retained steps %s', async (steps) => {
+    await durable(async (store, database) => {
+      const current = page()
+      store.save(scope, current, totalRegion(current).key)
+      database.prepare('UPDATE browser_memory SET steps=?').run(steps)
+      await expect(recall(store, scope, current, 'total')).rejects.toThrow('Invalid retained browser steps')
+    })
+  })
+
+  it.each([false, true])('discards evidence deleted by another connection during revalidation, changed=%s', async (changed) => {
+    await durable(async (store, database) => {
+      const current = page()
+      const source = { text: 'total' }
+      store.save(scope, current, totalRegion(current).key, [], source)
+      const read = vi.fn(async () => {
+        database.exec('DELETE FROM browser_memory')
+        return changed ? page('19') : current
+      })
+      expect(await store.recall(scope, { page: { ...current, regions: [] }, source: undefined, read }, 'total')).toEqual([])
+      expect(read).toHaveBeenCalledOnce()
+    })
+  })
+
+  it('closes a store rejected for an unsupported schema version', async () => {
+    const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))
+    const path = join(folder, 'memory.sqlite')
+    const database = new DatabaseSync(path)
+    try { database.exec('PRAGMA user_version = 99;') } finally { database.close() }
+    try { expect(() => new BrowserMemory(path)).toThrow('Unsupported Browser memory format') }
+    finally { await rm(folder, { recursive: true, force: true }) }
+  })
 
   it('reopens a durable store and recalls only current evidence in the owning partition', async () => {
     const folder = await mkdtemp(join(tmpdir(), 'hydra-browser-memory-'))

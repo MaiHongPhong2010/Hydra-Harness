@@ -1,5 +1,6 @@
 /** Reduces a CEF accessibility tree to versioned observations and action references. */
 
+import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 
 const CONTROL_ROLES = new Set(['button', 'link', 'textbox', 'searchbox', 'combobox', 'option', 'checkbox', 'radio', 'tab', 'menuitem', 'listbox', 'slider', 'spinbutton', 'switch', 'iframe'])
@@ -170,7 +171,9 @@ export function projectPage(response: unknown, goal: string, searchScope?: strin
   const parents = new Map<string, string>()
   for (const [id, node] of nodes) {
     if (!Array.isArray(node.childIds)) continue
-    for (const child of node.childIds) if (typeof child === 'string' && nodes.has(child)) parents.set(child, id)
+    for (const child of node.childIds) {
+      if (typeof child === 'string' && nodes.has(child)) parents.set(child, id)
+    }
   }
   const regionByNode = new Map<string, string>()
   const regionCounts = new Map<string, number>()
@@ -200,7 +203,7 @@ export function projectPage(response: unknown, goal: string, searchScope?: strin
       cursor = parents.get(cursor)
     }
     const group = groups.get(key)
-    if (group === undefined) continue
+    assert(group !== undefined)
     const properties = Array.isArray(node.properties) ? node.properties.map(record) : []
     const flags = properties.flatMap((property) => {
       const name = property.name
@@ -373,7 +376,6 @@ export class Observations {
     const append = (region: Region): void => {
       const received = this.delivered.get(region.key) ?? 0
       const offset = scope !== undefined && received === region.entries.length ? 0 : received
-      if (offset === region.entries.length) return
       const text: DisplayEntry[] = []
       const display = { key: region.key, label: region.label, ...(offset ? { offset } : {}), text }
       let regionBytes = Buffer.byteLength(JSON.stringify(display)) + 1

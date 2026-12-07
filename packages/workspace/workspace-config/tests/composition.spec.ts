@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -29,17 +30,21 @@ import WorkspaceConfigService from '../src/index.ts'
 import * as WorkspaceConfigInvariant from '../src/invariant.ts'
 import type { WorkspaceConfigLayer } from '../src/types.ts'
 
+vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<typeof fs>() }))
+
 const contexts: Context[] = []
 const directories: string[] = []
 const MODEL = settingsNamespace('agent-default-model')
 const PERMISSION = settingsNamespace('permission')
 
 afterEach(async () => {
+  vi.restoreAllMocks()
+  vi.unstubAllEnvs()
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
   for (const path of directories.splice(0)) await rm(path, { recursive: true, force: true })
 })
 
-async function harness(watch = false, withPresets = true): Promise<{ ctx: Context; root: string; home: string }> {
+async function harness(watch = false, withPresets = true, defaults = false): Promise<{ ctx: Context; root: string; home: string }> {
   const root = await mkdtemp(join(tmpdir(), 'hydra-workspace-composition-'))
   directories.push(root)
   const home = join(root, 'home')
@@ -47,6 +52,7 @@ async function harness(watch = false, withPresets = true): Promise<{ ctx: Contex
   await mkdir(join(presets, 'standard'), { recursive: true })
   await writeFile(join(presets, 'standard', 'agent.cordis.yml'), '- name: test-tool\n  config: { name: inherited }\n')
   await mkdir(home)
+  vi.stubEnv('HYDRA_HOME', home)
   await writeFile(join(home, 'settings.yaml'), 'agent-default-model:\n  model: user\n')
   const pool = new MemoryMediaPool()
   const memory = {
@@ -88,7 +94,7 @@ async function harness(watch = false, withPresets = true): Promise<{ ctx: Contex
     { name: 'test-sessions' }, { name: 'test-agents' }, { name: 'test-llm' },
     { name: 'test-loop', config: { agents: [] } },
     ...withPresets ? [{ name: 'test-presets', config: { default: 'standard', roots: [{ path: presets, trust: 'system' }], includeUserRoot: false } }] : [],
-    { name: 'test-workspace-config', config: { hydraHome: home, watch, debounceMs: 10 } },
+    { name: 'test-workspace-config', config: defaults ? {} : { hydraHome: home, watch, debounceMs: 10 } },
     { name: 'test-tool', config: { name: 'global_check' } },
   ]
   const configPath = join(root, 'cordis.yml')
@@ -126,6 +132,93 @@ async function agent(ctx: Context, id: string, cwd: string, preset?: string): Pr
 }
 
 describe('workspace-config Loader composition', () => {
+  it('resolves roots without a workspace registry and rejects an early user-environment read', async () => {
+    const { ctx, root } = await harness()
+    const isolated = ctx.isolate('workspaceConfig').isolate('workspaceRegistry').isolate('settings')
+    await isolated.plugin(FileSettingsProvider, { path: join(root, 'early.yaml'), watch: false })
+    const service = new WorkspaceConfigService(isolated)
+    expect(() => { service.userEnvironment() }).toThrow('user environment is not ready')
+    expect(await service.resolveRoot(root)).toBe(await fs.realpath(root))
+    expect(ctx.workspaceConfig.userEnvironment().presets?.defaultId).toBe('standard')
+  })
+
+  it('retries a workspace after its runtime fails to settle during construction', async () => {
+    const { ctx, root } = await harness()
+    const work = await workspace(ctx, root, 'work')
+    const error = new Error('MCP runtime did not settle')
+    vi.spyOn(McpServerRegistry.prototype, 'settle').mockRejectedValueOnce(error)
+    await expect(ctx.workspaceConfig.environmentFor(work.id)).rejects.toBe(error)
+    expect(ctx.workspaceConfig.currentEnvironment(work.path)).toBeUndefined()
+    expect((await ctx.workspaceConfig.environmentFor(work.id)).root).toBe(work.path)
+  })
+
+  it('propagates an unreadable preset composition', async () => {
+    const { ctx, root } = await harness()
+    const work = await workspace(ctx, root, 'work')
+    await ctx.workspaceConfig.environmentFor(work.id)
+    const folder = join(work.path, '.hydra', 'agent-presets', 'project')
+    await mkdir(folder, { recursive: true })
+    const error = Object.assign(new Error('Unreadable composition'), { code: 'EACCES' })
+    const denied = vi.spyOn(fs, 'stat').mockRejectedValueOnce(error)
+    await expect(ctx.workspaceConfig.hasProjectConfig(work.id)).rejects.toBe(error)
+    expect(denied).toHaveBeenCalledWith(join(folder, 'agent.cordis.yml'))
+  })
+
+  it('uses isolated Host defaults and exposes the user environment without project overrides', async () => {
+    const { ctx, root } = await harness(false, false, true)
+    const user = ctx.workspaceConfig.userEnvironment()
+    expect(user.root).toBe('')
+    expect(user.trusted).toBe(true)
+    expect(user.settings.get(MODEL)).toEqual(ctx.settings.get(MODEL))
+    expect(user.presets).toBeUndefined()
+    const work = await workspace(ctx, root, 'work')
+    expect(await ctx.workspaceConfig.hasProjectConfig(work.id)).toBe(false)
+    expect(ctx.workspaceConfig.currentEnvironment(work.path)?.root).toBe(work.path)
+  })
+
+  it('detects usable project compositions without treating loose files or empty directories as configuration', async () => {
+    const { ctx, root } = await harness()
+    const work = await workspace(ctx, root, 'work')
+    const directory = join(work.path, '.hydra', 'agent-presets')
+    expect(await ctx.workspaceConfig.hasProjectConfig(work.id)).toBe(false)
+    await mkdir(directory)
+    expect(await ctx.workspaceConfig.hasProjectConfig(work.id)).toBe(false)
+    await writeFile(join(directory, 'README'), 'Not a composition')
+    await mkdir(join(directory, 'empty'))
+    await mkdir(join(directory, 'directory-composition', 'agent.cordis.yml'), { recursive: true })
+    expect(await ctx.workspaceConfig.hasProjectConfig(work.id)).toBe(false)
+    await writeFile(join(directory, 'empty', 'agent.cordis.yml'), '[]')
+    expect(await ctx.workspaceConfig.hasProjectConfig(work.id)).toBe(true)
+  })
+
+  it('propagates invalid project preset paths instead of reporting no configuration', async () => {
+    const { ctx, root } = await harness()
+    const work = await workspace(ctx, root, 'work')
+    await ctx.workspaceConfig.environmentFor(work.id)
+    await writeFile(join(work.path, '.hydra', 'agent-presets'), 'not a directory')
+    await expect(ctx.workspaceConfig.hasProjectConfig(work.id)).rejects.toMatchObject({ code: 'ENOTDIR' })
+  })
+
+  it('resolves the nearest registered ancestor for unseen descendants and retains a denial before first use', async () => {
+    const { ctx, root } = await harness()
+    const outer = await workspace(ctx, root, 'outer')
+    const inner = await workspace(ctx, outer.path, 'inner')
+    const deep = join(inner.path, 'deep')
+    await mkdir(deep)
+    expect(ctx.workspaceConfig.currentEnvironment(deep)).toBeUndefined()
+    await ctx.workspaceConfig.setTrusted(inner.id, false)
+    expect(ctx.workspaceConfig.hasTrustDecision(inner.id)).toBe(true)
+    const parent = await ctx.workspaceConfig.environmentFor(outer.id)
+    const child = await ctx.workspaceConfig.environmentFor(inner.id)
+    expect(ctx.workspaceConfig.currentEnvironment(join(outer.path, 'unseen'))).toBe(parent)
+    expect(ctx.workspaceConfig.currentEnvironment(deep)).toBe(child)
+    expect(await ctx.workspaceConfig.resolveRoot(deep)).toBe(inner.path)
+    const standalone = join(root, 'standalone')
+    await mkdir(standalone)
+    expect(await ctx.workspaceConfig.resolveRoot(standalone)).toBe(await ctx.workspaceConfig.initialize(standalone))
+    await expect(ctx.workspaceConfig.initialize(join(root, 'cordis.yml'))).rejects.toThrow('not a directory')
+  })
+
   it.each(['agent-default-model', 'llm-pi-ai', 'llm-account-auth', 'credentials'])(
     'rejects global namespace %s in project files and workspace writes', async (namespace) => {
       const { ctx, root } = await harness()
@@ -271,10 +364,29 @@ describe('workspace-config Loader composition', () => {
     await ctx.workspaceConfig.setTrusted(work.id, true)
     const project = await agent(ctx, 'project', work.path, 'project')
     expect(ctx.tools.schemas(project).map(tool => tool.name)).toContain('project_tool')
-    await ctx.workspaceConfig.setTrusted(work.id, false)
     const execute = (subject: Agent) => ctx.tools.execute({
       callId: CallId('test'), name: 'global_check', arguments: {}, agent: subject, signal: new AbortController().signal,
     })
+    expect((await ctx.tools.execute({ callId: CallId('host'), name: 'global_check', arguments: {}, signal: new AbortController().signal })).isError).toBe(false)
+    expect(await ctx.waterfall(scopeTarget(inherited, scopeOf(inherited.ctx)), 'agent/pre-step', {
+      agent: inherited, messages: [], turn: 1, step: 1, signal: new AbortController().signal,
+    }, async () => ({ kind: 'enter' as const, messages: [] }))).toEqual({ kind: 'enter', messages: [] })
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    // oxlint-disable-next-line typescript/unbound-method -- The replacement calls the original on its registry.
+    const original = AgentPresets.prototype.setProjectRoot
+    vi.spyOn(AgentPresets.prototype, 'setProjectRoot').mockImplementation(async function (this: AgentPresets, path, enabled) {
+      if (!enabled) { entered.resolve(undefined); await release.promise }
+      await original.call(this, path, enabled)
+    })
+    const revocation = ctx.workspaceConfig.setTrusted(work.id, false)
+    try {
+      await entered.promise
+      expect((await execute(project)).error?.message).toContain('Trust this workspace before continuing')
+    } finally {
+      release.resolve(undefined)
+      await revocation
+    }
     const denied = await execute(project)
     expect(denied.isError).toBe(true)
     expect(denied.error?.message).toContain('trust was revoked')
@@ -415,13 +527,29 @@ describe('workspace-config Loader composition', () => {
     const changes: string[] = []
     ctx.on('workspace-config/updated', (id) => { changes.push(id) })
     const fiber = [...ctx.registry.get(WorkspaceConfigService)!.fibers][0]!
-    await fiber.dispose()
+    const service = ctx.workspaceConfig
+    const decisions: boolean[] = []
+    ctx.on('workspace-config/trust-updated', (_id, trusted) => { decisions.push(trusted) })
+    const release = Promise.withResolvers<undefined>()
+    const settle = vi.spyOn(McpServerRegistry.prototype, 'settle').mockImplementationOnce(() => release.promise)
+    const pending = ctx.settings.update(settingsNamespace('workspace-config'), { trustedRoots: { [work.path]: false } })
+    try {
+      await vi.waitFor(() => { expect(settle).toHaveBeenCalledOnce() })
+      await fiber.dispose()
+    } finally {
+      release.resolve(undefined)
+      await pending
+    }
+    await expect(service.initialize(work.path)).rejects.toThrow('Host is shutting down')
+    await expect(service.environment(work.path)).rejects.toThrow('Host is shutting down')
     expect(environment.ctx.get('mcpServers')).toBeUndefined()
     expect(environment.ctx.get('hookRecords')).toBeUndefined()
     expect(environment.ctx.get('settings')).toBeUndefined()
     expect(ctx.registry.get(FileSettingsProvider)!.fibers).toHaveLength(1)
     await writeFile(join(work.path, '.hydra', 'settings.yaml'), 'permission: {defaultPreset: read-only}\n')
+    await ctx.fiber.dispose()
     expect(changes).toEqual([])
+    expect(decisions).toEqual([])
   })
 
   it('prevents project process startup when trust is revoked during workspace construction', async () => {
@@ -449,6 +577,7 @@ describe('workspace-config Loader composition', () => {
     const pending = ctx.workspaceConfig.environmentFor(work.id)
     try {
       await entered.promise
+      expect(ctx.workspaceConfig.currentEnvironment(work.path)).toBeUndefined()
       await ctx.workspaceConfig.setTrusted(work.id, false)
       expect(ctx.workspaceConfig.isTrusted(work.id)).toBe(false)
       release.resolve(undefined)

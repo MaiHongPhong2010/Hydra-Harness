@@ -14,7 +14,7 @@ After trust is restored, the [Host API](../../host/apiproxy/README.md) rebuilds 
 
 ## Runtime and settings targets
 
-`environment(cwd)` uses the nearest registered canonical ancestor, falling back to the existing cwd directory. Every environment isolates settings, MCP records, hook records, and the preset roster. Preset generations inherit the workspace registration scope. Same-name MCP servers in different environments are independent. Inline hook documents live under the Host home's `workspace-runtime/<root hash>/hooks`, outside the repository.
+`environment(cwd)` uses the nearest registered canonical ancestor, falling back to the existing cwd directory. Concurrent requests share construction; a failed construction leaves the root available for retry. Every environment isolates settings, MCP records, hook records, and the preset roster. Preset generations inherit the workspace registration scope. Same-name MCP servers in different environments are independent. Inline hook documents live under the Host home's `workspace-runtime/<root hash>/hooks`, outside the repository.
 
 Workspace MCP processes and hook commands use the owning root as their working directory. Relative MCP working directories and file hook documents resolve from that root.
 

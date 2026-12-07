@@ -172,7 +172,7 @@ export class WorkspaceConfigService extends Service {
     if (pending === undefined) {
       pending = this.createEnvironment(root)
       this.environments.set(root, pending)
-      void pending.catch(() => { if (this.environments.get(root) === pending) this.environments.delete(root) })
+      void pending.catch(() => { this.environments.delete(root) })
     }
     const state = await pending
     await this.applyTrust(state, this.trust.get().trustedRoots[root] === true)

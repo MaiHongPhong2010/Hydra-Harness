@@ -1,12 +1,16 @@
 import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rm, symlink, unlink, writeFile } from 'node:fs/promises'
+import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { initializeFiles, withinRoot } from '../src/files.ts'
+
+vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<typeof fs>() }))
 
 const directories: string[] = []
 
 afterEach(async () => {
+  vi.restoreAllMocks()
   for (const directory of directories.splice(0)) await rm(directory, { recursive: true, force: true })
 })
 
@@ -17,6 +21,32 @@ async function directory(): Promise<string> {
 }
 
 describe('workspace scaffolding', () => {
+  it.each(['mkdir', 'lstat', 'writeFile'] as const)('propagates a filesystem denial from %s', async (operation) => {
+    const root = await directory()
+    const error = Object.assign(new Error('Access denied'), { code: 'EACCES' })
+    vi.spyOn(fs, operation).mockRejectedValueOnce(error)
+    await expect(initializeFiles(root)).rejects.toBe(error)
+    await expect(lstat(join(root, '.hydra', 'settings.yaml'))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('rejects a directory replaced by an escaping junction during validation', async () => {
+    const root = await directory()
+    const outside = await directory()
+    const original = fs.lstat
+    vi.spyOn(fs, 'lstat').mockImplementationOnce(async (path) => {
+      const entry = await original(path)
+      await fs.rename(path, `${path}-before`)
+      await symlink(outside, path, process.platform === 'win32' ? 'junction' : 'dir')
+      return entry
+    })
+    try {
+      await expect(initializeFiles(root)).rejects.toThrow('resolves outside workspace')
+      await expect(lstat(join(outside, 'settings.yaml'))).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await unlink(join(root, '.hydra'))
+    }
+  })
+
   it('creates missing regular files and preserves existing bytes on repeated initialization', async () => {
     const root = await directory()
     await mkdir(join(root, '.hydra'))

@@ -24,6 +24,8 @@ The base bundle supplies workspace configuration and the preset roster to Web an
 
 `.hydra/AGENTS.md` and `AGENTS.local.md` are additive root scopes after ordinary root instructions and before descendant instructions. Their content follows [workspace instruction persistence and budgeting](../feature/2026-06-24-workspace-context.md). Skill lookup uses the selected root. These files are data for the model, so execution trust does not block their reading.
 
+The canonical-root cache admits one construction promise until it settles. Its failure handler removes that entry synchronously before a later request can retry; a successor cannot replace an unsettled entry. Host teardown rejects new environment initialization and suppresses trust notifications from reconciliation already in progress. Trust guards reject project actions as soon as the Host decision changes, including while generation teardown waits.
+
 ## Alternatives considered
 
 **Continue using one global settings document for every workspace.** This cannot express two simultaneous projects with different defaults or same-named MCP servers without coupling their sessions. Global settings remain the inherited user layer instead.
@@ -33,6 +35,8 @@ The base bundle supplies workspace configuration and the preset roster to Web an
 **Share MCP processes across workspace environments.** This could reduce process count but adds ownership and teardown coordination between independently editable configurations. Each environment keeps its own connections; process sharing is deferred until its cost warrants that coordination.
 
 ## Verification
+
+The source suite passes 37 cases with one existing POSIX permission case skipped on Windows and reaches per-file 100% for all four coverage metrics. It includes real junction replacement during validation, filesystem denials, failed runtime retry, nearest-root selection and trust revocation during teardown. The late trust callback drains through the real settings provider after its workspace owner closes and emits no notification.
 
 The [keyless Loader snapshot](../../../../examples/headless-agent/tests/workspace-config.snapshot.ts) drives real agents from a registered root's nested directory. It compares model instructions and hook context with durable messages, loads a project skill through the real tool, and compares request tool availability with `llm/call-start`. Its trust, personal-reset, and revocation states cover the global model through every trust state, personal and shared hook resolution, and project preset and MCP visibility. Dynamic packages defined, run, and inspected through the real Cordis tools cannot grant trust through `workspaceConfig` or the global trust settings namespace; their failed Host state and model-visible errors leave trust unchanged.
 

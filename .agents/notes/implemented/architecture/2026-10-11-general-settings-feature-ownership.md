@@ -37,3 +37,7 @@ The General shell owns layout and search, not another copy of feature configurat
 **Translate only terminal commands for WSL.** Rejected because filesystem and subprocess operations would still run in the Windows Host and mix environments. The whole Host runs in the selected distro.
 
 **Transcode existing histories when compression changes.** Rejected because it adds migration and crash-recovery work without changing the requested behavior for new sessions.
+
+## Verification
+
+Suggestion source tests run real agents, scoped services, local filesystem reads and auxiliary model preparation with scripted replies. The 19 cases reach per-file 100% for the suggestion service and verify exact logged input, UTF-8/separator budgets, malformed replies, shared cached batches, scope filtering, deadlines and optional-plugin lease drainage. These checks do not establish real-model suggestion quality or native window behavior.

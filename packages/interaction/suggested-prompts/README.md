@@ -4,6 +4,8 @@ Optional empty-chat suggestions read bounded project files and resource sources 
 
 The `suggested-prompts.enabled` setting defaults to false. `maxInputBytes`, `maxSuggestions`, `maxTokens`, `timeoutMs` and `projectFiles` configure each batch. A chat receives one cached batch until Refresh; generation uses the agent's maintenance lifetime and failures return a readable error. Auxiliary request input and accepted results are logged separately from conversation messages.
 
+Source tests use real agents, maintenance and session logs with local temporary files and scripted model replies. They verify byte limits, scope filtering and lease drainage without a provider account.
+
 ## Model Experience
 
 ### Empty-chat batch

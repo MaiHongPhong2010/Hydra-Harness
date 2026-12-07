@@ -50,7 +50,10 @@
   "devDependencies": {
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-agent": "workspace:^",
+    "@hydraharness/harness-agent-loop": "workspace:^",
+    "@hydraharness/harness-agent-loop-testkit": "workspace:^",
     "@hydraharness/harness-fs": "workspace:^",
+    "@hydraharness/harness-fs-local": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-settings": "workspace:^",
     "@hydraharness/harness-optional-plugins": "workspace:^",

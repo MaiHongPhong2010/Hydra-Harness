@@ -1,7 +1,7 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07T15:25:00+07:00
+Updated: 2026-12-07T15:34:00+07:00
 
 ## Objective
 Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
@@ -35,6 +35,8 @@ Fix every remaining integration CI failure without lowering test thresholds, the
 - The complete Browser lab source suite passes 238 tests and all three modules reach per-file 100% in all four metrics. Coordinator cases run real parent/child loops, scoped tools and spawn with only scripted model/native replies; adapter callback assertions propagate to the test. They verify fresh contexts, tab/frame ownership, schema rejection before input, startup cancellation, bounded screenshot/evidence replies and revalidated six-step routes across tasks. Six workspace-only test dependencies were linked offline with zero downloads. Receipt: browser-lab-all.log. Host no-emit and full lint pass; the lint command rebuilds the Host libraries in existing output paths. doc-sync passes all 27 leaves in 73.57 seconds. Receipts: browser-lab-types.log, lint-browser-coordinator.log and doc-sync-browser-coordinator.log. The native terminal edits remain unverified and unstaged.
 
 - Workspace configuration now passes 37 source cases with its existing POSIX permission case skipped on Windows; every source module reaches per-file 100%. Filesystem tests retain real operations and inject only the denied syscall; a real junction replacement checks confinement during validation. Composition tests cover failed runtime retry, nearest-root/default configuration, immediate trust guards before generation disposal and suppressed late trust notification after owner teardown. The construction cache removes its sole failed promise before admitting a retry. A diagnostic test run was stopped because deep matching a cyclic Context hung; scalar assertions resolve it. Receipts: workspace-config.log, workspace-config-types.log and workspace-config-lint.log. Host no-emit and focused lint pass. The assembled workspace-config keyless snapshot passes unchanged (workspace-config-snapshot.log), and doc-sync passes 27/27 in 67.70 seconds (doc-sync-workspace-config.log).
+
+- Suggested-prompts now has 19 real-agent source cases and per-file 100% for its index module. Coverage includes exact logged model input, UTF-8/separator accounting, scoped resource sources, empty/failed reads, malformed/cut-off replies, cached concurrent reads and optional-plugin lease drainage. Model output alone is scripted; filesystem fixtures are real and disposable. Three workspace-only test dependencies were installed offline with zero downloads. The combined run with the real API workspace-recovery suite passes 30 cases. Receipts: suggestions.log, suggestions-types.log and suggestions-lint.log. Host no-emit and focused lint pass. doc-sync passes 27/27 in 65.66 seconds (doc-sync-suggestions.log).
 
 ## Current Source State
 Browser runtime owns framing and shared policy. Electron retains its launcher, original private channel, and PageAgent model adapters through the reference subclass. Runtime retains core-tool restrictions and its native/Chromium choice. Navigation session-event ownership moves to runtime with unchanged payload. The reference Config alias and forwarding constructor preserve catalog ownership; its scoped no-useless-constructor exception documents that requirement.

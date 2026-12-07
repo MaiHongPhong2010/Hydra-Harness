@@ -33,6 +33,17 @@ const noArchive: readonly SessionId[] = []
 const archived = (...ids: string[]): readonly SessionId[] => ids.map(sid)
 
 describe('deriveGroups', () => {
+  it('keeps task-storage workspaces out of groups and search labels', () => {
+    const sessions = list(summary('standalone', 1, '/private/tasks/run'))
+    const task = { ...workspace('storage', ['standalone']), kind: 'task' as const }
+    const groups = deriveGroups(sessions, [task], noArchive, view([UNGROUPED_KEY]))
+    expect(groups.map(group => group.key)).toEqual([UNGROUPED_KEY])
+    expect(groups[0]!.sessions.map(row => row.id)).toEqual([sid('standalone')])
+    const search = deriveSearchResults(sessions, [task], 'standalone', noArchive, { items: [], hasMore: false }, 20)
+    expect(search.items).toHaveLength(1)
+    expect(search.items[0]!.workspace).toBe('run')
+  })
+
   it('shows one conversation row for revisions in groups, flat lists and search, retaining its versions', () => {
     const original = summary('original', 30)
     const first = { ...summary('first', 10), revision: {

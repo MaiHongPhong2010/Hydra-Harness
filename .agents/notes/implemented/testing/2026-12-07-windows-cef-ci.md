@@ -56,6 +56,8 @@ Settings base and shell pass 126 source/component cases with per-file 100% acros
 
 Both rebuilt Settings bundles pass 14 assembled Chromium/Host replay cases with unchanged goldens; the GUI source suite passes 5,170 cases and two existing skips. The scaffold pins its visible task-root suffix with a literal slash, keeping fixture text identical across Windows and POSIX without changing native production paths or snapshot normalizers.
 
+Workspace UI and suggested prompts pass 188 source/component cases with per-file 100% across both packages. Task storage remains outside folder groups and search labels; chooser failures, disappearance and typed roots stay owned by the task-root preference. Suggested choices fill drafts, refresh explicitly, ignore late batches after disablement, retain accepted settings after refused acknowledgements and send requests to the receiving session.
+
 
 The Web app's 27 source cases reach per-file 100% across its modules. Real HTTP requests verify the Desktop identifier's canonical Host and method checks, one-time environment consumption and route disposal. The instruction loader's 156 passing source cases and one existing Windows skip retain per-file 100%, including file-touch projection through an aliased session directory. Local POSIX replay still times out without changing expected outputs or deadlines.
 

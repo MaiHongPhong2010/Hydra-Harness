@@ -1,45 +1,56 @@
 # Task: Rust/CEF CI
 
 Status: in_progress
-Updated: 2026-12-07
+Updated: 2026-12-07T13:00:43+07:00
 
 ## Objective
-Validate the Windows x64 CEF preview and repair integration CI without weakening existing checks.
+Fix every remaining integration CI failure without lowering test thresholds, then merge PR #1 into main only when its exact head passes all CI.
 
 ## Scope and Constraints
-- Use only the Hydra-Harness-integration worktree.
-- Keep BrowserGym paused and CEF opt-in; CI fixtures do not establish benchmark cutover eligibility.
-- Keep the regular Rust Desktop platform matrix and per-file coverage thresholds.
-- Keep build receipts under E:/Hydra-Build-Test/current/ci.
+- Work only in C:/Users/phong/Desktop/HH/Hydra-Harness-integration, branch integration/cef-lab-windows. Preserve the separate dirty main checkout.
+- Keep BrowserGym stopped and CEF opt-in. No release or default cutover is authorized by keyless fixtures.
+- Preserve per-file 100% coverage, the platform matrix, native permission assertions, sandboxing, and ordinary Git hooks.
+- Keep receipts under E:/Hydra-Build-Test/current/ci and reuse existing target directories.
+- Retained build/test storage must fit 30,000,000,000 bytes with 5 GB reserve. The latest full measurement is 63,394,954,045 bytes: E:/Hydra-Build-Test 4,436,424,039; integration excluding .git 2,204,988,809; D:/Hydra-Archive 56,753,541,197. canBuild=false; native rebuilds remain held.
+- The user approved deleting the 46 reviewed portable directories. Automatic review rejected that retry and deletion of 52 ignored regenerable caches with "blocked by policy". No deletion ran; manual cleanup was requested and remains unanswered. Do not bypass the rejection or ask again for approval of the same 46 items. Manifests: old-staging-cleanup-manifest.json and regenerable-cache-cleanup-manifest.json under the receipts directory.
 
 ## Completed
-- Added a Windows x64 CEF workflow with Rust builds, startup regression, three private-desktop fixtures and retained receipts.
-- Repaired trusted-policy repository identity, runtime dependencies, package invariants, module graph, Knip inventory and the Linux website-menu import.
-- Moved profile imports to the build-dependent smoke. Updated stale discovery mocks and asynchronous test barriers without changing coverage thresholds.
-- Changed the session smoke to invoke the native UI API and verify the created window. Browser smoke accepts the Settings close button's accessible name.
-- Applied the integration's lint fixes without disabling rules.
+- a6747f4a74: canonical temp roots for four fixture suites (221 passed, three existing platform skips); parse each JSONL record in two built CLI smokes (four passed).
+- f801123499: isolate preset instruction discovery through the supported preset enablement API before fixture sessions mount. Root Include patches alone do not reach standing preset plugins. Real Chromium /feedback plus hermetic scaffold tests pass four cases with unchanged UI goldens.
+- c437c6f269: share identical Browser/CEF prompt sidecars, refresh the page-memory tab-ownership prompt, and update the Windows headless expected tool set. Four Browser snapshot cases replay successfully; the Windows product headless scenario replays successfully. Discarded UUID-only refresh churn from page-memory session.jsonl.
+- 625f5c8e99: exercise Desktop IPC authentication, frame bounds, reply ownership, consent/vault/download requests, and cancellation. Twelve tests pass; desktop-bridge.ts and native-command index.ts each reach 100% for all four metrics. This is transport evidence, not native UI verification.
+- 29bfa91d5f: direct and prepared concurrent hot-Agent lookup. All 24 related suites pass 420 tests; agent-lookup.ts reaches per-file 100%.
+- 96725723fc: fix Hook/MCP invariants to combine common optional-plugin policy with each saved record's desired state. Actual Context policy toggles previously failed because enabled records were legitimately stopped. Tests still reject incorrect stopped/running facts after either policy value. Both registry suites pass 77 cases with per-file 100% for their index and invariant modules. The existing Chromium General experience scenario passes its suggestion/draft, policy On/Off, and live-confetti flow.
+- e43c4b8396: consolidate Browser transports/service logic, hook groups, optional-policy observers, preset mutation guards, and duplicate Browser controls. Duplication reports zero clones with unchanged .jscpd.json and no new exclusions.
 
-## Current State
-CI repairs through 335da6823f are published on PR #1. That immutable coverage run reports 17,304 passed tests, 41 skipped tests, no unhandled errors, and 89 source files below the per-file 100% threshold. The regular release matrix builds and passes Rust tests but still fails smokes: terminal completion on Windows, dark Appearance pop-out on Linux, and Browser pane readiness on macOS. Native Electron correctness previously reported 48 passed and two timeouts (agent keyboard navigation policy, browser activity gradient) locally.
+## Current Source State
+Browser runtime owns framing and shared policy. Electron retains its launcher, original private channel, and PageAgent model adapters through the reference subclass. Runtime retains core-tool restrictions and its native/Chromium choice. Navigation session-event ownership moves to runtime with unchanged payload. The reference Config alias and forwarding constructor preserve catalog ownership; its scoped no-useless-constructor exception documents that requirement.
 
-On GitHub c2800b7649 the CEF shell's 19 Rust tests, the worker's nine Rust tests, the startup callback regression and the direct worker shutdown fixture pass. The assembled Desktop fixture fails before browser input with WebView2 HRESULT 0x80070578 on the private desktop. On 54beace5e1, SAFER preserved token elevation and the guard correctly rejected it before process creation. On fad68d370d, CreateRestrictedToken successfully produces a verified non-elevated LUA token on the hosted runner, but Desktop exits immediately with access denied. The pending correction grants only the fresh disposable home to its creating user's SID at medium integrity and puts TEMP/TMP inside it. The forced token-derivation local input fixture passes with those permissions. Hosted native build caches are confirmed hits and rebuild successfully.
+Hook protocol owns runHookGroups matching, cancellation, leases and merging. Dialects still own command execution and durable records. DetachedRuns.track returns its original typed promise; fire-and-forget callers explicitly discard it. observeOptionalPluginPolicy preserves consumer effect labels, serial queues and superseded-change handling. Runtime tests add only workspace dev dependencies on settings/settings-file for the real policy fixture; offline installs downloaded nothing.
 
-The SkillRegistry effect-failure mock originally caused an unhandled rejection despite passing assertions. Restricting it to one call removes the locally reproduced rejection; all 39 tests pass afterward, and the hosted 335da6823f coverage run has no unhandled errors. The regular Windows terminal timeout also reproduces locally on a private desktop. A diagnostic cursor-position response lets PowerShell produce its marker and exit, but no terminal exit event arrives while its ConPTY remains owned. Keep its native release smoke blocking.
+The latest combined 12-suite run passes 379 tests with per-file 100% for hook protocol, optional-policy index, Hook/MCP index and invariant modules, and imported-plugin runtime index. Coverage includes error logging, multiple/idempotent leases, delayed unload, re-enable, and individual desired choices. Selected source scope does not claim repository-wide coverage. Protocol's 88 recorder-based tests now run on Windows; the two real POSIX bridge packages remain excluded there. WSL replay did not start because its Linux Rolldown binding is absent (hooks-wsl.log).
 
-On 335da6823f the hosted standard-user preflight passes after token integrity and default object access are normalized. The Host/UI build, 19 shell tests, nine worker tests, startup regression, four worker-shutdown scenarios and assigned-tab input/takeover fixture pass. The site-permission write phase fails at `Site settings granted prompt`: geolocation remains `prompt` after the allow rule is submitted. It has not reached notification approval; the underlying cause is unconfirmed. Both assembled fixtures clean up their owned processes and homes without forced termination. Run: https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/47707692825. Local forced-token input/takeover and both site-policy phases pass with the same token configuration.
+Browser's four source suites pass 146 tests, but its focused coverage still fails: runtime Chromium is essentially untested and runtime service branches remain uncovered. Do not report the Browser coverage gate as passing. Other focused UI evidence: Browser settings 22 component cases and verify-ui-controls pass; mapped controls have no intended DOM change.
 
-GitHub rejected the first CEF workflow before job allocation because runner.temp was referenced at job-level env. The correction resolves it in the allocated step and publishes it through GITHUB_ENV. Pinned Actionlint now validates the four maintained CI/Desktop/Browser/policy definitions; it accepts the corrected files and rejects the old declaration. The Desktop matrix also cancels superseded runs.
+Full current Oxlint, export JSDoc, package companions, workspace constraints, note format/budgets, and Markdown wrapping pass. Regenerated config, event, persistence and module catalogs pass freshness checks. CodeGraph CLI sync is current; MCP is unavailable. No emitting build was added during this continuation. Per-package no-emit checks pass for Browser runtime/reference and hook protocol. The Host no-emit check sees stale declaration outputs lacking runHookGroups/observeOptionalPluginPolicy; current standard Host/client/artifact builds remain required before a push. The prior successful Host build/doc-sync precedes these exports.
 
-## Verification
-- node 24.22.3, pnpm 11.7.0.
-- 360 changed-file tests passed; workflow/gate tests also passed (78, one platform skip).
-- Seven built profile-import tests, 33 issue-policy tests and 19 JavaScript native-bridge tests passed.
-- Release Rust tests: preview shell 19, CEF worker 9, regular Desktop 30 passed.
-- Fresh release worker shutdown, assigned-tab input/takeover and site-permission persistence fixtures passed on unswitched private Windows desktops.
-- Actual WebView2 Browser navigation/isolation/cookie restart and native session-window smokes passed.
-- Host/UI build, runtime closure, package invariants, module graph, Knip, full contracts-ready lint, diff whitespace and 27 documentation checks passed.
-- Receipts and command logs: E:/Hydra-Build-Test/current/ci.
-- Actionlint 1.7.12 validates the corrected workflow definitions; the original job-level runner expression is a rejected negative control.
+## Remote State
+PR https://github.com/MaiHongPhong2010/Hydra-Harness/pull/1 remains OPEN/UNSTABLE on main, mergedAt=null. Fresh read still shows remote head 2b42c59842e06a3b15c0f87e7c0f928c82fed0a8. Local commits above are not pushed. Coverage, snapshots/artifacts, Windows native complete, all six Desktop matrix jobs, CEF preview, and the aggregate are red on that published head. No merge or release ran.
+
+## Unverified Native Changes
+Working changes in apps/desktop-rust/src/{main.rs,terminal_ipc.rs,terminal_smoke.js} and tests/snapshots/terminal-lifecycle.expected.json release ConPTY after shell exit with its reader unlocked, cache the exit code until output drains, and answer cursor-position requests in the raw smoke. Expected PTYs exit 7 and 0. The old executable still times out on an unswitched private desktop (terminal-before-fix.json). Do not claim the fix works until rebuilding and running that same raw smoke without CDP workarounds. Update the owning shell note/README after real verification.
+
+## Remaining Failures and Evidence
+- Full baseline coverage at 335da reported 17,304 passing tests, 41 skips, no unhandled errors, and 89 files below per-file 100%. That inventory is stale after the fixes above; refresh full coverage after builds are available. coverage-335da.log is immutable; coverage-gaps.json retains older header counts.
+- POSIX headless expected output still contains the broad Electron tool set. Windows refresh proves its own platform only; obtain Linux execution before updating that golden. Agent-instructions/code-mode-workspace-context POSIX snapshots also differ in their workspace instruction baseline. Keep strict comparisons and normalizers unchanged.
+- Other web failures include cold seeded-history selection, first-workspace hero identity, geometry, produced files, and action timeouts. Current Windows Code Mode replay additionally lacks sub-dispatches; do not use that platform failure to rewrite its Linux golden. Logs: snapshot-current.log and web-code-mode-current.log.
+- Windows raw terminal timeout, Linux dark Appearance popout acknowledgement, and current macOS typed-path workspace/session readiness remain blocking. terminal-workspaces.mjs already realpaths its fixture root; a simple /var alias hypothesis does not establish the macOS cause. Logs: native-current.log, linux-current.log, mac-current.log.
+- Hosted CEF preflight, Host/UI build, 19 shell tests, nine worker tests, startup callback, four shutdown scenarios and assigned-tab input/takeover pass at 335da. Site write expects "granted prompt" but sees "prompt prompt" for geolocation, before notification approval. Cause remains unconfirmed; local forced-token input and both permission phases pass. Inspect actual RequestContext settings and Windows location state; do not fake permission grants, relax sandboxing, or skip the assertion. Receipts: remote-335da and cef-token-dacl-remote.log.
+- Preserve the verified private-desktop LUA token, medium integrity, user/SYSTEM default DACL, fresh disposable home permissions and job ownership. No SANDBOX_INERT/SAFER bypass; no foreground user desktop.
 
 ## Next Actions
-Compare the actual CEF RequestContext geolocation setting and scoped option dictionary with the page's effective permission in the failing hosted write phase. Check Windows Server location capability state before attributing this to the OS. Relevant code: cef-worker/src/browser/site_permissions.rs and apps/desktop/native-browser-site-permission-policy.cjs. Keep the grant assertion and browser sandbox enforced. Then address the 89 coverage gaps and the regular native smokes; the separate legacy WebView2 window.open route also failed a local system-link bridge check and is not certified by the native-API smoke. BrowserGym stays paused and CEF stays opt-in. Immutable logs and receipts are under E:/Hydra-Build-Test/current/ci/remote-335da, coverage-335da.log, windows-335da.log, mac-arm-335da.log and linux-335da.log.
+1. After manual cleanup, rerun check-storage.py on the same three roots. Never certify the global budget by excluding D:/Hydra-Archive.
+2. Build the current Host/client and run relevant artifact/doc checks with existing outputs; validate new exports and strict types before pushing. Unverified native changes remain outside the source-refactor commits.
+3. Rebuild regular Tauri using E:/Hydra-Build-Test/current/ci/tauri, run the raw terminal lifecycle smoke on a private desktop, then address the Linux/macOS and CEF permission failures.
+4. Finish Browser/default Chromium coverage, remaining repository coverage and Linux snapshot replay. Keep BrowserGym stopped.
+5. Push normally through the incremental typecheck hook only after relevant checks pass, verify remote HEAD, follow its CI, repair failures, and merge PR #1 only when every exact-head check is green.

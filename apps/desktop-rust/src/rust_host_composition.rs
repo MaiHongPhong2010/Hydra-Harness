@@ -552,9 +552,7 @@ impl Compiler<'_> {
     }
 
     fn native_host(&mut self, entry: &ResolvedEntry, id: Id, raw: &Map<String, Value>) {
-        if !self.deployment.available_providers.contains(&id)
-            || (id == Id::Browser && self.deployment.platform != Platform::Windows)
-        {
+        if !self.deployment.available_providers.contains(&id) {
             self.diagnostic("provider-unavailable", "host", Some(entry));
             return;
         }
@@ -2455,11 +2453,21 @@ mod tests {
             .iter()
             .any(|diagnostic| diagnostic.code == "provider-dependency-not-declared"));
         let mut deployment = deployment();
-        deployment.available_providers.remove(&Id::Browser);
         let host = graph(
             "- insert:\n  - {id: runtime, name: 'hydra-native:runtime'}\n  - {id: browser, name: 'hydra-native:browser'}\n",
         );
-        assert!(analyze(&host, &BTreeMap::new(), &deployment).plan.is_none());
+        for platform in [Platform::Windows, Platform::Linux, Platform::Macos] {
+            deployment.platform = platform;
+            deployment.available_providers.remove(&Id::Browser);
+            let absent = analyze(&host, &BTreeMap::new(), &deployment);
+            assert!(absent.plan.is_none());
+            assert!(absent
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.code == "provider-unavailable"));
+            deployment.available_providers.insert(Id::Browser);
+            assert!(analyze(&host, &BTreeMap::new(), &deployment).plan.is_some());
+        }
     }
 
     #[test]

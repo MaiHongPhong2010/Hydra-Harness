@@ -68,7 +68,7 @@ hyper-util = { version = "0.1", features = ["tokio"], optional = true }
 zstd = { version = "0.13", default-features = false, optional = true }
 yaml-rust2 = { version = "0.13", default-features = false, optional = true }
 yaml-edit = { version = "0.3.6", default-features = false, optional = true }
-time = { version = "0.3", features = ["formatting"], optional = true }
+time = { version = "0.3", features = ["formatting", "parsing"], optional = true }
 tokio = { version = "1", features = ["fs", "io-util", "process", "signal", "sync", "time"], optional = true }
 tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"], optional = true }
 futures-util = { version = "0.3", features = ["sink"], optional = true }

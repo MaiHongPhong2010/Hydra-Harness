@@ -94,7 +94,7 @@ impl Environment {
         let enabled = providers
             .iter()
             .copied()
-            .filter(|id| *id != Id::Browser || browser && cfg!(windows))
+            .filter(|id| available_on_host(*id, browser))
             .collect();
         let builtin_documents = [code::Mode::Native, code::Mode::Code, code::Mode::Both]
             .into_iter()
@@ -208,10 +208,15 @@ fn diagnostic(code: &'static str) -> composition::Diagnostic {
     }
 }
 
+// Desktop chooses a platform backend. The supervised Host consumes its validated pipe.
+fn available_on_host(id: Id, browser: bool) -> bool {
+    id != Id::Browser || browser
+}
+
 fn enabled(native: &Registry, browser: bool) -> BTreeSet<Id> {
     Id::ALL
         .into_iter()
-        .filter(|id| native.enabled(*id) && (*id != Id::Browser || browser && cfg!(windows)))
+        .filter(|id| native.enabled(*id) && available_on_host(*id, browser))
         .collect()
 }
 
@@ -255,7 +260,7 @@ fn environment(
         sealed_client_modules: BTreeSet::new(),
         available_providers: Id::ALL
             .into_iter()
-            .filter(|id| *id != Id::Browser || browser && cfg!(windows))
+            .filter(|id| available_on_host(*id, browser))
             .collect(),
     };
     let analysis = composition::analyze(&host, &BTreeMap::new(), &deployment);
@@ -520,6 +525,8 @@ mod tests {
         let base = cache.resolve(&initial, &native, false).unwrap();
         let browser = cache.resolve(&initial, &native, true).unwrap();
         assert!(!Arc::ptr_eq(&base, &browser));
+        assert!(!base.host_plan().providers.contains(&Id::Browser));
+        assert!(browser.host_plan().providers.contains(&Id::Browser));
         native
             .set_enabled(
                 &settings,

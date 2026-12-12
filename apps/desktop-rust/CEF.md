@@ -2,6 +2,8 @@
 
 The native CEF evaluation package runs the Rust Desktop and Rust Host with a separate CEF worker for Agent tabs. The main application window and manual tabs use WebView2. Windows x64 and the WebView2 Runtime are required. Node.js is used when assembling the package. Launching the package uses the paired Rust executables and CEF runtime.
 
+The Host exposes Browser tools through a supervised Desktop connection. The HTTP tests exercise the pipe protocol with a local peer on every CI platform. The packaged worker checks use Windows x64.
+
 ## Run an extracted package
 
 Keep `native`, `cef` and `Launch-Hydra-CEF.ps1` together. Run the launcher with PowerShell 7. Its default profile is `%USERPROFILE%/.hydra/native-cef`. An explicit absolute `HYDRA_HOME` takes precedence. Use `-ProfileDirectory` to select another absolute directory. Configure model settings in the selected profile.

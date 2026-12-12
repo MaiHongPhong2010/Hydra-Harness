@@ -1,7 +1,7 @@
 {
   "name": "@hydraharness/harness-client-ui-device-info",
   "description": "On-demand browser and device descriptions with per-field evidence",
-  "version": "0.1.1-rc.12",
+  "version": "0.1.1-rc.13",
   "publishConfig": { "access": "public" },
   "repository": {
     "type": "git",

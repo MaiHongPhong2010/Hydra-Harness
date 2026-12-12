@@ -1,7 +1,7 @@
 {
   "name": "@hydraharness/harness-client-ui-agent-team",
   "description": "Root-owned Agent teamwork controls and read-only shared tasks for Hydra Web",
-  "version": "0.1.1-rc.12",
+  "version": "0.1.1-rc.13",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",

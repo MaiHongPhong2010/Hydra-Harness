@@ -1,7 +1,7 @@
 {
   "name": "@hydraharness/harness-client-shared-texture",
   "description": "Optional native shared-frame consumer service for browser plugins",
-  "version": "0.1.1-rc.12",
+  "version": "0.1.1-rc.13",
   "publishConfig": { "access": "public" },
   "repository": {
     "type": "git",

@@ -134,16 +134,40 @@ async fn native_appearance(window: &WebviewWindow, preference: Option<Appearance
 }
 
 #[cfg(target_os = "linux")]
-fn apply_appearance(_window: &WebviewWindow, preference: Option<Appearance>) -> Result<bool, String> {
-    let settings = gtk::Settings::default().ok_or("GTK appearance is unavailable")?;
-    if let Some(preference) = preference {
-        match preference {
-            Appearance::Light => settings.set_gtk_application_prefer_dark_theme(false),
-            Appearance::Dark => settings.set_gtk_application_prefer_dark_theme(true),
-            Appearance::System => settings.reset_property("gtk-application-prefer-dark-theme"),
-        }
+fn apply_appearance(window: &WebviewWindow, preference: Option<Appearance>) -> Result<bool, String> {
+    // WebKit forwards changes to GtkSettings to every website as prefers-color-scheme.
+    // Install the native palette on the GTK screen without changing the system preference.
+    thread_local! {
+        static PALETTE: std::cell::RefCell<Option<gtk::CssProvider>> = const { std::cell::RefCell::new(None) };
     }
-    Ok(settings.is_gtk_application_prefer_dark_theme())
+    let native = window.gtk_window().map_err(|error| error.to_string())?;
+    let screen = gtk::prelude::WidgetExt::screen(&native).ok_or("GTK screen is unavailable")?;
+    PALETTE.with(|palette| {
+        if let Some(preference) = preference {
+            let next = match preference {
+                Appearance::System => None,
+                Appearance::Light | Appearance::Dark => {
+                    let variant = matches!(preference, Appearance::Dark).then_some("dark");
+                    Some(gtk::CssProvider::named("Adwaita", variant).ok_or("GTK palette is unavailable")?)
+                }
+            };
+            if let Some(previous) = palette.replace(next) {
+                gtk::StyleContext::remove_provider_for_screen(&screen, &previous);
+            }
+            if let Some(provider) = palette.borrow().as_ref() {
+                gtk::StyleContext::add_provider_for_screen(&screen, provider, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+            }
+        }
+        if palette.borrow().is_none() {
+            return Ok(gtk::Settings::default().ok_or("GTK appearance is unavailable")?
+                .is_gtk_application_prefer_dark_theme());
+        }
+        let context = native.style_context();
+        let brightness = |name| context.lookup_color(name)
+            .map(|color| color.red() + color.green() + color.blue())
+            .ok_or("GTK theme color is unavailable");
+        Ok(brightness("theme_bg_color")? < brightness("theme_fg_color")?)
+    })
 }
 
 #[cfg(any(windows, target_os = "macos"))]

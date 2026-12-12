@@ -1,4 +1,4 @@
-(async (snapshot, variant) => {
+(async (snapshot, variant, webkitGtk) => {
   const mark = (outcome, detail = '') => {
     location.replace('/?' + new URLSearchParams({ 'zoom-smoke': outcome, detail }))
   }
@@ -152,7 +152,9 @@
       document.title = `hydra zoom geometry ${width},${height},${zoom}`
       await until(`native geometry ${width}×${height} at ${zoom}`, () => {
         const heightDifference = height - innerHeight * zoom
-        return Math.abs(devicePixelRatio / baseDpr - zoom) < 0.02 && Math.abs(innerWidth * zoom - width) < 4
+        // WebKitGTK page zoom changes CSS viewport dimensions while retaining the screen DPR.
+        const expectedDprScale = webkitGtk ? 1 : zoom
+        return Math.abs(devicePixelRatio / baseDpr - expectedDprScale) < 0.02 && Math.abs(innerWidth * zoom - width) < 4
           && heightDifference >= -3 && heightDifference < 65
       })
     }

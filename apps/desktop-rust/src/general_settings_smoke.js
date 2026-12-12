@@ -161,7 +161,7 @@
     await click('Save')
     await click('Models')
     await until('global provider settings', () => ['Account-backed models', 'API keys']
-      .every(heading => [...dialog('Settings').querySelectorAll('h3')].some(node => node.textContent === heading)))
+      .every(label => dialog('Settings')?.querySelector('section[aria-label="' + label + '"]')))
     await click('Close')
 
     stage = 'start main-window terminal and open the separate workspace'

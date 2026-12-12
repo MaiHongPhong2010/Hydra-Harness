@@ -839,7 +839,7 @@ Window menu actions apply to the focused window. Each session window keeps its o
 
 Quit Hydra requests close in all open windows. On macOS, Quit from the Dock routes through the same action. Close confirmation in General Settings applies independently to each window on Linux, Windows and macOS. Shortcut only applies to Ctrl+W and Ctrl+Q on Linux and Windows or Cmd+W and Cmd+Q on macOS. On Windows it also applies to Alt+F4 when the Hydra WebView has focus. Always also applies to menu, Dock and title bar close requests. Cancel keeps the corresponding window and its terminals alive. The last closed window ends the desktop and the shared Host.
 
-Appearance applies to the WebView and both terminal panels. On Linux, Light and Dark also set Hydra's GTK widget appearance. System restores the GTK session value. The compositor owns any window decorations it draws. [GTK Settings](https://docs.gtk.org/gtk3/method.Settings.reset_property.html)
+Appearance applies to the WebView and both terminal panels. On Linux, Light and Dark apply the corresponding Adwaita palette to Hydra's GTK widgets. System restores the session theme. Websites in Browser keep the system color scheme when Hydra changes appearance. The compositor owns any window decorations it draws.
 
 Files reads and edits text inside the registered workspace. Save preserves the file's BOM and line endings. It keeps Unix permission bits and the Windows discretionary access list. Rename and move reject a destination that already exists. Open in System App uses the default association. Reveal selects the item in Finder on macOS or Explorer on Windows. [Finder selection](https://developer.apple.com/documentation/appkit/nsworkspace/activatefileviewerselecting(_:))
 

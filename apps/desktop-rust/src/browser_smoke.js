@@ -632,9 +632,14 @@
     await until('bookmark toggle saved this page', () => bookmarkPressed(true) && bookmark('Browser fixture A'))
     await click('Bookmark this page')
     await until('bookmark toggle removed this page', () => bookmarkPressed(false) && !bookmark('Browser fixture A'))
-    document.title = 'hydra browser smoke bookmark shortcut 1'
+    const bookmarkShortcut = async index => {
+      // Let the bookmark effect replace its shortcut listener after the toolbar repaints.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      document.title = 'hydra browser smoke bookmark shortcut ' + index
+    }
+    await bookmarkShortcut(1)
     await until('Ctrl+D saved this page', () => bookmarkPressed(true) && bookmark('Browser fixture A'))
-    document.title = 'hydra browser smoke bookmark shortcut 2'
+    await bookmarkShortcut(2)
     await until('Ctrl+D removed this page', () => bookmarkPressed(false) && !bookmark('Browser fixture A'))
     await click('Bookmark this page')
     await until('bookmark kept the tab icon', () => bookmarkPressed(true) && icon(bookmark('Browser fixture A')) === firstIcon)

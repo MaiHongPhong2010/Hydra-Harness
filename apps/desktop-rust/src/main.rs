@@ -282,10 +282,11 @@ fn open_window(
             ), if hotkey_registration_smoke { "native global shortcut registration and release passed" }
                 else { "hotkey preferences survived restart" })
         }
-        (Some(WindowSmoke::Zoom), _) => ("zoom-smoke", format!("{}({}, {});",
+        (Some(WindowSmoke::Zoom), _) => ("zoom-smoke", format!("{}({}, {}, {});",
             include_str!("zoom_smoke.js"),
             serde_json::to_string(include_str!("../tests/snapshots/zoom-shortcuts.expected.md"))?,
             serde_json::to_string(&window_parity)?,
+            cfg!(target_os = "linux"),
         ), if menu_smoke { "native Edit and View menu actions passed" }
             else if native_zoom_smoke { "native window zoom and reset match the Electron snapshot" }
             else { "native zoom and Review layout match the Electron snapshot" }),

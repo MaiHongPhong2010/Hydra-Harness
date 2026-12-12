@@ -26,6 +26,8 @@ The [TLS fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls
 
 The [workspace smoke](../../../../apps/desktop-rust/src/workspace_smoke.js) waits for the initial directory listing before typing, confirms that the field retains the draft through the next frame and waits for the chooser to close. The [appearance smoke](../../../../apps/desktop-rust/src/appearance_smoke.js) checks pop-out readiness separately from each native and WebView theme. The pop-out repeats observations until the main window acknowledges them. The [Browser placement probe](../../../../apps/desktop-rust/src/browser_platform_smoke.js) compares both axes and dimensions within two pixels only when the same visible element has the same rectangle before and after the native measurement. Failed measurements report both rectangles, display scale and window size.
 
+The [zoom fixture](../../../../apps/desktop-rust/src/zoom_smoke.js) checks the screen pixel ratio independently of page zoom on WebKitGTK. Other engines retain the scaled-ratio check. All engines verify the effective viewport dimensions, controls and layout at each zoom level. The [Linux Browser fixture](../../../../apps/desktop-rust/src/browser_smoke.js) issues each bookmark shortcut after the preceding toolbar update has painted and its event listener has refreshed.
+
 ## Alternatives considered
 
 **Separate branch protection entries for independent path-filtered workflows.** A required check can remain pending on a change that does not match its workflow paths. A single verdict can validate the expected result for each selection.

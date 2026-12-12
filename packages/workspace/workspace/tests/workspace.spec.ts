@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
+import * as homePaths from '@hydraharness/harness-home-paths'
 import { Context } from '@hydraharness/cordis'
 import Storage from '@hydraharness/harness-storage'
 import type { StorageBackend } from '@hydraharness/harness-storage'
@@ -18,6 +19,8 @@ import WorkspaceRegistry, {
 } from '../src/index.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 
+vi.mock('@hydraharness/harness-home-paths', async importOriginal => ({ ...await importOriginal<typeof homePaths>() }))
+
 const DOMAIN_VERSION = 2
 
 const header = (id: string, cwd?: string, createdAt = 0): SessionHeader => ({
@@ -26,6 +29,12 @@ const header = (id: string, cwd?: string, createdAt = 0): SessionHeader => ({
   createdAt,
   ...(cwd === undefined ? {} : { cwd }),
 })
+
+class MemorySettings extends SettingsProvider {
+  readonly writable = true
+  protected load() { return Promise.resolve({}) }
+  protected persist() { return Promise.resolve() }
+}
 
 interface HarnessOptions {
   pool?: MemoryMediaPool
@@ -187,11 +196,6 @@ afterEach(async () => {
 
 describe('WorkspaceRegistry lifecycle and bootstrap', () => {
   it.skipIf(process.platform === 'win32')('rejects a Windows task root on a POSIX Host before creating a directory', async () => {
-    class MemorySettings extends SettingsProvider {
-      readonly writable = true
-      protected load() { return Promise.resolve({}) }
-      protected persist() { return Promise.resolve() }
-    }
     const h = await harness()
     try {
       await h.ctx.plugin(MemorySettings)
@@ -199,6 +203,41 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
       await expect(h.registry.createTask()).rejects.toThrow('Projectless task root must be an absolute path')
       expect(h.registry.list()).toEqual([])
     } finally { await h.fiber.dispose() }
+  })
+
+  it('uses updated task settings for new chats while retaining existing task directories', async () => {
+    const firstRoot = await makeDir('configured-first-task-root')
+    const secondRoot = await makeDir('configured-second-task-root')
+    const h = await harness()
+    try {
+      await h.ctx.plugin(MemorySettings)
+      await h.ctx.settings.update(settingsNamespace('projectless-tasks'), { root: firstRoot })
+      const first = await h.registry.createTask()
+      await h.ctx.settings.update(settingsNamespace('projectless-tasks'), { root: secondRoot })
+      const second = await h.registry.createTask()
+      expect(first.path).toBe(join(firstRoot, basename(first.path)))
+      expect(second.path).toBe(join(secondRoot, basename(second.path)))
+      expect(first.kind).toBe('task')
+      expect(second.kind).toBe('task')
+      expect(await readdir(firstRoot)).toEqual([basename(first.path)])
+      expect(await readdir(secondRoot)).toEqual([basename(second.path)])
+    } finally { await h.fiber.dispose() }
+  })
+
+  it('rejects a malformed fallback task root before touching its parent directory', async () => {
+    const home = await makeDir('invalid-task-home')
+    const h = await harness()
+    const resolveHome = vi.spyOn(homePaths, 'resolveHydraHome').mockReturnValue(join(home, 'invalid\0suffix'))
+    try {
+      await expect(h.registry.createTask()).rejects.toThrow('Projectless task root must be an absolute path')
+      expect(await readdir(home)).toEqual([])
+      expect(h.registry.list()).toEqual([])
+      expect(h.changes).toEqual([])
+      expect(storedState(h.pool).workspaceIds).toEqual([])
+    } finally {
+      resolveHome.mockRestore()
+      await h.fiber.dispose()
+    }
   })
 
   it('preserves creation and cleanup failures when a refused task directory is no longer empty', async () => {

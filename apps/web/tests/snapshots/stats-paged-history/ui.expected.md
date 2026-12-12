@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy":
-    - button "hydra-web-e2e-ws-F6RwZY" [disabled]
+    - button "{{workspace}}" [disabled]
   - button "Session summary"
   - button "Session log":
     - text: Session log

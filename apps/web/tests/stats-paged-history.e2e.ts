@@ -6,6 +6,7 @@
 // the pre-projection window fold recounted per loaded page, so 加载更早 grew
 // the counter. Zero model calls; the seed is generated, not recorded, because
 // no line of it is model output.
+import { basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
@@ -125,7 +126,11 @@ describe('web e2e: whole-session stats survive history paging', () => {
 
   it('matches the paged-stats aria golden', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-stats-paged-aria'))
+    const workspace = basename(scaffold.workspaceCwd)
+    const hierarchy = page.getByRole('navigation', { name: 'Session hierarchy' })
+    expect(await hierarchy.getByRole('button', { name: workspace, exact: true }).isDisabled()).toBe(true)
     const snapshot = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
+      .split(workspace).join('{{workspace}}')
       .split(SEED_ID).join('{{seededId}}')
     await compareOrRefreshGolden(UI_EXPECTED, snapshot, MODE)
   })

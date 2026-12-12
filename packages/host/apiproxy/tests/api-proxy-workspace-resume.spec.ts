@@ -356,6 +356,10 @@ describe('workspace trust recovery through real API sessions', () => {
       request: { prompt: [{ type: 'text', text: 'child work' }], parent: agent },
       signal: new AbortController().signal,
     })
+    const settled = Promise.withResolvers<undefined>()
+    const stopListening = ctx.on('subagent/end', (info) => {
+      if (info.id === started.childId) settled.resolve(undefined)
+    })
     try {
       await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
       expect(ctx.agents.isOwnedBy(started.childId, agent)).toBe(false)
@@ -369,8 +373,13 @@ describe('workspace trust recovery through real API sessions', () => {
       expect(ctx.agents.get(started.childId)?.status).toBe('running')
     } finally {
       stream.resolve(undefined)
-      await vi.waitFor(() => { expect(ctx.agents.get(started.childId)).toBeUndefined() })
-      await agent.whenIdle()
+      try {
+        await settled.promise
+        expect(ctx.agents.get(started.childId)).toBeUndefined()
+        await agent.whenIdle()
+      } finally {
+        stopListening()
+      }
     }
   })
 

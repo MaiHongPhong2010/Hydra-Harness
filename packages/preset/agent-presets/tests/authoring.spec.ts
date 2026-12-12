@@ -8,6 +8,7 @@
 
 import { chmod, mkdtemp, mkdir, readFile, realpath, stat, symlink, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
+import * as filesystem from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -15,10 +16,12 @@ import { Context } from '@hydraharness/cordis'
 import Loader from '@hydraharness/cordis-plugin-loader'
 import Include from '@hydraharness/cordis-plugin-include'
 import { createScope } from '@hydraharness/harness-scope'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import AgentPresets, {
   authoringDirectory, COMPOSITION_FILE, copyComposition, METADATA_FILE,
 } from '@hydraharness/harness-agent-presets'
+
+vi.mock('node:fs/promises', async importOriginal => ({ ...await importOriginal<typeof filesystem>() }))
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures')
 const VALID = '- id: tool-alpha\n  name: ../../plugins/contribute.js\n  config:\n    tool: alpha\n'
@@ -122,6 +125,21 @@ describe('copying a preset', () => {
     await expect(copyComposition([{ path: file, trust: 'user' }], await ctx.agentPresets.resolve('standard'), 'copy'))
       .rejects.toMatchObject({ code: process.platform === 'win32' ? 'ENOENT' : 'ENOTDIR' })
     expect(await readFile(file, 'utf8')).toBe('retained root file')
+  })
+
+  it('preserves a destination inspection denial without starting the copy', async () => {
+    const source = await ctx.agentPresets.resolve('standard')
+    const original = await readFile(source.path, 'utf8')
+    const destination = join(userRoot, 'denied')
+    const error = Object.assign(new Error('Destination inspection denied'), { code: 'EACCES' })
+    const inspect = vi.spyOn(filesystem, 'lstat').mockRejectedValueOnce(error)
+    try {
+      await expect(copyComposition([{ path: userRoot, trust: 'user' }], source, 'denied'))
+        .rejects.toBe(error)
+      expect(inspect).toHaveBeenCalledWith(destination)
+    } finally { inspect.mockRestore() }
+    expect(existsSync(destination)).toBe(false)
+    expect(await readFile(source.path, 'utf8')).toBe(original)
   })
 
   it('copies a shipped preset into the user root and lists it', async () => {

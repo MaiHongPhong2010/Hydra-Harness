@@ -112,7 +112,12 @@ it('creates a new task through each timing and target control and discards witho
       fireEvent.click(screen.getByLabelText('Tue'))
       fireEvent.click(screen.getByLabelText('Mon'))
     }
-    if (kind === 'daily' || kind === 'weekly' || kind === 'cron') fireEvent.change(screen.getByLabelText(en.zone), { target: { value: 'UTC' } })
+    if (kind === 'daily' || kind === 'weekly' || kind === 'cron') {
+      const zone = screen.getByLabelText<HTMLInputElement>(en.zone)
+      const next = zone.value === 'UTC' ? 'Asia/Ho_Chi_Minh' : 'UTC'
+      fireEvent.change(zone, { target: { value: next } })
+      expect(zone.value).toBe(next)
+    }
     if (kind === 'cron') fireEvent.change(screen.getByLabelText(en.expression), { target: { value: '0 10 * * *' } })
     if (kind === 'rrule') fireEvent.change(screen.getByLabelText(en.rule), { target: { value: 'DTSTART:20400101T090000Z\nRRULE:FREQ=DAILY' } })
   }

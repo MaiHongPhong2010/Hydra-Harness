@@ -12,6 +12,8 @@ The shared Web client probed Schedule and Team Mode on Hosts without their RPC m
 
 Web replay selects the recorded session in an expanded group. Startup tests distinguish first adoption from a switch between two real sessions. The CLI smoke uses a separate home for global settings. Keyless replay retains the real tool and approval assertions, the assembled browser fixture selects the CEF catalog before registration, and the headless check validates the raw prompt length before comparing across temporary directories.
 
+The paged-history fixture checks the disabled breadcrumb against the actual workspace name before substituting its temporary basename. The Schedule fixture switches to a different time zone even when the runner starts in UTC. The workspace recovery fixture waits for the specific child to finish before checking that its registration is gone. Disk error tests inject the platform-dependent failure at the filesystem or home directory provider.
+
 ## Alternatives considered
 
 **Ignore HTTP errors in browser tests.** This would hide broken routes, including failed image downloads.

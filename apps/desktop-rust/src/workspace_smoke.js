@@ -40,11 +40,17 @@
   }
   const workspaceButton = label => until(label, () => !dismissSetup() && byLabel(label))
   const projects = async () => (await rpc('workspace.list')).items.filter(workspace => workspace.kind !== 'task')
-  const selected = path => until('selected workspace and session', async () => {
-    const workspace = (await projects()).find(entry => entry.path === path)
-    const title = byLabel('Choose workspace')?.textContent.trim()
-    return workspace?.title === title && workspace?.sessionIds.length > 0 && workspace
-  })
+  const selected = async path => {
+    await until('directory chooser closed after selection', () => {
+      if (chooser()?.querySelector('[role="alert"]')) throw new Error('directory chooser rejected the workspace')
+      return !chooser()
+    })
+    return until('selected workspace and session', async () => {
+      const workspace = (await projects()).find(entry => entry.path === path)
+      const title = byLabel('Choose workspace')?.textContent.trim()
+      return workspace?.title === title && workspace?.sessionIds.length > 0 && workspace
+    })
+  }
   const fill = (input, value) => {
     const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype
     Object.getOwnPropertyDescriptor(prototype, 'value').set.call(input, value)
@@ -55,10 +61,13 @@
       if (dismissSetup()) return null
       const input = chooser()?.querySelector('input[aria-label="Edit path"]')
       if (input) return input
-      chooser()?.querySelector('button[aria-label="Edit path"]:not(:disabled)')?.click()
+      // The first directory listing can replace the editor as the picker mounts.
+      if (control(chooser(), 'Open')) chooser()?.querySelector('button[aria-label="Edit path"]:not(:disabled)')?.click()
       return null
     })
     fill(field, path)
+    await new Promise(resolve => requestAnimationFrame(resolve))
+    if (!field.isConnected || field.value !== path) throw new Error('path editor did not retain the typed path')
     return field
   }
   const open = () => until('Open directory', () => control(chooser(), 'Open'))

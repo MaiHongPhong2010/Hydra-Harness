@@ -36,9 +36,19 @@
 
   try {
     if (popout) {
+      // A pop-out may load in another WebKit process. Answer probes until the main
+      // window has observed each state, including the initial page load.
+      let observed = 'ready'
+      let acknowledged
+      channel.onmessage = ({ data }) => {
+        if (data === 'probe') channel.postMessage(observed)
+        else if (data === 'ack-' + observed) acknowledged = observed
+      }
+      await until('main window handshake', () => acknowledged === 'ready')
       for (const scheme of ['dark', 'light']) {
         await expectTheme(scheme)
-        channel.postMessage(scheme)
+        observed = scheme
+        await until(scheme + ' acknowledgement', () => acknowledged === scheme)
       }
       return
     }
@@ -78,10 +88,16 @@
     }
     const expectPopout = scheme => until(scheme + ' pop-out', () => {
       if (popoutError) throw new Error(popoutError)
-      return reported.has(scheme)
+      if (reported.has(scheme)) {
+        channel.postMessage('ack-' + scheme)
+        return true
+      }
+      channel.postMessage('probe')
+      return false
     })
     const { sessionId } = await rpc('session.create', { projectless: true })
     await window.hydraOpenSessionWindow(sessionId)
+    await expectPopout('ready')
     await expectPopout('dark')
 
     await choose('Light')

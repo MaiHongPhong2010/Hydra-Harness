@@ -2,13 +2,13 @@
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
-  const until = async (label, check) => {
+  const until = async (label, check, describe = () => '') => {
     for (let attempt = 0; attempt < (nativeHost ? 480 : 160); attempt++) {
       const result = await check()
       if (result) return result
       await new Promise(resolve => setTimeout(resolve, 50))
     }
-    throw new Error(label + ' did not become ready')
+    throw new Error(label + ' did not become ready' + describe())
   }
   let serial = 0
   const rpc = async (method, payload) => {
@@ -243,14 +243,28 @@
     ;(await until('first tab with history', () => tab('Hydra fixture second'))).click()
     await active(second, 'Hydra fixture second')
 
-    const viewport = document.querySelector('[aria-label="Browser page"]')
+    const viewport = () => {
+      const node = [...document.querySelectorAll('[aria-label="Browser page"]')]
+        .find(element => element.isConnected && element.getClientRects().length > 0)
+      if (!node) return undefined
+      const { x, y, width, height } = node.getBoundingClientRect()
+      return { node, rect: { x, y, width, height } }
+    }
+    let placementProbe
     await until('native viewport placement', async () => {
+      await new Promise(resolve => requestAnimationFrame(resolve))
+      const before = viewport()
       const { placement } = await snapshot()
-      const rect = viewport?.getBoundingClientRect()
-      return placement && rect && placement.width > 0 && placement.height > 0
+      const after = viewport()
+      const rect = after?.rect
+      placementProbe = { placement, before: before?.rect, after: rect,
+        sameViewport: before?.node === after?.node, devicePixelRatio, innerWidth, innerHeight }
+      return before && after && before.node === after.node
+        && ['x', 'y', 'width', 'height'].every(key => before.rect[key] === rect[key])
+        && placement && placement.width > 0 && placement.height > 0
         && Math.abs(placement.x - rect.x) <= 2 && Math.abs(placement.y - rect.y) <= 2
         && Math.abs(placement.width - rect.width) <= 2 && Math.abs(placement.height - rect.height) <= 2
-    })
+    }, () => ': ' + JSON.stringify(placementProbe))
     const overlay = document.createElement('div')
     overlay.setAttribute('role', 'dialog')
     overlay.setAttribute('aria-modal', 'true')

@@ -1,7 +1,7 @@
 # Native CI execution
 
 Status: in_progress
-Updated: 2026-12-12
+Updated: 2026-12-13
 
 ## Objective
 
@@ -45,3 +45,5 @@ Both Windows runners passed 943 Host unit tests and 573 of 574 HTTP cases. On x6
 The macOS Intel runner could not reacquire the launcher profile immediately after dropping its owner. A Linux descriptor probe reproduced the retained lock and verified explicit unlock. All four launcher environment tests passed locally on Windows, including the new duplicate handle regression. The wider WSL diagnostic passed 557 of 565 HTTP tests on the first pass and six more in isolation. Two tests expect Linux desktop integration instead of WSL's Windows opener. Both passed on hosted Linux in run 48988201893.
 
 [Run 48995181746](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/48995181746) on fe6e794620 passed Node, Python, the CEF preview and all 571 HTTP tests on both Linux architectures. WebKitGTK failed the workspace selection on x64 and the dark pop-out check on ARM64. The macOS ARM64 TLS failure reported an excessive certificate lifetime. All 13 TLS cases, including expired certificate rejection, passed locally on both Windows and Ubuntu with the short-lived test certificates.
+
+Windows x64 passed all 574 HTTP cases, the extracted CLI, native package and both Agent cookie runs. Windows ARM64 passed HTTP and reported a viewport placement timeout without coordinates. The updated probe rejects a replaced element and tests the original two-pixel tolerance independently on both axes and dimensions. The macOS worker [cleanup change](../notes/implemented/bug-fix/2026-12-12-native-workflow-darwin-worker-reaping.md) passed eight focused Windows HTTP cases and eight in a separate Unix build with that cleanup branch enabled.

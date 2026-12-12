@@ -4,17 +4,17 @@ Status: implemented
 
 ## Problem
 
-ConPTY can append the ANSI clear-to-end-of-line sequence between a persistent shell's complete private start marker and its CRLF. A reader that requires the marker immediately before the newline misses the opening frame even when the shell emits a successful completion frame, leaving the tool call waiting until its deadline.
+ConPTY can append ANSI erase commands between a persistent shell's complete private start marker and its CRLF. Its output can use clear-to-end-of-line or erase a specific number of cells left by the prompt. A reader that rejects either representation misses the opening frame even when the shell emits a successful completion frame, leaving the tool call waiting until its deadline.
 
 ## Decision
 
-The [persistent shell capture reader](../../../../apps/desktop-rust/src/rust_host_persistent_shell.rs) accepts the exact expected start marker followed by LF, CRLF, or `ESC[K` / `ESC[0K` followed by CRLF. Its pending buffer retains the longest complete ending across arbitrary chunk splits. Marker identity and completion status parsing remain exact. Other terminal commands after the marker do not open capture.
+The [persistent shell capture reader](../../../../apps/desktop-rust/src/rust_host_persistent_shell.rs) accepts the exact expected start marker followed by LF, CRLF, or one recognized erase command followed by CRLF: `ESC[K`, `ESC[0K`, or `ESC[nX`. The erase-character count uses canonical positive decimal digits from 1 through 32767, the maximum supported terminal dimension. Its pending buffer retains the longest complete ending across arbitrary chunk splits. Marker identity and completion status parsing remain exact. Other terminal commands after the marker do not open capture.
 
 ## Alternatives considered
 
 **Increasing fixture deadlines.** The failed native HTTP runs contain successful shell completion bytes, so extra waiting cannot repair a missed opening frame.
 
-**Removing arbitrary ANSI sequences before matching.** General terminal normalization would accept more framing forms than the observed clear-to-end-of-line output requires and complicate bounded incremental parsing.
+**Removing arbitrary ANSI sequences before matching.** General terminal normalization would accept more framing forms than the observed erase commands require and complicate bounded incremental parsing.
 
 ## Consequences
 

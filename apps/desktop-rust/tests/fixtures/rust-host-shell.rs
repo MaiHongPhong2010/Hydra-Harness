@@ -10,7 +10,7 @@ fn shell_name() -> &'static str {
     }
 }
 
-fn shell_path() -> PathBuf {
+pub(super) fn shell_path() -> PathBuf {
     #[cfg(windows)]
     let candidates = std::env::var_os("PATH")
         .into_iter()

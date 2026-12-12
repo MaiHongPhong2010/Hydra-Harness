@@ -9,8 +9,7 @@ const AUTHORIZATION: &str = "https://auth.example.test/connect?code=fixture";
 
 fn executable() -> PathBuf {
     #[cfg(windows)]
-    let path = PathBuf::from(std::env::var_os("SystemRoot").unwrap())
-        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let path = super::shell::shell_path();
     #[cfg(not(windows))]
     let path = PathBuf::from("/bin/sh");
     assert!(path.is_file(), "the platform shell must be installed");
@@ -146,17 +145,21 @@ async fn settled(origin: &str, operation: &str, status: &str) -> Value {
         loop {
             let snapshot = list(origin).await;
             let row = account(&snapshot);
-            if row["active"].is_null()
-                && row["lastOutcome"]["operation"] == operation
-                && row["lastOutcome"]["status"] == status
-            {
+            if row["active"].is_null() {
+                let outcome = &row["lastOutcome"];
+                assert_eq!(outcome["operation"], operation);
+                assert_eq!(
+                    outcome["status"], status,
+                    "{operation} settled with error {} and exit code {}",
+                    outcome["error"]["code"], outcome["error"]["exitCode"]
+                );
                 return snapshot;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
     })
     .await
-    .unwrap()
+    .unwrap_or_else(|_| panic!("connector {operation} remained active while waiting for {status}"))
 }
 
 async fn begin(origin: &str, operation: &str) -> Value {

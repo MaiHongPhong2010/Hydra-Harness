@@ -406,6 +406,33 @@ fn terminal_text(bytes: &[u8]) -> String {
 
 // ConPTY may clear the remaining prompt cells after writing the complete start marker.
 const START_LINE_ENDINGS: [&[u8]; 4] = [b"\n", b"\r\n", b"\x1b[K\r\n", b"\x1b[0K\r\n"];
+const MAX_START_LINE_ENDING_BYTES: usize = b"\x1b[32767X\r\n".len();
+
+fn is_start_line(data: &[u8], marker: &[u8]) -> bool {
+    if START_LINE_ENDINGS.iter().any(|ending| {
+        data.strip_suffix(*ending)
+            .is_some_and(|line| line.ends_with(marker))
+    }) {
+        return true;
+    }
+    let Some(line) = data.strip_suffix(b"X\r\n") else {
+        return false;
+    };
+    let Some(escape) = line.iter().rposition(|byte| *byte == b'\x1b') else {
+        return false;
+    };
+    let Some(count) = line[escape..].strip_prefix(b"\x1b[") else {
+        return false;
+    };
+    line[..escape].ends_with(marker)
+        && (1..=5).contains(&count.len())
+        && matches!(count.first(), Some(b'1'..=b'9'))
+        && count.iter().all(u8::is_ascii_digit)
+        && std::str::from_utf8(count)
+            .ok()
+            .and_then(|count| count.parse::<u16>().ok())
+            .is_some_and(|count| count <= i16::MAX as u16)
+}
 
 struct Capture {
     start: Vec<u8>,
@@ -440,13 +467,10 @@ impl Capture {
             self.pending.push_back(byte);
             if !self.body {
                 let data = self.pending.make_contiguous();
-                if START_LINE_ENDINGS.iter().any(|ending| {
-                    data.strip_suffix(*ending)
-                        .is_some_and(|line| line.ends_with(&self.start))
-                }) {
+                if is_start_line(data, &self.start) {
                     self.body = true;
                     self.pending.clear();
-                } else if self.pending.len() > self.start.len() + b"\x1b[0K\r\n".len() {
+                } else if self.pending.len() > self.start.len() + MAX_START_LINE_ENDING_BYTES {
                     self.pending.pop_front();
                 }
                 continue;
@@ -513,9 +537,13 @@ mod tests {
 
     #[test]
     fn conpty_clear_to_end_of_line_preserves_start_framing_across_every_chunk_boundary() {
-        for ending in START_LINE_ENDINGS {
+        let endings = START_LINE_ENDINGS
+            .into_iter()
+            .map(<[u8]>::to_vec)
+            .chain([1, 72, 160, 32767].map(|count| format!("\x1b[{count}X\r\n").into_bytes()));
+        for ending in endings {
             let mut frame = b"PS fixture> __HYDRA_expected_START__".to_vec();
-            frame.extend_from_slice(ending);
+            frame.extend_from_slice(&ending);
             frame.extend_from_slice(b"owned output\r\n__HYDRA_expected_END__:0\r\n");
             for split in 0..=frame.len() {
                 let mut capture = Capture::new(
@@ -552,6 +580,19 @@ mod tests {
             "__HYDRA_expected_START__\x1b[31m\r\n",
             "__HYDRA_expected_START__\x1b[K\n",
             "__HYDRA_expected_START__\x1b[K",
+            "__HYDRA_other_START__\x1b[72X\r\n",
+            "'__HYDRA_expected_' + 'START__'\x1b[72X\r\n",
+            "__HYDRA_expected_START__\x1b[0X\r\n",
+            "__HYDRA_expected_START__\x1b[-1X\r\n",
+            "__HYDRA_expected_START__\x1b[+72X\r\n",
+            "__HYDRA_expected_START__\x1b[32768X\r\n",
+            "__HYDRA_expected_START__\x1b[99999X\r\n",
+            "__HYDRA_expected_START__\x1b[00072X\r\n",
+            "__HYDRA_expected_START__\x1b[72;1X\r\n",
+            "__HYDRA_expected_START__\x1b[72Y\r\n",
+            "__HYDRA_expected_START__\x1b[72X\x1b[K\r\n",
+            "__HYDRA_expected_START__\x1b[72X\n",
+            "__HYDRA_expected_START__\x1b[72X",
         ] {
             let mut capture = Capture::new(
                 "__HYDRA_expected_START__".into(),

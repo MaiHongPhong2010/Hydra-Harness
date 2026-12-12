@@ -433,6 +433,19 @@ describe('CI workflow', () => {
     expect(step.if).toBeUndefined()
     expect(step.run).toContain('playwright install chromium')
     expect(step.run).toContain('playwright install --with-deps chromium')
+    expect(step.run).toContain('@hydraharness/harness-browser-runtime exec playwright-core install chromium')
+  })
+
+  it('requires the headless Browser on the built Node CLI after the artifact gates', () => {
+    const consumer = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
+    if (!Array.isArray(consumer.steps)) throw new TypeError('consumer job must define steps')
+    const steps = consumer.steps.filter(isRecord)
+    const build = steps.findIndex(step => step.run === 'pnpm run check:ci:consumers')
+    const smoke = steps.findIndex(step => step.run === 'node apps/desktop-rust/tests/browser-native-agent-smoke.mjs headless')
+    expect(build).toBeGreaterThanOrEqual(0)
+    expect(smoke).toBeGreaterThan(build)
+    expect(steps[smoke]?.if).toBeUndefined()
+    expect(steps[smoke]?.['continue-on-error']).toBeUndefined()
   })
 
   it('isolates every pnpm action setup destination per runner', () => {

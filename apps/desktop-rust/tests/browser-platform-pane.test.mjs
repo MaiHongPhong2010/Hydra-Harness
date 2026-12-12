@@ -69,3 +69,81 @@ test('rejects a permanently disabled address field with diagnostics before inspe
   assert.equal(f.calls.length, 160)
   assert.ok(f.calls.every(call => call.type === 'hydra:open-desktop-panel' && call.detail === 'browser'))
 })
+
+const ownerProbe = between('      const sessionId = owner.searchParams.get', '      if (nativeHost && recoverySmoke) {')
+const resultProbe = between('      let approvalSeen = false', '      if (nativeHost) {')
+const cookiePhase = 'agent-cookie-read'
+function runProbe(code, globals) {
+  return runInNewContext('(async () => {\n' + until + '\n' + code + '\n})()', {
+    nativeHost: false, cookiePhase, setTimeout: callback => queueMicrotask(callback), ...globals,
+  })
+}
+function composer(session = 'owner', phase = 'plain', visible = true) {
+  return { dataset: { quoteComposer: session, phase }, disabled: true, getClientRects: () => visible ? [{}] : [] }
+}
+function ownerFixture(fields, advance = () => {}) {
+  const binds = []
+  let ticks = 0
+  const completion = runProbe(ownerProbe, {
+    owner: { searchParams: new URLSearchParams('session=owner') },
+    blockingDialog: () => null,
+    document: { querySelectorAll: selector => {
+      assert.equal(selector, 'textarea[data-quote-composer]')
+      return fields()
+    } },
+    api: { bindSession: async session => { binds.push({ session, tick: ticks }) } },
+    setTimeout: callback => { advance(++ticks); queueMicrotask(callback) },
+  })
+  return { completion, binds }
+}
+
+test('binds only after the matching visible owner becomes plain, even with its editor disabled', async () => {
+  let fields = [composer('other'), composer('owner', 'plain', false)]
+  const f = ownerFixture(() => fields, tick => { fields = [composer('owner', tick === 1 ? 'loading' : 'plain')] })
+  await f.completion
+  assert.deepEqual(f.binds, [{ session: 'owner', tick: 2 }])
+})
+
+for (const [label, fields] of [
+  ['hidden owner', [composer('owner', 'plain', false)]],
+  ['wrong owner', [composer('other')]],
+  ['absent owner', []],
+  ['owner still loading', [composer('owner', 'loading')]],
+]) {
+  test('does not bind with ' + label, async () => {
+    const f = ownerFixture(() => fields)
+    await assert.rejects(f.completion, /Agent cookie owner agent-cookie-read did not become ready: (missing|loading)/u)
+    assert.deepEqual(f.binds, [])
+  })
+}
+
+function resultFixture(tabs, buttons = []) {
+  return runProbe(resultProbe, {
+    document: { querySelectorAll: selector => {
+      assert.equal(selector, '[data-approval-key] button')
+      return buttons
+    } },
+    snapshot: async () => ({ tabs }), ownerEditor: () => composer(),
+  })
+}
+
+test('clicks only an enabled Allow once approval before accepting the current agent phase', async () => {
+  const clicked = []
+  const buttons = [
+    ['Allow once', true], ['Allow always', false], ['Block', false], [' Allow once ', false],
+  ].map(([textContent, disabled], index) => ({ textContent, disabled, click: () => clicked.push(index) }))
+  await resultFixture([{ agent: true, title: cookiePhase }], buttons)
+  assert.deepEqual(clicked, [3])
+})
+
+for (const [label, tabs, count] of [
+  ['non-agent matching title', [{ agent: false, title: cookiePhase }], 0],
+  ['stale agent phase', [{ agent: true, title: 'agent-cookie-write' }], 1],
+]) {
+  test('rejects ' + label + ' and never clicks a disabled approval', async () => {
+    let clicked = 0
+    const buttons = [{ textContent: 'Allow once', disabled: true, click: () => { clicked++ } }]
+    await assert.rejects(resultFixture(tabs, buttons), new RegExp('Agent cookie fixture result agent-cookie-read did not become ready: .*"approvalSeen":false,"agentTabs":' + count))
+    assert.equal(clicked, 0)
+  })
+}

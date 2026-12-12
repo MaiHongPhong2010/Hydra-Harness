@@ -346,6 +346,7 @@ jobs:
           else
             pnpm --filter @hydraharness/harness-web-frontend exec playwright install --with-deps chromium
           fi
+          pnpm --filter @hydraharness/harness-browser-runtime exec playwright-core install chromium
 
       - uses: actions/cache/save@v6
         if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && steps.store-cache.outputs.cache-hit != 'true' && steps.store-cache.outputs.cache-primary-key != ''
@@ -362,6 +363,9 @@ jobs:
 
       - name: Run compatibility, snapshot, and artifact gates
         run: pnpm run check:ci:consumers
+
+      - name: Verify the built Node CLI with the headless Browser
+        run: node apps/desktop-rust/tests/browser-native-agent-smoke.mjs headless
 
 
   node-compat:

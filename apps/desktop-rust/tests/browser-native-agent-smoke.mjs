@@ -210,7 +210,10 @@ const server = createServer(async (request, response) => {
       choices: [{ index: 0, delta, finish_reason }],
     }) + '\n\n')
     if (action !== undefined) {
-      send({ role: 'assistant', tool_calls: [{ index: 0, id: 'agent-fixture-' + seq + (waiting ? '-ready-' + readinessCalls.length : ''), type: 'function',
+      const callId = agentCookiePhase === undefined
+        ? 'agent-fixture-' + seq + (waiting ? '-ready-' + readinessCalls.length : '')
+        : 'agent-fixture-' + agentCookiePhase
+      send({ role: 'assistant', tool_calls: [{ index: 0, id: callId, type: 'function',
         function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
       send({}, 'tool_calls')
     } else {
@@ -398,8 +401,14 @@ try {
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   if (calls.length > 0) process.stderr.write('Browser fixture calls: ' + calls.join(', ') + '\n')
-  if (readinessCalls.length > 0) process.stderr.write('Browser fixture readiness reads: ' + readinessCalls.join(', ') + '\n')
-  if (cookieRequests.length > 0) process.stderr.write('Browser fixture cookie requests: ' + JSON.stringify(cookieRequests) + '\n')
+  if (readinessCalls.length > 0) process.stderr.write('Browser fixture readiness read count: ' + readinessCalls.length + '\n')
+  if (agentCookiePhase !== undefined || cookieRequests.length > 0) {
+    process.stderr.write('Browser fixture cookie state: ' + JSON.stringify({
+      phase: agentCookiePhase ?? null,
+      navigationIssued: agentCookiePhase !== undefined && cookieNavigationPhase === agentCookiePhase,
+      reachedGet: [...new Set(cookieRequests.map(request => request.phase))],
+    }) + '\n')
+  }
   if (failure !== undefined) throw failure
   throw error
 } finally {

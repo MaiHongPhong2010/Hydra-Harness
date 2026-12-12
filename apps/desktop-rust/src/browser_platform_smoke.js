@@ -94,6 +94,13 @@
     }
     if (agentCookieSmoke) {
       const sessionId = owner.searchParams.get('session')
+      // The Browser pane can mount before the selected conversation has attached its approval UI.
+      const ownerEditor = () => [...document.querySelectorAll('textarea[data-quote-composer]')]
+        .find(field => field.dataset.quoteComposer === sessionId && field.getClientRects().length > 0)
+      await until('Agent cookie owner ' + cookiePhase, () => {
+        if (blockingDialog()) return false
+        return ownerEditor()?.dataset.phase === 'plain'
+      }, () => ': ' + (ownerEditor()?.dataset.phase ?? 'missing'))
       await api.bindSession(sessionId)
       if (nativeHost && recoverySmoke) {
         if (!api.agentProfiles || !api.selectAgentProfile) throw new Error('Native Agent login recovery is unavailable')
@@ -142,12 +149,19 @@
       }
       if (!nativeHost) await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: cookiePhase }] })
-      await until('Agent cookie fixture result', async () => {
+      let approvalSeen = false
+      let agentTabs = 0
+      await until('Agent cookie fixture result ' + cookiePhase, async () => {
         const approve = [...document.querySelectorAll('[data-approval-key] button')]
-          .find(button => button.textContent.trim() === 'Allow once')
-        approve?.click()
-        return (await snapshot()).tabs.some(tab => tab.agent && tab.title === cookiePhase)
-      })
+          .find(button => !button.disabled && button.textContent.trim() === 'Allow once')
+        if (approve) {
+          approvalSeen = true
+          approve.click()
+        }
+        const agents = (await snapshot()).tabs.filter(tab => tab.agent)
+        agentTabs = agents.length
+        return agents.some(tab => tab.title === cookiePhase)
+      }, () => ': ' + JSON.stringify({ approvalSeen, agentTabs, owner: Boolean(ownerEditor()) }))
       if (nativeHost) {
         await until('Committed Browser cookie observation', async () => {
           const history = await rpc('session.history', { sessionId })

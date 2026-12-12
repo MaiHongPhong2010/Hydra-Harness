@@ -56,7 +56,15 @@ pub(crate) fn distro(value: &str) -> io::Result<Option<&str>> {
 pub(crate) struct Store {
     directory: PathBuf,
     record: Mutex<Record>,
-    _launcher_lock: File,
+    launcher_lock: File,
+}
+
+impl Drop for Store {
+    fn drop(&mut self) {
+        // A child between fork and exec can still hold a duplicate of this file description.
+        // Closing the handle remains the fallback if the OS refuses an explicit unlock.
+        let _ = self.launcher_lock.unlock();
+    }
 }
 
 impl Store {
@@ -75,7 +83,7 @@ impl Store {
         } else {
             legacy(home).unwrap_or_default()
         };
-        Ok(Self { directory, record: Mutex::new(record), _launcher_lock: lock })
+        Ok(Self { directory, record: Mutex::new(record), launcher_lock: lock })
     }
 
     pub(crate) fn snapshot(&self) -> io::Result<Record> {
@@ -188,6 +196,21 @@ mod tests {
         store.started("wsl:Ubuntu tiếng Việt").unwrap();
         drop(store);
         fs::remove_dir_all(home).unwrap();
+    }
+
+    #[test]
+    fn dropping_the_owner_releases_the_lock_even_with_a_duplicate_handle() {
+        let home = tempfile::tempdir().unwrap();
+        let owner = Store::open(home.path()).unwrap();
+        let duplicate = owner.launcher_lock.try_clone().unwrap();
+        assert!(Store::open(home.path()).is_err());
+        drop(owner);
+
+        let next = Store::open(home.path()).unwrap();
+        drop(duplicate);
+        assert!(Store::open(home.path()).is_err());
+        drop(next);
+        assert!(Store::open(home.path()).is_ok());
     }
 
     #[test]

@@ -20,6 +20,8 @@ The [mapped-image test](../../../../apps/desktop-rust/tests/fixtures/rust-host-m
 
 The [bridge tests](../../../../apps/desktop-rust/tests/build-native-package.test.mjs) start their cancellation timers when the child reaches the blocked operation. A separate deadline rejects a missing signal. The [Agent Browser fixture](../../../../apps/desktop-rust/tests/browser-native-agent-smoke.mjs) reads the document until the expected URL and controls are ready. A cookie navigation must reach the local HTTP server before the model can finish that phase. Sending another navigation while the first is pending can make the initial cookie write observe its own result. The fixture still checks every incoming cookie, the stale element rejection and isolation after restart.
 
+The [launcher](../../../../apps/desktop-rust/src/environment.rs) explicitly unlocks the profile when its owner drops. On Unix a child between fork and exec can retain a duplicate file description after the parent closes its handle. Waiting for that descriptor to close can block an immediate relaunch. The regression test holds a duplicate across the handoff and verifies that the new owner still excludes competitors.
+
 ## Alternatives considered
 
 **Separate branch protection entries for independent path-filtered workflows.** A required check can remain pending on a change that does not match its workflow paths. A single verdict can validate the expected result for each selection.

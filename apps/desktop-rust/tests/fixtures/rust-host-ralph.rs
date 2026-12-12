@@ -293,7 +293,8 @@ async fn ralph_validates_call_limits_before_starting_any_child() {
     )
     .await;
     let parent = next(&mut calls).await;
-    assert!(text(&parent, "ralph-budget").contains("limit"));
+    let output = text(&parent, "ralph-budget");
+    assert!(output.contains("limit"), "{output}");
     assert!(text(&parent, "ralph-budget").encode_utf16().count() <= 96);
     assert!(text(&parent, "ralph-budget").ends_with("… [truncated]"));
     assert_eq!(

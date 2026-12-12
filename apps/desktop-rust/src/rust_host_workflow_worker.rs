@@ -235,11 +235,35 @@ impl Worker {
         self.output.close();
         self.reader.abort();
         let _ = self.reader.await;
+        #[cfg(target_os = "macos")]
+        let group = self
+            .child
+            .id()
+            .and_then(|id| i32::try_from(id).ok())
+            .and_then(rustix::process::Pid::from_raw);
         let killed = if self.child.try_wait()?.is_none() {
             self.child.start_kill()
         } else {
             Ok(())
         };
+        #[cfg(target_os = "macos")]
+        let reaped = if killed.as_ref().is_err_and(|error| {
+            error.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error())
+        }) {
+            // Darwin can refuse signalling an already-exited, unreaped group.
+            tokio::time::timeout(std::time::Duration::from_secs(1), self.child.wait())
+                .await
+                .map_err(|_| {
+                    io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "Workflow worker reaping did not finish",
+                    )
+                })
+                .and_then(|result| result)
+        } else {
+            self.child.wait().await
+        };
+        #[cfg(not(target_os = "macos"))]
         let reaped = self.child.wait().await;
         match killed {
             Ok(()) => reaped.map(|_| ()),
@@ -247,9 +271,30 @@ impl Worker {
             Err(error) if error.raw_os_error() == Some(rustix::io::Errno::SRCH.raw_os_error()) => {
                 reaped.map(|_| ())
             }
-            Err(error) => Err(error),
+            Err(error) => {
+                #[cfg(target_os = "macos")]
+                if completed_group_kill_refusal(
+                    &error,
+                    reaped.is_ok(),
+                    group.map(rustix::process::test_kill_process_group),
+                ) {
+                    return Ok(());
+                }
+                Err(error)
+            }
         }
     }
+}
+
+#[cfg(any(target_os = "macos", all(test, unix)))]
+fn completed_group_kill_refusal(
+    error: &io::Error,
+    reaped: bool,
+    group: Option<rustix::io::Result<()>>,
+) -> bool {
+    error.raw_os_error() == Some(rustix::io::Errno::PERM.raw_os_error())
+        && reaped
+        && matches!(group, Some(Err(rustix::io::Errno::SRCH)))
 }
 
 fn frame(value: &impl Serialize) -> io::Result<Vec<u8>> {
@@ -478,6 +523,30 @@ fn dispatch(bridge: &mut Bridge, operation: String, raw: String) -> io::Result<S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn group_kill_permission_refusal_requires_reaping_and_independent_absence() {
+        let refused = io::Error::from_raw_os_error(rustix::io::Errno::PERM.raw_os_error());
+        assert!(completed_group_kill_refusal(
+            &refused,
+            true,
+            Some(Err(rustix::io::Errno::SRCH))
+        ));
+        for group in [None, Some(Ok(())), Some(Err(rustix::io::Errno::PERM))] {
+            assert!(!completed_group_kill_refusal(&refused, true, group));
+        }
+        assert!(!completed_group_kill_refusal(
+            &refused,
+            false,
+            Some(Err(rustix::io::Errno::SRCH))
+        ));
+        assert!(!completed_group_kill_refusal(
+            &io::Error::other("unrelated cleanup failure"),
+            true,
+            Some(Err(rustix::io::Errno::SRCH))
+        ));
+    }
 
     struct Capture(Rc<RefCell<Vec<u8>>>);
 

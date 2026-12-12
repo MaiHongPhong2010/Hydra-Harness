@@ -253,6 +253,71 @@ async fn job_phase(
 }
 
 #[tokio::test]
+async fn completed_workflow_workers_reap_without_overwriting_their_durable_results() {
+    let profile = tempfile::tempdir().unwrap();
+    let web = tempfile::tempdir().unwrap();
+    let (endpoint, mut calls) = start_model().await;
+    let session = "workflow-completion-cleanup";
+    let (child, origin) = start(profile.path(), web.path(), &endpoint, session, "standard").await;
+    let mut mux = socket(&origin, "events.mux").await;
+    submit(&origin, session, "Complete independent short workflows.").await;
+    let mut call = next(&mut calls).await;
+    for iteration in 0..8 {
+        let id = format!("workflow-completion-{iteration}");
+        mcp::tool_call(&call, &id, "workflow", json!({
+            "script":"return {iteration: args.iteration};",
+            "meta":{"name":"completion-cleanup","description":"Retain the result after natural worker exit."},
+            "args":{"iteration":iteration}
+        })).await;
+        call = next(&mut calls).await;
+        let rendered = tool_text(&call, &id);
+        assert!(rendered.contains("completed (0 agents)"), "{rendered}");
+        let (_, value) = rendered.split_once("Return value:\n").unwrap();
+        assert_eq!(
+            serde_json::from_str::<Value>(value).unwrap(),
+            json!({"iteration":iteration})
+        );
+        assert_eq!(
+            committed_tool_text(&history(&origin, session).await, &id),
+            rendered
+        );
+    }
+    let records = workflow_events(&history(&origin, session).await);
+    assert_eq!(
+        records
+            .iter()
+            .filter(|row| row["type"] == "tool-workflow/run-start")
+            .count(),
+        8
+    );
+    assert_eq!(
+        records
+            .iter()
+            .filter(|row| row["type"] == "tool-workflow/run-end")
+            .count(),
+        8
+    );
+    assert!(
+        records
+            .iter()
+            .filter(|row| row["type"] == "tool-workflow/run-end")
+            .all(|row| row["data"]["stopReason"] == "completed"),
+        "{records:?}"
+    );
+    assert!(!records
+        .iter()
+        .any(|row| row["type"] == "tool-workflow/agent-start"));
+    call.answer("Each workflow result survived worker cleanup.")
+        .await;
+    ended(&mut mux, session).await;
+    let saved = history(&origin, session).await;
+    stop(child).await;
+    let (child, origin) = start_host(profile.path(), web.path(), &endpoint).await;
+    assert_eq!(history(&origin, session).await, saved);
+    stop(child).await;
+}
+
+#[tokio::test]
 async fn standard_workflow_runs_two_live_children_and_commits_ordered_foreground_result() {
     let profile = tempfile::tempdir().unwrap();
     let web = tempfile::tempdir().unwrap();

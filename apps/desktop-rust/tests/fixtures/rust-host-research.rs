@@ -405,7 +405,11 @@ async fn research_descendant_admission_uses_the_parent_root_budget() {
     assert!(text(&worker, "research-child-query").contains("Collected local search evidence."));
     worker.answer("Child research evidence is ready.").await;
     let parent = next(&mut calls).await;
-    assert!(text(&parent, "research-child-workflow").contains("Child research evidence is ready."));
+    let output = text(&parent, "research-child-workflow");
+    assert!(
+        output.contains("Child research evidence is ready."),
+        "{output}"
+    );
     let saved = history(&origin).await;
     let charged = charges(&saved);
     assert_eq!(charged.len(), 1);

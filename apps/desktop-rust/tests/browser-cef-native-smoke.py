@@ -628,6 +628,7 @@ def main():
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
+            helper.prepare_standard_user_home(directory, args.temporary_root)
             server.workspace.mkdir()
             for name,content in (('first-upload.txt','CEF first upload evidence'),('second-upload.txt','CEF second upload evidence')):
                 (server.workspace/name).write_text(content,encoding='utf8')

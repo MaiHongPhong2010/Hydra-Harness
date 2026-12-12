@@ -16,7 +16,7 @@ jobs:
     name: Desktop (${{ matrix.target }})
     runs-on: ${{ matrix.runner }}
     # Cold release builds share this deadline with the HTTP suite and both packaged smokes.
-    timeout-minutes: 90
+    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 120 || 90 }}
     strategy:
       fail-fast: false
       matrix:

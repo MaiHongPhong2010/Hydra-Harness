@@ -28,6 +28,8 @@ The [workspace smoke](../../../../apps/desktop-rust/src/workspace_smoke.js) wait
 
 The [zoom fixture](../../../../apps/desktop-rust/src/zoom_smoke.js) checks the screen pixel ratio independently of page zoom on WebKitGTK. Other engines retain the scaled-ratio check. All engines verify the effective viewport dimensions, controls and layout at each zoom level. The [Linux Browser fixture](../../../../apps/desktop-rust/src/browser_smoke.js) issues each bookmark shortcut after the preceding toolbar update has painted and its event listener has refreshed.
 
+Windows runners can create a profile whose inherited permissions allow only the elevated process to write. Both [preview](../../../../packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py) and [packaged](../../../../apps/desktop-rust/tests/browser-cef-native-smoke.py) fixtures prepare a fresh empty child directory for the runner's own SID at medium integrity before creating its contents. The Desktop still runs with the standard user token. Package files, parent directories, system policy and site permissions are outside the grant.
+
 ## Alternatives considered
 
 **Separate branch protection entries for independent path-filtered workflows.** A required check can remain pending on a change that does not match its workflow paths. A single verdict can validate the expected result for each selection.
@@ -36,7 +38,7 @@ The [zoom fixture](../../../../apps/desktop-rust/src/zoom_smoke.js) checks the s
 
 ## Consequences
 
-Native changes can extend the required check to the slowest Desktop target and the Windows package test. An unrelated change avoids both native workflows. Desktop jobs allow 90 minutes for a cold build, the HTTP suite and both sets of package checks. Each individual smoke retains its own deadline. The intermediate worker archive expires after three days. A later rerun may require rebuilding its producer. The package and fixture receipts remain available for seven days.
+Native changes can extend the required check to the slowest Desktop target and the Windows package test. An unrelated change avoids both native workflows. Desktop jobs allow 90 minutes for a cold build, the HTTP suite and both sets of package checks. The Intel macOS job allows 120 minutes after a run spent 76 minutes reaching the end of the HTTP suite, before building release binaries and testing both extracted packages. Each individual smoke retains its own deadline. The intermediate worker archive expires after three days. A later rerun may require rebuilding its producer. The package and fixture receipts remain available for seven days.
 
 ## Verification
 

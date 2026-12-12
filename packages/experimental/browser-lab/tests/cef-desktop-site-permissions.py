@@ -318,6 +318,19 @@ def permission_diagnostics(home):
     return report
 
 
+def prepare_standard_user_home(home, temporary_root):
+    """Grant only the fixture user's SID access to a new, empty, direct child before reducing privileges."""
+    if home.resolve(strict=True).parent != temporary_root.resolve(strict=True) or home.is_symlink() or any(home.iterdir()):
+        raise ValueError('Expected an empty disposable Desktop home under the temporary root')
+    if ctypes.windll.shell32.IsUserAnAdmin():
+        system = Path(os.environ['SystemRoot']) / 'System32'
+        sid = worker_fixture.current_user_sid()
+        # Elevated default ACLs may grant Administrators without granting the restricted user.
+        for options in (('/grant', f'*{sid}:(OI)(CI)F'), ('/setintegritylevel', '(OI)(CI)M')):
+            subprocess.run([str(system / 'icacls.exe'), str(home), *options],
+                           check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+
+
 def main(scenario='site-permissions'):
     parser = argparse.ArgumentParser(description=__doc__ if scenario == 'site-permissions' else
                                      'Run assigned-tab input and takeover acceptance on a private Windows desktop.')
@@ -336,13 +349,7 @@ def main(scenario='site-permissions'):
     home = Path(tempfile.mkdtemp(prefix='hcf-', dir=args.temporary_root)).resolve(strict=True)
     report = {'status': 'failed', 'home': str(home), 'desktop': windows.desktop_name, 'phases': []}
     try:
-        if ctypes.windll.shell32.IsUserAnAdmin():
-            system = Path(os.environ['SystemRoot']) / 'System32'
-            sid = worker_fixture.current_user_sid()
-            # Elevated default ACLs may grant Administrators without granting the restricted user.
-            for options in (('/grant', f'*{sid}:(OI)(CI)F'), ('/setintegritylevel', '(OI)(CI)M')):
-                subprocess.run([str(system / 'icacls.exe'), str(home), *options],
-                               check=True, capture_output=True, text=True, creationflags=subprocess.CREATE_NO_WINDOW)
+        prepare_standard_user_home(home, args.temporary_root)
         temporary = home / 'tmp'
         temporary.mkdir()
         worker_fixture.verify_desktop(windows, args.temporary_root)

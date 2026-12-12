@@ -15,7 +15,7 @@ export type TriggerContentProps = PropsRuntime<'settings.trigger'> & PropsLocale
 export type HeaderContentProps = PropsRuntime<'settings.header'> & PropsLocale<'settings'>
 
 /**
- * Render the trigger row content (icon; label only in the wide column).
+ * Render the trigger icon and its localized accessible label in both sidebar widths.
  * @param props - composed slot props.
  * @returns the trigger content fragment.
  */
@@ -23,7 +23,7 @@ export function TriggerContent({ wide, t }: TriggerContentProps) {
   return (
     <>
       {wide ? <IconSettingsOutline16 size={16} /> : <IconSettingsOutline14 size={18} />}
-      {wide && <span className={css.triggerLabel}>{t('trigger')}</span>}
+      <span className={wide ? css.triggerLabel : css.hiddenLabel}>{t('trigger')}</span>
     </>
   )
 }

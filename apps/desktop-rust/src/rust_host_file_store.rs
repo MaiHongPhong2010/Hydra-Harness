@@ -185,8 +185,8 @@ fn private_directory(files: &WorkspaceFiles, relative: &Path) -> Result<Dir, Err
             .map_err(|_| write_error())?;
         #[cfg(unix)]
         parent
-            .into_std_file()
-            .sync_all()
+            .open(".")
+            .and_then(|dir| dir.sync_all())
             .map_err(|_| write_error())?;
     }
     Ok(directory)

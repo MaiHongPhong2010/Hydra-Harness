@@ -404,6 +404,9 @@ fn terminal_text(bytes: &[u8]) -> String {
     ANSI.replace_all(&text, "").replace("\r\n", "\n")
 }
 
+// ConPTY may clear the remaining prompt cells after writing the complete start marker.
+const START_LINE_ENDINGS: [&[u8]; 4] = [b"\n", b"\r\n", b"\x1b[K\r\n", b"\x1b[0K\r\n"];
+
 struct Capture {
     start: Vec<u8>,
     end: Vec<u8>,
@@ -437,15 +440,13 @@ impl Capture {
             self.pending.push_back(byte);
             if !self.body {
                 let data = self.pending.make_contiguous();
-                let line = data.strip_suffix(b"\n");
-                if line.is_some_and(|line| {
-                    line.strip_suffix(b"\r")
-                        .unwrap_or(line)
-                        .ends_with(&self.start)
+                if START_LINE_ENDINGS.iter().any(|ending| {
+                    data.strip_suffix(*ending)
+                        .is_some_and(|line| line.ends_with(&self.start))
                 }) {
                     self.body = true;
                     self.pending.clear();
-                } else if self.pending.len() > self.start.len() + 2 {
+                } else if self.pending.len() > self.start.len() + b"\x1b[0K\r\n".len() {
                     self.pending.pop_front();
                 }
                 continue;
@@ -509,6 +510,71 @@ impl Capture {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn conpty_clear_to_end_of_line_preserves_start_framing_across_every_chunk_boundary() {
+        for ending in START_LINE_ENDINGS {
+            let mut frame = b"PS fixture> __HYDRA_expected_START__".to_vec();
+            frame.extend_from_slice(ending);
+            frame.extend_from_slice(b"owned output\r\n__HYDRA_expected_END__:0\r\n");
+            for split in 0..=frame.len() {
+                let mut capture = Capture::new(
+                    "__HYDRA_expected_START__".into(),
+                    "__HYDRA_expected_END__:".into(),
+                    1000,
+                );
+                capture.feed(&frame[..split]);
+                capture.feed(&frame[split..]);
+                assert_eq!(capture.status, Some(0), "ending {ending:?}, split {split}");
+                assert_eq!(capture.text(), "owned output\n");
+            }
+            let mut capture = Capture::new(
+                "__HYDRA_expected_START__".into(),
+                "__HYDRA_expected_END__:".into(),
+                1000,
+            );
+            for byte in frame {
+                capture.feed(&[byte]);
+            }
+            assert_eq!(capture.status, Some(0));
+            assert_eq!(capture.text(), "owned output\n");
+        }
+    }
+
+    #[test]
+    fn startup_framing_rejects_spoofed_markers_and_other_terminal_suffixes() {
+        for spoof in [
+            "__HYDRA_other_START__\x1b[K\r\n",
+            "__HYDRA_expected_STAR\x1b[K\r\n",
+            "'__HYDRA_expected_' + 'START__'\x1b[K\r\n",
+            "__HYDRA_expected_START__extra\x1b[K\r\n",
+            "__HYDRA_expected_START__\x1b[2K\r\n",
+            "__HYDRA_expected_START__\x1b[31m\r\n",
+            "__HYDRA_expected_START__\x1b[K\n",
+            "__HYDRA_expected_START__\x1b[K",
+        ] {
+            let mut capture = Capture::new(
+                "__HYDRA_expected_START__".into(),
+                "__HYDRA_expected_END__:".into(),
+                1000,
+            );
+            for byte in spoof.bytes().chain(
+                b"foreign output\r\n__HYDRA_expected_END__:0\r\n"
+                    .iter()
+                    .copied(),
+            ) {
+                capture.feed(&[byte]);
+            }
+            assert!(!capture.body, "accepted {spoof:?}");
+            assert_eq!(capture.status, None, "accepted {spoof:?}");
+            assert_eq!(capture.text(), "");
+            capture.feed(
+                b"__HYDRA_expected_START__\x1b[K\r\nowned output\r\n__HYDRA_expected_END__:0\r\n",
+            );
+            assert_eq!(capture.status, Some(0));
+            assert_eq!(capture.text(), "owned output\n");
+        }
+    }
 
     #[test]
     fn terminal_controls_do_not_hide_line_prefixes_or_leak_style_sequences() {

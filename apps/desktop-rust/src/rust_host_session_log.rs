@@ -495,7 +495,7 @@ impl Store {
             let events = writer.append_replaying(time, rows, seed)?;
             dir.hard_link(&temporary, &dir, "session.jsonl.zstd")?;
             #[cfg(unix)]
-            dir.try_clone()?.into_std_file().sync_all()?;
+            dir.open(".")?.sync_all()?;
             Ok((writer, events))
         })();
         // A stale temp file is never a discoverable transcript.

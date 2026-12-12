@@ -155,6 +155,7 @@ async fn local_skills_are_disclosed_only_for_requested_tools_or_claimed_user_inv
             "schedule_view",
             "schedule_edit",
             "workflow",
+            "ralph",
             "gemini_web_retrieve",
             "image_generate",
             "image_generate_google",

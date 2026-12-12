@@ -4,7 +4,7 @@ use super::*;
 use http_body_util::Full;
 
 pub(super) const TOOL: &str = "mcp__fixture__lookup";
-const CONTROLS: [&str; 36] = [
+const CONTROLS: [&str; 37] = [
     "todo_write",
     "capability_search",
     "capability_load",
@@ -37,6 +37,7 @@ const CONTROLS: [&str; 36] = [
     "schedule_view",
     "schedule_edit",
     "workflow",
+    "ralph",
     "gemini_web_retrieve",
     "image_generate",
     "image_generate_google",
@@ -522,6 +523,7 @@ async fn external_tools_are_discovered_on_demand_and_require_a_durable_approval(
                     "schedule_view",
                     "schedule_edit",
                     "workflow",
+                    "ralph",
                     "gemini_web_retrieve",
                     "image_generate",
                     "image_generate_google",

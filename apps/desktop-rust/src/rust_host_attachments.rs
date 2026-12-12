@@ -314,7 +314,7 @@ fn video_directory(
         path.push(component);
         directory = files.open_private_directory(&path, true)?;
         #[cfg(unix)]
-        parent.into_std_file().sync_all()?;
+        parent.open(".")?.sync_all()?;
     }
     Ok(directory)
 }
@@ -742,7 +742,7 @@ impl Objects {
                 };
                 files
                     .open_private_directory(&files.root.join(level), false)
-                    .and_then(|dir| dir.into_std_file().sync_all())
+                    .and_then(|dir| dir.open(".")?.sync_all())
                     .map_err(|_| write_error())?;
             }
         }

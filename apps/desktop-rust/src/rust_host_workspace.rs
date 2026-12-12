@@ -504,7 +504,7 @@ impl Owned {
             drop(temporary);
             dir.rename(&filename, &dir, WORKSPACE_FILE)?;
             #[cfg(unix)]
-            dir.try_clone()?.into_std_file().sync_all()?;
+            dir.open(".")?.sync_all()?;
             Ok(())
         })();
         if result.is_err() {
@@ -651,4 +651,22 @@ pub(super) fn session_path(path: &Path) -> io::Result<String> {
         }
     }
     Ok(path.to_owned())
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn archive_publishes_to_the_open_profile_after_its_path_is_replaced() -> io::Result<()> {
+    let root = tempfile::tempdir()?;
+    let original = root.path().join("profile");
+    let moved = root.path().join("moved");
+    fs::create_dir(&original)?;
+    let mut workspace = Owned::open(&original)?;
+    fs::rename(&original, &moved)?;
+    fs::create_dir(&original)?;
+
+    let change = workspace.archive("session", true, || Ok(true))?;
+    assert_eq!(change, Some((vec!["session".to_owned()], true)));
+    assert_eq!(Owned::open(&moved)?.archived_sessions(), &["session"]);
+    assert!(!original.join("storages").try_exists()?);
+    Ok(())
 }

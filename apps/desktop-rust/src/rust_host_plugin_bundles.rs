@@ -766,7 +766,7 @@ pub(super) fn install(
                     io::Error::other(format!("publish native bundle revision: {error}"))
                 })?;
             #[cfg(unix)]
-            cache_dir.try_clone()?.into_std_file().sync_all()?;
+            cache_dir.open(".")?.sync_all()?;
             Ok(())
         })();
         if let Err(error) = copied {

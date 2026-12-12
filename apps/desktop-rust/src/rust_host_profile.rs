@@ -2896,7 +2896,12 @@ mod tests {
     #[test]
     fn optional_consumer_namespaces_validate_privately_and_capture_agent_bounds() {
         let base = Selection::new("fixture", "model");
-        assert_eq!(Namespace::PUBLIC.len(), 50);
+        let public_names = Namespace::PUBLIC.map(|namespace| namespace.name());
+        assert_eq!(public_names.len(), 54);
+        assert_eq!(
+            public_names.into_iter().collect::<std::collections::BTreeSet<_>>().len(),
+            public_names.len()
+        );
         for namespace in [
             Namespace::VersionTools,
             Namespace::Knowledge,

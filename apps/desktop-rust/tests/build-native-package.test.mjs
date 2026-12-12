@@ -1,10 +1,18 @@
 /** Exercise build-time orchestration with a real isolated HTTP assembly child. */
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { buildNativePackage } from '../build-native-package.mjs'
+
+test('formatter license receipt matches the LF checkout of the generated notices', async () => {
+  const notices = await fs.readFile(new URL('../src/rust_host_web_formatter.licenses.txt', import.meta.url), 'utf8')
+  const receipt = JSON.parse(await fs.readFile(new URL('../src/rust_host_web_formatter.manifest.json', import.meta.url), 'utf8'))
+  assert.doesNotMatch(notices, /\r/)
+  assert.equal(createHash('sha256').update(notices).digest('hex'), receipt.licensesSha256)
+})
 
 async function fixture(t, mode = 'success') {
   const temporary = await fs.realpath(tmpdir())

@@ -211,7 +211,8 @@ describe('CI workflow', () => {
       expect(smoke.run).toContain(fixture)
     }
     expect(smoke.run.match(/if \(\$LASTEXITCODE -ne 0\)/g)).toHaveLength(3)
-    expect(steps.some(step => String(step.run).includes('package-cef-native.test.ps1'))).toBe(true)
+    const lifecycle = steps.find(step => step.name === 'Verify native package lifecycle and invalid inputs')
+    expect(lifecycle?.run).toBe('pwsh -NoProfile -File ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP')
     const transfer = steps.find(step => step.if === 'inputs.share-runtime')
     expect(transfer).toMatchObject({
       uses: 'actions/upload-artifact@v4', with: { name: 'cef-worker-windows-x64', 'if-no-files-found': 'error' },

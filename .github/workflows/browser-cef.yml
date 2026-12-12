@@ -43,7 +43,8 @@ jobs:
       - name: Verify preview packaging lifecycle
         run: ./packages/experimental/browser-lab/tests/pack-preview.test.ps1
       - name: Verify native package lifecycle and invalid inputs
-        run: ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP
+        # Expected rejected launcher probes leave a nonzero native exit code in their PowerShell session.
+        run: pwsh -NoProfile -File ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP
       - name: Verify standard-user process and profile access
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'

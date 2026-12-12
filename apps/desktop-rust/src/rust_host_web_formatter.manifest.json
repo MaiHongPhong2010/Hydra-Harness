@@ -20,7 +20,7 @@
     "@mixmark-io/domino": "2.2.0"
   },
   "inputs": {
-    "apps/desktop-rust/build-rust-host-web-formatter.mjs": "0b302e126cc02d3dbbdb0657597f32a6db9f3bb81f6c78038d1037be4ab9102b",
+    "apps/desktop-rust/build-rust-host-web-formatter.mjs": "5b11e14e153ea1c4016b49f3de3981e29c563dfdc21e791350e1be41323ee3aa",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/lib/turndown-plugin-gfm.cjs.js": "6406c82dff8fb44042be5032f2a8ead9a7d6d63a1f4482a9e7e6bd24e5fefff8",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/LICENSE": "a055e3a15db4b4cbb5af381230eba085603126d7d5d8c4dae45ee85b877a9729",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/package.json": "9c74da9b66e197dae3ecea88dc39f29514fc6f20304ddb8f150f01400d3dea79",
@@ -87,5 +87,5 @@
     "pnpm-lock.yaml": "6cf382deb5c1b8532a669bbc9b60a2ce12cb3dd0359e4a6fa2cf5f215710acce"
   },
   "resourceSha256": "9f2e816bbd9e22b7dadd538ca9df16ead032b481c75eec6ef7851d58e1895b4b",
-  "licensesSha256": "471a2d3aed4c31424a45ebb2b8a242d827a8a08f1fb893ad2c44d45fe6ce7546"
+  "licensesSha256": "68678656729a28e83e5fa7157b653e06cc9600ba105c1d2db83bf171ce8e8011"
 }

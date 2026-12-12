@@ -89,7 +89,8 @@ if (process.argv.includes('--check')) {
     const path = join(directory, filename)
     const text = await readFile(path, 'utf8')
     inputs.set(path, digest(text))
-    licenseTexts.push(`${manifest.name} ${manifest.version}\n${manifest.license ?? ''}\n\n${text.trim()}\n`)
+    // Git checks out this generated text file with LF. Keep the raw dependency hash above.
+    licenseTexts.push(`${manifest.name} ${manifest.version}\n${manifest.license ?? ''}\n\n${text.trim().replace(/\r\n?/g, '\n')}\n`)
   }
   const temporary = await mkdtemp(join(tmpdir(), 'hydra-web-formatter-'))
   try {

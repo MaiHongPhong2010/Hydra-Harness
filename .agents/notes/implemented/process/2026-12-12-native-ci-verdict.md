@@ -22,6 +22,8 @@ The [bridge tests](../../../../apps/desktop-rust/tests/build-native-package.test
 
 The [launcher](../../../../apps/desktop-rust/src/environment.rs) explicitly unlocks the profile when its owner drops. On Unix a child between fork and exec can retain a duplicate file description after the parent closes its handle. Waiting for that descriptor to close can block an immediate relaunch. The regression test holds a duplicate across the handoff and verifies that the new owner still excludes competitors.
 
+The [TLS fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) issues a local certificate for one day with five minutes of clock tolerance. macOS rejected the previous multi-decade lifetime before the owner login reached the server. The fixture tests both a current certificate and an expired one through the native client with the test authority installed only on that client.
+
 ## Alternatives considered
 
 **Separate branch protection entries for independent path-filtered workflows.** A required check can remain pending on a change that does not match its workflow paths. A single verdict can validate the expected result for each selection.

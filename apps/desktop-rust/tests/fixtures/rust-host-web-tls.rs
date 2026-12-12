@@ -12,6 +12,7 @@ use rcgen::{
 };
 use ring::rand::SecureRandom;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use time::{Duration as CertificateDuration, OffsetDateTime};
 use tokio_tungstenite::{
     client_async_tls_with_config, tungstenite::Message, Connector, MaybeTlsStream,
 };
@@ -27,6 +28,13 @@ struct Certificates {
 
 impl Certificates {
     fn generate(directory: &Path) -> Self {
+        Self::generate_at(directory, OffsetDateTime::now_utc())
+    }
+
+    fn generate_at(directory: &Path, issued_at: OffsetDateTime) -> Self {
+        // macOS native TLS also bounds a fixture-signed server certificate's lifetime.
+        let not_before = issued_at - CertificateDuration::minutes(5);
+        let not_after = issued_at + CertificateDuration::days(1);
         let root_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
         let mut root_params = CertificateParams::new(Vec::<String>::new()).unwrap();
         root_params
@@ -34,8 +42,8 @@ impl Certificates {
             .push(DnType::CommonName, "Hydra ephemeral fixture CA");
         root_params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         root_params.key_usages = vec![KeyUsagePurpose::KeyCertSign, KeyUsagePurpose::CrlSign];
-        root_params.not_before = rcgen::date_time_ymd(2020, 1, 1);
-        root_params.not_after = rcgen::date_time_ymd(2049, 12, 31);
+        root_params.not_before = not_before;
+        root_params.not_after = not_after;
         let root = root_params.self_signed(&root_key).unwrap().pem();
         let issuer = Issuer::new(root_params, root_key);
         let leaf_key = KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
@@ -46,8 +54,8 @@ impl Certificates {
             .push(DnType::CommonName, "localhost");
         leaf_params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
         leaf_params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-        leaf_params.not_before = rcgen::date_time_ymd(2020, 1, 1);
-        leaf_params.not_after = rcgen::date_time_ymd(2049, 12, 31);
+        leaf_params.not_before = not_before;
+        leaf_params.not_after = not_after;
         let leaf = leaf_params.signed_by(&leaf_key, &issuer).unwrap();
         let certificate = directory.join("ephemeral-localhost-chain.pem");
         let key = directory.join("ephemeral-localhost-key.pem");
@@ -304,6 +312,35 @@ fn snapshot(section: &str, actual: Value) {
     let expected: Value =
         serde_json::from_str(include_str!("../snapshots/native-web-tls.json")).unwrap();
     assert_eq!(actual, expected[section], "{section}: {actual:#}");
+}
+
+#[tokio::test]
+async fn web_tls_fixture_trusts_current_certificates_and_rejects_expired_certificates() {
+    let profile = tempfile::tempdir().unwrap();
+    let web = tempfile::tempdir().unwrap();
+    let keys = tempfile::tempdir().unwrap();
+    fs::write(
+        web.path().join("index.html"),
+        "<title>Certificate validity</title>",
+    )
+    .unwrap();
+    let (endpoint, _calls) = start_model().await;
+    let now = OffsetDateTime::now_utc();
+    for (issued_at, valid) in [(now, true), (now - CertificateDuration::days(2), false)] {
+        let certificates = Certificates::generate_at(keys.path(), issued_at);
+        let running = Running::start(profile.path(), web.path(), &endpoint, &certificates).await;
+        let response = client(&certificates, running.address)
+            .get(&running.origin)
+            .send()
+            .await;
+        if valid {
+            assert_eq!(response.unwrap().status(), 401);
+        } else {
+            let error = response.expect_err("expired fixture certificate must fail TLS validation");
+            assert!(error.is_connect(), "{}", error.without_url());
+        }
+        running.stop().await;
+    }
 }
 
 #[tokio::test]
@@ -639,7 +676,7 @@ async fn owner_cookie(client: &reqwest::Client, running: &Running) -> String {
         .get(&running.login_url)
         .send()
         .await
-        .unwrap_or_else(|_| panic!("private owner login failed"));
+        .unwrap_or_else(|error| panic!("private owner login failed: {:?}", error.without_url()));
     assert_eq!(admitted.status(), 303);
     secure_cookie(&admitted)
 }

@@ -14,6 +14,8 @@ Web replay selects the recorded session in an expanded group. Startup tests dist
 
 The paged-history fixture checks the disabled breadcrumb against the actual workspace name before substituting its temporary basename. The Schedule fixture switches to a different time zone even when the runner starts in UTC. The workspace recovery fixture waits for the specific child to finish before checking that its registration is gone. Disk error tests inject the platform-dependent failure at the filesystem or home directory provider.
 
+The [workspace browser scenarios](../../../../apps/web/tests/workspace-management.e2e.ts) hover the current row and click its enabled action within the same polling attempt. A registry update can move a row after the button becomes visible. A click that cannot reach the button leaves enough time for the next attempt to hover the new position. The menu, rename, persistence and deletion assertions still require the real controls.
+
 ## Alternatives considered
 
 **Ignore HTTP errors in browser tests.** This would hide broken routes, including failed image downloads.

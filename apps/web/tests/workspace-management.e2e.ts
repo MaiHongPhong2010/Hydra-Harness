@@ -39,6 +39,17 @@ const SEED_ID = 'workspace-management-web-e2e'
 const POINTER_TRANSIT_MS = 300
 const POINTER_HOLD_MS = 600
 
+/** A registry update can move a row out from under the pointer between hover and click. */
+async function clickHoverAction(row: Locator, name: string, timeout = 10_000): Promise<void> {
+  const button = row.getByRole('button', { name })
+  await expect.poll(async () => {
+    await row.hover({ timeout: 1_000 })
+    if (!await button.isVisible() || !await button.isEnabled()) return false
+    await button.click({ timeout: 1_000 })
+    return true
+  }, { timeout }).toBe(true)
+}
+
 describe('web e2e: workspace management (create / rename / flat view / hover affordances)', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -101,19 +112,6 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
       await expect.poll(() => scaffold.ctx.agents.list().length, { timeout: 10_000 })
         .toBeGreaterThan(agentsBefore)
     }
-  }
-
-  /**
-   * Reveal and click a row action, re-hovering if a projection update replaces
-   * the row before its hover-only button becomes visible.
-   */
-  async function clickHoverAction(row: Locator, name: string): Promise<void> {
-    const button = row.getByRole('button', { name })
-    await expect.poll(async () => {
-      await row.hover()
-      return await button.isVisible()
-    }, { timeout: 10_000 }).toBe(true)
-    await button.click()
   }
 
   beforeAll(async () => {
@@ -672,12 +670,7 @@ describe('web e2e: Ungrouped orphan-chat actions', () => {
 
     const ungroupedRow = page.getByRole('treeitem', { name: /^Ungrouped/ })
     await ungroupedRow.waitFor({ timeout: 15_000 })
-    const trigger = ungroupedRow.locator('button[aria-label="Ungrouped actions"]')
-    await expect.poll(async () => {
-      await ungroupedRow.hover()
-      return await trigger.isVisible() && await trigger.isEnabled()
-    }, { timeout: 15_000 }).toBe(true)
-    await trigger.click()
+    await clickHoverAction(ungroupedRow, 'Ungrouped actions', 15_000)
 
     const menu = page.getByRole('menu').last()
     await menu.waitFor({ timeout: 10_000 })
@@ -707,8 +700,7 @@ describe('web e2e: Ungrouped orphan-chat actions', () => {
     expect(await page.getByText(ORPHAN_A_TITLE, { exact: true }).count()).toBe(1)
     expect(await page.getByText(ORPHAN_B_TITLE, { exact: true }).count()).toBe(1)
 
-    await ungroupedRow.hover()
-    await trigger.click()
+    await clickHoverAction(ungroupedRow, 'Ungrouped actions', 15_000)
     await page.getByRole('menu').last().getByRole('menuitem', { name: 'Delete orphan chats', exact: true }).click()
     const confirm = page.getByRole('dialog', { name: 'Delete selected sessions (2)', exact: true })
     await confirm.getByRole('button', { name: 'Delete selected sessions (2)', exact: true }).click()

@@ -14,7 +14,7 @@ function between(start, end) {
 const until = between('  const until = async', '  let serial =')
 const address = source.split('\n').find(line => line.includes('  const address = () =>'))
 assert.ok(address)
-const pane = between("    await until('Browser pane',", '    if (agentCookieSmoke) {')
+const pane = between('    const blockingDialog =', '    if (agentCookieSmoke) {')
 
 function fixture(state, disabled = false) {
   const calls = []

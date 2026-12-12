@@ -67,3 +67,5 @@ Intel macOS passed the launcher, 942 Host tests and 571 HTTP tests, including TL
 The Web replay lost the Workspace actions button between hover and click. The revised workspace scenarios passed all 13 cases in a real Chromium replay with unchanged snapshots.
 
 The macOS ARM64 runner timed out waiting for a Workflow request. Restricting the Linux Host and HTTP test process to three CPUs reproduced the same failure. With two concurrent agents explicitly configured for the parallel fixture, all six Workflow HTTP tests passed on that same CPU set and on Windows. The expected transcript and the ten-second wait did not change.
+
+Windows x64 passed. Windows ARM64 passed Files and then reported null Browser placement despite stable dimensions. Opening Settings late in a Windows x64 diagnostic build reproduced this symptom. The new probe passed both cookie phases with that dialog and on a fresh build without the diagnostic change. Regression cases keep unrelated dialogs open and require native placement after dismissal.

@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { runInNewContext } from 'node:vm'
 
 const source = readFileSync(new URL('../src/browser_platform_smoke.js', import.meta.url), 'utf8')
+const setup = source.slice(source.indexOf('    const blockingDialog ='), source.indexOf("    await until('Browser pane',"))
 const start = source.indexOf('    const viewport = () => {')
 const end = source.indexOf('    const overlay = document.createElement', start)
 assert.ok(start !== -1 && end > start)
@@ -19,8 +20,11 @@ async function fixture() {
   const state = { nodes: [node(expected)], placement: { ...expected }, snapshot: () => {}, frame: () => {} }
   let check
   let describe
-  await runInNewContext('(async () => {\n' + source.slice(start, end) + '\n})()', {
-    document: { querySelectorAll: () => state.nodes },
+  await runInNewContext('(async () => {\n' + setup + source.slice(start, end) + '\n})()', {
+    document: {
+      querySelectorAll: selector => selector === '[role="dialog"][aria-modal="true"]'
+        ? state.dialog ? [state.dialog] : [] : state.nodes,
+    },
     requestAnimationFrame: (callback) => { state.frame(); callback() },
     snapshot: async () => { state.snapshot(); return { placement: state.placement } },
     until: async (_label, probe, detail) => { check = probe; describe = detail },
@@ -64,4 +68,29 @@ test('measures after the renderer frame and fails when no viewport is visible', 
   assert.equal(await f.check(), undefined)
   f.state.frame = () => { f.state.nodes = [f.node(f.expected)] }
   assert.equal(await f.check(), true)
+})
+
+test('waits for late provider setup to close and still requires a native rectangle', async () => {
+  const f = await fixture()
+  let clicks = 0
+  f.state.placement = null
+  f.state.dialog = {
+    getAttribute: () => 'Settings',
+    querySelectorAll: () => [{ textContent: 'Close', click: () => { clicks++; f.state.dialog = null } }],
+  }
+  assert.equal(await f.check(), false)
+  assert.equal(clicks, 1)
+  assert.equal(await f.check(), null)
+  f.state.placement = f.expected
+  assert.equal(await f.check(), true)
+})
+
+test('leaves unrelated modal dialogs open even when a matching rectangle is still reported', async () => {
+  const f = await fixture()
+  f.state.dialog = {
+    getAttribute: () => 'Permission request',
+    querySelectorAll: () => assert.fail('unexpected modal interaction'),
+  }
+  assert.equal(await f.check(), false)
+  assert.match(f.describe(), /Permission request/u)
 })

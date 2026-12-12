@@ -66,14 +66,17 @@
       location.replace(owner)
       return
     }
-    await until('Browser pane', () => {
+    const blockingDialog = () => {
       const dialog = [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')].at(-1)
-      if (dialog) {
-        const title = dialog.getAttribute('aria-label') ?? document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent
-        const action = title === 'Internal Testing Notice' ? 'Continue' : title === 'Settings' ? 'Close' : ''
-        if (action) [...dialog.querySelectorAll('button')].find(button => button.textContent.trim() === action || button.getAttribute('aria-label') === action)?.click()
-        return false
-      }
+      if (!dialog) return null
+      const title = dialog.getAttribute('aria-label') ?? document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent
+      const action = title === 'Internal Testing Notice' ? 'Continue' : title === 'Settings' ? 'Close' : ''
+      if (action) [...dialog.querySelectorAll('button')].find(button => !button.disabled &&
+        (button.textContent.trim() === action || button.getAttribute('aria-label') === action))?.click()
+      return title || 'untitled'
+    }
+    await until('Browser pane', () => {
+      if (blockingDialog()) return false
       if (address()) return true
       window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' }))
       return false
@@ -263,6 +266,12 @@
     let placementProbe
     await until('native viewport placement', async () => {
       await new Promise(resolve => requestAnimationFrame(resolve))
+      // Provider setup may open Settings after the address field becomes usable.
+      const dialog = blockingDialog()
+      if (dialog) {
+        placementProbe = { dialog }
+        return false
+      }
       const before = viewport()
       const { placement } = await snapshot()
       const after = viewport()
@@ -281,7 +290,7 @@
     document.body.append(overlay)
     await until('child hidden for shell dialog', async () => (await snapshot()).placement === null)
     overlay.remove()
-    await until('child visible again', async () => (await snapshot()).placement)
+    await until('child visible again', async () => !blockingDialog() && (await snapshot()).placement)
 
     await enter(owner.origin)
     await until('typed Host address rejected', () => [...document.querySelectorAll('[role="alert"]')]

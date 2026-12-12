@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { devNull, tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
@@ -223,6 +223,34 @@ describe('CI workflow', () => {
       expect(transfer.with.path).toContain(file)
     }
     expect(steps.find(step => step.name === 'Upload native fixture receipts')).toMatchObject({ if: 'always()' })
+  })
+
+  it('uses the physical runner directory for native profiles and rejects an invalid fixture root', () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/desktop-rust.yml'), 'desktop')
+    if (!Array.isArray(job.steps)) throw new TypeError('Desktop steps are missing')
+    const steps = job.steps.filter(isRecord)
+    const setup = steps.find(step => step.name === 'Use the physical runner directory for native fixtures')
+    if (setup?.shell !== 'node {0}' || typeof setup.run !== 'string') throw new TypeError('Missing fixture setup')
+    for (const name of ['Test native bridge scripts', 'Test and build native app']) {
+      expect(steps.findIndex(step => step.name === name)).toBeGreaterThan(steps.indexOf(setup))
+    }
+    const root = mkdtempSync(resolve(tmpdir(), 'native fixture '))
+    try {
+      const script = resolve(root, 'step.tmp')
+      const output = resolve(root, 'env')
+      const physical = resolve(root, 'real directory')
+      const alias = resolve(root, 'alias')
+      mkdirSync(physical)
+      symlinkSync(physical, alias, process.platform === 'win32' ? 'junction' : 'dir')
+      writeFileSync(script, setup.run)
+      const run = (path: string) => spawnSync(process.execPath, [script], {
+        env: { ...process.env, RUNNER_TEMP: path, GITHUB_ENV: output },
+      })
+      expect(run(alias).status).toBe(0)
+      expect(run(script).status).toBe(1)
+      const target = realpathSync.native(physical)
+      expect(readFileSync(output, 'utf8')).toBe('TMPDIR=' + target + '\nTMP=' + target + '\nTEMP=' + target + '\n')
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
   it('keeps native Rust packages separate from legacy shell regression artifacts', () => {

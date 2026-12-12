@@ -69,6 +69,13 @@ jobs:
           pkg-config --atleast-version=2.40 webkit2gtk-4.1
       - name: Build Web Host
         run: pnpm install --frozen-lockfile --ignore-scripts && pnpm run build:official
+      - name: Use the physical runner directory for native fixtures
+        shell: node {0}
+        run: |
+          const fs = require('node:fs')
+          const root = fs.realpathSync.native(process.env.RUNNER_TEMP)
+          if (!fs.statSync(root).isDirectory()) throw new Error('Expected a runner temp directory')
+          for (const key of ['TMPDIR', 'TMP', 'TEMP']) fs.appendFileSync(process.env.GITHUB_ENV, key + '=' + root + '\n')
       - name: Test native bridge scripts
         run: node --test "apps/desktop-rust/tests/*.test.mjs"
       - name: Test and build native app

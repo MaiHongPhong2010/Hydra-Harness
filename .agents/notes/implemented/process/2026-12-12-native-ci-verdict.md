@@ -12,6 +12,8 @@ The primary verdict could pass when the independent Desktop or CEF workflow fail
 
 The [Desktop matrix](../../../../.github/workflows/desktop-rust.yml) and [CEF preview](../../../../.github/workflows/browser-cef.yml) run independently. The worker artifact is available before legacy permission fixtures run. A legacy failure still fails the verdict while the native check can test the same build. The [package fixture](../../../../apps/desktop-rust/tests/ci-cef-package.ps1) records results outside the profile and published package. It exercises the extracted binaries against a local model. Each Chromium test consumer installs its own pinned browser revision.
 
+The runner supplies a physical temporary directory for native fixtures. A macOS temporary path under `/var` can cross a link before reaching the fixture. Resolving only the runner directory keeps the Host and Browser checks against linked profile components intact.
+
 The [bridge tests](../../../../apps/desktop-rust/tests/build-native-package.test.mjs) start their cancellation timers when the child reaches the blocked operation. A separate deadline rejects a missing signal. The [Agent Browser fixture](../../../../apps/desktop-rust/tests/browser-native-agent-smoke.mjs) reads the document until the expected URL and controls are ready. A cookie navigation must reach the local HTTP server before the model can finish that phase. Sending another navigation while the first is pending can make the initial cookie write observe its own result. The fixture still checks every incoming cookie, the stale element rejection and isolation after restart.
 
 ## Alternatives considered

@@ -46,16 +46,37 @@ const cli = join(cwd, 'apps', 'cli', 'lib', 'bin.js')
 const pageText = 'Hydra controlled Browser'
 const pngHeader = Buffer.from('89504e470d0a1a0a', 'hex')
 const calls = []
+const readinessCalls = []
+const cookieRequests = []
+let readiness
 let failure
 let oldIndex
 let hydraHost
 let agentCookiePhase
 let cookieRequest
+let cookieNavigationPhase
 let passed = false
+
+function readyDocument(result, url) {
+  const text = typeof result?.content === 'string' ? result.content
+    : (result?.content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n')
+  const prefix = 'Untrusted Browser observation:\n'
+  const start = text.lastIndexOf(prefix)
+  if (start !== -1) {
+    const state = JSON.parse(text.slice(start + prefix.length).split('\n')[0])
+    return state.url === url && state.settled === true && state.truncated === false
+      && state.tabId > 0 && /<button> Apply/u.test(state.content) && state.content.includes('Value')
+  }
+  return text.includes('Snapshot captured at:') && text.includes('— ' + url + ' (complete)')
+    && !/Page readiness timed out|Page observation failed/u.test(text)
+    && /<button> Apply/u.test(text) && text.includes('Value')
+}
+
 const server = createServer(async (request, response) => {
   try {
     if (request.method === 'GET' && request.url === '/' + agentCookiePhase && agentCookiePhase !== undefined) {
       const persisted = (request.headers.cookie ?? '').split('; ').includes('hydra-agent=fixture')
+      cookieRequests.push({ phase: agentCookiePhase, persisted })
       assert.equal(persisted, ['agent-cookie-read', 'agent-cookie-recover', 'agent-cookie-recover-read'].includes(agentCookiePhase), agentCookiePhase)
       cookieRequest = agentCookiePhase
       if (agentCookiePhase === 'agent-cookie-write') {
@@ -109,9 +130,28 @@ const server = createServer(async (request, response) => {
       ['browser_click', { index: oldIndex }], actions[6], undefined,
       ['browser_open_tab', { url }], undefined, ['browser_snapshot', {}], undefined,
       actions[4], ['browser_take_screenshot', {}]]
-    const action = agentCookiePhase === undefined ? (toolTurn ? (nativeHost ? nativeActions : actions)[seq] : undefined)
+    if (toolTurn && agentCookiePhase !== undefined && cookieNavigationPhase === agentCookiePhase) {
+      const deadline = Date.now() + 15_000
+      while (cookieRequest !== agentCookiePhase && failure === undefined && Date.now() < deadline) await delay(100)
+      if (failure !== undefined) throw failure
+      assert.equal(cookieRequest, agentCookiePhase, 'The issued cookie navigation must reach its fixture before the model finishes')
+    }
+    let action = agentCookiePhase === undefined ? (toolTurn ? (nativeHost ? nativeActions : actions)[seq] : undefined)
       : toolTurn && cookieRequest !== agentCookiePhase ? ['browser_navigate', { url: new URL(agentCookiePhase, url).href }] : undefined
-    if (toolTurn && agentCookiePhase === undefined) {
+    let waiting = false
+    if (toolTurn && agentCookiePhase === undefined && readiness !== undefined) {
+      if (readyDocument(result, readiness.url)) readiness = undefined
+      else {
+        assert.ok(Date.now() < readiness.deadline && readinessCalls.length - readiness.first < 20,
+          'Browser fixture document did not settle at ' + readiness.url + ': ' + JSON.stringify(result))
+        assert.ok(body.tools.some(tool => tool.function?.name === 'browser_state'))
+        await delay(100)
+        action = ['browser_state', {}]
+        readinessCalls.push(readiness.url)
+        waiting = true
+      }
+    }
+    if (toolTurn && agentCookiePhase === undefined && !waiting) {
       if (seq > 0) assert.ok(result, 'The next model turn must include the Browser result')
       if (seq === 2 || seq === 3) assert.match(JSON.stringify(result), /Entered text|Clicked element|Browser action completed/)
       if (seq === (nativeHost ? 13 : 5)) {
@@ -159,14 +199,18 @@ const server = createServer(async (request, response) => {
       if (seq > 0) assert.doesNotMatch(JSON.stringify(result), /embedded browser exited|failed to start/i)
       if (action !== undefined) assert.ok(body.tools.some(tool => tool.function?.name === action[0]), action[0])
       calls.push(action?.[0] ?? 'done')
+      if (action?.[0] === 'browser_navigate' && new URL(action[1].url).pathname === '/agent') {
+        readiness = { url: action[1].url, deadline: Date.now() + 15_000, first: readinessCalls.length }
+      }
     }
+    if (agentCookiePhase !== undefined && action?.[0] === 'browser_navigate') cookieNavigationPhase = agentCookiePhase
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     const send = (delta, finish_reason) => response.write('data: ' + JSON.stringify({
       id: 'hydra-test', model: body.model, object: 'chat.completion.chunk', created: 0,
       choices: [{ index: 0, delta, finish_reason }],
     }) + '\n\n')
     if (action !== undefined) {
-      send({ role: 'assistant', tool_calls: [{ index: 0, id: 'agent-fixture-' + seq, type: 'function',
+      send({ role: 'assistant', tool_calls: [{ index: 0, id: 'agent-fixture-' + seq + (waiting ? '-ready-' + readinessCalls.length : ''), type: 'function',
         function: { name: action[0], arguments: JSON.stringify(action[1]) } }] }, null)
       send({}, 'tool_calls')
     } else {
@@ -294,6 +338,7 @@ try {
       : /Hydra agent fixture finished/)
   }
   if (failure !== undefined) throw failure
+  console.log('Browser fixture confirmed both navigated documents before acting (' + readinessCalls.length + ' readiness reads)')
   assert.deepEqual(calls, nativeHost
     ? ['browser_navigate', 'browser_type', 'browser_click', 'browser_snapshot', 'browser_navigate', 'browser_click',
        'browser_snapshot', 'done', 'browser_open_tab', 'done', 'browser_snapshot', 'done',
@@ -353,6 +398,8 @@ try {
 } catch (error) {
   if (error.stderr) process.stderr.write(error.stderr)
   if (calls.length > 0) process.stderr.write('Browser fixture calls: ' + calls.join(', ') + '\n')
+  if (readinessCalls.length > 0) process.stderr.write('Browser fixture readiness reads: ' + readinessCalls.join(', ') + '\n')
+  if (cookieRequests.length > 0) process.stderr.write('Browser fixture cookie requests: ' + JSON.stringify(cookieRequests) + '\n')
   if (failure !== undefined) throw failure
   throw error
 } finally {

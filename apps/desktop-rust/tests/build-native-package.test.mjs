@@ -1,10 +1,13 @@
 /** Exercise build-time orchestration with a real isolated HTTP assembly child. */
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
+import { once } from 'node:events'
+import { existsSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { buildNativePackage } from '../build-native-package.mjs'
 
 test('formatter license receipt matches the LF checkout of the generated notices', async () => {
@@ -35,6 +38,7 @@ async function fixture(t, mode = 'success') {
   const output = join(root, 'package')
   const evidence = join(root, 'evidence.json')
   const stopped = join(root, 'stopped.json')
+  const blocked = join(root, 'blocked')
   const cliEntry = join(root, 'built-cli.mjs')
   await fs.writeFile(cliEntry, `
 import { createServer } from 'node:http';
@@ -43,6 +47,7 @@ import fs from 'node:fs/promises';
 const mode = ${JSON.stringify(mode)};
 const evidence = ${JSON.stringify(evidence)};
 const stopped = ${JSON.stringify(stopped)};
+const blocked = ${JSON.stringify(blocked)};
 const output = ${JSON.stringify(output)};
 await fs.writeFile(evidence, JSON.stringify({
   pid:process.pid,cwd:process.cwd(),env:process.env,args:process.argv.slice(2),
@@ -50,7 +55,10 @@ await fs.writeFile(evidence, JSON.stringify({
   agentsEntries:await fs.readdir(process.env.AGENTS_HOME)
 }));
 if (mode === 'fail') process.exit(23);
-if (mode === 'hang') setInterval(() => {}, 1000);
+if (mode === 'hang') {
+  await fs.writeFile(blocked, 'waiting for readiness');
+  setInterval(() => {}, 1000);
+}
 else {
   const bundle = 'export const assembledBrowserPlugin = true\\n';
   const id = '@hydraharness/harness-test-client';
@@ -58,7 +66,7 @@ else {
   const graph = {entries:[{id,rev,url:'/plugins/'+id+'/client.js?rev='+rev}]};
   const html = '<script type="module" src="/assets/shell.js"></script><script>globalThis["__HYDRA_BOOT__"] = '+JSON.stringify(graph)+'</script>';
   const server = createServer((request,response) => {
-    if (mode === 'fetch-hang') return;
+    if (mode === 'fetch-hang') return void fs.writeFile(blocked, 'waiting for fetch');
     response.setHeader('Content-Type', request.url==='/'?'text/html':'text/javascript');
     response.end(request.url==='/'?html:mode==='bad-bundle'?'incorrect revision':bundle);
   });
@@ -70,7 +78,7 @@ else {
   server.listen(0,'127.0.0.1',()=>console.log('hydra web: http://127.0.0.1:'+server.address().port));
 }
 `)
-  return { root, desktop, host, frontend, output, cliEntry, evidence, stopped }
+  return { root, desktop, host, frontend, output, cliEntry, evidence, stopped, blocked }
 }
 
 async function read(path) { return JSON.parse(await fs.readFile(path, 'utf8')) }
@@ -136,16 +144,35 @@ test('reports built CLI startup failure and removes private files after reaping 
   await assertReaped(f)
 })
 
+// Measure the timeout only once the intended child operation is outstanding.
+async function assertBlockedTimeout(f, timeout) {
+  const controller = new AbortController()
+  const deadline = AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])
+  const result = buildNativePackage({ ...f, signal: controller.signal })
+  const trigger = async () => {
+    while (!existsSync(f.blocked)) await delay(25, undefined, { signal: deadline })
+    const blocked = AbortSignal.timeout(timeout)
+    await once(blocked, 'abort', { signal: deadline })
+    controller.abort(blocked.reason)
+  }
+  try {
+    await Promise.all([trigger(), assert.rejects(result, { name: 'TimeoutError' })])
+  } finally {
+    controller.abort()
+    await Promise.allSettled([result])
+  }
+}
+
 test('cancels a Host that never becomes ready without publishing', async t => {
   const f = await fixture(t, 'hang')
-  await assert.rejects(buildNativePackage({ ...f, signal: AbortSignal.timeout(400) }), { name: 'TimeoutError' })
+  await assertBlockedTimeout(f, 400)
   await assert.rejects(fs.lstat(f.output), { code: 'ENOENT' })
   await assertReaped(f)
 })
 
 test('cancels blocked staging, reaps both children and removes private files', async t => {
   const f = await fixture(t, 'fetch-hang')
-  await assert.rejects(buildNativePackage({ ...f, signal: AbortSignal.timeout(700) }), { name: 'TimeoutError' })
+  await assertBlockedTimeout(f, 700)
   await assert.rejects(fs.lstat(f.output), { code: 'ENOENT' })
   await assertReaped(f)
 })

@@ -22,4 +22,4 @@ Replayed the package job's PowerShell from the YAML with a native tar archive an
 
 ## Limits
 
-No push or GitHub run of this change. The previous GitHub run for 9fe558f7ca failed legacy CEF site permission verification (prompt instead of granted). Other existing failures include UI tests, coverage, duplication and snapshots. The installer fix addresses the missing Chromium revision. The existing assertions and thresholds still apply.
+The [execution record](native-ci-execution.md) tracks the draft pull request and GitHub checks. The previous GitHub run for 9fe558f7ca failed legacy CEF site permission verification (prompt instead of granted). Other existing failures include UI tests, coverage, duplication and snapshots. The installer fix addresses the missing Chromium revision. The existing assertions and thresholds still apply.

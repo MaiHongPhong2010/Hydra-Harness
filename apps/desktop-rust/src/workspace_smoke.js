@@ -82,8 +82,19 @@
       await until('global instructions persisted', async () => (await rpc('settings.readInstructions')).content === savedInstructions)
     }
     await click('Models')
-    await until('global account and API key settings', () => ['Account-backed models', 'API keys']
-      .every(label => [...settings().querySelectorAll('h3')].some(node => node.textContent === label)))
+    const modelGroups = () => ['Account-backed models', 'API keys']
+      .every(label => settings()?.querySelector('section[aria-label="' + label + '"]'))
+    await until('global account and API key settings', modelGroups)
+    await click('Manage accounts')
+    await until('global account inventory', () => {
+      const accounts = settings()?.querySelector('section[aria-label="Connected accounts"]')
+      const provider = accounts?.querySelector('select[aria-label="Provider"]')
+      return provider && !provider.disabled && provider.options.length > 0 && provider.value !== ''
+        && [...accounts.querySelectorAll('p')].some(node => node.textContent.trim() === 'No accounts connected.')
+    })
+    if (settings().querySelector('[aria-label="Settings for"]')) throw new Error('Accounts exposes a workspace target')
+    await click('Manage models')
+    await until('returned global model settings', modelGroups)
     await click('Close')
     await until('closed Settings', () => !settings())
   }

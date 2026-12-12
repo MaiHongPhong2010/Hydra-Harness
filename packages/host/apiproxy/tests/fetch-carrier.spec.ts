@@ -63,6 +63,57 @@ describe('native question wait and late-answer carrier', () => {
     await expect(client.userQuestions.attachWait(address)[Symbol.asyncIterator]().next()).rejects.toThrow()
   })
 
+  it.each([
+    new Response('unavailable', { status: 503 }),
+    new Response('{"remainingMs":1}\n', { headers: { 'content-type': 'application/json' } }),
+    new Response('{"remainingMs":1}\n'),
+    new Response(null, { headers: { 'content-type': 'application/x-ndjson' } }),
+  ])('rejects an unavailable wait transport or a response without the required stream (%#)', async (response) => {
+    const client = new NativeClient(async () => response)
+    await expect(client.userQuestions.attachWait(address)[Symbol.asyncIterator]().next()).rejects.toThrow(
+      response.status === 503 ? 'HTTP 503' : 'requires an NDJSON response body',
+    )
+  })
+
+  it('accepts an initial budget terminated by EOF without a newline', async () => {
+    const client = new NativeClient(async () => new Response('{"remainingMs":321}', {
+      headers: { 'content-type': 'application/x-ndjson' },
+    }))
+    const records = []
+    for await (const record of client.userQuestions.attachWait(address)) records.push(record)
+    expect(records).toEqual([{ remainingMs: 321 }])
+  })
+
+  it('preserves cancellation when the wait transport refuses reader cancellation', async () => {
+    const cancellation = new Error('attachment stopped')
+    const abort = new AbortController()
+    const cancel = vi.fn(async () => { throw new Error('transport cancellation failed') })
+    const client = new NativeClient(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('{"remainingMs":5}\n')) }, cancel,
+    }), { headers: { 'content-type': 'application/x-ndjson' } }))
+    const iterator = client.userQuestions.attachWait(address, abort.signal)[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toEqual({ remainingMs: 5 })
+    const waiting = iterator.next()
+    abort.abort(cancellation)
+    await expect(waiting).rejects.toBe(cancellation)
+    expect(cancel).toHaveBeenCalledOnce()
+  })
+
+  it('releases the stream lock when detachment cancellation rejects', async () => {
+    const cancel = vi.fn(async () => { throw new Error('The transport has already stopped') })
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode('{"remainingMs":10}\n')) }, cancel,
+    })
+    const client = new NativeClient(async () => new Response(stream, {
+      headers: { 'content-type': 'application/x-ndjson' },
+    }))
+    const iterator = client.userQuestions.attachWait(address)[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toEqual({ remainingMs: 10 })
+    await expect(iterator.return?.()).resolves.toEqual({ done: true, value: undefined })
+    expect(cancel).toHaveBeenCalledOnce()
+    expect(stream.locked).toBe(false)
+  })
+
   it('validates late-answer envelopes, correlates rpc ids, and preserves native refusal details', async () => {
     const answer = { ...address, answer: { answers: [{ id: 'choice', selected: ['Keep'] }] } }
     for (const result of [

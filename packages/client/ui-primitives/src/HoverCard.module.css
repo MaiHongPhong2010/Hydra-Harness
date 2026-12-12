@@ -8,6 +8,8 @@
 .inline { display: inline; }
 
 .card.inlineCard {
+  --hydra-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --hydra-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   overflow: auto;
   padding: 8px;
   color: var(--dsw-alias-label-primary);

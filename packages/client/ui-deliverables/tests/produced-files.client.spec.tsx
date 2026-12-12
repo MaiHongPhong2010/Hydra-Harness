@@ -275,6 +275,16 @@ describe('produced-file Turn data', () => {
     expect(() => deliverablesDefinition.start(emptyContext, unrelated, reader))
       .toThrow('deliverables start requires turn/start')
     expect(deliverablesDefinition.update(context, unrelated)).toBe(state)
+    const mutationOnly = { ...context, state: { turn: 1, calls: new Map(), produced: [] } }
+    expect(deliverablesDefinition.buildLocationData?.(mutationOnly, 'turn')).toMatchObject({
+      value: { produced: [], presented: [] },
+    })
+    const declared = matched(at(3, 'deliverables/presented', {
+      turn: 1, callId: 'present', files: [{ path: 'report.txt' }],
+    }), 'update')
+    expect(deliverablesDefinition.update(mutationOnly, declared).presented).toEqual([
+      { path: 'report.txt', seq: 3, index: 0 },
+    ])
   })
 
   it('replays a tail page once prepend supplies its missing Turn start', () => {
@@ -529,6 +539,7 @@ describe('plugin registration', () => {
     // A turn that produced nothing yields no vocabulary at all.
     expect(service?.forClosing(tailOwner(undefined, 2))).toBeUndefined()
 
+    ctx.emit('connection/reset')
     await fiber.dispose()
     expect(ctx.slots.entries('conversation.chat.turnTail')).toHaveLength(0)
     // Fiber teardown retracts the service: the consumer's ctx.get sees the off state.

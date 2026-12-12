@@ -385,3 +385,28 @@ describe('McpServerCatalog', () => {
     expect((await screen.findByRole('alert')).textContent).toBe(en.userMcpLoadError)
   })
 })
+
+
+it('creates a numeric-name OAuth key, preserves empty headers and clears OAuth for stdio', async () => {
+  const oauth = { credentialKey: 'mcp-client/original' }
+  const snapshot = { servers: [{ ...STORED.servers[0]!, name: '123_notes', transport: 'streamable-http' as const, url: 'https://notes.test/mcp', oauth }], oauthSupported: true }
+  const face = controls({ list: vi.fn(async () => snapshot), define: vi.fn(async () => snapshot), setEnabled: vi.fn(async () => snapshot) })
+  const changed = vi.fn()
+  window.addEventListener('hydra:connector-accounts-changed', changed)
+  try {
+    render(<McpServerCatalog controls={face} query="" t={t} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.userMcpEdit }))
+    fireEvent.change(screen.getByLabelText(en.userMcpOAuthKey), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText(en.userMcpHeaders), { target: { value: '' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    await waitFor(() => { expect(face.define).toHaveBeenCalledWith(expect.objectContaining({ oauth: { credentialKey: 'mcp-client/server-123-notes' } })) })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpEdit }))
+    fireEvent.change(screen.getByLabelText(en.userMcpTransport), { target: { value: 'stdio' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    await waitFor(() => { expect(face.define).toHaveBeenLastCalledWith(expect.objectContaining({ transport: 'stdio', oauth: null })) })
+    fireEvent.click(screen.getByRole('switch', { name: en.enable + ' 123_notes' }))
+    await waitFor(() => { expect(changed).toHaveBeenCalledTimes(3) })
+  } finally {
+    window.removeEventListener('hydra:connector-accounts-changed', changed)
+  }
+})

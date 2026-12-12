@@ -20,6 +20,17 @@ beforeEach(() => {
   vi.useRealTimers()
 })
 
+it('shows an empty settled terminal before output has been received', () => {
+  const view = render(<TerminalBlock command="pwd" />)
+  expect(view.container.textContent).toContain('pwd')
+  expect(outputLines(view.container)).toEqual([])
+})
+
+it('uses translated terminal labels while retaining defaults for omitted labels', () => {
+  render(<TerminalBlock command="pwd" output="ready" labels={{ copy: 'Copy terminal result' }} />)
+  expect(screen.getByRole('button', { name: 'Copy terminal result' })).toBeTruthy()
+})
+
 /** The rendered output rows, one string per visible line (CSS-module class prefix). */
 function outputLines(container: HTMLElement): string[] {
   return [...container.querySelectorAll('[class^="_line_"]')].map(row => row.textContent ?? '')

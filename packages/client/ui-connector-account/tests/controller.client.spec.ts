@@ -21,6 +21,104 @@ function fixture(view = account()) {
 }
 
 describe('connector account request lifetime', () => {
+  it('ignores a denied watch acknowledgement after disposal', async () => {
+    const { api } = fixture(account('connected'))
+    let finish!: (supported: 'denied') => void
+    const controller = new AccountsController({ ...api, watch: () => new Promise((resolve) => { finish = resolve }) })
+    controller.follow()
+    controller.dispose()
+    finish('denied')
+    await flush()
+    expect(controller.state.getSnapshot().error).toBe(false)
+    expect(api.list).not.toHaveBeenCalled()
+  })
+
+  it('retains one owned authorization when two account entries acknowledge the same operation', async () => {
+    const sibling = { ...account('disconnected'), id: 'sibling' }
+    const first = active()
+    const second = { ...active(), id: sibling.id }
+    const { controller, api } = fixture(account('disconnected'))
+    api.list.mockResolvedValueOnce([account('disconnected'), sibling])
+    await controller.refresh()
+    api.start.mockResolvedValueOnce([first, sibling])
+    await controller.start('vendor', 'connect')
+    api.start.mockResolvedValueOnce([first, second])
+    await controller.start('sibling', 'connect')
+    expect(controller.state.getSnapshot().authorizationIds).toEqual(['run-1'])
+    expect(controller.state.getSnapshot().accounts).toEqual([first, second])
+    controller.dispose()
+  })
+
+  it('shares an in-flight fallback read and makes refresh and follow inert after disposal', async () => {
+    const { controller, api } = fixture(account('connected'))
+    let release!: (accounts: AccountView[]) => void
+    api.list.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    controller.follow()
+    const first = controller.refresh()
+    expect(controller.refresh()).toBe(first)
+    expect(api.list).toHaveBeenCalledOnce()
+    release([account('connected')])
+    await first
+    controller.dispose()
+    await controller.refresh()
+    controller.follow()
+    await controller.start('vendor', 'check')
+    expect(api.list).toHaveBeenCalledOnce()
+    expect(api.start).not.toHaveBeenCalled()
+  })
+
+  it('reports a current read failure and ignores failure from a read superseded by an operation', async () => {
+    const { controller, api } = fixture(account('connected'))
+    api.list.mockRejectedValueOnce(new Error('read failed'))
+    await controller.refresh()
+    expect(controller.state.getSnapshot().error).toBe(true)
+    await controller.refresh()
+    let reject!: (error: Error) => void
+    api.list.mockImplementationOnce(() => new Promise((_resolve, rejected) => { reject = rejected }))
+    const reading = controller.refresh()
+    await controller.start('vendor', 'connect')
+    reject(new Error('obsolete failure'))
+    await reading
+    expect(controller.state.getSnapshot().error).toBe(false)
+    expect(controller.state.getSnapshot().accounts[0]?.active?.id).toBe('run-1')
+    controller.dispose()
+  })
+
+  it('does not publish operation completion or failure after disposal', async () => {
+    for (const success of [false, true]) {
+      const { controller, api } = fixture(account('connected'))
+      await controller.refresh()
+      let finish!: (accounts: AccountView[]) => void
+      let fail!: (error: Error) => void
+      api.start.mockImplementationOnce(() => new Promise((resolve, reject) => { finish = resolve; fail = reject }))
+      const running = controller.start('vendor', 'connect')
+      controller.dispose()
+      if (success) finish([active()])
+      else fail(new Error('late failure'))
+      await running
+      expect(controller.state.getSnapshot().accounts[0]?.state).toBe('connected')
+      expect(controller.state.getSnapshot().authorizationIds).toEqual([])
+      expect(controller.state.getSnapshot().error).toBe(false)
+    }
+  })
+
+  it('polls an active operation faster and settles disposal initiated by a disconnect observer', async () => {
+    vi.useFakeTimers()
+    const { controller, api } = fixture(active())
+    controller.setVisible(true)
+    await flush()
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(api.list.mock.calls.length).toBeGreaterThan(1)
+    controller.dispose()
+    const other = fixture(account('connected'))
+    const following = new AccountsController({ ...other.api, watch: async () => true })
+    const stop = following.state.subscribe(() => { if (following.state.getSnapshot().error) following.dispose() })
+    following.follow()
+    await flush()
+    expect(following.state.getSnapshot().error).toBe(true)
+    stop()
+    following.dispose()
+  })
   it('shares one stream while hidden and releases its request on disposal', async () => {
     vi.useFakeTimers()
     const { api: actions } = fixture(account('disconnected'))

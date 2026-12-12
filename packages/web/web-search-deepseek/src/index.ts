@@ -142,7 +142,7 @@ export function apply(ctx: Context, config: Config): void {
     // section per search, so a committed change needs no re-registration.
     onChange: () => {},
     validate: (settings) => {
-      for (const ref of settings.apiKeyFallbackEnvs ?? []) credentialRef(ref)
+      for (const ref of settings.apiKeyFallbackEnvs as string[]) credentialRef(ref)
       if (settings.modelFallbacks?.some(model => model.trim() === '')) throw new Error('Backup search models must have non-empty IDs.')
     },
   })

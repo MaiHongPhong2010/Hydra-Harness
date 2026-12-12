@@ -48,6 +48,40 @@ it('returns native command errors through the matching completion', async () => 
   expect(result.finalResponse).toBe('command refused')
 })
 
+it.each(['missing-done', 'missing-text', 'missing-reason'])('rejects unordered or incomplete native command completion (%s)', async (failure) => {
+  await expect(harness({ FAKE_SESSION_QUERY: '1', FAKE_QUERY_BAD_COMPLETION: failure }).run('/permission'))
+    .rejects.toThrow('session.query.completed carried no ordered command result')
+})
+
+it.each(['null', '{}', '{"reason":{}}'])('leaves the finish reason absent when the runtime provides no typed reason (%s)', async (data) => {
+  const result = await harness({ FAKE_TURN_END_DATA: data }).run('hello')
+  expect(result.finalResponse).toBe('hello from fake runtime')
+  expect(result.finishReason).toBeNull()
+})
+
+it('normalizes an absent command response while retaining its source event and requested time zone', async () => {
+  const client = new HarnessClient({ command: process.execPath })
+  const request = vi.spyOn(client, 'request').mockResolvedValueOnce({
+    kind: 'command', execution: { commandId: 'permission-1', result: { kind: 'success', text: null, sourceEventSeq: 0 } },
+  })
+  expect(await client.query('session', [{ type: 'text', text: '/permission' }], { timeZone: 'UTC' })).toEqual({
+    kind: 'command', execution: { commandId: 'permission-1', result: { kind: 'success', sourceEventSeq: 0 } },
+  })
+  expect(request).toHaveBeenCalledWith('session/query', {
+    sessionId: 'session', contentBlocks: [{ type: 'text', text: '/permission' }], timeZone: 'UTC',
+  })
+})
+
+it('keeps closure terminal when initialization is still pending', async () => {
+  const value = harness({ FAKE_HANG_INIT: '1' })
+  const original = value.client
+  const started = value.start().then(() => undefined, (error: unknown) => error)
+  await value.close()
+  expect(await started).toBeInstanceOf(Error)
+  expect(value.client).toBe(original)
+  await expect(value.start()).rejects.toThrow('closed')
+})
+
 it('keeps negotiated ordinary input receipt-to-idle behavior and exposes its last turn reason', async () => {
   const result = await harness({ FAKE_SESSION_QUERY: '1', FAKE_REASON_KIND: 'max-tokens', FAKE_TEXT: 'partial answer' }).run('ordinary input')
   expect(result.finalResponse).toBe('partial answer')

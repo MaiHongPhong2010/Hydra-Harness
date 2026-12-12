@@ -44,6 +44,24 @@ describe('staged ordinary-file uploads', () => {
     }
     await fiber.dispose()
   })
+  it('validates both receipt kinds at the outer value and preserves optional progress and unnamed images', async () => {
+    const progress = vi.fn()
+    const image = { attachmentId: 'image-unnamed', mediaType: 'image/png', bytes: 0, width: 1, height: 1 }
+    const post = vi.fn().mockResolvedValueOnce({ status: 200, body: JSON.stringify({ ok: true, value: { receiptId: 'r', image } }) })
+      .mockResolvedValue({ status: 200, body: JSON.stringify({ ok: true, value: null }) })
+    ;(globalThis as UploadGlobal).__HYDRA_FILE_UPLOAD__ = { fetch: vi.fn() }
+    const ctx = new Context()
+    const fiber = ctx.plugin(FileUploadRuntime)
+    await fiber
+    vi.spyOn(ctx.fileUpload, 'post').mockImplementation(post)
+    expect(await ctx.fileUpload.uploadImage('s', new Blob(), 'image/png', undefined, undefined, progress))
+      .toEqual({ ok: true, value: { receiptId: 'r', image } })
+    expect(post.mock.calls[0]?.[0]).toHaveProperty('onProgress', progress)
+    await expect(ctx.fileUpload.upload('s', new Blob())).rejects.toThrow('Invalid file upload receipt.')
+    await expect(ctx.fileUpload.uploadImage('s', new Blob(), 'image/png')).rejects.toThrow('Invalid image upload receipt.')
+    await fiber.dispose()
+  })
+
   it('posts raw bytes with the receiving session and validates the scoped receipt', async () => {
     const fetch = vi.fn(async () => Response.json({ ok: true, value: {
       receiptId: 'receipt-1', file: { attachmentId: 'attachment-1', name: 'report.bin', bytes: 3 },

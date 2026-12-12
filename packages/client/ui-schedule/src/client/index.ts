@@ -2,11 +2,12 @@
 import type { ClientContext, SessionId } from '@hydraharness/harness-client-runtime/client'
 import type {} from '@hydraharness/harness-client-locale/client'
 import type {} from '@hydraharness/harness-client-connection/client'
+import type { ConnectionHandle } from '@hydraharness/harness-client-connection/client'
 import type {} from '@hydraharness/harness-api-remotes/client'
 import type {} from '@hydraharness/harness-typert-protocol'
 import type {} from '@hydraharness/harness-client-ui-conversation/client'
 import type {} from '@hydraharness/harness-client-ui-sidebar/client'
-import { createController } from './api.ts'
+import { createController, request } from './api.ts'
 import { ScheduleHeaderAction, ScheduleSidebarAction, type ManagerInjected } from './ScheduleManager.tsx'
 import { en, type ScheduleKey } from './locales.ts'
 
@@ -34,14 +35,16 @@ declare module '@hydraharness/harness-client-ui-slots' {
 }
 
 /** Framework services required by the native Schedule contributions. */
-export const inject = ['slots', 'sessions', 'locale', 'remote']
+export const inject = ['slots', 'sessions', 'locale', 'remote', 'connection']
 
 /**
  * Register the shared catalog and the global and per-conversation launchers.
  * @param ctx - browser root supplying slots, navigation, and dictionaries.
  */
 export function apply(ctx: ClientContext): void {
-  const controller = createController()
+  const connection = ctx.get('connection') as ConnectionHandle
+  const controller = createController((method, payload) => connection.hostDescription.getSnapshot()?.capabilities?.schedule === true
+    ? request(method, payload) : Promise.reject(new Error('Schedule is unavailable on the connected Host.')))
   ctx.effect(() => () => { controller.dispose() }, 'ui-schedule: catalog lifetime')
   ctx.effect(() => ctx.locale.register('schedule', { en }), 'ui-schedule: dictionaries')
   const actions = (): ManagerInjected => ({
@@ -49,6 +52,7 @@ export function apply(ctx: ClientContext): void {
     openConversation: (id) => { ctx.sessions.open(id as SessionId) },
   })
   const reconnect = (): void => { void controller.probe().then((available) => { if (available) void controller.refresh() }) }
+  ctx.effect(() => connection.hostDescription.subscribe(reconnect), 'ui-schedule: Host capabilities')
   ctx.on('connection/reset', reconnect)
   ctx.effect(() => ctx.remote.$on('schedule/changed', () => { void controller.refresh() }), 'ui-schedule: catalog invalidation')
   reconnect()

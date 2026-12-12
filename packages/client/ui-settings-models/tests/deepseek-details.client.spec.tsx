@@ -61,6 +61,43 @@ it.each([null, { status: 'failed' } as const])('keeps profile failures separate 
   await screen.findByText('CNY 12.340000000000000001')
 })
 
+it('shows unavailable account fields and an empty wallet without inventing values', async () => {
+  const api: Api = {
+    profile: async () => ok({ status: 'ready', value: { id: null, name: null, contact: null } }),
+    balance: async () => ok({ status: 'ready', value: [], bonusWallets: [] }),
+  }
+  render(<DeepSeekAccountDetails accountId="current" api={api} links={undefined} disabled t={t} />)
+  await screen.findByText(en.deepseekContactUnavailable)
+  await screen.findByText(en.deepseekBalanceUnavailable)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.deepseekDetailsRefresh }).disabled).toBe(true)
+})
+
+it.each(['protocol', 'transport'] as const)('keeps independent failure states on %s errors', async (kind) => {
+  const failed: RpcResponse<never> = {
+    rpcId: 'details-failed' as never, result: { ok: false, error: { code: 'internal', message: 'offline', details: {} } },
+  }
+  const api: Api = {
+    profile: kind === 'protocol' ? async () => failed : async () => { throw new Error('offline') },
+    balance: kind === 'protocol' ? async () => failed : async () => { throw new Error('offline') },
+  }
+  render(<DeepSeekAccountDetails accountId="current" api={api} links={undefined} disabled={false} t={t} />)
+  await screen.findByText(en.deepseekProfileUnavailable)
+  await screen.findByText(en.deepseekBalanceUnavailable)
+})
+
+it.each(['resolve', 'reject'] as const)('ignores late %s results from both account detail reads after unmount', async (outcome) => {
+  const profile = Promise.withResolvers<RpcResponse<DeepSeekAccountProfileValue>>()
+  const balance = Promise.withResolvers<RpcResponse<DeepSeekAccountBalanceValue>>()
+  const api: Api = { profile: () => profile.promise, balance: () => balance.promise }
+  const view = render(<DeepSeekAccountDetails accountId="current" api={api} links={undefined} disabled={false} t={t} />)
+  view.unmount()
+  await act(async () => {
+    if (outcome === 'resolve') { profile.resolve(ok(readyProfile())); balance.resolve(ok(readyBalance())) }
+    else { profile.reject(new Error('disconnected')); balance.reject(new Error('disconnected')) }
+  })
+  expect(view.container.childElementCount).toBe(0)
+})
+
 it('aborts superseded and withdrawn detail reads and hides signed-out account data', async () => {
   const key = 'deepseek-account-platform/default'
   let account = 'first'
@@ -109,4 +146,16 @@ it('removes DeepSeek sign-in instructions after authorization while retaining th
   fireEvent.click(add)
   await screen.findByText(en.accountAdded)
   expect(screen.queryByText('Completing DeepSeek sign-in.')).toBeNull()
+})
+
+it('opens and closes details without an inventory revision token', async () => {
+  const key = 'deepseek-account-platform/default'
+  const accounts = { list: async () => ok({ entries: [{ key, label: 'DeepSeek', methods: [], inFlight: false, accounts: [{ id: 'current', label: 'Current' }] }] }), cancel: vi.fn() }
+  const deepseek = { profile: async () => ok(readyProfile()), balance: async () => ok(readyBalance()) }
+  render(<ProviderAccounts flowKey={key} api={accounts as never} deepseekAccount={deepseek} t={t} disabled={false} onBusy={vi.fn()} />)
+  await screen.findByText('Alice')
+  fireEvent.click(screen.getByRole('button', { name: en.deepseekHideDetails.replace('{account}', 'Current') }))
+  expect(screen.queryByText('Alice')).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.deepseekShowDetails.replace('{account}', 'Current') }))
+  await screen.findByText('Alice')
 })

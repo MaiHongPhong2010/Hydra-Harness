@@ -239,13 +239,15 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     const primary = options.apiKey ? () => Promise.resolve(options.apiKey) : options.resolveApiKey
     const keys = [primary, ...options.resolveFallbackKeys ?? []]
     return searchWithKeys(this.id, keys.map(resolve => () => this.apiKey(resolve, signal)), async (key, tried) => {
-      for (const [index, model] of models.entries()) {
+      const attempt = async (model: string, index: number): Promise<WebSearchResult> => {
         try { return await this.send(options, endpoint, { ...body, model }, key, tried, signal) }
         catch (error) {
-          if (!(error instanceof SearchProviderError) || error.statusCode !== 404 || index === models.length - 1) throw error
+          const next = models[index + 1]
+          if (!(error instanceof SearchProviderError) || error.statusCode !== 404 || next === undefined) throw error
+          return attempt(next, index + 1)
         }
       }
-      throw new SearchProviderError(this.id, 'CONFIG_ERROR')
+      return attempt(options.model, 0)
     })
   }
 

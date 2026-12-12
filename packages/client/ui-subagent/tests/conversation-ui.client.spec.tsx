@@ -115,7 +115,10 @@ describe('SubagentHeaderLineage', () => {
     render(<SubagentHeaderLineage {...input} openChildAside={openChildAside} />)
     hoverCatalog(screen.getByRole('button', { name: /2 subagents/ }))
     expect(screen.queryByRole('button', { name: 'Open bad beside' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Open worker beside' }))
+    const aside = screen.getByRole('button', { name: 'Open worker beside' })
+    fireEvent.keyDown(aside, { key: 'ArrowDown' })
+    expect(input.openChild).not.toHaveBeenCalled()
+    fireEvent.click(aside)
     expect(openChildAside).toHaveBeenCalledWith({
       parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable',
     })

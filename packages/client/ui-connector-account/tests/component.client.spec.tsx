@@ -26,6 +26,54 @@ function mount(accountView = account, owned = false) {
 }
 
 describe('connector account tab', () => {
+  it.each([['timed-out', 'timeout'], ['output-limit', 'outputLimit']] as const)('shows the actionable %s failure outcome', (code, key) => {
+    mount({ ...account, lastOutcome: { operation: 'check', status: 'failed', error: { code } } })
+    expect(screen.getByRole('alert').textContent).toBe(en[key])
+  })
+
+  it('refreshes an errored roster and dismisses a pending disconnect from its close control', () => {
+    const bench = mount()
+    bench.state.error = true
+    bench.rerender(<AccountsTab {...bench.props} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }))
+    expect(bench.refresh).toHaveBeenCalledOnce()
+    expect(screen.getByRole('alert').textContent).toBe(en.error)
+    fireEvent.click(screen.getByRole('button', { name: 'Disconnect' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(bench.start).not.toHaveBeenCalled()
+    bench.state.pending = ['vendor']
+    bench.rerender(<AccountsTab {...bench.props} />)
+    expect(screen.getByRole('button', { name: 'Connect' })).toHaveProperty('disabled', true)
+  })
+
+  it('ignores a stale authorization link and cancellation button after the operation disappears', () => {
+    const view: AccountView = { ...account, active: { id: 'run-1', operation: 'connect', phase: 'running', cancellable: true, authorizationUrl: 'https://vendor.test/login' } }
+    const bench = mount(view, true)
+    const openExternal = vi.fn(async () => {})
+    bench.rerender(<AccountsTab {...bench.props} openExternal={openExternal} />)
+    const link = screen.getByRole('link')
+    link.addEventListener('click', (event) => { event.preventDefault() })
+    const cancel = screen.getByRole('button', { name: 'Cancel' })
+    delete view.active
+    fireEvent.click(link)
+    fireEvent.click(cancel)
+    expect(openExternal).not.toHaveBeenCalled()
+    expect(bench.cancel).not.toHaveBeenCalled()
+  })
+
+  it('does not publish an external-browser failure after the tab unloads', async () => {
+    const bench = mount({ ...account, active: { id: 'run-1', operation: 'connect', phase: 'running', cancellable: true, authorizationUrl: 'https://vendor.test/login' } }, true)
+    let fail!: (reason: Error) => void
+    const openExternal = vi.fn(() => new Promise<void>((_resolve, reject) => { fail = reject }))
+    bench.rerender(<AccountsTab {...bench.props} openExternal={openExternal} />)
+    fireEvent.click(screen.getByRole('link'))
+    expect(openExternal).toHaveBeenCalledOnce()
+    bench.unmount()
+    fail(new Error('browser unavailable'))
+    await Promise.resolve()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
   it.each([
     ['scope', 'scopeRequired', 'Grant additional access'],
     ['rejected', 'authorizationRejected', 'Reconnect'],

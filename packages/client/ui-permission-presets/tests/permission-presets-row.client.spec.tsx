@@ -9,6 +9,8 @@ import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings
 import { PermissionRow, type PermissionRowProps } from '../src/client/PermissionRow.tsx'
 import { en } from '../src/client/locales.ts'
 import { PermissionPresetSettingsController } from '../src/client/settings-store.ts'
+import type { PermissionSettingsState } from '../src/client/settings-store.ts'
+import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
 
 const schema = new SettingsSchemaService(new Context())
 
@@ -70,6 +72,30 @@ function mount(controller: PermissionPresetSettingsController, overrides: Partia
 }
 
 describe('PermissionRow', () => {
+  it('describes project full access and keeps an unknown saved selection visibly unavailable', async () => {
+    const store = createSnapshotStore<PermissionSettingsState>({ status: 'ready', error: null, writable: true, revision: 0,
+      currentValue: 'not-in-roster', options: [], workspace: true })
+    const props = { ...runtime, usePermission: bindSnapshotSelector(store), load: async () => {}, select: vi.fn(async () => {}), t }
+    const rendered = render(<PermissionRow {...props} />)
+    expect(screen.getByRole('button', { name: en.unavailable }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByText(en['workspace.description'])).toBeTruthy()
+    rendered.rerender(<PermissionRow {...props} fullAccess />)
+    expect(screen.getByText(en['workspace.full'])).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: en['full.title'] }))
+    expect(screen.getByText(en['workspace.confirm'])).toBeTruthy()
+  })
+
+  it('resets an already active inherited full-access preset without asking to enable it again', async () => {
+    const store = createSnapshotStore<PermissionSettingsState>({ status: 'ready', error: null, writable: true, revision: 0,
+      currentValue: 'danger-full-access', inheritedValue: 'danger-full-access', overridden: true,
+      options: [{ id: 'danger-full-access', label: 'Auto-Pilot' }] })
+    const reset = vi.fn(async () => {})
+    render(<PermissionRow {...runtime} usePermission={bindSnapshotSelector(store)}
+      load={async () => {}} select={async () => {}} reset={reset} t={t} />)
+    fireEvent.click(screen.getByRole('button', { name: en.reset }))
+    expect(reset).toHaveBeenCalledOnce()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
   it('uses the full-access switch with confirmation and returns to workspace access when switched off', async () => {
     const mutate = vi.fn(async (request: { ops: { value: string }[] }) => ok(view(request.ops[0]!.value, 1)))
     const controller = derivedController({ settings: {

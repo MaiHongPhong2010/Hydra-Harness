@@ -71,7 +71,7 @@ function EntryMenu({
       align={region === 'sidebar' ? 'start' : 'end'}
       side={region === 'sidebar' ? 'top' : 'bottom'}
       selectedId={typeof activeViewId === 'string' ? viewPrefix + activeViewId : undefined}
-      className={wide ? (css.sidebarMenu ?? '') : ''}
+      className={wide ? css.sidebarMenu as string : ''}
       anchor={<Button size="sm" variant={region === 'sidebar' ? 'ghost' : 'toolbar'} icon={<IconEllipsisOutline16 aria-hidden />}
         aria-label={label} aria-haspopup="menu" aria-expanded={open} disabled={pending}
         onClick={() => { setOpen(value => !value) }}>

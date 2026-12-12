@@ -11,7 +11,7 @@ import styles from './ModelsSection.module.css'
 type AccountApi = Pick<NonNullable<IApiClient['deepseekAccount']>, 'profile' | 'balance'>
 
 function positive(balance: string): boolean {
-  return !balance.startsWith('-') && /[1-9]/u.test(balance.split(/[eE]/u, 1)[0] ?? '')
+  return !balance.startsWith('-') && /[1-9]/u.test(balance.split(/[eE]/u, 1).join(''))
 }
 
 function Wallets({ values }: { values: readonly DeepSeekAccountWallet[] }): ReactNode {

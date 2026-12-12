@@ -1,12 +1,13 @@
 /** ui-subagent browser half: catalog actions and read-only composer routing. */
 import { Context } from '@hydraharness/cordis'
 import { stubSettingsScope } from '@hydraharness/harness-client-test-runtime'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   SlotRegistry, type ConversationSnapshot, type SessionId, type SessionListState,
   type SessionSummary, type SubagentAddress,
 } from '@hydraharness/harness-client-runtime/client'
 import type { ComposerChainProps } from '@hydraharness/harness-client-ui-conversation/client'
+import type { ResourceProvider } from '@hydraharness/harness-client-ui-slots'
 import { apply as applyLocale, inject as localeInject } from '@hydraharness/harness-client-locale/client'
 import {
   SubagentHeaderLineage, type SubagentCatalogInjected,
@@ -64,8 +65,9 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
 }
 
 /** Boot the plugin over fake sessions and slot faces. */
-async function fullBench(sessions: SessionSummary[]) {
+async function fullBench(sessions: SessionSummary[], resources?: unknown) {
   const ctx = new Context()
+  if (resources !== undefined) ctx.provide('resources', resources as never)
   const face = sessionsWith(sessions)
   ctx.provide('sessions', face)
   ctx.provide('connection', { api: { settings: {} }, isLoopback: false } as never)
@@ -88,6 +90,16 @@ const FAMILY: SessionSummary[] = [
 ]
 
 describe('apply', () => {
+  it('owns the addressed conversation provider while its plugin is mounted', async () => {
+    const unregister = vi.fn()
+    const register = vi.fn<(provider: ResourceProvider<'subagentchat'>) => () => void>(() => unregister)
+    const { ctx } = await fullBench(FAMILY, { register })
+    expect(register).toHaveBeenCalledOnce()
+    expect(register.mock.calls[0]?.[0].protocol).toBe('subagentchat')
+    expect(typeof register.mock.calls[0]?.[0].open).toBe('function')
+    await ctx.fiber.dispose()
+    expect(unregister).toHaveBeenCalledOnce()
+  })
   it('declares the services it binds', () => {
     expect(inject).toEqual(['sessions', 'slots', 'locale'])
   })

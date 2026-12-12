@@ -375,6 +375,32 @@ describe('stores', () => {
 })
 
 describe('workspaces', () => {
+  it('waits for draft preparation and preserves explicit workspace paths when opening a file', async () => {
+    const runtime = await SlotTestRuntime.create()
+    try {
+      await runtime.workspaces.prepareSessionDraft('First draft')
+      const completion = Promise.withResolvers<undefined>()
+      const prepare = vi.fn(() => completion.promise)
+      runtime.workspaces.stub('prepareSessionDraft', prepare)
+      let settled = false
+      const pending = runtime.workspaces.prepareSessionDraft('Second draft').then(() => { settled = true })
+      await Promise.resolve()
+      expect(settled).toBe(false)
+      expect(prepare).toHaveBeenCalledWith('Second draft')
+      completion.resolve(undefined)
+      await pending
+      const open = vi.fn(async () => {})
+      runtime.workspaces.stub('openPath', open)
+      await runtime.workspaces.openPath('/project/readme.md', '/project')
+      expect(open).toHaveBeenCalledWith('/project/readme.md', '/project')
+      expect(runtime.workspaces.calls).toEqual([
+        { method: 'prepareSessionDraft', args: ['First draft'] },
+        { method: 'prepareSessionDraft', args: ['Second draft'] },
+        { method: 'openPath', args: ['/project/readme.md', '/project'] },
+      ])
+    } finally { await runtime.dispose() }
+  })
+
   it('feeds useWorkspaces and records/stubs intent actions', async () => {
     const runtime = await runtimeWithFrame()
     runtime.slots.register(

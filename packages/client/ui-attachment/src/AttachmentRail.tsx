@@ -201,7 +201,9 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, on
                 aria-label={item.upload.label} value={item.upload.loaded ?? 0} max={Math.max(1, item.upload.total ?? 1)} />}
               {item.upload.status === 'error' && <button type="button" className={css.retry}
                 aria-label={item.upload.retryLabel} disabled={onRetry === undefined}
-                onClick={() => { onRetry?.(item) }}>{item.upload.retryText ?? item.upload.retryLabel}</button>}
+                onClick={onRetry === undefined ? undefined : () => { onRetry(item) }}>
+                {item.upload.retryText ?? item.upload.retryLabel}
+              </button>}
             </div>}
           </div>
         ))}

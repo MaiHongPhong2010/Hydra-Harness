@@ -64,8 +64,8 @@ export function TextPreview({ sessionId, path, useResource, readTextPage, t }: T
       <Button size="sm" disabled={value === undefined || offset === 1} onClick={() => {
         setNavigation({ offset: Math.max(1, offset - pageLines), version, identity })
       }}>{t('preview.previous')}</Button>
-      <Button size="sm" disabled={value === undefined || value.eof} onClick={() => {
-        if (value !== undefined) setNavigation({ offset: value.offset + value.lines, version, identity })
+      <Button size="sm" disabled={value === undefined || value.eof} onClick={value === undefined ? undefined : () => {
+        setNavigation({ offset: value.offset + value.lines, version, identity })
       }}>{t('preview.next')}</Button>
       <Button size="sm" onClick={() => { setAttempt(value => value + 1) }}>{t('preview.refresh')}</Button>
     </div>}

@@ -12,6 +12,9 @@ import { createSnapshotStore, SlotRegistry } from '@hydraharness/harness-client-
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { TestRemote } from '@hydraharness/harness-client-test-runtime'
 import { apply as settingsApply, inject as settingsInject } from '@hydraharness/harness-client-ui-settings/client'
+import { SettingsScopeBinder } from '@hydraharness/harness-client-ui-settings/src/client/settings-scope.ts'
+import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings/src/client/settings-mirror.ts'
+import { SettingsSchemaService } from '@hydraharness/harness-client-ui-settings/src/client/schema.ts'
 import { apply, inject } from '@hydraharness/harness-client-ui-agent-preset/client'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelInjected } from '../src/client/AgentPresetLabel.tsx'
@@ -67,7 +70,7 @@ const ROSTER_MOVED = {
   },
 }
 
-async function bench() {
+async function bench(navigation = true) {
   const ctx = new Context()
   // The host's answer, mutable so a spec can move the default the way the
   // settings surface does and watch who re-reads it.
@@ -115,7 +118,11 @@ async function bench() {
       },
     },
   } as never)
-  await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  if (navigation) await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
+  else await ctx.plugin({ inject: [...settingsInject], apply(scope: Context) {
+    const api = (scope.get('connection') as ConnectionHandle).api
+    new SettingsScopeBinder(scope, { mirror: new SettingsDescribeMirror(api), schema: new SettingsSchemaService(scope) })
+  } }).await()
   return { ctx, slots: ctx.get('slots') as SlotRegistry, calls, moveDefault }
 }
 
@@ -126,6 +133,9 @@ function declareRoot(slots: SlotRegistry): () => void {
       'settings.general.general.item': { kind: 'list', scope: 'root' },
       'settings.section': { kind: 'list', scope: 'root' },
       conversation: { kind: 'single', scope: 'root' },
+      'sidebar.entry.actions': { kind: 'single', scope: 'root' },
+      'conversation.session.header.views.actions': { kind: 'list', scope: 'session' },
+      'layout.rightTools.actions': { kind: 'single', scope: 'root' },
     },
   } as never, () => null)
 }
@@ -177,6 +187,39 @@ function sessionsDouble(state: {
 }
 
 describe('ui-agent-preset apply', () => {
+  it.each([false, true])('routes entry menus with plugin navigation availability %s', async (plugins) => {
+    const { ctx, slots } = await bench(plugins)
+    declareRoot(slots)
+    declareConversation(slots)
+    const prepareSessionDraft = vi.fn(async (_prompt: string) => {})
+    const navigation = ctx.get('settingsNavigation')
+    const availability = navigation?.availability
+    const open = navigation === undefined ? undefined : vi.spyOn(navigation, 'open')
+    navigation?.register({ getSnapshot: () => true, subscribe: () => () => {} })
+    ctx.provide('conversation', {} as never)
+    ctx.provide('sessions', sessionsDouble({ byId: {} }) as never)
+    ctx.provide('workspaces', { ...workspacesDouble(), prepareSessionDraft } as never)
+    const fiber = ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'workspaces'], apply })
+    await fiber.await()
+    const names = ['sidebar.entry.actions', 'conversation.session.header.views.actions', 'layout.rightTools.actions'] as const
+    type Face = {
+      hooks: { entryNavigation: { getSnapshot(): { plugins: boolean } } }
+      openPlugins(): Promise<boolean>
+      prepareDraft(prompt: string): Promise<void>
+    }
+    for (const name of names) {
+      const entry = slots.entries(name)[0]!
+      expect(entry, name).toBeDefined()
+      const props = (entry.inject as unknown as () => Face)()
+      expect(props.hooks.entryNavigation.getSnapshot()).toEqual({ plugins })
+      expect(await props.openPlugins()).toBe(plugins)
+      await props.prepareDraft(name)
+      if (plugins) expect(props.hooks.entryNavigation).toBe(availability)
+    }
+    expect(prepareSessionDraft.mock.calls.map(call => call[0])).toEqual(names)
+    if (plugins) expect(open).toHaveBeenCalledWith({ section: 'plugins', tab: 'all', target: {} })
+    await fiber.dispose()
+  })
   it('keeps Settings selection separate from the current session and workspace label rosters', async () => {
     const { ctx, slots } = await bench()
     declareRoot(slots)

@@ -549,3 +549,21 @@ describe('ConfigurablePluginsTabController', () => {
       .toEqual({ loaded: true, namespaces: [] })
   })
 })
+
+
+it.each([
+  { stored: [1, 2], value: 2, accepted: false },
+  { stored: [1, 2], value: [1], accepted: false },
+  { stored: [1, 3], value: [1, 2], accepted: false },
+  { stored: [1, 2], value: [1, 2], accepted: true },
+])('compares array settings read-back by content: $stored / $value', async ({ stored, value, accepted }) => {
+  const host = stubSettingsScope<Record<string, unknown>>()
+  host.publish({ status: 'ready', writable: true, value: {}, user: {} })
+  host.set.mockImplementation(() => { host.publish({ value: { list: stored }, user: { list: stored } }) })
+  const form = new CardForm(host.scope, [{ field: 'list', format: input => JSON.stringify(input) ?? '', parse: () => ({ kind: 'set', value }) }])
+  form.actions().edit('list', 'new draft')
+  await form.save()
+  expect(form.shell().failed).toBe(!accepted)
+  expect(form.shell().dirty).toBe(!accepted)
+  form.dispose()
+})

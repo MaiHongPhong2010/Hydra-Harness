@@ -210,6 +210,9 @@ describe('ui-settings-models apply', () => {
     await fiber.await()
     expect(b.locale.bind('settings.models')('nav')).toBe('Models')
     expect(b.slots.entries('settings.launcher.notifications')).toHaveLength(1)
+    const noticeInjection = b.slots.entries('settings.launcher.notifications')[0]!.inject as unknown as
+      () => import('../src/client/account-notices/AccountNotices.tsx').AccountNoticesInjected
+    expect(noticeInjection().hooks.notices.getSnapshot().notices).toEqual([])
     await fiber.dispose()
     expect(b.slots.entries('settings.launcher.notifications')).toHaveLength(0)
     expect(b.slots.entries('settings.section')).toHaveLength(0)

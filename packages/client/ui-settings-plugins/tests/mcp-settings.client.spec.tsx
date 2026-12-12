@@ -398,3 +398,13 @@ describe('McpSettingsTab', () => {
     expect(actions.edit).toHaveBeenCalledWith('apiKey', 'replacement')
   })
 })
+
+
+it('uses only workspace-owned MCP controls in a workspace settings pane', async () => {
+  const imported = { list: vi.fn() } as unknown as NonNullable<McpSettingsTabProps['importedMcp']>
+  const native = { list: vi.fn() }
+  renderTab({}, imported, native, '', { workspace: true })
+  await act(async () => { await Promise.resolve() })
+  expect(imported.list).not.toHaveBeenCalled()
+  expect(native.list).not.toHaveBeenCalled()
+})

@@ -378,3 +378,12 @@ describe('custom JSON provider', () => {
     }
   })
 })
+
+
+it('refuses a missing custom-header credential before making a search request', async () => {
+  const ctx = await boot({ 'web-search': { provider: 'custom' },
+    'web-search-custom': { endpoint: 'https://custom.test/search', auth: 'none', headerRefs: '{"X-Private":"ABSENT_SEARCH_HEADER"}' } })
+  const fetch = vi.spyOn(globalThis, 'fetch')
+  await expect(ctx.web.search({ query: 'q' })).rejects.toMatchObject({ code: 'CONFIG_ERROR' })
+  expect(fetch).not.toHaveBeenCalled()
+})

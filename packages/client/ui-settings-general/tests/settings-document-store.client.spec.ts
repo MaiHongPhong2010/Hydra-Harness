@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcResponse } from '@hydraharness/harness-api-remotes/client'
+import type { SettingsDescribeFace } from '@hydraharness/harness-client-ui-settings/client'
 import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings/src/client/settings-mirror.ts'
 import { SettingsDocumentStore } from '../src/client/settings-document-store.ts'
 
@@ -38,6 +39,21 @@ function describeFailed(message: string): RpcResponse<never> {
 }
 
 describe('SettingsDocumentStore', () => {
+  it('opens the global document for a describe provider without an explicit target', async () => {
+    const openDocument = vi.fn(async () => opened())
+    const api = { settings: { describe: vi.fn(async () => response(true)), openDocument } } as never
+    const mirror = new SettingsDescribeMirror(api)
+    const face: SettingsDescribeFace = {
+      getSnapshot: mirror.getSnapshot.bind(mirror), subscribe: mirror.subscribe.bind(mirror),
+      ensure: mirror.ensure.bind(mirror), acceptView: mirror.acceptView.bind(mirror),
+    }
+    const controller = new SettingsDocumentStore(api, face)
+    await controller.load()
+    await controller.open()
+    expect(openDocument).toHaveBeenCalledWith({})
+    controller.dispose()
+  })
+
   it('loads provider metadata and asks the settings domain to open its document', async () => {
     const describe = vi.fn(() => Promise.resolve(response(true)))
     const openDocument = vi.fn(() => Promise.resolve(opened()))

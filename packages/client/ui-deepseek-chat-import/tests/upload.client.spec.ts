@@ -22,7 +22,7 @@ class FakeXHR {
   constructor() { FakeXHR.current = this }
   open(method: string, url: string): void { this.method = method; this.url = url }
   setRequestHeader(key: string, value: string): void { this.headers.set(key, value) }
-  getResponseHeader(): string { return 'application/x-ndjson' }
+  getResponseHeader(): string | null { return 'application/x-ndjson' }
   send(body: unknown): void { this.body = body }
   abort(): void { this.aborted = true; this.onabort?.() }
   respond(status = 200): void { this.status = status; this.readyState = 2; this.onreadystatechange?.() }
@@ -40,9 +40,78 @@ beforeEach(() => {
   vi.stubGlobal('XMLHttpRequest', FakeXHR)
   vi.stubGlobal('__HYDRA_TRANSPORT__', undefined)
 })
-afterEach(() => { vi.unstubAllGlobals() })
+afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks() })
 
 describe('browser archive upload progress', () => {
+  it.each([new Error('Cannot send'), 'unknown'])('settles a synchronous upload setup failure %s', async (reason) => {
+    vi.spyOn(FakeXHR.prototype, 'send').mockImplementationOnce(() => { throw reason })
+    await expect(uploadArchive(zip, 'workspace', new AbortController().signal, vi.fn())).rejects.toThrow(reason instanceof Error ? reason.message : 'archive upload failed')
+  })
+
+  it('rejects completion without headers and ignores repeated browser completion callbacks', async () => {
+    const pending = uploadArchive(zip, 'workspace', new AbortController().signal, vi.fn())
+    const xhr = FakeXHR.current
+    xhr.onprogress?.()
+    xhr.readyState = 1
+    xhr.status = 0
+    xhr.onreadystatechange?.()
+    xhr.finish()
+    await expect(pending).rejects.toThrow('without an HTTP response')
+    xhr.finish()
+    xhr.onerror?.()
+  })
+
+  it.each([false, true])('reports network failure after response headers %s', async (headers) => {
+    const pending = uploadArchive(zip, 'workspace', new AbortController().signal, vi.fn())
+    const xhr = FakeXHR.current
+    if (headers) xhr.respond()
+    xhr.onerror?.()
+    await expect(pending).rejects.toThrow('archive upload failed')
+    xhr.onerror?.()
+  })
+
+  it('rejects missing stream headers and an already aborted upload', async () => {
+    vi.spyOn(FakeXHR.prototype, 'getResponseHeader').mockReturnValue(null)
+    const pending = uploadArchive(zip, 'workspace', new AbortController().signal, vi.fn())
+    FakeXHR.current.respond()
+    await expect(pending).rejects.toThrow('invalid import stream')
+    const controller = new AbortController()
+    controller.abort()
+    await expect(uploadArchive(zip, 'workspace', controller.signal, vi.fn())).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it.each([false, true])('aborts an oversized incremental response on final delivery %s', async (final) => {
+    const pending = uploadArchive(zip, 'workspace', new AbortController().signal, vi.fn())
+    const xhr = FakeXHR.current
+    xhr.respond()
+    xhr.responseText = 'x'.repeat(32 * 1024 * 1024 + 1)
+    if (final) xhr.finish()
+    else xhr.onprogress?.()
+    await expect(pending).rejects.toThrow('exceeds its limit')
+    expect(xhr.aborted).toBe(true)
+  })
+
+  it('accepts only valid measured upload progress and ignores duplicate headers', async () => {
+    const progress = vi.fn()
+    const pending = uploadArchive(zip, 'workspace', new AbortController().signal, progress)
+    const xhr = FakeXHR.current
+    for (const init of [
+      { loaded: 1, total: 2, lengthComputable: false },
+      { loaded: 1.5, total: 2, lengthComputable: true },
+      { loaded: 1, total: 2.5, lengthComputable: true },
+      { loaded: -1, total: 2, lengthComputable: true },
+      { loaded: 0, total: 0, lengthComputable: true },
+      { loaded: 3, total: 2, lengthComputable: true },
+    ]) xhr.upload.onprogress?.(init as ProgressEvent)
+    expect(progress).not.toHaveBeenCalled()
+    xhr.respond()
+    xhr.onreadystatechange?.()
+    xhr.text(JSON.stringify({ type: 'outcome', outcome: { ok: true, value: result } }) + '\n')
+    xhr.finish()
+    expect(await pending).toEqual(result)
+    xhr.upload.onprogress?.(new ProgressEvent('progress', { loaded: 1, total: 2, lengthComputable: true }))
+    expect(progress).not.toHaveBeenCalled()
+  })
   it('reports measured upload bytes and parses streamed NDJSON through the shared reader', async () => {
     const progress = vi.fn()
     const pending = uploadArchive(zip, 'workspace', new AbortController().signal, progress)

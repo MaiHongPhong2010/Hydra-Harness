@@ -26,7 +26,11 @@ export const inject = ['slots', 'sessions', 'locale', 'connection']
  */
 export function apply(ctx: ClientContext): void {
   const controllers = new Map<SessionId, TeamController>()
-  const send = createRequest((ctx.get('connection') as ConnectionHandle).rpc)
+  const connection = ctx.get('connection') as ConnectionHandle
+  const transport = createRequest(connection.rpc)
+  const send: ReturnType<typeof createRequest> = (method, payload) =>
+    connection.hostDescription.getSnapshot()?.capabilities?.agentTeams === true
+      ? transport(method, payload) : Promise.reject(new Error('Team mode is unavailable on the connected Host.'))
   const request = createSnapshotStore<SessionId | null>(null)
   const forSession = (id: SessionId): TeamController => {
     const existing = controllers.get(id)
@@ -48,7 +52,9 @@ export function apply(ctx: ClientContext): void {
     for (const controller of controllers.values()) controller.dispose()
     controllers.clear(); request.set(null)
   }, 'ui-agent-team: metadata cleanup')
-  ctx.on('connection/reset', () => { for (const controller of controllers.values()) void controller.probe() })
+  const reconnect = (): void => { for (const controller of controllers.values()) void controller.probe() }
+  ctx.on('connection/reset', reconnect)
+  ctx.effect(() => connection.hostDescription.subscribe(reconnect), 'ui-agent-team: Host capabilities')
   ctx.slots.inject('conversation.input.model.options', () => ctx.slots.register({
     name: 'conversation.input.model.options', id: 'agent-team', locale: 'agent-team', inject: actions,
   }, TeamModeSummary))

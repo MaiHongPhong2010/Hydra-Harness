@@ -50,10 +50,10 @@ export const questionReplyDefinition: ConversationNodeDefinition<QuestionReplyDa
   match: event => event.type === 'user/message' && isAppendSurfaceEvent(event) && event.data.source.kind === 'user-question-reply'
     ? { id: String(event.data.id), role: 'start' } : null,
   start: (_context, match) => {
-    if (match.event.type !== 'user/message' || match.event.data.source.kind !== 'user-question-reply') throw new Error('question reply requires user/message')
+    if (match.event.type !== 'user/message') throw new Error('question reply requires user/message')
     const event = match.event
     const source = event.data.source
-    if (source.kind !== 'user-question-reply') throw new Error('question reply requires its recorded source')
+    if (source.kind !== 'user-question-reply') throw new Error('question reply requires user/message')
     const text = event.data.content.filter(part => part.type === 'text').map(part => part.text).join('\n')
     return { seq: event.seq, callId: String(source.callId), text, ...replyPairsOf(text) }
   },

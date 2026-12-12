@@ -112,7 +112,7 @@ export class QuestionCard {
     void (async () => {
       try {
         for await (const frame of transport.attachWait({ sessionId: this.sessionId, callId: this.callId }, claim.signal)) {
-          if (claim.signal.aborted || this.claim !== claim) break
+          if (claim.signal.aborted) break
           this.remainingMs = frame.remainingMs
           if (!this.held && !this.engaged && !this.focused) this.deadline = Date.now() + frame.remainingMs
           this.refresh()
@@ -123,7 +123,7 @@ export class QuestionCard {
           }, 1000)
         }
       } catch (error) {
-        if (!claim.signal.aborted && this.claim === claim) {
+        if (!claim.signal.aborted) {
           this.error = error instanceof Error ? error.message : String(error)
           this.refresh()
         }
@@ -181,9 +181,8 @@ export class QuestionCard {
    * @param hide - withdraw the panel after the Host accepts continuation.
    */
   async continue(hide = false): Promise<void> {
-    if (this.continuing || !this.timed) return
     const wait = this.foreground
-    if (wait === undefined) return
+    if (this.continuing || wait === undefined || !this.timed) return
     this.continuing = true
     clearInterval(this.timer)
     this.timer = undefined

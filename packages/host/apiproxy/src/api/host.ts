@@ -52,6 +52,13 @@ export interface HostApi {
     attachedSessions: number
     home: string
     canOpenPath: boolean
+    /** Optional Host operations advertised for this connection generation. Absent entries are unavailable. */
+    capabilities?: {
+      /** Schedule catalog, task mutation and delivery history are served by this Host. */
+      schedule?: boolean
+      /** Root Team mode and shared task operations are served by this Host. */
+      agentTeams?: boolean
+    }
   }>>
 
   /**

@@ -20,10 +20,10 @@ const descriptors: WebSearchProviderDescriptor[] = ['first', 'second'].map(id =>
   ],
 }))
 
-async function bench(directory = descriptors) {
+async function bench(directory = descriptors, values: Record<string, Record<string, unknown>> = {}) {
   const scopes = new Map(['web-search', 'first', 'second'].map((ns) => {
     const host = stubSettingsScope<Record<string, unknown>>()
-    host.publish({ status: 'ready', writable: true, value: ns === 'web-search' ? { provider: 'first', enabled: true, maxQueries: 4, maxResults: 8, timeoutMs: 60000 } : { model: 'original' }, user: {} })
+    host.publish({ status: 'ready', writable: true, value: ns === 'web-search' ? { provider: 'first', enabled: true, maxQueries: 4, maxResults: 8, timeoutMs: 60000 } : { model: 'original', ...values[ns] }, user: {} })
     host.set.mockImplementation((field: string, value: unknown) => {
       const current = host.scope.getSnapshot()
       host.publish({ value: { ...current.value, [field]: value }, user: { ...current.user as object, [field]: value } })
@@ -31,8 +31,8 @@ async function bench(directory = descriptors) {
     return [ns, host] as const
   }))
   const describe = vi.fn<IApiClient['credentials']['describe']>(async ({ refs }) => ({ rpcId: 'c' as never, result: { ok: true as const, value: { credentials: Object.fromEntries(refs.map(ref => [ref, { configured: true, writable: true }])) } } }))
-  const set = vi.fn(async () => ({ rpcId: 'c' as never, result: { ok: true as const, value: {} } }))
-  const unset = vi.fn(async () => ({ rpcId: 'c' as never, result: { ok: true as const, value: {} } }))
+  const set = vi.fn<IApiClient['credentials']['set']>(async () => ({ rpcId: 'c' as never, result: { ok: true as const, value: {} } }))
+  const unset = vi.fn<IApiClient['credentials']['unset']>(async () => ({ rpcId: 'c' as never, result: { ok: true as const, value: {} } }))
   const testConnection = vi.fn<IApiClient['webSearch']['testConnection']>(async () => ({ rpcId: 'c' as never, result: { ok: true as const, value: { connected: true as const, provider: 'first', resultCount: 2 } } }))
   const api: Pick<IApiClient, 'credentials' | 'webSearch'> = {
     credentials: { describe, set, unset },
@@ -247,6 +247,97 @@ describe('Web Search Settings', () => {
     await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: 'Enable Web Search' })) })
     expect(screen.getByRole('combobox', { name: 'Search Provider' })).toHaveProperty('disabled', true)
     expect(screen.getByRole('button', { name: 'Test Connection' })).toHaveProperty('disabled', true)
+    b.controller.dispose()
+  })
+})
+
+
+describe('Web Search backup credentials', () => {
+  const managed = 'HYDRA_WEB_SEARCH_FALLBACK_12345678_1234_1234_1234_123456789ABC'
+  const directory = descriptors.map(provider => ({ ...provider, fields: [...provider.fields,
+    { key: 'modelFallbacks', kind: 'text' as const, label: 'Backup models' },
+  ] }))
+
+  it('stages independent backup keys and comma-separated models before saving', async () => {
+    const b = await bench(directory, { first: { apiKeyFallbackEnvs: ['EXTERNAL_BACKUP', 42], modelFallbacks: ['old-model'] } })
+    const props = { ...b.face, t: (key: keyof typeof en) => en[key],
+      useWebSearchCard: bindSnapshotSelector(b.face.hooks.webSearchCard) } as unknown as WebSearchCardProps
+    render(<WebSearchCard {...props} />)
+    expect(screen.getByLabelText('Backup models')).toHaveProperty('value', 'old-model')
+    expect(screen.getByLabelText('Fallback API key 1')).toHaveProperty('placeholder', '\u2022'.repeat(16))
+    fireEvent.click(screen.getByRole('button', { name: 'Add API key' }))
+    expect(b.state()).toMatchObject({ dirty: true, invalid: true })
+    fireEvent.change(screen.getByLabelText('Fallback API key 2'), { target: { value: 'backup-secret' } })
+    b.face.editFallbackKey('missing-ref', 'ignored')
+    expect(b.state().invalid).toBe(false)
+    fireEvent.change(screen.getByLabelText('Backup models'), { target: { value: ' alpha, beta,alpha, , ' } })
+    const ref = b.state().fallbackKeys![1]!.ref
+    expect(b.set).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    expect(b.set).toHaveBeenCalledWith({ ref, value: 'backup-secret' })
+    expect(b.scopes.get('first')!.scope.getSnapshot().value).toMatchObject({
+      apiKeyFallbackEnvs: ['EXTERNAL_BACKUP', ref], modelFallbacks: ['alpha', 'beta'],
+    })
+    fireEvent.click(screen.getByLabelText('Remove Fallback API key 1'))
+    fireEvent.click(screen.getByRole('button', { name: en.save }))
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    expect(b.unset).not.toHaveBeenCalled()
+    b.controller.dispose()
+  })
+
+  it('removes managed credentials only after their saved references are removed', async () => {
+    const b = await bench(directory, { first: { apiKeyFallbackEnvs: [managed] }, second: { apiKeyFallbackEnvs: [] } })
+    b.face.removeFallbackKey(managed)
+    b.face.removeFallbackKey('not-present')
+    expect(b.unset).not.toHaveBeenCalled()
+    b.face.save()
+    await vi.waitFor(() => { expect(b.state().saving).toBe(false); expect(b.state().dirty).toBe(false) })
+    expect(b.unset).toHaveBeenCalledWith({ ref: managed })
+    b.face.addFallbackKey()
+    b.face.removeFallbackKey(b.state().fallbackKeys![0]!.ref)
+    b.face.save()
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    b.face.edit('provider', 'second')
+    b.face.addFallbackKey()
+    b.face.discard()
+    expect(b.state().fallbackKeys).toEqual([])
+    b.face.edit('provider', '')
+    b.face.addFallbackKey()
+    expect(b.state().fallbackKeys).toBeUndefined()
+    b.face.edit('provider', 'second')
+    b.face.discard()
+    b.controller.dispose()
+  })
+
+  it.each(['credential', 'readback', 'remove', 'transport'] as const)('retains a failed backup-key operation for retry: %s', async (failure) => {
+    const b = await bench(directory, { first: { apiKeyFallbackEnvs: failure === 'remove' ? [managed] : [] } })
+    if (failure === 'remove') {
+      b.face.removeFallbackKey(managed)
+      b.unset.mockResolvedValueOnce({ rpcId: 'r' as never, result: { ok: false, error: { code: 'internal', message: 'blocked', details: {} } } })
+    } else {
+      b.face.addFallbackKey()
+      b.face.editFallbackKey(b.state().fallbackKeys![0]!.ref, 'replacement')
+      if (failure === 'credential') b.set.mockResolvedValueOnce({ rpcId: 'r' as never, result: { ok: false, error: { code: 'internal', message: 'blocked', details: {} } } })
+      if (failure === 'transport') b.set.mockRejectedValueOnce(new Error('offline'))
+      if (failure === 'readback') b.scopes.get('first')!.set.mockImplementationOnce(() => {})
+    }
+    b.face.save()
+    b.face.addFallbackKey()
+    await vi.waitFor(() => { expect(b.state()).toMatchObject({ saving: false, failed: true, dirty: true }) })
+    b.face.discard()
+    expect(b.state().failed).toBe(false)
+    b.controller.dispose()
+  })
+
+  it('ignores backup edits for a provider without fallback support', async () => {
+    const b = await bench(directory)
+    b.face.addFallbackKey()
+    expect(b.state().dirty).toBe(false)
+    b.face.editProvider('modelFallbacks', ' one, one ')
+    b.face.save()
+    await vi.waitFor(() => { expect(b.state().dirty).toBe(false) })
+    expect(b.scopes.get('first')!.set).toHaveBeenCalledWith('modelFallbacks', ['one'])
     b.controller.dispose()
   })
 })

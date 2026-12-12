@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 /** Settings shell registration: slot declaration injection, the ledger projections, and HMR recovery. */
 import { Context } from '@hydraharness/cordis'
 import { describe, expect, it, vi } from 'vitest'
@@ -8,7 +9,7 @@ import type { SettingsRootInjected } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
 import type { GeneralSectionInjected } from '../src/client/GeneralSection.tsx'
 
-async function bench() {
+async function bench(isLoopback = false) {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
   // Copy machinery the shell only reads a revision from; the real locale
@@ -25,7 +26,7 @@ async function bench() {
   const setWorkspaceTrust = vi.fn().mockResolvedValue({ result: { ok: true, value: {} } })
   ctx.provide('connection', {
     api: { settings: { describe: async () => ({ result: { ok: false } }), workspaceStatus, setWorkspaceTrust } },
-    isLoopback: false,
+    isLoopback,
   } as never)
   ctx.provide('remote', { $on: () => () => {} } as never)
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
@@ -55,6 +56,17 @@ const CHILD_SPECS = {
 } as const
 
 describe('ui-settings apply', () => {
+  it('routes the local settings document selection through its owning service', async () => {
+    const b = await bench(true)
+    declare(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const face = injectedOf(b.slots)
+    expect(face.scope).toBeDefined()
+    await face.scope!.select({})
+    expect(b.ctx.settingsScope.selection().getSnapshot().target).toEqual({})
+    await b.ctx.fiber.dispose()
+  })
+
   it('advertises Plugins navigation only while the shell and real catalog tab are registered', async () => {
     const b = await bench()
     declare(b.slots)

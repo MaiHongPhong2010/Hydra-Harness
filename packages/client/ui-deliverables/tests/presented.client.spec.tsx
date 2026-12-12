@@ -28,6 +28,32 @@ function props(): DeliverablesProps {
 }
 
 describe('presented-file cards', () => {
+  it('checks hovered resources without reporting unrelated failures and keeps focus within a card', () => {
+    const input = props()
+    input.useResource = () => ({ status: 'failed', value: undefined,
+      failure: { code: 'gateway/offline', message: 'Host unavailable', details: {} } })
+    const view = render(<Deliverables {...input} />)
+    const open = view.getByRole('button', { name: 'Open /reports/report-0.pdf' })
+    const card = open.closest('[data-presented-files-row] > div')!
+    fireEvent.pointerEnter(card)
+    expect(view.queryByText('This file is no longer at its original location.')).toBeNull()
+    fireEvent.pointerLeave(card)
+    fireEvent.focus(open)
+    const reveal = view.getByRole('button', { name: 'Show /reports/report-0.pdf in folder' })
+    fireEvent.blur(open, { relatedTarget: reveal })
+    expect(view.queryByText('This file is no longer at its original location.')).toBeNull()
+  })
+
+  it('distinguishes revealing and completed desktop gestures', () => {
+    const input = props()
+    const url = presentedFileUrl(input.sessionId, 15, 0)
+    const view = render(<Deliverables {...input} usePresented={selector => selector({ host, requests: { [url]: 'revealing' } })} />)
+    expect(view.getByText('Showing…')).toBeTruthy()
+    view.rerender(<Deliverables {...input} usePresented={selector => selector({ host, requests: { [url]: 'opened' } })} />)
+    expect(view.getByText('Sent to the desktop.')).toBeTruthy()
+    view.rerender(<Deliverables {...input} usePresented={selector => selector({ host, requests: { [url]: 'revealed' } })} />)
+    expect(view.getByText('Sent to the file manager.')).toBeTruthy()
+  })
   it('opens a text preview independently of desktop availability and releases it on close', async () => {
     const input = props()
     input.matched = { produced: [], presented: [{ path: 'result.txt', seq: 15, index: 0 }] }
@@ -108,6 +134,29 @@ describe('presented-file cards', () => {
 })
 
 describe('native delivery transport', () => {
+  it('rejects failed host metadata and ignores late successful responses after reset', async () => {
+    let finishHost!: (response: Response) => void
+    let finishOpen!: (response: Response) => void
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishHost = resolve }))
+      .mockImplementationOnce(() => new Promise((resolve) => { finishOpen = resolve }))
+    vi.stubGlobal('fetch', send)
+    const controller = createPresentedOpenController()
+    await controller.loadHost()
+    expect(controller.state.getSnapshot().host).toBe('error')
+    const hostRequest = controller.loadHost()
+    controller.reset()
+    finishHost(Response.json(host))
+    await hostRequest
+    expect(controller.state.getSnapshot().host).toBeNull()
+    const openRequest = controller.open('s', 1, 0, 'open')
+    controller.reset()
+    finishOpen(new Response(null, { status: 204 }))
+    await openRequest
+    expect(controller.state.getSnapshot().requests).toEqual({})
+    await controller.dispose()
+  })
   it('validates persisted data and desktop metadata', () => {
     expect(isPresentedData({ turn: 1, callId: 'call', files: [] })).toBe(true)
     for (const invalid of [null, [], { turn: 1.5, callId: 'call', files: [] }, { turn: 1, callId: '', files: [] }]) {

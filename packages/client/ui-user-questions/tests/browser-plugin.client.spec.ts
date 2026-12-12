@@ -11,6 +11,7 @@ import { describe, expect, it } from 'vitest'
 import { SlotRegistry } from '@hydraharness/harness-client-runtime/client'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { QuestionComposer } from '../src/client/QuestionComposer.tsx'
+import { QuestionReplyView } from '../src/client/question-reply.tsx'
 import { apply, inject } from '../src/client/index.ts'
 
 function provideQuestions(ctx: Context): void {
@@ -25,7 +26,7 @@ async function bench() {
   const slots = ctx.get('slots') as SlotRegistry
   // The composer slot exists only while its declaring entry is live.
   slots.register(
-    { name: 'root', children: { 'conversation.composer': { kind: 'chain', scope: 'session' } } } as never,
+    { name: 'root', children: { 'conversation.composer': { kind: 'chain', scope: 'session' }, 'conversation.chat.node': { kind: 'keyed', scope: 'session' } } } as never,
     () => null,
   )
   ctx.provide('locale', new LocaleRuntime(ctx))
@@ -69,6 +70,11 @@ describe('apply', () => {
     expect(select({ interactions: [{ kind: 'approval' }, question] })).toBe(question)
     expect(select({ interactions: [{ kind: 'approval' }] })).toBeNull()
     expect(select({ interactions: [] })).toBeNull()
+    const first = { kind: 'user-question' }, second = { kind: 'user-question' }
+    expect(select({ interactions: [first, second] })).toBe(second)
+    const timed = { kind: 'question', payload: { wait: { callId: 'timed' } } }
+    expect(select({ interactions: [timed, first] })).toBe(first)
+    expect(slots.entries('conversation.chat.node')[0]?.component).toBe(QuestionReplyView)
   })
 
   it('teardown unregisters the slot entry', async () => {

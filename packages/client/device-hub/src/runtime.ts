@@ -102,10 +102,11 @@ export class BrowserHub implements DeviceHubService {
       while (!signal.aborted) {
         const chunk = await reader.read()
         pending += decoder.decode(chunk.value, { stream: !chunk.done })
-        let newline: number
-        while ((newline = pending.indexOf('\n')) !== -1) {
-          const line = pending.slice(0, newline).trim()
-          pending = pending.slice(newline + 1)
+        const frames = pending.split('\n')
+        // split always leaves the partial frame, including an empty one after a newline.
+        pending = frames.pop() as string
+        for (const raw of frames) {
+          const line = raw.trim()
           if (!line) continue
           if (new TextEncoder().encode(line).length > MAX_FRAME_BYTES) throw new Error('Device presence frame exceeds its limit.')
           const frame: unknown = JSON.parse(line)

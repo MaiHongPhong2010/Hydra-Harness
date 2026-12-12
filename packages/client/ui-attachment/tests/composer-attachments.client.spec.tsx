@@ -83,6 +83,34 @@ function annotation(id: string, name = 'browser-annotation.html.txt', comment = 
 }
 
 describe('ComposerAttachments', () => {
+  it('renders queued files, inferred upload sizes and ready states without unsupported actions', () => {
+    const image = attachment('image')
+    const file = { kind: 'file' as const, id: 'notes' as ComposerAttachment['id'], file: new File(['hello'], 'notes.txt') }
+    const view = render(<ComposerAttachments {...props({ attachments: [image], files: [file],
+      imageUploads: { [image.id]: { status: 'uploading', loaded: 0 } } })} />)
+    expect(view.getByRole('progressbar', { name: 'file.uploading: notes.txt' })).toHaveProperty('value', 0)
+    expect(view.getByRole('progressbar', { name: 'file.uploading: notes.txt' })).toHaveProperty('max', 5)
+    expect(view.getByRole('progressbar', { name: 'image.uploading' })).toHaveProperty('max', image.file.size)
+    expect(view.getByRole('button', { name: 'file.remove: notes.txt' })).toHaveProperty('disabled', true)
+    view.rerender(<ComposerAttachments {...props({ attachments: [image], files: [file],
+      imageUploads: { [image.id]: { status: 'ready', receiptId: 'image-receipt',
+        image: { attachmentId: 'sha256:image' as never, mediaType: 'image/png', bytes: 1, width: 1, height: 1 } } },
+      fileUploads: { notes: { status: 'uploading', loaded: 1 } } })} />)
+    expect(view.getByText('image.ready')).toBeTruthy()
+    expect(view.getByRole('progressbar', { name: 'file.uploading: notes.txt' })).toHaveProperty('max', 5)
+    view.rerender(<ComposerAttachments {...props({ files: [file], fileUploads: { notes: { status: 'ready', receiptId: 'file-receipt',
+      file: { attachmentId: 'sha256:file' as never, name: 'notes.txt', bytes: 5 } } } })} />)
+    expect(view.getByText('file.ready')).toBeTruthy()
+    view.rerender(<ComposerAttachments {...props({ files: [file], fileUploads: { notes: { status: 'error', message: 'Retry later' } } })} />)
+    expect(view.getByRole('button', { name: 'file.retry: notes.txt' })).toHaveProperty('disabled', true)
+  })
+
+  it('announces a document drop destination when ordinary files are accepted', () => {
+    const view = render(<ComposerAttachments {...props({ canAcceptFiles: true })} />)
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], files: [], items: [] } })
+    expect(view.getByRole('status').textContent).toContain('file.dropTitle')
+    expect(view.getByRole('status').textContent).toContain('file.dropDesc')
+  })
   it('adds image upload progress and retry without replacing preview or removal', () => {
     const image = attachment('staged-image')
     const onRetryImageUpload = vi.fn()

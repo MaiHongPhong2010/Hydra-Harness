@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, useState } from 'react'
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts'
@@ -19,6 +19,12 @@ const SEAT_CONTENT: Record<string, string> = {
   'settings.header': 'Settings Title',
   'settings.action': 'Open configuration file',
   'settings.close': 'Close',
+}
+
+const scopeCopy = {
+  label: 'Settings scope', global: 'Global settings', layer: 'Workspace file', shared: 'Shared', local: 'Personal',
+  loading: 'Loading', unavailable: 'Unavailable', untrusted: 'Untrusted', permissions: 'Permissions',
+  trust: 'Trust', revoke: 'Revoke',
 }
 
 function mount({
@@ -250,6 +256,66 @@ describe('SettingsPanel close paths', () => {
 })
 
 describe('SettingsPanel navigation', () => {
+  it('reflects workspace loading, read failure, trust writes and project removal', async () => {
+    const project = { workspaceId: 'alpha' as never, title: 'Alpha', path: '/alpha', sessionIds: [] }
+    const projects = createSnapshotStore({ items: [project] })
+    const selection = createSnapshotStore<SettingsSelectionSnapshot>({
+      target: { workspaceId: project.workspaceId }, loading: true, error: null,
+    })
+    const select = vi.fn(async (target: SettingsSelectionSnapshot['target']) => {
+      selection.set({ target, loading: false, error: null })
+    })
+    const trustWorkspace = vi.fn<SettingsRootComponentProps['trustWorkspace']>()
+      .mockRejectedValueOnce(new Error('Trust change refused')).mockResolvedValue(undefined)
+    mount({ onboardingActive: false, overrides: {
+      useSettingsSelection: bindSnapshotSelector(selection),
+      useWorkspaces: bindSnapshotSelector(projects) as never,
+      useGeneralItems: read => read([
+        { slot: 'settings.general.permissions.item', id: 'policy', label: 'Execution policy', order: 0 },
+        { slot: 'settings.general.composer.item', id: 'composer', label: 'Composer', order: 1 },
+      ]),
+      scope: { select, copy: scopeCopy }, trustWorkspace,
+    } })
+    openPanel()
+    expect(screen.getByRole('status').textContent).toBe('Loading')
+    expect(screen.getByLabelText('Workspace file')).toHaveProperty('value', 'local')
+    act(() => { selection.update((draft) => { draft.loading = false; draft.error = 'offline' }) })
+    expect(screen.getByRole('alert').textContent).toBe('Unavailable')
+    act(() => { selection.update((draft) => { draft.error = null; draft.trusted = true }) })
+    fireEvent.click(screen.getByRole('button', { name: 'Revoke' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('Trust change refused')
+    expect(trustWorkspace).toHaveBeenLastCalledWith('alpha', false)
+    act(() => { selection.update((draft) => { draft.trusted = false }) })
+    expect(screen.getByText('Untrusted')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Trust' }))
+    expect(await screen.findByRole('dialog', { name: 'Trust workspace?' })).toBeDefined()
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Trust workspace?' })).getByRole('button', { name: /^Trust$/ }))
+    await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Trust workspace?' })).toBeNull() })
+    expect(trustWorkspace).toHaveBeenLastCalledWith('alpha', true)
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'policy' } })
+    expect(screen.getByRole('button', { name: 'Permissions' })).toBeDefined()
+    act(() => { projects.set({ items: [] }) })
+    await waitFor(() => { expect(select).toHaveBeenCalledWith({}) })
+    expect(screen.queryByLabelText('Settings scope')).toBeNull()
+  })
+
+  it.each([false, true])('opens Accounts from the launcher and clears an addressed document when needed: %s', (addressed) => {
+    const select = vi.fn(async () => {})
+    const { renderSlot } = mount({ onboardingActive: false,
+      rows: [{ id: 'general', order: 0, label: 'General' }, { id: 'accounts', order: 1, label: 'Accounts' }],
+      overrides: addressed ? {
+        useWorkspaces: read => read({ items: [{ workspaceId: 'alpha', title: 'Alpha', path: '/alpha', sessionIds: [] }] } as never),
+        useSettingsSelection: read => read({ target: { workspaceId: 'alpha' as never }, loading: false, error: null }),
+        scope: { select, copy: scopeCopy },
+      } : {},
+    })
+    const launcher = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher.notifications')![1] as { openAccounts: () => void }
+    act(() => { launcher.openAccounts() })
+    expect(screen.getByRole('dialog', { name: 'Settings Title' })).toBeDefined()
+    if (addressed) expect(select).toHaveBeenCalledWith({})
+    else expect(screen.getByTestId('section-accounts')).toBeDefined()
+  })
+
   it('ignores a missing destination and can open a section without a heading', () => {
     const { renderSlot } = mount()
     renderSlot.mockImplementation(((key: string, owner: SettingsSectionOwnerProps) => {
@@ -354,6 +420,11 @@ describe('SettingsPanel navigation', () => {
     expect(screen.getByRole('button', { name: 'Permissions' })).toBeTruthy()
     fireEvent.change(screen.getByLabelText('Workspace file'), { target: { value: 'shared' } })
     expect(select).toHaveBeenLastCalledWith({ workspaceId: project.workspaceId, layer: 'shared' })
+    fireEvent.change(screen.getByLabelText('Workspace file'), { target: { value: 'local' } })
+    expect(select).toHaveBeenLastCalledWith({ workspaceId: project.workspaceId, layer: 'local' })
+    fireEvent.change(screen.getByLabelText('Settings scope'), { target: { value: '' } })
+    expect(select).toHaveBeenLastCalledWith({})
+    fireEvent.change(screen.getByLabelText('Settings scope'), { target: { value: project.workspaceId } })
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(select).toHaveBeenLastCalledWith({})
     openPanel()

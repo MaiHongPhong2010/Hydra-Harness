@@ -41,3 +41,17 @@ it('uses the shared carrier and surfaces its rejected writes', async () => {
   const refused = createRequest({ call: async () => ({ ok: false, error: { code: 'bad-request', message: 'Team unavailable', details: { issues: [] } } }) })
   await expect(refused('setEnabled', { sessionId: root, enabled: true })).rejects.toThrow('Team unavailable')
 })
+
+
+it('ignores obsolete failures and mode acknowledgments after root disposal', async () => {
+  const pending: { resolve: (value: unknown) => void; reject: (reason: unknown) => void }[] = []
+  const controller = createController(root, () => new Promise((resolve, reject) => { pending.push({ resolve, reject }) }))
+  const one = controller.probe(); const two = controller.probe()
+  pending[1]?.resolve(value(true)); await two
+  pending[0]?.reject(new Error('obsolete read')); await one
+  expect(controller.source.getSnapshot()).toEqual({ available: true, hasUsedModel: true })
+  const saving = controller.select(false)
+  controller.dispose()
+  pending[2]?.resolve(value(false)); await saving
+  expect(controller.source.getSnapshot()).toEqual({ available: true, hasUsedModel: true })
+})

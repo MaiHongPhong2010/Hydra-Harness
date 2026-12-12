@@ -5,6 +5,8 @@ import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 import { apply, inject } from '../src/client/index.ts'
+import * as hostPlugin from '../src/index.ts'
+import type { AccountsInjected } from '../src/client/AccountsTab.tsx'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -24,6 +26,35 @@ async function context(local: boolean) {
 }
 
 describe('connector tab registration', () => {
+  it('mounts the Host projection and binds advertised account operations to the slot face', async () => {
+    const snapshot = { id: 'vendor', packageName: '@acme/vendor', title: 'Vendor', hint: '', state: 'connected', operations: [{ id: 'check', label: 'Check' }] }
+    let accounts: object[] = [snapshot]
+    const send = vi.fn(async (url: URL, init: RequestInit) => {
+      if (url.pathname.endsWith('/watch')) return new Response(null, { status: 404 })
+      if (url.pathname.endsWith('/start')) accounts = [{ ...snapshot, active: { id: 'run', operation: 'check', phase: 'running', cancellable: true } }]
+      if (url.pathname.endsWith('/cancel')) accounts = [snapshot]
+      return Response.json({ type: 'server-response', rpcId: rpcId(init), result: { ok: true, value: { accounts } } })
+    })
+    vi.stubGlobal('fetch', send)
+    const openExternal = vi.fn(async () => {})
+    vi.stubGlobal('hydraDesktop', { openExternal })
+    const { ctx, slots } = await context(true)
+    await ctx.plugin(hostPlugin).await()
+    const fiber = ctx.plugin({ inject, apply })
+    await fiber.await()
+    await waitFor(() => { expect(slots.entries('settings.plugins.tab')).toHaveLength(1) })
+    const entry = slots.entries('settings.plugins.tab')[0]!
+    expect((entry.options.label as () => string)()).toBe('Connector accounts')
+    const face = entry.inject?.() as unknown as AccountsInjected
+    expect(face.openExternal).toBe(openExternal)
+    await face.refresh()
+    face.setVisible(false)
+    await face.start('vendor', 'check', false)
+    await face.cancel('vendor', 'run')
+    expect(send.mock.calls.map(([url]) => url.pathname)).toContain('/api/connectorAccounts/start')
+    expect(send.mock.calls.map(([url]) => url.pathname)).toContain('/api/connectorAccounts/cancel')
+    await ctx.fiber.dispose()
+  })
   it('registers one account tab after discovery and withdraws on unload', async () => {
     let frames!: ReadableStreamDefaultController<Uint8Array>
     const cancelled = vi.fn()

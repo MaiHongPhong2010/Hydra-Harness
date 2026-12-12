@@ -21,6 +21,30 @@ function resource(version = 'v1'): DeliverablesProps['useResource'] {
 }
 
 describe('declared text preview', () => {
+  it('keeps loading and unavailable resource states distinct without reading a page', () => {
+    const read = vi.fn<ReadTextPage>()
+    const loading: DeliverablesProps['useResource'] = () => ({ status: 'loading', value: undefined, failure: undefined })
+    const unavailable: DeliverablesProps['useResource'] = () => ({ status: 'failed', value: undefined,
+      failure: { code: 'gateway/offline', message: 'Host unavailable', details: {} } })
+    const view = render(<TextPreview sessionId="s" path="result.txt" readTextPage={read} useResource={loading} t={t} />)
+    expect(view.getByText('Loading text…')).toBeTruthy()
+    view.rerender(<TextPreview sessionId="s" path="result.txt" readTextPage={read} useResource={unavailable} t={t} />)
+    expect(view.getByText('Text preview is unavailable on this host.')).toBeTruthy()
+    expect(read).not.toHaveBeenCalled()
+  })
+
+  it('does not replace a mounted preview with an obsolete request rejection', async () => {
+    let reject!: (reason: Error) => void
+    const read = vi.fn<ReadTextPage>()
+      .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail }))
+      .mockResolvedValueOnce({ ok: true, value: { ...page(1, 'v2'), text: 'Current result' } })
+    const view = render(<TextPreview sessionId="s" path="result.txt" readTextPage={read} useResource={resource()} t={t} />)
+    view.rerender(<TextPreview sessionId="s" path="result.txt" readTextPage={read} useResource={resource('v2')} t={t} />)
+    await waitFor(() => { expect(view.getByText('Current result')).toBeTruthy() })
+    await act(async () => { reject(new Error('Obsolete failure')) })
+    expect(view.getByText('Current result')).toBeTruthy()
+    expect(view.queryByText('Text preview is unavailable on this host.')).toBeNull()
+  })
   it('shows exact source text and navigates pages using the viewed Session', async () => {
     const read = vi.fn<ReadTextPage>().mockImplementation(async (_session, _path, offset) => ({ ok: true, value: page(offset) }))
     const useResource = vi.fn(resource()) as DeliverablesProps['useResource']
@@ -128,6 +152,8 @@ describe('text page transport', () => {
       expect(await readTextPage('s', 'result.txt', 1, 200, new AbortController().signal)).toEqual({ ok: false, failure })
     }
     for (const value of [null, { ok: true, value: { ...page(), offset: 2 } }, { ok: true, value: { ...page(), lines: 201 } },
+      { ok: true, value: { ...page(), lines: 0, text: 'Not an empty page', eof: true } },
+      { ok: true, value: { ...page(), lines: 0, text: '', eof: false } },
       { ok: true, value: { ...page(), bytes: -1 } }]) {
       send.mockResolvedValueOnce(Response.json(value))
       expect(await readTextPage('s', 'result.txt', 1, 200, new AbortController().signal)).toEqual({ ok: false, failure: 'unavailable' })

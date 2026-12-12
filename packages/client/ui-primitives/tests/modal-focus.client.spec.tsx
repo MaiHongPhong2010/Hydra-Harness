@@ -92,3 +92,25 @@ it('keeps focus on a headless dialog when it has no tabbable controls', () => {
   expect(fireEvent.keyDown(dialog, { key: 'Tab', shiftKey: true })).toBe(false)
   expect(document.activeElement).toBe(dialog)
 })
+
+it('lets a headless dialog use a child-provided heading as its accessible name', () => {
+  render(<Modal open headless title="Fallback title" labelledBy="dialog-heading" onClose={vi.fn()}>
+    <h2 id="dialog-heading">Custom heading</h2>
+  </Modal>)
+  expect(screen.getByRole('dialog', { name: 'Custom heading' }).getAttribute('aria-label')).toBeNull()
+  const event = new Event('focusin')
+  Object.defineProperty(event, 'target', { value: window })
+  document.dispatchEvent(event)
+  expect(document.activeElement).toBe(screen.getByRole('dialog'))
+})
+
+it('does not restore focus to an opener removed while a dialog is showing', () => {
+  const opener = document.createElement('button')
+  document.body.append(opener)
+  opener.focus()
+  const view = render(<Modal open headless title="Temporary" onClose={vi.fn()}>Waiting</Modal>)
+  expect(document.activeElement).toBe(screen.getByRole('dialog'))
+  opener.remove()
+  view.unmount()
+  expect(document.activeElement).toBe(document.body)
+})

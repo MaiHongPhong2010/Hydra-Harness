@@ -38,6 +38,8 @@
 .preview p { margin: 0; color: var(--dsw-alias-label-secondary); }
 .previewRange { color: var(--dsw-alias-label-secondary); }
 .previewText {
+  --hydra-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --hydra-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   min-width: 0;
   max-height: 320px;
   overflow: auto;

@@ -12,6 +12,63 @@ function sent(init: RequestInit): { type: string; method: string; rpcId: string;
 }
 
 describe('connector account transport', () => {
+  it.each([
+    { title: '' }, { hint: 1 }, { hint: 'x'.repeat(8193) }, { botId: 1 }, { operations: 'wrong' },
+    { operations: [{ id: 'check', label: '' }] }, { operations: [{ id: 'check', label: 'Check', confirmation: 'unknown' }] },
+    { operations: [{ id: 'check', label: 'Check' }, { id: 'check', label: 'Again' }] },
+    { active: null }, { active: { id: '', operation: 'check', phase: 'running', cancellable: true } },
+    { active: { id: 'run', operation: 1, phase: 'running', cancellable: true } },
+    { active: { id: 'run', operation: 'check', phase: 'invalid', cancellable: true } },
+    { active: { id: 'run', operation: 'check', phase: 'running', cancellable: 1 } },
+    { active: { id: 'run', operation: 'check', phase: 'running', cancellable: true, stage: 1 } },
+    { active: { id: 'run', operation: 'check', phase: 'running', cancellable: true, stage: 'invalid' } },
+    { active: { id: 'run', operation: 'check', phase: 'running', cancellable: true, authorizationUrl: 1 } },
+    { lastOutcome: null }, { lastOutcome: { operation: '', status: 'succeeded' } },
+    { lastOutcome: { operation: 'check', status: 'invalid' } },
+    { lastOutcome: { operation: 'check', status: 'failed', error: null } },
+    { lastOutcome: { operation: 'check', status: 'failed', error: { code: '' } } },
+    { lastOutcome: { operation: 'check', status: 'failed', error: { code: 'failed', exitCode: 1.5 } } },
+  ])('rejects malformed credential-free account fields %j', async (fields) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: URL, init: RequestInit) => Response.json({
+      type: 'server-response', rpcId: sent(init).rpcId, result: { ok: true, value: { accounts: [{ ...account, ...fields }] } },
+    })))
+    await expect(api.list(new AbortController().signal)).rejects.toThrow('Invalid connector account response.')
+  })
+
+  it('admits complete running operations and preserves acknowledged errors without exposing credentials', async () => {
+    const view = { ...account, active: { id: 'run', operation: 'check', phase: 'running', cancellable: true, stage: 'preparing', authorizationUrl: 'https://auth.invalid/' },
+      lastOutcome: { operation: 'check', status: 'failed', error: { code: 'failed', exitCode: 2 } } }
+    vi.stubGlobal('fetch', vi.fn(async (_url: URL, init: RequestInit) => Response.json({
+      type: 'server-response', rpcId: sent(init).rpcId, result: { ok: true, value: { accounts: [view] } },
+    })))
+    expect(await api.list(new AbortController().signal)).toEqual([view])
+  })
+
+  it('rejects HTTP account failures and malformed or overlong watch frames', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 503 })))
+    await expect(api.list(new AbortController().signal)).rejects.toThrow('Connector account request failed.')
+    for (const text of ['null\n', 'x'.repeat(4 * 1024 * 1024 + 1), 'x'.repeat(4 * 1024 * 1024 + 1) + '\n']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(text, { headers: { 'content-type': 'application/x-ndjson' } })))
+      await expect(api.watch!(new AbortController().signal, vi.fn())).rejects.toThrow()
+    }
+  })
+
+  it('ignores buffered snapshots after cancellation and settles failed reader cancellation', async () => {
+    const controller = new AbortController()
+    const canceled = vi.fn(async () => { throw new Error('The transport closed') })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(stream) { stream.enqueue(new TextEncoder().encode('{"accounts":[]}\n{"accounts":[]}\n')) }, cancel: canceled,
+    }), { headers: { 'content-type': 'application/x-ndjson' } })))
+    const receive = vi.fn(() => { controller.abort() })
+    expect(await api.watch!(controller.signal, receive)).toBe(true)
+    expect(receive).toHaveBeenCalledOnce()
+    expect(canceled).toHaveBeenCalledOnce()
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(new ReadableStream<Uint8Array>({
+      start(stream) { stream.enqueue(new TextEncoder().encode('null\n')) }, cancel: canceled,
+    }), { headers: { 'content-type': 'application/x-ndjson' } })))
+    await expect(api.watch!(new AbortController().signal, vi.fn())).rejects.toThrow('Invalid connector account response.')
+    expect(canceled).toHaveBeenCalledTimes(2)
+  })
   it.each(['scope', 'rejected', 'expired', 'binding'] as const)('admits MCP %s renewal state through requests and watched snapshots', async (reauthorizationReason) => {
     const view = { ...account, id: 'mcp:linear', state: 'disconnected', reauthorizationReason,
       operations: [{ id: 'connect', label: reauthorizationReason === 'scope' ? 'Grant additional access' : 'Reconnect' }] }

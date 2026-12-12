@@ -14,7 +14,7 @@ The Shared tasks header action appears only for an enabled root with nondeleted 
 
 Mount this package beside `ui-model-selection` and `ui-conversation`. The model menu declares additive `conversation.input.model.options` and keyed `conversation.input.model.pane` slots; this package contributes the Team row and pane. The header uses the existing `conversation.session.header.actions` slot. A root overlay owns disable confirmation independently of the model menu lifetime.
 
-Native `agentTeams.get` and `agentTeams.setEnabled` accept `{sessionId}` and `{sessionId,enabled}` and return the root projection plus RPC-only `hasUsedModel` metadata. Calls use the shared Connection RPC carrier. The Host publishes durable changes through `session/projection` with key `agentTeam`. Metadata probes do not create a competing task store.
+Native `agentTeams.get` and `agentTeams.setEnabled` accept `{sessionId}` and `{sessionId,enabled}` and return the root projection plus RPC-only `hasUsedModel` metadata. The connection handshake must advertise Team support before this adapter calls its endpoints. Capability changes refresh root availability. Calls use the shared Connection RPC carrier. The Host publishes durable changes through `session/projection` with key `agentTeam`. Metadata probes do not create a competing task store.
 
 The interaction baseline is the [pinned DeepSeek Agent Team UI](https://github.com/deepseek-ai/deepseek-harness/blob/da0d9842537f4ce472691d53ad9467eaa5a0b0a8/packages/client/ui-agent-team/README.md).
 

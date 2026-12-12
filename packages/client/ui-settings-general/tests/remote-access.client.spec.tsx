@@ -9,18 +9,22 @@ import { apply as settingsApply, inject as settingsInject } from '@hydraharness/
 import { apply, inject } from '../src/client/index.ts'
 import { RemoteAccessLink } from '../src/client/RemoteAccessLink.tsx'
 import { en } from '../src/client/locales.ts'
+import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 
 describe('Remote access settings entry', () => {
   it.each([
-    { protocol: 'https:', native: true, loopback: true, visible: true },
-    { protocol: 'http:', native: true, loopback: true, visible: false },
-    { protocol: 'https:', native: false, loopback: true, visible: false },
-    { protocol: 'https:', native: true, loopback: false, visible: true },
-  ])('registers for HTTPS Rust Host windows $protocol $native $loopback', async ({ protocol, native, loopback, visible }) => {
+    { protocol: 'https:', boot: { pluginEventsTransport: 'websocket' }, loopback: true, visible: true },
+    { protocol: 'http:', boot: { pluginEventsTransport: 'websocket' }, loopback: true, visible: false },
+    { protocol: 'https:', boot: {}, loopback: true, visible: false },
+    { protocol: 'https:', boot: null, loopback: true, visible: false },
+    { protocol: 'https:', boot: undefined, loopback: true, visible: false },
+    { protocol: 'https:', boot: { pluginEventsTransport: 'sse' }, loopback: true, visible: false },
+    { protocol: 'https:', boot: { pluginEventsTransport: 'websocket' }, loopback: false, visible: true },
+  ])('registers for HTTPS Rust Host windows $protocol $boot $loopback', async ({ protocol, boot, loopback, visible }) => {
     vi.stubGlobal('location', new URL(protocol + '//localhost'))
-    vi.stubGlobal('__HYDRA_BOOT__', native ? { pluginEventsTransport: 'websocket' } : {})
+    vi.stubGlobal('__HYDRA_BOOT__', boot)
     const ctx = new Context()
     try {
       await ctx.plugin(SlotRegistry).await()
@@ -48,6 +52,8 @@ describe('Remote access settings entry', () => {
       const fiber = ctx.plugin({ inject: [...inject], apply })
       await fiber.await()
       expect(slots.entries('settings.general.general.item').some(entry => entry.options.id === 'remote-access')).toBe(visible)
+      if (visible) expect(resolveSlotLabel(slots.entries('settings.general.general.item')
+        .find(entry => entry.options.id === 'remote-access')!.options.label)).toBe('Remote access')
       await fiber.dispose()
       expect(slots.entries('settings.general.general.item').some(entry => entry.options.id === 'remote-access')).toBe(false)
     } finally { await ctx.fiber.dispose() }

@@ -149,7 +149,10 @@ function runTurn(sessionId: string): void {
     },
   })
   const reasonKind = env.FAKE_REASON_KIND ?? 'completed'
-  event(sessionId, 'turn/end', { turn: 0, reason: { kind: reasonKind } })
+  if (env.FAKE_TURN_END_DATA !== undefined) {
+    notify('session.event', { sessionId, event: { type: 'turn/end', seq: seq++, time: 0,
+      data: JSON.parse(env.FAKE_TURN_END_DATA) as unknown } })
+  } else event(sessionId, 'turn/end', { turn: 0, reason: { kind: reasonKind } })
   if (env.FAKE_SUBAGENT !== undefined) {
     const childId = `${sessionId}-child`
     notify('subagent.started', { parentSessionId: sessionId, childSessionId: childId })
@@ -235,10 +238,12 @@ reader.on('line', (line) => {
           const result = { kind: failed ? 'error' : 'success', text: failed ? 'command refused' : 'native command answer' }
           notify('session.query.completed', { sessionId, commandId: 'previous-command', finishReason: 'error', finalResponse: 'unrelated before' })
           event(sessionId, 'command/run', { commandId, name: text.slice(1), source: { kind: 'user' } })
-          event(sessionId, 'command/done', { commandId, ...result })
+          if (env.FAKE_QUERY_BAD_COMPLETION !== 'missing-done') event(sessionId, 'command/done', { commandId, ...result })
           notify('session.query.completed', { sessionId, commandId: 'other-command', finishReason: 'completed', finalResponse: 'unrelated during' })
           const complete = (): void => {
-            notify('session.query.completed', { sessionId, commandId, finishReason: failed ? 'error' : 'completed', finalResponse: result.text })
+            notify('session.query.completed', { sessionId, commandId,
+              ...env.FAKE_QUERY_BAD_COMPLETION === 'missing-reason' ? {} : { finishReason: failed ? 'error' : 'completed' },
+              ...env.FAKE_QUERY_BAD_COMPLETION === 'missing-text' ? {} : { finalResponse: result.text } })
           }
           if (env.FAKE_QUERY_AFTER_ACK === undefined) complete()
           respond({ kind: 'command', execution: { commandId, result } })

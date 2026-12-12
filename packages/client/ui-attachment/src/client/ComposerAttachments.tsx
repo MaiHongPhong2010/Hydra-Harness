@@ -138,13 +138,15 @@ export function ComposerAttachments({
               {upload?.status === 'error' && <>
                 <span className={css.fileError} role="alert">{upload.message}</span>
                 <button type="button" className={css.fileRetry} aria-label={t('file.retry', { name })}
-                  disabled={onRetryFileUpload === undefined} onClick={() => { onRetryFileUpload?.(attachment.id) }}>
+                  disabled={onRetryFileUpload === undefined}
+                  onClick={onRetryFileUpload === undefined ? undefined : () => { onRetryFileUpload(attachment.id) }}>
                   {t('file.retryAction')}
                 </button>
               </>}
             </div>
             <button type="button" className={css.annotationRemove} aria-label={t('file.remove', { name })}
-              disabled={onRemoveFile === undefined} onClick={() => { onRemoveFile?.(attachment.id) }}>
+              disabled={onRemoveFile === undefined}
+              onClick={onRemoveFile === undefined ? undefined : () => { onRemoveFile(attachment.id) }}>
               <IconCloseOutline16 size={14} />
             </button>
           </div>

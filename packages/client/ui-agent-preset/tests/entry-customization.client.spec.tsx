@@ -63,3 +63,18 @@ it('reports a failed Creator action from the right tools menu', async () => {
   expect(props.prepareDraft).toHaveBeenCalledWith(en.entryRightToolsPrompt)
   expect((await screen.findByRole('alert')).textContent).toBe(en.entryCreateFailed)
 })
+
+it.each([false, 'rejected'] as const)('reports an unavailable plugin list and clears the notice (%s)', async (result) => {
+  const props = actions(true)
+  if (result === false) props.openPlugins.mockResolvedValueOnce(false)
+  else props.openPlugins.mockRejectedValueOnce(new Error('connection closed'))
+  vi.useFakeTimers()
+  try {
+    render(<SidebarEntryMenu {...props as unknown as ComponentProps<typeof SidebarEntryMenu>} wide />)
+    fireEvent.click(screen.getByRole('button', { name: en.entrySidebar }))
+    await act(async () => { fireEvent.click(screen.getByRole('menuitem', { name: en.entryBrowse })) })
+    expect(screen.getByRole('alert').textContent).toBe(en.entryBrowseFailed)
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000) })
+    expect(screen.queryByRole('alert')).toBeNull()
+  } finally { vi.useRealTimers() }
+})

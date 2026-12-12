@@ -14,7 +14,7 @@ Menu rows support trailing shortcut or availability hints and selected submenu e
 
 `HoverCard` keeps its portaled preview reachable across the anchor gap with a pointer-leave grace. A consumer may also pass `copyText`: the card then exposes button semantics for pointer and keyboard activation, includes that value after the `copyLabel` prefix in its accessible name, writes the exact value through the package clipboard helper, and temporarily replaces its content with `copiedLabel` only after the host accepts the write. A non-collapsed text selection intersecting the card suppresses pointer-click activation, while success feedback retains the original card height and clears when the card closes or after one second. `copyLabel` and `copiedLabel` are label props because this zero-cordis atom cannot read the application locale; omitting `copyText` preserves the read/select-only card. Historical rationale: [the archived hover-card copy note](../../../.agents/notes/archived/feature/2026-07-31-hover-card-click-copy.md).
 
-`HoverCard inline` keeps an anchor in the text flow and places its scrollable card above or below within the visible viewport. Adding `fitContent` sizes the inline card to its content up to 300 px. Escape dismisses the card. Touch pointer events leave the inline text available for normal selection.
+`HoverCard inline` keeps an anchor in the text flow and places its scrollable card above or below within the visible viewport. Adding `fitContent` sizes the inline card to its content up to 300 px. Keyboard focus can move between the anchor and portaled card without closing it. Escape dismisses the card. Touch pointer events leave the inline text available for normal selection.
 
 ## Toast
 

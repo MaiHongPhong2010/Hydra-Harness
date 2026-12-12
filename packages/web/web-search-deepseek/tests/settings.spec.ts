@@ -122,3 +122,33 @@ describe('web-search-deepseek settings section', () => {
     await bench.ctx.fiber.dispose()
   })
 })
+
+
+it('validates backup credential and model settings before replacing the active provider configuration', async () => {
+  const bench = await boot()
+  try {
+    await expect(bench.ctx.settings.update(WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE, {
+      apiKeyFallbackEnvs: ['BACKUP_SEARCH_KEY'], modelFallbacks: ['backup-model'],
+    })).resolves.toBeUndefined()
+    await expect(bench.ctx.settings.update(WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE, { modelFallbacks: ['   '] }))
+      .rejects.toThrow('Backup search models must have non-empty IDs.')
+    expect(bench.ctx.settings.get(WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE)).toMatchObject({ modelFallbacks: ['backup-model'] })
+  } finally { await bench.ctx.fiber.dispose() }
+})
+
+
+it('resolves a backup search credential through the service after the primary is rate limited', async () => {
+  const ctx = new Context()
+  await ctx.plugin(WebRuntime)
+  const resolve = vi.fn(async (ref: string) => ({ value: ref === 'PRIMARY_SEARCH_KEY' ? 'primary-key' : 'backup-key' }))
+  ctx.provide('credentials', { resolve } as never)
+  const fetch = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(new Response(null, { status: 429 }))
+    .mockResolvedValueOnce(jsonResponse(ONE_RESULT))
+  try {
+    deepseekPlugin.apply(ctx, { apiKeyEnv: 'PRIMARY_SEARCH_KEY', apiKeyFallbackEnvs: ['BACKUP_SEARCH_KEY'] })
+    await expect(ctx.web.search({ query: 'docs' })).resolves.toMatchObject({ sources: [{ title: 'A' }] })
+    expect(resolve.mock.calls.map(([ref]) => ref)).toEqual(['PRIMARY_SEARCH_KEY', 'BACKUP_SEARCH_KEY'])
+    expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-api-key'))).toEqual(['primary-key', 'backup-key'])
+  } finally { await ctx.fiber.dispose() }
+})

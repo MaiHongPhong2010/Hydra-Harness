@@ -2565,6 +2565,7 @@ async fn serve(launch: WebLaunch) -> io::Result<()> {
         "home": home.to_string_lossy(),
         "attachedSessions": 0,
         "canOpenPath": actions.can_open_path(),
+        "capabilities": {"schedule": chat.is_some(), "agentTeams": chat.is_some()},
     });
     let inspection = chat
         .as_ref()

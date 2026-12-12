@@ -49,6 +49,10 @@ async fn host_directory_actions_browse_real_filesystem_and_report_typed_failures
     assert_eq!(description["ok"], true, "{description}");
     assert_eq!(description["value"]["home"], json!(home.path()));
     assert!(description["value"]["canOpenPath"].is_boolean());
+    assert_eq!(
+        description["value"]["capabilities"],
+        json!({"schedule":true,"agentTeams":true})
+    );
     let unavailable = rpc(&origin, "host.pickDirectory", "pick", json!({})).await;
     assert_eq!(
         unavailable["error"]["code"], "directory-picker-unavailable",

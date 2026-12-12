@@ -56,6 +56,17 @@ function stubGeometry(rail: HTMLElement, { scrollWidth, clientWidth }: { scrollW
 }
 
 describe('AttachmentRail', () => {
+  it('shows indeterminate upload counts and disables retry without an owner callback', () => {
+    const pending = { ...item('a'), upload: { status: 'uploading' as const, label: 'Uploading' } }
+    const view = render(<AttachmentRail items={[pending]} labels={labels} onOpen={() => {}} onRemove={() => {}} />)
+    const progress = view.getByRole('progressbar', { name: 'Uploading' }) as HTMLProgressElement
+    expect(progress.value).toBe(0)
+    expect(progress.max).toBe(1)
+    view.rerender(<AttachmentRail items={[{ ...item('a'), upload: { status: 'error', label: 'Failed', retryLabel: 'Retry upload' } }]}
+      labels={labels} onOpen={() => {}} onRemove={() => {}} />)
+    expect(view.getByRole('button', { name: 'Retry upload' })).toHaveProperty('disabled', true)
+    expect(view.getByText('Retry upload')).toBeTruthy()
+  })
   it('renders thumbnails in order and routes open and remove clicks', () => {
     const onOpen = vi.fn()
     const onRemove = vi.fn()

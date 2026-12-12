@@ -49,11 +49,11 @@ describe('chrome content', () => {
 })
 
 describe('GeneralSection', () => {
-  function mount(query = '') {
+  function mount(query = '', workspace = false) {
     const renderSlot = vi.fn(
       ((key: string) => <div data-testid={`slot-${key}`} />) as GeneralSectionComponentProps['renderSlot'],
     )
-    const props: GeneralSectionComponentProps = { ...kit, renderSlot, close: vi.fn(), openSection: vi.fn(), t, query,
+    const props: GeneralSectionComponentProps = { ...kit, renderSlot, close: vi.fn(), openSection: vi.fn(), t, query, workspace,
       useGeneralItems: select => select([
         { id: 'language', slot: 'settings.general.general.item', label: 'Language', order: 0 },
         { id: 'safety', slot: 'settings.general.permissions.item', label: 'Permission mode', order: 0 },
@@ -67,6 +67,16 @@ describe('GeneralSection', () => {
     const { renderSlot } = mount()
     expect(renderSlot).toHaveBeenCalledWith('settings.general.general.item', {}, { only: 'language' })
     expect(screen.getByTestId('slot-settings.general.general.item')).toBeTruthy()
+  })
+
+  it('shows only workspace permissions and searches within that group', () => {
+    const { renderSlot } = mount('', true)
+    expect(screen.getByRole('heading', { name: 'Permissions' })).toBeDefined()
+    expect(renderSlot.mock.calls.map(call => call[2])).toEqual([{ only: 'safety' }])
+    expect(screen.queryByRole('heading', { level: 2 })).toBeNull()
+    cleanup()
+    const unmatched = mount('Language', true)
+    expect(unmatched.renderSlot).not.toHaveBeenCalled()
   })
 
   it.each([

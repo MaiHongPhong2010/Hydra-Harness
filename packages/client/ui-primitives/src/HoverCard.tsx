@@ -223,7 +223,9 @@ export function HoverCard({
         if (!disabled && event.target.matches(':focus-visible')) { cancelClose(); setOpen(true) }
       } : undefined}
       onBlur={inline ? (event) => {
-        if (!event.currentTarget.contains(event.relatedTarget)) { clearTimer(); cancelClose(); close() }
+        if (!event.currentTarget.contains(event.relatedTarget) && !cardRef.current?.contains(event.relatedTarget)) {
+          clearTimer(); cancelClose(); close()
+        }
       } : undefined}
       onPointerEnter={(event) => {
         if (disabled) return

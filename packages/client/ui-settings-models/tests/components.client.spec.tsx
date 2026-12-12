@@ -29,7 +29,7 @@ import { settingsSchema } from './settings-schema.client.ts'
 
 afterEach(cleanup)
 
-it('groups DeepSeek Account login without offering an unsupported editable models setting', async () => {
+it.each([true, false])('groups DeepSeek Account login without offering an unsupported editable models setting (navigation=%s)', async (withNavigation) => {
   const scripted = scriptedFace({})
   scripted.face.llm.providers.mockResolvedValue(ok({ providers: [{
     provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account', settingsPath: [], active: true,
@@ -42,7 +42,8 @@ it('groups DeepSeek Account login without offering an unsupported editable model
     key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [{ id: 'browser', label: 'DeepSeek' }],
     inFlight: false, accounts: [],
   }] }) })
-  await mountFace(scripted)
+  const openSection = vi.fn()
+  await mountFace(scripted, withNavigation ? { openSection } : {})
   const group = screen.getByRole('region', { name: en.accountLogin })
   expect(within(group).getByText('DeepSeek Account')).toBeTruthy()
   expect(within(group).getByText(en.accountMissing)).toBeTruthy()
@@ -50,6 +51,10 @@ it('groups DeepSeek Account login without offering an unsupported editable model
     provider: 'deepseek-account', displayName: 'DeepSeek Account',
   }) })).toBeNull()
   expect(scripted.face.settings.mutate).not.toHaveBeenCalled()
+  fireEvent.click(within(group).getByRole('button', { name: en.manageAccounts }))
+  expect(openSection).toHaveBeenCalledTimes(withNavigation ? 1 : 0)
+  fireEvent.change(screen.getByRole('searchbox', { name: en.providerSearch }), { target: { value: 'no matching provider' } })
+  expect(within(group).getByText(en.providerNoMatches)).toBeTruthy()
 })
 
 const t: ModelsSectionInjected['t'] = key => en[key]

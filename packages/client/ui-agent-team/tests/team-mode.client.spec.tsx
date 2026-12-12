@@ -119,3 +119,63 @@ it('retains the originating root and a failed confirmation until retry or cancel
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
   expect(cancel).toHaveBeenCalledWith(root)
 })
+
+
+it('hides a child pane and an unsupported root and ignores metadata after unmount', async () => {
+  const f = fixture()
+  const view = render(<TeamModePane {...f.props}
+    useSession={selector => selector({ subagent: {} } as ConversationSnapshot)} dismiss={vi.fn()} reportFailure={vi.fn()} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  view.rerender(<TeamModePane {...f.props} useSessions={selector => selector({ byId: { [root]: { origin: 'subagent' } } } as unknown as SessionListState)} dismiss={vi.fn()} reportFailure={vi.fn()} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  let finish!: (value: boolean | null) => void
+  view.rerender(<TeamModePane {...f.props} probe={() => new Promise((resolve) => { finish = resolve })}
+    dismiss={vi.fn()} reportFailure={vi.fn()} />)
+  expect(screen.queryByRole('switch')).toBeNull()
+  view.unmount()
+  finish(false)
+  await Promise.resolve()
+})
+
+it('acknowledges disabling before model use and reports unavailable or arbitrary failures', async () => {
+  const f = fixture()
+  f.setTeam({ enabled: true, tasks: [] })
+  await f.controller.probe()
+  const reportFailure = vi.fn()
+  const probe = vi.fn<() => Promise<boolean | null>>().mockResolvedValue(false)
+  const select = vi.fn(async () => {})
+  const view = render(<TeamModePane {...f.props} probe={probe} select={select} dismiss={vi.fn()} reportFailure={reportFailure} />)
+  const toggle = screen.getByRole('switch')
+  await waitFor(() => { expect(toggle.hasAttribute('disabled')).toBe(false) })
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(select).toHaveBeenCalledWith(false) })
+  await waitFor(() => { expect(toggle.getAttribute('aria-disabled')).toBe('false') })
+  probe.mockResolvedValueOnce(null)
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(reportFailure).toHaveBeenCalledWith(expect.stringContaining('Team settings are unavailable.')) })
+  probe.mockResolvedValue(false)
+  select.mockRejectedValueOnce('offline')
+  fireEvent.click(toggle)
+  await waitFor(() => { expect(reportFailure).toHaveBeenCalledWith(expect.stringContaining('offline')) })
+  view.unmount()
+})
+
+it('dismisses a successful confirmation and preserves arbitrary failure text for retry', async () => {
+  const source = createSnapshotStore<SessionId | null>(null)
+  const useDisableRequest: ComponentProps<typeof TeamDisableConfirmation>['useDisableRequest'] = selector => selector(useSyncExternalStore(listener => source.subscribe(listener), () => source.getSnapshot()))
+  const cancel = vi.fn()
+  let resolve!: () => void
+  const disable = vi.fn<() => Promise<void>>().mockRejectedValueOnce('disconnected').mockImplementationOnce(() => new Promise((done) => { resolve = done }))
+  const unused = (): never => { throw new Error('unused standard hook') }
+  render(<TeamDisableConfirmation useDisableRequest={useDisableRequest} disable={disable} cancel={cancel} t={t}
+    useResource={unused} useSessions={unused} useWorkspaces={unused} />)
+  expect(screen.queryByRole('dialog')).toBeNull()
+  source.set(root)
+  fireEvent.click(await screen.findByRole('button', { name: 'Disable' }))
+  expect((await screen.findByRole('alert')).textContent).toContain('disconnected')
+  fireEvent.click(screen.getByRole('button', { name: 'Disable' }))
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(cancel).not.toHaveBeenCalled()
+  resolve()
+  await waitFor(() => { expect(cancel).toHaveBeenCalledWith(root) })
+})

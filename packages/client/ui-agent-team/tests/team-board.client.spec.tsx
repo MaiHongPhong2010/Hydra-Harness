@@ -155,3 +155,15 @@ describe('root Team board', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })
+
+
+it('shows an unknown root without css module names and collapses expanded task details', () => {
+  const view = render(<TeamBoardAction {...props({ enabled: true, tasks: [task('one')] })}
+    useSessions={selector => selector({ byId: {} } as SessionListState)} />)
+  const dialog = openBoard()
+  const row = within(dialog).getByRole('button', { name: /Task one/ })
+  fireEvent.click(row); expect(row.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(row); expect(row.getAttribute('aria-expanded')).toBe('false')
+  expect(within(dialog).queryByRole('region')).toBeNull()
+  view.unmount()
+})

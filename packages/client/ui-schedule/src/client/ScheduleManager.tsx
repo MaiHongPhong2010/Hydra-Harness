@@ -82,13 +82,12 @@ function ScheduleLauncher({ sessionId, wide = true, controller, useCatalog, open
     setError(null); setNotice(null); setHistoryOpen(false); setHistoryBusy(false)
     setRecords([]); setBefore(undefined); historyGeneration.current++
   }
-  const update = <K extends keyof Draft>(key: K, value: Draft[K]): void => {
-    if (selected !== null && draft !== undefined) setDrafts(current => ({ ...current, [selected]: { ...draft, [key]: value } }))
+  const update = <K extends keyof Draft>(editing: Draft, key: K, value: Draft[K]): void => {
+    setDrafts(current => ({ ...current, [editing.baseline?.id ?? 'new']: { ...editing, [key]: value } }))
     setError(null); setNotice(null)
   }
-  const discard = (): void => {
-    if (selected === null) return
-    setDrafts(current => withoutDraft(current, selected))
+  const discard = (id: string): void => {
+    setDrafts(current => withoutDraft(current, id))
     setSelected(null); setError(null); setNotice(null)
   }
   const execute = async (operation: () => Promise<unknown>, success?: string): Promise<void> => {
@@ -161,32 +160,32 @@ function ScheduleLauncher({ sessionId, wide = true, controller, useCatalog, open
           </button>)}
         </div>
         {draft !== undefined && <div className={css.editor}>
-          {conflict && <div role="status" className={css.warning}><p>{t('conflict')}</p><Button size="sm" onClick={() => { if (selected !== null) setDrafts(current => ({ ...current, [selected]: reviewDraft(draft, task) })) }}>{t('review')}</Button></div>}
+          {conflict && <div role="status" className={css.warning}><p>{t('conflict')}</p><Button size="sm" onClick={() => { setDrafts(current => ({ ...current, [task.id]: reviewDraft(draft, task) })) }}>{t('review')}</Button></div>}
           {missing && <p role="status">{t('missing')}</p>}
           {task?.executionActive === true && <p role="status">{t('active')}</p>}
           <fieldset disabled={blocked} className={css.fields}>
-            <label>{t('name')}<input data-hydra-control="field" maxLength={120} value={draft.title} onChange={(event) =>{  update('title', event.target.value) }} /></label>
-            <label>{t('prompt')}<textarea data-hydra-control="field" value={draft.prompt} onChange={(event) =>{  update('prompt', event.target.value) }} /></label>
-            <label>{t('timing')}<select data-hydra-control="field" value={draft.kind} onChange={(event) =>{  update('kind', event.target.value as TimingKind) }}>{KINDS.map(([kind, key]) => <option key={kind} value={kind}>{t(key)}</option>)}</select></label>
-            {(draft.kind === 'after' || draft.kind === 'every') && <label>{t('seconds')}<input type="number" data-hydra-control="field" min={draft.kind === 'every' ? 60 : 1} step="1" value={draft.seconds} onChange={(event) =>{  update('seconds', event.target.value) }} /></label>}
-            {draft.kind === 'at' && <label>{t('date')}<input type="datetime-local" data-hydra-control="field" step="0.001" value={draft.at} onChange={(event) =>{  update('at', event.target.value) }} /></label>}
-            {(draft.kind === 'daily' || draft.kind === 'weekly') && <label>{t('time')}<input type="time" data-hydra-control="field" step="0.001" value={draft.time} onChange={(event) =>{  update('time', event.target.value) }} /></label>}
-            {draft.kind === 'weekly' && <fieldset className={css.weekdays}><legend>{t('weekdays')}</legend>{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => <label key={day}><input type="checkbox" checked={draft.weekdays.includes(index + 1)} onChange={(event) =>{  update('weekdays', event.target.checked ? [...draft.weekdays, index + 1].sort() : draft.weekdays.filter(value => value !== index + 1)) }} />{day}</label>)}</fieldset>}
-            {['daily', 'weekly', 'cron'].includes(draft.kind) && <label>{t('zone')}<input data-hydra-control="field" value={draft.zone} placeholder="Asia/Ho_Chi_Minh" onChange={(event) =>{  update('zone', event.target.value) }} /></label>}
-            {draft.kind === 'cron' && <label>{t('expression')}<input data-hydra-control="field" value={draft.expression} onChange={(event) =>{  update('expression', event.target.value) }} /></label>}
-            {draft.kind === 'rrule' && <label>{t('rule')}<textarea data-hydra-control="field" value={draft.rule} placeholder={'DTSTART;TZID=Asia/Ho_Chi_Minh:20300101T090000\nRRULE:FREQ=DAILY'} onChange={(event) =>{  update('rule', event.target.value) }} /></label>}
-            <label>{t('destination')}<select data-hydra-control="field" value={draft.destination} onChange={(event) =>{  update('destination', event.target.value as Draft['destination']) }}>
+            <label>{t('name')}<input data-hydra-control="field" maxLength={120} value={draft.title} onChange={(event) =>{  update(draft, 'title', event.target.value) }} /></label>
+            <label>{t('prompt')}<textarea data-hydra-control="field" value={draft.prompt} onChange={(event) =>{  update(draft, 'prompt', event.target.value) }} /></label>
+            <label>{t('timing')}<select data-hydra-control="field" value={draft.kind} onChange={(event) =>{  update(draft, 'kind', event.target.value as TimingKind) }}>{KINDS.map(([kind, key]) => <option key={kind} value={kind}>{t(key)}</option>)}</select></label>
+            {(draft.kind === 'after' || draft.kind === 'every') && <label>{t('seconds')}<input type="number" data-hydra-control="field" min={draft.kind === 'every' ? 60 : 1} step="1" value={draft.seconds} onChange={(event) =>{  update(draft, 'seconds', event.target.value) }} /></label>}
+            {draft.kind === 'at' && <label>{t('date')}<input type="datetime-local" data-hydra-control="field" step="0.001" value={draft.at} onChange={(event) =>{  update(draft, 'at', event.target.value) }} /></label>}
+            {(draft.kind === 'daily' || draft.kind === 'weekly') && <label>{t('time')}<input type="time" data-hydra-control="field" step="0.001" value={draft.time} onChange={(event) =>{  update(draft, 'time', event.target.value) }} /></label>}
+            {draft.kind === 'weekly' && <fieldset className={css.weekdays}><legend>{t('weekdays')}</legend>{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day, index) => <label key={day}><input type="checkbox" checked={draft.weekdays.includes(index + 1)} onChange={(event) =>{  update(draft, 'weekdays', event.target.checked ? [...draft.weekdays, index + 1].sort() : draft.weekdays.filter(value => value !== index + 1)) }} />{day}</label>)}</fieldset>}
+            {['daily', 'weekly', 'cron'].includes(draft.kind) && <label>{t('zone')}<input data-hydra-control="field" value={draft.zone} placeholder="Asia/Ho_Chi_Minh" onChange={(event) =>{  update(draft, 'zone', event.target.value) }} /></label>}
+            {draft.kind === 'cron' && <label>{t('expression')}<input data-hydra-control="field" value={draft.expression} onChange={(event) =>{  update(draft, 'expression', event.target.value) }} /></label>}
+            {draft.kind === 'rrule' && <label>{t('rule')}<textarea data-hydra-control="field" value={draft.rule} placeholder={'DTSTART;TZID=Asia/Ho_Chi_Minh:20300101T090000\nRRULE:FREQ=DAILY'} onChange={(event) =>{  update(draft, 'rule', event.target.value) }} /></label>}
+            <label>{t('destination')}<select data-hydra-control="field" value={draft.destination} onChange={(event) =>{  update(draft, 'destination', event.target.value as Draft['destination']) }}>
               <option value="session">{t('current')}</option><option value="new_once">{t('reuse')}</option><option value="new">{t('each')}</option>
             </select></label>
-            {draft.destination === 'session' ? <label>{t('conversation')}<input data-hydra-control="field" value={draft.sessionId} onChange={(event) =>{  update('sessionId', event.target.value) }} /></label> : <>
-              <label>{t('directory')}<input data-hydra-control="field" value={draft.cwd} onChange={(event) =>{  update('cwd', event.target.value) }} /></label>
-              <label>{t('preset')}<input data-hydra-control="field" value={draft.preset} onChange={(event) =>{  update('preset', event.target.value) }} /></label>
+            {draft.destination === 'session' ? <label>{t('conversation')}<input data-hydra-control="field" value={draft.sessionId} onChange={(event) =>{  update(draft, 'sessionId', event.target.value) }} /></label> : <>
+              <label>{t('directory')}<input data-hydra-control="field" value={draft.cwd} onChange={(event) =>{  update(draft, 'cwd', event.target.value) }} /></label>
+              <label>{t('preset')}<input data-hydra-control="field" value={draft.preset} onChange={(event) =>{  update(draft, 'preset', event.target.value) }} /></label>
             </>}
           </fieldset>
           {invalid !== null && <p className={css.hint}>{invalid}</p>}
           <div className={css.actions}>
             <Button size="sm" variant="primary" disabled={blocked || missing || conflict || !dirty || invalid !== null} onClick={save}>{busy ? t('saving') : t('save')}</Button>
-            <Button size="sm" disabled={busy} onClick={discard}>{t('discard')}</Button>
+            <Button size="sm" disabled={busy} onClick={() => { discard(draft.baseline?.id ?? 'new') }}>{t('discard')}</Button>
           </div>
           {task !== undefined && <>
             <p className={css.hint}>{t('previous')}: {new Date(task.scheduledAt).toLocaleString()}</p>
@@ -216,12 +215,14 @@ function ScheduleLauncher({ sessionId, wide = true, controller, useCatalog, open
       <button type="button" data-hydra-control="field" ref={cancelRef} disabled={busy} onClick={() =>{  setConfirm(null) }}>{t('cancel')}</button>
       <Button variant="primary" disabled={busy} onClick={() => {
         const deleting = confirm
-        if (deleting === 'delete' && task === undefined) return
+        let operation = () => controller.mutate('deleteInactive', {})
+        if (deleting !== 'clear') {
+          if (task === undefined) return
+          operation = () => controller.mutate('edit', { id: task.id, action: 'delete', expectedUpdatedAt: revision(task) })
+        }
         void execute(async () => {
-          const value = deleting === 'clear' ? await controller.mutate('deleteInactive', {})
-            : task === undefined ? undefined
-              : await controller.mutate('edit', { id: task.id, action: 'delete', expectedUpdatedAt: revision(task) })
-          if (!isObject(value) || typeof value.code !== 'string') { setConfirm(null); if (deleting === 'delete') discard() }
+          const value = await operation()
+          if (!isObject(value) || typeof value.code !== 'string') { setConfirm(null); if (deleting === 'delete' && task !== undefined) discard(task.id) }
           return value
         }, t('deleted'))
       }}>{t('delete')}</Button>

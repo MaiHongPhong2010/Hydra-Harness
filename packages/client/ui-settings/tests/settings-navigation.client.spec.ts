@@ -35,6 +35,33 @@ describe('settings navigation', () => {
     expect(b.navigation.availability.getSnapshot()).toEqual({ plugins: false })
   })
 
+  it('rejects a second mounted shell and permits replacement after idempotent detachment', () => {
+    const b = bench()
+    const source = { getSnapshot: () => true, subscribe: vi.fn(() => vi.fn()) }
+    expect(() => b.navigation.register(source)).toThrow('Settings navigation already has a shell')
+    b.detach()
+    const detachReplacement = b.navigation.register(source)
+    b.detach()
+    expect(b.navigation.availability.getSnapshot().plugins).toBe(true)
+    detachReplacement()
+    expect(b.navigation.availability.getSnapshot().plugins).toBe(false)
+  })
+
+  it('withdraws navigation capability when the settings provider is disposed', async () => {
+    const ctx = new Context()
+    let navigation: SettingsNavigationService | undefined
+    const fiber = ctx.plugin({ apply(scope: Context) { navigation = new SettingsNavigationService(scope, { selectTarget: vi.fn() }) } })
+    await fiber.await()
+    if (navigation === undefined) throw new Error('The settings provider did not mount')
+    const update = { current: () => {} }
+    const detach = navigation.register({ getSnapshot: () => true, subscribe: (listener) => { update.current = listener; return () => {} } })
+    await fiber.dispose()
+    update.current()
+    expect(navigation.availability.getSnapshot().plugins).toBe(false)
+    expect(await navigation.open(destination)).toBe(false)
+    detach()
+  })
+
   it('preserves an omitted document and selects explicit global or workspace documents first', async () => {
     const b = bench()
     b.publish(true)

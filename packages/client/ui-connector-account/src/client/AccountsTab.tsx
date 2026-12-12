@@ -34,9 +34,9 @@ const reauthorizationCopy = {
   binding: 'authorizationBindingChanged',
 } as const
 
-function outcomeKey(account: AccountView): 'succeeded' | 'failed' | 'cancelled' | 'timeout' | 'outputLimit' {
-  if (account.lastOutcome?.status !== 'failed') return account.lastOutcome?.status ?? 'succeeded'
-  switch (account.lastOutcome.error?.code) {
+function outcomeKey(outcome: NonNullable<AccountView['lastOutcome']>): 'succeeded' | 'failed' | 'cancelled' | 'timeout' | 'outputLimit' {
+  if (outcome.status !== 'failed') return outcome.status
+  switch (outcome.error?.code) {
     case 'timed-out': return 'timeout'
     case 'output-limit': return 'outputLimit'
     default: return 'failed'
@@ -123,7 +123,7 @@ export function AccountsTab({ active, query, useAccounts, start, cancel, refresh
             {account.active === undefined && account.lastOutcome !== undefined
               && (account.reauthorizationReason === undefined || account.lastOutcome.status !== 'succeeded') && (
               <p className={account.lastOutcome.status === 'failed' ? css.error : css.note} role={account.lastOutcome.status === 'failed' ? 'alert' : 'status'}>
-                {t(outcomeKey(account))}
+                {t(outcomeKey(account.lastOutcome))}
               </p>
             )}
           </section>
@@ -134,9 +134,9 @@ export function AccountsTab({ active, query, useAccounts, start, cancel, refresh
         description={t(copy.body)}
         footer={<>
           <Button variant="ghost" onClick={() => { setConfirmation(null) }}>{t('cancel')}</Button>
-          <Button variant="primary" onClick={() => {
-            if (confirmation?.kind === 'disconnect') void start(confirmation.id, confirmation.operation)
-            else if (confirmation !== null) void start(confirmation.id, confirmation.operation, true)
+          <Button variant="primary" onClick={confirmation === null ? undefined : () => {
+            if (confirmation.kind === 'disconnect') void start(confirmation.id, confirmation.operation)
+            else void start(confirmation.id, confirmation.operation, true)
             setConfirmation(null)
           }}>{t(copy.action)}</Button>
         </>}

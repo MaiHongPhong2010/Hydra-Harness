@@ -48,6 +48,115 @@ function setup() {
 }
 
 describe('browser device presence', () => {
+  it('retains split frames and decodes multiple presence updates once per connection', async () => {
+    const fixture = setup()
+    vi.spyOn(profile, 'browserProfileKey').mockResolvedValue('550e8400-e29b-41d4-a716-446655440000')
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.streams).toHaveLength(1) })
+    const encoder = new TextEncoder()
+    fixture.streams[0]!.enqueue(encoder.encode('\n{"hostId":"máy",'))
+    fixture.streams[0]!.enqueue(encoder.encode('"recognition":null}\n{"hostId":"máy","recognition":"browser-profile"}\n{"hostId":'))
+    fixture.streams[0]!.enqueue(encoder.encode('"máy","recognition":"browser-profile"}\n'))
+    await vi.waitFor(() => { expect(fixture.records.filter(record => record.method === 'reportRecognition')).toHaveLength(2) })
+    expect(fixture.records.filter(record => record.method === 'reportBrowserDetails')).toHaveLength(1)
+    expect(fixture.records.filter(record => record.method === 'list')).toHaveLength(1)
+    await fixture.runtime.dispose()
+  })
+
+  it.each([null, [], {}, { hostId: 1, token: 'secret' }, { hostId: 'host', token: '' }, { hostId: 'host', token: 2 }, { hostId: 'host', token: null }])('rejects invalid admission %j', async (value) => {
+    const fixture = setup()
+    fixture.replies.set('bind', () => Response.json(value))
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.records).toHaveLength(1) })
+    await fixture.runtime.dispose()
+    expect(fixture.runtime.available).toBe(false)
+    expect(fixture.streams).toHaveLength(0)
+  })
+
+  it.each([
+    null, [], {}, { hostId: 1, currentDeviceId: null, devices: [], pollIntervalMs: 10 },
+    { ...directory, currentDeviceId: 1 }, { ...directory, devices: {} }, { ...directory, pollIntervalMs: 0 },
+    ...[null, [], {}, { id: 1 }, { id: 'x', kind: 1 }, { id: 'x', kind: 'browser', secure: 1 },
+      { id: 'x', kind: 'browser', secure: true, states: {} },
+      { id: 'x', kind: 'browser', secure: true, states: [null] },
+      { id: 'x', kind: 'browser', secure: true, states: [{ source: 1, status: 'online' }] },
+      { id: 'x', kind: 'browser', secure: true, states: [{ source: 'local', status: 1 }] },
+    ].map(device => ({ ...directory, devices: [device] })),
+  ])('rejects malformed device directory data %j', async (value) => {
+    const fixture = setup()
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.streams).toHaveLength(1) })
+    fixture.replies.set('list', () => Response.json(value))
+    await expect(fixture.runtime.list()).rejects.toThrow('invalid device directory')
+    await fixture.runtime.dispose()
+  })
+
+  it('admits device states and optional logout fields while preserving admission', async () => {
+    const fixture = setup()
+    await expect(fixture.runtime.list()).rejects.toThrow('unavailable')
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.streams).toHaveLength(1) })
+    fixture.replies.set('list', () => Response.json({ ...directory, currentDeviceId: 'current', devices: [{ id: 'current', kind: 'browser', secure: true, states: [{ source: 'local', status: 'online' }] }] }))
+    expect((await fixture.runtime.list()).devices).toHaveLength(1)
+    fixture.replies.set('requestLogout', () => Response.json({ status: 'denied', reason: 'current-device' }))
+    expect(await fixture.runtime.requestLogout('current')).toEqual({ status: 'denied', reason: 'current-device' })
+    fixture.replies.set('signOut', () => new Response(null, { status: 204 }))
+    await fixture.runtime.signOut()
+  })
+
+  it.each([null, [], {}, { status: 1 }, { status: 'denied', reason: 1 }, { status: 'done', issuers: {} },
+    { status: 'done', issuers: [null] }, { status: 'done', issuers: [{ issuer: 1, state: 'revoked' }] },
+    { status: 'done', issuers: [{ issuer: 'local', state: 'pending' }] },
+  ])('rejects malformed logout results %j', async (value) => {
+    const fixture = setup()
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.streams).toHaveLength(1) })
+    fixture.replies.set('requestLogout', () => Response.json(value))
+    await expect(fixture.runtime.requestLogout('other')).rejects.toThrow('invalid device logout')
+    await fixture.runtime.dispose()
+  })
+
+  it.each(['null\n', '[]\n', '{"hostId":1,"recognition":null}\n', '{"hostId":"host"}\n', 'x'.repeat(65537), 'x'.repeat(65537) + '\n'])('cancels malformed or oversized presence without publishing details', async (text) => {
+    const fixture = setup()
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.streams).toHaveLength(1) })
+    fixture.streams[0]!.enqueue(new TextEncoder().encode(text))
+    await vi.waitFor(() => { expect(fixture.canceled()).toBe(1) })
+    expect(fixture.records.some(record => record.method === 'reportBrowserDetails')).toBe(false)
+    await fixture.runtime.dispose()
+  })
+
+  it('settles a presence response without a body and a rejected stream cancellation', async () => {
+    const fixture = setup()
+    fixture.replies.set('presence', () => new Response(null))
+    fixture.runtime.start()
+    await vi.waitFor(() => { expect(fixture.records.at(-1)?.method).toBe('presence') })
+    await fixture.runtime.dispose()
+    const other = setup()
+    other.replies.set('presence', () => new Response(new ReadableStream({ cancel: () => Promise.reject(new Error('closed')) })))
+    other.runtime.start()
+    await vi.waitFor(() => { expect(other.records.at(-1)?.method).toBe('presence') })
+    await other.runtime.dispose()
+    expect(other.runtime.available).toBe(false)
+    const malformed = setup()
+    const cancel = vi.fn(async () => { throw new Error('closed') })
+    malformed.replies.set('presence', () => new Response(new ReadableStream({
+      start(stream) { stream.enqueue(new TextEncoder().encode('null\n')) }, cancel,
+    })))
+    malformed.runtime.start()
+    await vi.waitFor(() => { expect(cancel).toHaveBeenCalledOnce() })
+    await malformed.runtime.dispose()
+  })
+
+  it.each(['ftp://localhost/', 'https://remote.invalid/'])('does not admit unsupported browser context %s', async (url) => {
+    const fixture = setup()
+    vi.stubGlobal('location', new URL(url))
+    vi.stubGlobal('__HYDRA_BOOT__', null)
+    fixture.runtime.start()
+    await fixture.runtime.dispose()
+    expect(fixture.fetcher).not.toHaveBeenCalled()
+  })
+
   it('admits once, waits for presence before describing, and cancels the owned stream', async () => {
     const fixture = setup()
     fixture.runtime.start()

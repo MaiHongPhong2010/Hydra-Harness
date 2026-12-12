@@ -102,8 +102,9 @@ export function ImportRow({ limits, upload, account, refreshSessions, addWorkspa
     finally { setAdding(false) }
   }
   const run = async (): Promise<void> => {
-    if ((source === 'archive' && file === undefined) || chosen === undefined || pending.current || hostLimits === undefined) return
-    const invalid = source === 'archive' && file !== undefined ? archiveError(file, hostLimits) : undefined
+    const archive = source === 'archive' ? file : undefined
+    if ((source === 'archive' && archive === undefined) || chosen === undefined || pending.current || hostLimits === undefined) return
+    const invalid = archive === undefined ? undefined : archiveError(archive, hostLimits)
     if (invalid !== undefined) { setError(invalid); return }
     const controller = new AbortController()
     request.current = controller
@@ -116,9 +117,9 @@ export function ImportRow({ limits, upload, account, refreshSessions, addWorkspa
       const update = (value: ImportProgress): void => {
         if (!controller.signal.aborted) setProgress(value)
       }
-      const result = source === 'archive' && file !== undefined
-        ? await upload(file, chosen.workspaceId, controller.signal, update)
-        : await account(chosen.workspaceId, controller.signal, update)
+      const result = await (archive !== undefined
+        ? upload(archive, chosen.workspaceId, controller.signal, update)
+        : account(chosen.workspaceId, controller.signal, update))
       if (!controller.signal.aborted) {
         const counts = [
           t('imported').replace('{count}', String(result.sessionIds.length)).replace('{workspace}', chosen.title),

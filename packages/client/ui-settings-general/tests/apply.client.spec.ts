@@ -1,6 +1,9 @@
+// @vitest-environment jsdom
 /** Ownerless-copy registrations: the five seats, dictionaries, thunked labels, and HMR recovery. */
 import { Context } from '@hydraharness/cordis'
+import z from '@hydraharness/schemastery'
 import { describe, expect, it, vi } from 'vitest'
+import type { SettingsNamespaceView } from '@hydraharness/harness-api-remotes/client'
 import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 import { SlotRegistry } from '@hydraharness/harness-client-runtime/client'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
@@ -11,6 +14,7 @@ import { CloseLabel, HeaderContent, TriggerContent } from '../src/client/chrome.
 import { GeneralSection } from '../src/client/GeneralSection.tsx'
 import { SettingsDocumentAction } from '../src/client/SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from '../src/client/SettingsDocumentAction.tsx'
+import type { ActionCardsPreferenceInjected } from '../src/client/ActionCardsPreference.tsx'
 
 /** The seats this plugin fills for a loopback browser (slot name → expected component). */
 const SEATS = [
@@ -21,7 +25,7 @@ const SEATS = [
   ['settings.section', GeneralSection],
 ] as const
 
-async function bench(isLoopback = true) {
+async function bench(isLoopback = true, namespaces: SettingsNamespaceView[] = []) {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
@@ -33,7 +37,7 @@ async function bench(isLoopback = true) {
       value: {
         writable: true,
         hasDocument: true,
-        namespaces: [],
+        namespaces,
       },
     },
   }))
@@ -41,13 +45,14 @@ async function bench(isLoopback = true) {
     rpcId: 'settings-open' as never,
     result: { ok: true as const, value: { opened: true as const } },
   }))
+  const settingsMutate = vi.fn()
   ctx.provide('connection', {
-    api: { settings: { describe: settingsDescribe, openDocument: settingsOpenDocument } },
+    api: { settings: { describe: settingsDescribe, openDocument: settingsOpenDocument, mutate: settingsMutate } },
     isLoopback,
   } as never)
   new TestRemote(ctx)
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
-  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, settingsDescribe, settingsOpenDocument }
+  return { ctx, slots: ctx.get('slots') as SlotRegistry, locale, settingsDescribe, settingsOpenDocument, settingsMutate }
 }
 
 /** Declare the shell's six child slots the way ui-settings' entry does. */
@@ -73,8 +78,44 @@ function generalEntry(slots: SlotRegistry) {
 }
 
 describe('ui-settings-general apply', () => {
+  it('tracks the recommendation namespace and exposes only acknowledged preference writes', async () => {
+    const namespace: SettingsNamespaceView = { ns: 'action-cards',
+      schema: z.object({ enabled: z.boolean().default(true) }).toJSON(),
+      value: { enabled: true }, base: { enabled: true }, user: {}, revision: 0, applies: 'live', secrets: [],
+    }
+    const b = await bench(true, [namespace])
+    declare(b.slots)
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const entry = () => b.slots.entries('settings.general.general.item')
+      .find(row => row.options.id === 'personalized-recommendations')
+    await vi.waitFor(() => { expect(entry()).toBeDefined() })
+    expect(resolveSlotLabel(entry()!.options.label)).toBe('Personalized recommendations')
+    const face = (entry()!.inject as unknown as () => ActionCardsPreferenceInjected)()
+    expect(face.hooks.recommendations.getSnapshot().value).toEqual({ enabled: true })
+    b.settingsMutate.mockResolvedValueOnce({ rpcId: 'recommendations-write', result: { ok: true,
+      value: { ...namespace, value: { enabled: false }, revision: 1 },
+    } })
+    await face.save(false)
+    expect(b.settingsMutate).toHaveBeenCalledWith({ ns: 'action-cards', expectedRevision: 0,
+      ops: [{ op: 'set', path: ['enabled'], value: false }],
+    })
+    expect(face.hooks.recommendations.getSnapshot().value).toEqual({ enabled: false })
+    b.settingsMutate.mockResolvedValueOnce({ rpcId: 'recommendations-refused', result: { ok: true,
+      value: { ...namespace, value: { enabled: false }, revision: 2 },
+    } })
+    await expect(face.save(true)).rejects.toThrow('Could not save recommendation settings.')
+    b.settingsDescribe.mockResolvedValueOnce({ rpcId: 'namespace-removed' as never,
+      result: { ok: true, value: { writable: true, hasDocument: true, namespaces: [] } },
+    })
+    b.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(entry()).toBeUndefined() })
+    await fiber.dispose()
+    await b.ctx.fiber.dispose()
+  })
+
   it('declares the services it uses', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'settingsScope'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'settingsScope', 'settingsNavigation'])
   })
 
   it('fills all five seats for declarations before or after apply', async () => {

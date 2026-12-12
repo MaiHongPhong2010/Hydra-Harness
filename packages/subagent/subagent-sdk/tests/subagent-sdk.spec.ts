@@ -116,6 +116,7 @@ describe('hydra-subagent-sdk provider', () => {
       const { readFileSync } = await import('node:fs')
       const records = readFileSync(recordFile, 'utf8').trim().split('\n').map(line => JSON.parse(line) as Record<string, unknown>)
       expect(records).toEqual([{
+        capabilities: { sessionQuery: true },
         cwd: process.cwd(),
         provider: 'fake-provider',
         model: 'fake-model',

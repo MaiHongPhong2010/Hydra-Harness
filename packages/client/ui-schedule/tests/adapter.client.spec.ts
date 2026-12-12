@@ -124,3 +124,86 @@ describe('native Schedule HTTP and catalog', () => {
     expect(controller.source.getSnapshot().error).toBe('Invalid Schedule catalog.')
   })
 })
+
+
+it('validates incomplete timing and destination controls before save', () => {
+  const base = () => ({ ...createDraft(null, 'root'), title: 'Task', prompt: 'Do this' })
+  for (const patch of [{ title: '' }, { title: 'x'.repeat(121) }, { prompt: ' ' }, { sessionId: '' },
+    { kind: 'after' as const, seconds: '0' }, { kind: 'after' as const, seconds: '1.5' },
+    { kind: 'at' as const, at: '2000-01-01T00:00' }, { kind: 'daily' as const, time: '' },
+    { kind: 'cron' as const, zone: '' }, { kind: 'cron' as const, expression: '0 9' },
+    { kind: 'rrule' as const, rule: ' ' }]) expect(draftError({ ...base(), ...patch })).not.toBeNull()
+  const draft = { ...createDraft(task), title: 'Mine', kind: 'weekly' as const, weekdays: [2, 5],
+    destination: 'new' as const, cwd: ' /workspace ', preset: ' code ' }
+  const next = reviewDraft(draft, { ...task, prompt: 'Remote instruction' })
+  expect(patchOf(next)).toEqual({ title: 'Mine', timing: { kind: 'weekly', weekly: {
+    time: task.time, time_zone: task.timeZone, weekdays: [2, 5],
+  } }, target: { kind: 'new', create: { cwd: '/workspace', agentPreset: 'code' } } })
+  expect(next.prompt).toBe('Remote instruction')
+  expect(createDraft({ ...task, target: { kind: 'new_once', create: { cwd: '/x', agentPreset: 'minimal' } } }))
+    .toMatchObject({ cwd: '/x', preset: 'minimal', destination: 'new_once' })
+})
+
+it('retains valid catalog after each malformed timing, identity, and destination field', async () => {
+  const invalid: unknown[] = [null, {}, [null], [{ ...task, title: 4 }], [{ ...task, kind: 'bogus' }],
+    [{ ...task, status: 'bogus' }], [{ ...task, updatedAt: 4 }], [{ ...task, weekdays: {} }],
+    [{ ...task, weekdays: [0] }], [{ ...task, weekdays: [8] }], [{ ...task, weekdays: [1.5] }],
+    [{ ...task, target: null }], [{ ...task, target: { kind: 'bad' } }],
+    [{ ...task, target: { kind: 'session', sessionId: '' } }],
+    [{ ...task, target: { kind: 'new', create: 3 } }],
+    [{ ...task, target: { kind: 'new', create: { agentPreset: false } } }], [task, task]]
+  let value: unknown = [task]
+  const controller = createController(async () => value)
+  await controller.refresh()
+  for (value of invalid) {
+    await controller.refresh()
+    expect(controller.source.getSnapshot().tasks).toEqual([task])
+    expect(controller.source.getSnapshot().error).not.toBeNull()
+  }
+  for (const target of [{ kind: 'new' }, { kind: 'new_once', create: {} },
+    { kind: 'new', create: { cwd: '/work', agentPreset: 'code' } }]) {
+    value = [{ ...task, target, weekdays: [1, 7] }]
+    await controller.refresh()
+    expect(controller.source.getSnapshot().error).toBeNull()
+  }
+})
+
+it('drops stale failures, disposed subscriptions and obsolete capability probes', async () => {
+  const pending: { resolve: (value: unknown) => void; reject: (reason: unknown) => void }[] = []
+  const controller = createController(() => new Promise((resolve, reject) => { pending.push({ resolve, reject }) }))
+  const listener = vi.fn()
+  const unsubscribe = controller.source.subscribe(listener)
+  const one = controller.refresh(); const two = controller.refresh()
+  pending[1]?.resolve([task]); await two
+  pending[0]?.reject(new Error('older error')); await one
+  expect(controller.source.getSnapshot().error).toBeNull()
+  const p1 = controller.probe(); const p2 = controller.probe()
+  pending[3]?.resolve({}); await p2
+  pending[2]?.resolve(null); await p1
+  expect(controller.source.getSnapshot().available).toBe(true)
+  unsubscribe()
+  const failure = controller.refresh(); pending[4]?.reject('offline'); await failure
+  expect(controller.source.getSnapshot().error).toBe('Unable to load tasks.')
+  const write = controller.mutate('create', {})
+  const refused = expect(write).rejects.toThrow('write denied')
+  pending[5]?.reject(new Error('write denied'))
+  await vi.waitFor(() => { expect(pending).toHaveLength(7) })
+  pending[6]?.resolve([task])
+  await refused
+  const late = controller.refresh(); const probe = controller.probe()
+  controller.dispose()
+  const observed = listener.mock.calls.length
+  pending[7]?.resolve([]); pending[8]?.resolve({}); await late; await probe
+  expect(listener).toHaveBeenCalledTimes(observed)
+  expect(controller.source.getSnapshot().tasks).toEqual([task])
+})
+
+it('rejects HTTP failures and malformed envelopes without leaking response bodies', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, status: 503 })))
+  await expect(request('catalog', {})).rejects.toThrow('Schedule request failed (503)')
+  for (const result of [null, { ok: false }, { ok: false, error: { message: 7 } }]) {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => ({ ok: true,
+      json: async () => ({ type: 'server-response', rpcId: requestBody(init).rpcId, result }) })))
+    await expect(request('catalog', {})).rejects.toThrow(result === null ? 'Invalid Schedule response' : 'Schedule request was rejected')
+  }
+})

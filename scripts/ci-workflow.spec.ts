@@ -1,5 +1,5 @@
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { devNull, tmpdir } from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import * as yaml from 'js-yaml'
@@ -14,6 +14,7 @@ describe('CI workflow', () => {
   it.each([
     ['.github/workflows/ci.yml', 'node-24-coverage', 'Run exhaustive coverage'],
     ['.github/workflows/ci.yml', 'windows-native', 'Run complete native Windows gate inventory'],
+    ['.github/workflows/ci-master.yml', 'serial-linux-selfhosted', 'Run complete unsharded primary Node CI serially'],
     ['.github/workflows/ci-master.yml', 'serial-macos', 'Run complete unsharded primary Node CI serially'],
     ['.github/workflows/ci-master.yml', 'serial-windows', 'Run complete unsharded Windows gate inventory serially'],
   ])('provisions Chromium before the real Browser gate in %s / %s', (path, id, gate) => {
@@ -24,7 +25,7 @@ describe('CI workflow', () => {
     const execution = steps.findIndex(step => step.name === gate)
     expect(provision).toBeGreaterThanOrEqual(0)
     expect(execution).toBeGreaterThan(provision)
-    expect(steps[provision]?.run).toContain('install')
+    expect(steps[provision]?.run).toContain('@hydraharness/harness-browser-runtime exec playwright-core install chromium')
     expect(steps[provision]?.run).toContain('chromium')
   })
 
@@ -56,11 +57,143 @@ describe('CI workflow', () => {
     }
   })
 
+  it('routes the complete Git diff, including deletions and moves out of native paths', { timeout: 30_000 }, () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'native-plan')
+    if (!Array.isArray(job.steps)) throw new TypeError('Native plan steps are missing')
+    const check = job.steps.filter(isRecord).find(step => step.id === 'select')
+    expect(check).toMatchObject({
+      env: { BASE_SHA: '${{ github.event.pull_request.base.sha || github.event.before }}' },
+      run: 'node .github/scripts/native-ci.mjs',
+    })
+    const cwd = mkdtempSync(resolve(tmpdir(), 'hydra-native-plan-'))
+    const output = resolve(cwd, '.git', 'scope')
+    const plan = (base: string, head: string) => {
+      writeFileSync(output, '')
+      const result = spawnSync(process.execPath, [resolve(root, '.github/scripts/native-ci.mjs')], {
+        cwd, encoding: 'utf8', env: {
+          ...process.env, BASE_SHA: base, GITHUB_SHA: head, GITHUB_OUTPUT: output,
+          GITHUB_STEP_SUMMARY: resolve(cwd, '.git', 'summary'),
+        },
+      })
+      expect(result.status, result.stderr).toBe(0)
+      return readFileSync(output, 'utf8').trim()
+    }
+    try {
+      git(cwd, 'init')
+      git(cwd, 'commit', '--allow-empty', '-m', 'baseline')
+      const initial = git(cwd, 'rev-parse', 'HEAD')
+      expect(plan('', initial)).toBe('scope=cef')
+      expect(plan('0'.repeat(40), initial)).toBe('scope=cef')
+      expect(plan('1'.repeat(40), initial)).toBe('scope=cef')
+      for (const [path, scope] of [
+        ['docs/testing.md', 'none'], ['packages/core/session/src/index.ts', 'desktop'],
+        ['packages/client/ui-settings-browser/src/app.ts', 'cef'], ['apps/desktop/native/src/lib.rs', 'cef'],
+        ['packages/experimental/browser-lab/cef-worker/src/lib.rs', 'cef'], ['apps/desktop-rust/src/host.rs', 'cef'],
+        ['.github/workflows/ci.yml', 'cef'], ['tsconfig.test.json', 'cef'], ['pnpm-lock.yaml', 'cef'],
+      ] as const) {
+        const before = git(cwd, 'rev-parse', 'HEAD')
+        mkdirSync(resolve(cwd, path, '..'), { recursive: true })
+        writeFileSync(resolve(cwd, path), path)
+        git(cwd, 'add', '--', path)
+        git(cwd, 'commit', '-m', 'fixture')
+        const after = git(cwd, 'rev-parse', 'HEAD')
+        expect(plan(before, after), path).toBe(`scope=${scope}`)
+        if (scope === 'cef' && path.endsWith('host.rs')) {
+          git(cwd, 'mv', path, 'moved.rs')
+          git(cwd, 'commit', '-m', 'move')
+          expect(plan(after, git(cwd, 'rev-parse', 'HEAD'))).toBe('scope=cef')
+        }
+      }
+      expect(plan(git(cwd, 'rev-parse', 'HEAD'), initial)).toBe('scope=cef')
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it('joins the built Windows x64 Desktop and CEF artifacts from the same run', () => {
+    const ci = loadWorkflow('.github/workflows/ci.yml')
+    const desktop = workflowJob(ci, 'desktop-rust')
+    const worker = workflowJob(ci, 'browser-cef')
+    const packaged = workflowJob(ci, 'native-cef')
+    expect(desktop).toMatchObject({
+      uses: './.github/workflows/desktop-rust.yml', needs: 'native-plan',
+      if: "needs.native-plan.outputs.scope == 'desktop' || needs.native-plan.outputs.scope == 'cef'",
+    })
+    expect(worker).toMatchObject({
+      uses: './.github/workflows/browser-cef.yml', needs: 'native-plan', with: { 'share-runtime': true },
+      if: "needs.native-plan.outputs.scope == 'cef'",
+    })
+    for (const name of ['desktop-rust', 'browser-cef']) {
+      const workflow = loadWorkflow(`.github/workflows/${name}.yml`)
+      if (!isRecord(workflow.on)) throw new TypeError('Missing native triggers')
+      expect(Object.keys(workflow.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
+      expect(workflow.concurrency).not.toEqual(ci.concurrency)
+    }
+    expect(packaged).toMatchObject({
+      needs: ['native-plan', 'desktop-rust', 'browser-cef'], if: "!cancelled() && needs.native-plan.outputs.scope == 'cef'",
+      'runs-on': 'windows-2025',
+      defaults: { run: { shell: 'pwsh' } },
+    })
+    if (!Array.isArray(packaged.steps)) throw new TypeError('Missing native package checks')
+    const steps = packaged.steps.filter(isRecord)
+    const inputs = steps.filter(step => step.uses === 'actions/download-artifact@v4')
+    expect(inputs.map(step => step.with)).toEqual([
+      { name: 'hydra-native-x86_64-pc-windows-msvc-evaluation', path: '${{ runner.temp }}/native-input' },
+      { name: 'cef-worker-windows-x64', path: '${{ runner.temp }}/cef-input' },
+    ])
+    const probe = steps.findIndex(step => String(step.run).includes('ci-cef-package.ps1'))
+    expect(probe).toBeGreaterThan(steps.indexOf(inputs[1]!))
+    expect(steps[probe]?.run).toContain('tar -xzf')
+    expect(steps.some(step => /cargo build|pnpm install/.test(String(step.run)))).toBe(false)
+    expect(steps[probe + 1]).toMatchObject({
+      if: 'always()', with: { path: '${{ runner.temp }}/hcf/receipts', 'if-no-files-found': 'error' },
+    })
+    expect(steps[probe + 2]).toMatchObject({
+      uses: 'actions/upload-artifact@v4', with: { path: '${{ runner.temp }}/hcf/native-cef' },
+    })
+    expect(steps[probe + 2]?.if).toBeUndefined()
+  })
+
+  it('permits only planned skips and rejects failed, cancelled and missing native checks', { timeout: 30_000 }, () => {
+    const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'all-checks-passed')
+    if (!Array.isArray(job.steps) || !Array.isArray(job.needs)) throw new TypeError('Missing verdict dependencies')
+    const required = ['node-24', 'node-24-coverage', 'node-24-consumers', 'node-compat', 'python-sdk',
+      'python-runtime', 'windows', 'native-plan', 'desktop-rust', 'browser-cef', 'native-cef']
+    expect(job.needs).toEqual(required)
+    const verdict = job.steps.filter(isRecord).find(step => typeof step.run === 'string')
+    expect(verdict?.env).toEqual({ JOB_RESULTS: '${{ toJSON(needs) }}' })
+    const source = String(verdict?.run).split("<<'NODE'\n")[1]?.split('\nNODE')[0]
+    if (!source) throw new TypeError('Missing CI result check')
+    const check = (scope: string, override: Record<string, string> = {}) => {
+      const jobs = Object.fromEntries(required.map((id) => {
+        const skip = (id === 'desktop-rust' && scope === 'none')
+          || (['browser-cef', 'native-cef'].includes(id) && scope !== 'cef')
+        return [id, { result: override[id] ?? (skip ? 'skipped' : 'success'), outputs: { scope } }]
+      }))
+      for (const id of required) {
+        if (override[id] === 'missing') Reflect.deleteProperty(jobs, id)
+      }
+      return spawnSync(process.execPath, ['--input-type=module', '-e', source], {
+        encoding: 'utf8', env: { ...process.env, GITHUB_STEP_SUMMARY: devNull, JOB_RESULTS: JSON.stringify(jobs) },
+      }).status
+    }
+    for (const scope of ['none', 'desktop', 'cef']) expect(check(scope)).toBe(0)
+    expect(check('')).toBe(1)
+    expect(check('none', { 'node-24-coverage': 'skipped' })).toBe(1)
+    expect(check('none', { 'native-plan': 'failure' })).toBe(1)
+    expect(check('desktop', { 'desktop-rust': 'cancelled' })).toBe(1)
+    expect(check('cef', { 'browser-cef': 'failure' })).toBe(1)
+    expect(check('cef', { 'native-cef': 'skipped' })).toBe(1)
+    expect(check('cef', { 'native-cef': 'missing' })).toBe(1)
+    expect(check('none', { 'native-cef': 'failure' })).toBe(1)
+  })
+
   it('checks the CEF preview on Windows x64 with bounded native fixtures and failure receipts', () => {
     const workflow = loadWorkflow('.github/workflows/browser-cef.yml')
     expect(workflow.permissions).toEqual({ contents: 'read' })
-    expect(workflowEvent(workflow, 'pull_request').paths).toContain('packages/experimental/browser-lab/**')
-    expect(workflowEvent(workflow, 'push').branches).toEqual(['main'])
+    expect(workflowEvent(workflow, 'workflow_call').inputs).toMatchObject({
+      'share-runtime': { type: 'boolean', default: false },
+    })
     const job = workflowJob(workflow, 'cef-windows')
     expect(job['runs-on']).toBe('windows-2025')
     expect(job.defaults).toEqual({ run: { shell: 'pwsh' } })
@@ -78,6 +211,16 @@ describe('CI workflow', () => {
       expect(smoke.run).toContain(fixture)
     }
     expect(smoke.run.match(/if \(\$LASTEXITCODE -ne 0\)/g)).toHaveLength(3)
+    expect(steps.some(step => String(step.run).includes('package-cef-native.test.ps1'))).toBe(true)
+    const transfer = steps.find(step => step.if === 'inputs.share-runtime')
+    expect(transfer).toMatchObject({
+      uses: 'actions/upload-artifact@v4', with: { name: 'cef-worker-windows-x64', 'if-no-files-found': 'error' },
+    })
+    expect(steps.indexOf(transfer!)).toBeLessThan(steps.indexOf(smoke))
+    if (!isRecord(transfer?.with)) throw new TypeError('Missing worker artifact')
+    for (const file of ['archive.json', 'CREDITS.html', 'hydra_cef_worker.exe', '*.dll', 'locales/*.pak', 'profile-data/']) {
+      expect(transfer.with.path).toContain(file)
+    }
     expect(steps.find(step => step.name === 'Upload native fixture receipts')).toMatchObject({ if: 'always()' })
   })
 
@@ -138,11 +281,6 @@ describe('CI workflow', () => {
 
   it('checks native Desktop dependency changes and retains native Windows and legacy Linux checks', () => {
     const workflow = loadWorkflow('.github/workflows/desktop-rust.yml')
-    expect(workflowEvent(workflow, 'pull_request').paths).toEqual(expect.arrayContaining([
-      'apps/desktop-rust/**', 'apps/cli/**', 'apps/web/**', 'packages/**', 'vendor/**',
-      'scripts/build.ts', 'scripts/client-build-environment.ts', 'scripts/pnpm-invocation.ts',
-      'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'tsconfig*.json', 'tsdown.config.ts',
-    ]))
     const job = workflowJob(workflow, 'desktop')
     if (!Array.isArray(job.steps)) throw new TypeError('Desktop steps are missing')
     const steps = job.steps.filter(isRecord)
@@ -172,12 +310,6 @@ describe('CI workflow', () => {
     const upstream = resolve(directory, 'upstream')
     const checkout = resolve(directory, 'checkout')
     const output = resolve(directory, 'output')
-    const git = (cwd: string, ...args: string[]): string => {
-      const result = spawnSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
-        '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
-      expect(result.status, result.stderr).toBe(0)
-      return result.stdout.trim()
-    }
     try {
       mkdirSync(upstream)
       mkdirSync(checkout)
@@ -226,6 +358,22 @@ describe('CI workflow', () => {
         const checkout: unknown = job.steps.find(step => isRecord(step) && String(step.uses).startsWith('actions/checkout@'))
         expect(checkout, `${file}: ${name}`).toMatchObject({ with: { submodules: true } })
       }
+    }
+  })
+
+  it('warms shared Linux caches only from default branch pushes after a cache miss', () => {
+    const consumer = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'node-24-consumers')
+    if (!Array.isArray(consumer.steps)) throw new TypeError('Missing cache steps')
+    const steps = consumer.steps.filter(isRecord)
+    for (const id of ['store-cache', 'chromium-cache']) {
+      const restore = steps.find(step => step.id === id)
+      if (!isRecord(restore?.with)) throw new TypeError('Missing cache restore')
+      const cachePath = restore.with.path
+      const save = steps.find(step => step.uses === 'actions/cache/save@v6' && isRecord(step.with)
+        && step.with.path === cachePath)
+      expect(save?.if).toContain("github.event_name == 'push' && github.ref_name == github.event.repository.default_branch")
+      expect(save?.if).toContain(`steps.${id}.outputs.cache-hit != 'true'`)
+      expect(save?.with).toMatchObject({ key: '${{ steps.' + id + '.outputs.cache-primary-key }}' })
     }
   })
 
@@ -404,6 +552,7 @@ describe('CI workflow', () => {
     expect(prWorkflow.on.push).toEqual({ branches: ['main', 'master', 'chore/rebrand-hydra'] })
     for (const [name, job] of Object.entries(prWorkflow.jobs)) {
       if (!isRecord(job)) throw new TypeError(`${name} must define a job`)
+      if (['desktop-rust', 'browser-cef', 'native-cef'].includes(name)) continue
       expect(job.if, `${name} must run on push and dispatch`).toBe(name === 'all-checks-passed' ? 'always()' : undefined)
     }
 
@@ -421,6 +570,7 @@ describe('CI workflow', () => {
     // cache seeder and the two drills. Any job reachable on push would start
     // accumulating uncancelled runs, so the set is pinned here.
     const NOT_PUSH_REACHABLE = new Set([
+      "github.event_name == 'workflow_dispatch' && inputs.suite == 'serial-macos'",
       "github.event_name == 'workflow_dispatch' && inputs.suite == 'larger-runner-benchmark'",
       "github.event_name == 'workflow_dispatch' && inputs.suite == 'consolidated-runner-benchmark'",
     ])
@@ -761,6 +911,13 @@ describe('Documentation site publication', () => {
     expect(deploy.environment).toMatchObject({ name: 'github-pages' })
   })
 })
+
+function git(cwd: string, ...args: string[]): string {
+  const result = spawnSync('git', ['-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test',
+    '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' })
+  expect(result.status, result.stderr).toBe(0)
+  return result.stdout.trim()
+}
 
 function loadWorkflow(path: string): Record<string, unknown> {
   const workflow: unknown = yaml.load(readFileSync(resolve(root, path), 'utf8'))

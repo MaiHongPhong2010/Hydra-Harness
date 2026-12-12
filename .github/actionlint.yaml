@@ -1,0 +1,16 @@
+self-hosted-runner:
+  labels:
+    - vm-backup
+    - hydra-win-ci
+    - hydra-ubuntu-24-04-16core
+    - hydra-ubuntu-24-04-32core
+    - hydra-ubuntu-24-04-4core
+    - hydra-ubuntu-24-04-64core
+    - hydra-ubuntu-24-04-8core
+    - hydra-ubuntu-24-04-96core
+    - hydra-windows-2025-16core
+    - hydra-windows-2025-32core
+    - hydra-windows-2025-4core
+    - hydra-windows-2025-64core
+    - hydra-windows-2025-8core
+    - hydra-windows-2025-96core

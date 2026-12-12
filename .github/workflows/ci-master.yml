@@ -13,6 +13,7 @@ on:
         options:
           - larger-runner-benchmark
           - consolidated-runner-benchmark
+          - serial-macos
 
 # A master push may carry only the two self-hosted standby drills and the Wine
 # apt cache seeder; those drills outlast the interval between master merges, so
@@ -102,7 +103,9 @@ jobs:
       # The persistent VM image owns Playwright's Linux system packages; this
       # step also proves that browser provisioning remains usable for failover.
       - name: Install Playwright Chromium
-        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
+        run: >-
+          pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium &&
+          pnpm --filter @hydraharness/harness-browser-runtime exec playwright-core install chromium
 
       - name: Prepare bubblewrap (unrestrict userns)
         run: bash scripts/prepare-ci-bubblewrap.sh
@@ -119,10 +122,6 @@ jobs:
           git cat-file -e "${REQUESTED_REF}^{commit}"
           echo "ref=$REQUESTED_REF" >> "$GITHUB_OUTPUT"
 
-      - name: Install standalone Browser Chromium
-        if: runner.os != 'Linux'
-        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
-
       - name: Run complete unsharded primary Node CI serially
         env:
           HYDRA_ARCHIVE_BASE_REF: ${{ steps.archive-baseline.outputs.ref }}
@@ -134,12 +133,8 @@ jobs:
           HYDRA_SNAPSHOT_MAX_CONCURRENCY: '1'
         run: pnpm run check:ci:linux-primary
 
-  # TODO(hosted-serial-ci): Re-enable the one remaining disabled hosted serial
-  # reference job (serial-macos) before release. Re-enabling serial-macos does
-  # not restore a Linux hosted-cache producer: decide whether to add a master
-  # seeder or remove the restore-only steps if cold starts become a concern.
   serial-macos:
-    if: false
+    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'serial-macos'
     name: serial / macos
     runs-on: macos-latest
     steps:
@@ -160,7 +155,9 @@ jobs:
 
       - name: Install standalone Browser Chromium
         if: runner.os != 'Linux'
-        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
+        run: >-
+          pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium &&
+          pnpm --filter @hydraharness/harness-browser-runtime exec playwright-core install chromium
 
       - name: Run complete unsharded primary Node CI serially
         env:
@@ -218,7 +215,9 @@ jobs:
 
       - name: Install standalone Browser Chromium
         shell: pwsh
-        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium
+        run: >-
+          pnpm --filter @hydraharness/harness-web-frontend exec playwright install chromium &&
+          pnpm --filter @hydraharness/harness-browser-runtime exec playwright-core install chromium
 
       - name: Run complete unsharded Windows gate inventory serially
         shell: pwsh
@@ -423,7 +422,9 @@ jobs:
 
       - name: Install standalone Browser Chromium
         if: matrix.platform == 'linux'
-        run: pnpm --filter @hydraharness/harness-web-frontend exec playwright install --with-deps chromium
+        run: >-
+          pnpm --filter @hydraharness/harness-web-frontend exec playwright install --with-deps chromium &&
+          pnpm --filter @hydraharness/harness-browser-runtime exec playwright-core install chromium
 
       - name: Run complete unsharded primary Node CI concurrently
         if: matrix.platform == 'linux'

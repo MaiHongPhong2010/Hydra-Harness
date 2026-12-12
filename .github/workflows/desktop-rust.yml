@@ -1,29 +1,14 @@
 name: Rust Desktop
 
 on:
-  pull_request:
-    paths:
-      - 'apps/desktop-rust/**'
-      - 'apps/cli/**'
-      - 'apps/web/**'
-      - 'packages/**'
-      - 'vendor/**'
-      - 'scripts/build.ts'
-      - 'scripts/client-build-environment.ts'
-      - 'scripts/pnpm-invocation.ts'
-      - '.github/workflows/desktop-rust.yml'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'package.json'
-      - 'tsconfig*.json'
-      - 'tsdown.config.ts'
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: desktop-rust-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

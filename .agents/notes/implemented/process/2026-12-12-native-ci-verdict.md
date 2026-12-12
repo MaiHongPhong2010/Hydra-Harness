@@ -1,0 +1,27 @@
+# Agent Note: Include selected native builds in the required CI verdict
+
+Status: implemented
+
+## Problem
+
+The primary verdict could pass when the independent Desktop or CEF workflow failed. Neither workflow exercised the assembled Rust CEF package. The Browser runtime and Web frontend can also require different Chromium revisions.
+
+## Decision
+
+[Primary CI](../../../../.github/workflows/ci.yml) owns automatic triggers. The [planner](../../../../.github/scripts/native-ci.mjs) asks Git about both sides of renames and selects the full native suite when the comparison is unavailable. The existing required jobs always run. The verdict expects success from every selected job and accepts a skipped result only for an unselected native job. Complete Windows Node checks remain observational.
+
+The [Desktop matrix](../../../../.github/workflows/desktop-rust.yml) and [CEF preview](../../../../.github/workflows/browser-cef.yml) run independently. The worker artifact is available before legacy permission fixtures run. A legacy failure still fails the verdict while the native check can test the same build. The [package fixture](../../../../apps/desktop-rust/tests/ci-cef-package.ps1) records results outside the profile and published package. It exercises the extracted binaries against a local model. Each Chromium test consumer installs its own pinned browser revision.
+
+## Alternatives considered
+
+**Separate branch protection entries for independent path-filtered workflows.** A required check can remain pending on a change that does not match its workflow paths. A single verdict can validate the expected result for each selection.
+
+**Rebuild both binaries in the preview job.** This duplicates compilation and tests a different build from the Desktop artifact. Transferring the Windows binaries and the CEF runtime costs storage and download time but preserves the tested inputs.
+
+## Consequences
+
+Native changes can extend the required check to the slowest Desktop target and the Windows package test. An unrelated change avoids both native workflows. The intermediate worker archive expires after three days. A later rerun may require rebuilding its producer. The package and fixture receipts remain available for seven days.
+
+## Verification
+
+The [workflow tests](../../../../scripts/ci-workflow.spec.ts) exercise routing in a temporary Git repository and execute the aggregate verdict against successful, skipped, cancelled and failed jobs. The Windows fixture checks launch, isolation and six packaged scenarios.

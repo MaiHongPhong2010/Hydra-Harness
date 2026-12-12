@@ -1,40 +1,18 @@
 name: Windows CEF Browser
 
 on:
-  pull_request:
-    paths:
-      - 'apps/desktop/**'
-      - 'apps/cli/**'
-      - 'packages/browser/**'
-      - 'packages/client/ui-layout/**'
-      - 'packages/client/ui-settings-*/**'
-      - 'packages/experimental/browser-lab/**'
-      - 'packages/bundle/**'
-      - 'scripts/ci-workflow.spec.ts'
-      - '.github/workflows/browser-cef.yml'
-      - 'pnpm-lock.yaml'
-      - 'package.json'
-  push:
-    branches: [main]
-    paths:
-      - 'apps/desktop/**'
-      - 'apps/cli/**'
-      - 'packages/browser/**'
-      - 'packages/client/ui-layout/**'
-      - 'packages/client/ui-settings-*/**'
-      - 'packages/experimental/browser-lab/**'
-      - 'packages/bundle/**'
-      - 'scripts/ci-workflow.spec.ts'
-      - '.github/workflows/browser-cef.yml'
-      - 'pnpm-lock.yaml'
-      - 'package.json'
+  workflow_call:
+    inputs:
+      share-runtime:
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: browser-cef-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -64,6 +42,8 @@ jobs:
           python-version: '3.12'
       - name: Verify preview packaging lifecycle
         run: ./packages/experimental/browser-lab/tests/pack-preview.test.ps1
+      - name: Verify native package lifecycle and invalid inputs
+        run: ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP
       - name: Verify standard-user process and profile access
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
@@ -109,8 +89,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./packages/experimental/browser-lab/build-cef.ps1 -Release -TargetDir $env:CARGO_TARGET_DIR
+          $worker = ./packages/experimental/browser-lab/build-cef.ps1 -Release -TargetDir $env:CARGO_TARGET_DIR | Select-Object -Last 1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path -LiteralPath $worker -PathType Leaf)) { throw 'The sandboxed CEF executable is missing' }
+          "runtime=$(Split-Path -Parent $worker)" >> $env:GITHUB_OUTPUT
           cargo test --release --locked --manifest-path packages/experimental/browser-lab/cef-worker/Cargo.toml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -B packages/experimental/browser-lab/tests/cef-startup-config.py --output "$scratch/startup"
@@ -125,18 +107,37 @@ jobs:
             ${{ runner.temp }}/hydra-cef-ci/desktop
             ${{ runner.temp }}/hydra-cef-ci/worker
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
+      - name: Share the sandboxed runtime with the Rust package check
+        if: inputs.share-runtime
+        uses: actions/upload-artifact@v4
+        with:
+          name: cef-worker-windows-x64
+          path: |
+            ${{ steps.native-build.outputs.runtime }}/hydra_cef_worker.exe
+            ${{ steps.native-build.outputs.runtime }}/*.dll
+            ${{ steps.native-build.outputs.runtime }}/*.pak
+            ${{ steps.native-build.outputs.runtime }}/icudtl.dat
+            ${{ steps.native-build.outputs.runtime }}/v8_context_snapshot.bin
+            ${{ steps.native-build.outputs.runtime }}/vk_swiftshader_icd.json
+            ${{ steps.native-build.outputs.runtime }}/archive.json
+            ${{ steps.native-build.outputs.runtime }}/CREDITS.html
+            ${{ steps.native-build.outputs.runtime }}/locales/*.pak
+            ${{ steps.native-build.outputs.runtime }}/profile-data/
+          if-no-files-found: error
+          retention-days: 3
       - name: Verify worker lifecycle and assigned-tab input on a private desktop
+        env:
+          CEF_RUNTIME: ${{ steps.native-build.outputs.runtime }}
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
-          $worker = @("$env:CARGO_TARGET_DIR/release/hydra_cef_worker.exe", "$env:CARGO_TARGET_DIR/release/build/hydra_cef_worker.exe") | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
-          if (!$worker) { throw 'The sandboxed CEF executable is missing' }
+          $worker = Join-Path $env:CEF_RUNTIME 'hydra_cef_worker.exe'
           $node = (Get-Command node.exe).Source
           python -B packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/worker-shutdown.json"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { throw "CEF worker shutdown failed. See worker-shutdown.json in the fixture receipts." }
           python -B packages/experimental/browser-lab/tests/cef-desktop-agent-input.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/assigned-tab-input.json"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { throw "CEF assigned-tab input failed. See assigned-tab-input.json in the fixture receipts." }
           python -B packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/site-permissions.json"
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($LASTEXITCODE -ne 0) { throw "CEF site permissions failed. See site-permissions.json in the fixture receipts." }
       - name: Upload native fixture receipts
         if: always()
         uses: actions/upload-artifact@v4

@@ -118,7 +118,7 @@ Contributors can opt into the comprehensive local gate set with `pnpm run check:
 
 ### CI gates
 
-The keyless [CI workflow](../.github/workflows/ci.yml) groups independent gates into broad lanes and runs a smaller compatibility signal across supported Node versions. Artifact consumers wait for one build within their lane. `pnpm run test:e2e` runs keyless integration tests with its configured worker bound. See [scripts/run-gates.ts](../scripts/run-gates.ts) and the workflow files for the current gate and job inventory.
+The keyless [CI workflow](../.github/workflows/ci.yml) runs required Node, Python and Wine checks. The complete Windows Node job reports separately. The [native planner](../.github/scripts/native-ci.mjs) compares the tested commit with its event base. It adds the six Desktop targets for package changes and includes [Windows CEF](../apps/desktop-rust/CEF.md#continuous-integration) for Browser, Desktop and shared build inputs. Manual CI and missing baselines select both workflows. The `all checks passed` verdict rejects failed, cancelled or unexpectedly skipped checks.
 
 ### Daily commands
 

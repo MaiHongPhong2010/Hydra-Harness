@@ -151,6 +151,25 @@ function contextFromLogs(contents: readonly string[]): NormalizeContext {
   }
 }
 
+/** Validate product call metrics before replacing generated workspace paths in their prompt lengths. */
+function normalizeProductSessionSnapshot(rawLog: string, context: NormalizeContext): string {
+  let system = ''
+  const records = parseJsonl(rawLog).map((record) => {
+    const data = record.data as JsonObject | undefined
+    if (record.type === 'request/header') {
+      const header = data?.header as JsonObject | undefined
+      system = typeof header?.system === 'string' ? header.system : ''
+    }
+    if (record.type === 'llm/call-start' && data?.purpose === 'conversation') {
+      expect(data.systemChars, 'product call metric must count its actual request prompt').toBe(system.length)
+      const normalized = JSON.parse(normalizeStdout(JSON.stringify({ system }), context)) as { system: string }
+      return { ...record, data: { ...data, systemChars: normalized.system.length } }
+    }
+    return record
+  })
+  return normalizeSessionSnapshot(records.map(record => JSON.stringify(record)).join('\n') + '\n', context)
+}
+
 function normalizeHeadlessStream(rawStdout: string, cwd: string): string {
   const records = parseJsonl(rawStdout)
   if (records.length === 0) throw new Error('headless snapshot emitted no stream-json records')
@@ -244,6 +263,21 @@ async function prepareCliMockFixture(cwd: string): Promise<void> {
 }
 
 describe('headless stream-json snapshots', () => {
+  it('validates product prompt lengths before normalizing generated workspace paths', () => {
+    const cwd = '/temporary/product-fixture'
+    const system = `Work in ${cwd}.`
+    const log = (length: number): string => [
+      { type: 'session', version: 0, id: 'fixture', createdAt: 0, cwd },
+      { type: 'request/header', data: { header: { system } } },
+      { type: 'llm/call-start', data: { purpose: 'conversation', systemChars: length } },
+    ].map(record => JSON.stringify(record)).join('\n') + '\n'
+    const context: NormalizeContext = { cwd, sessionIds: ['fixture'] }
+    const normalized = parseJsonl(normalizeProductSessionSnapshot(log(system.length), context))
+    expect((normalized[2]?.data as JsonObject).systemChars).toBe('Work in {{cwd}}.'.length)
+    expect(() => normalizeProductSessionSnapshot(log(system.length + 1), context))
+      .toThrow('product call metric must count its actual request prompt')
+  })
+
   it('runs one task through the product headless profile command', async () => {
     const task = 'Prove the product headless profile path with one real tool round trip.'
     const result = await runLoaderSmoke({
@@ -267,7 +301,7 @@ describe('headless stream-json snapshots', () => {
         const actual = logs[0]
         if (actual === undefined) throw new Error('the headless profile did not persist its session')
         const context = contextFromLogs([actual.content])
-        const session = normalizeSessionSnapshot(actual.content, context)
+        const session = normalizeProductSessionSnapshot(actual.content, context)
         expect(session).toContain(task)
         expect(session).toContain('CLI tool round trip complete: CLI_TOOL_ROUND_TRIP')
         expect(session).not.toContain('UNKNOWN_TOOL')

@@ -160,7 +160,7 @@ async fn private_rpcs_reject_trusted_remote_authorities_without_effects_and_keep
         "plugins":{"enabled":{"hydra-native:session-title-first-prompt-llm":false,"hydra-native:session-title-all-prompts-llm":false}}
     }).to_string());
     let mut command = Command::new(env!("CARGO_BIN_EXE_hydra-host-rust"));
-    command.env_clear();
+    command.env_clear().env("TZ", "UTC");
     for name in ["SystemRoot", "WINDIR"] {
         if let Some(value) = std::env::var_os(name) {
             command.env(name, value);

@@ -79,6 +79,26 @@ async fn request(origin: &str, method: &str, payload: Value) -> Value {
     result["value"].clone()
 }
 
+#[cfg(not(windows))]
+async fn shell_permission(origin: &str, id: &str, preset: &str) {
+    request(
+        origin,
+        "commands/execute",
+        json!({"args":{"agentId":id,"line":format!("/permission {preset}"),"images":[]}}),
+    )
+    .await;
+    let view = request(
+        origin,
+        "session.history",
+        json!({"sessionId":id,"maxMessages":1000}),
+    )
+    .await;
+    assert_eq!(
+        view["projections"]["values"]["permissions"]["currentValue"],
+        preset
+    );
+}
+
 async fn start(profile: &Path, assets: &Path) -> (Child, String) {
     fs::write(
         assets.join("index.html"),
@@ -94,7 +114,12 @@ async fn start(profile: &Path, assets: &Path) -> (Child, String) {
 }
 
 async fn create(origin: &str, id: &str, workspace: &Value) {
-    request(origin, "session.create", json!({"sessionId":id,"workspaceId":workspace,"agentPreset":"standard"})).await;
+    request(
+        origin,
+        "session.create",
+        json!({"sessionId":id,"workspaceId":workspace,"agentPreset":"standard"}),
+    )
+    .await;
 }
 
 async fn submit(origin: &str, id: &str, text: &str, images: &[(&str, &str)]) {
@@ -352,7 +377,38 @@ async fn normalized_local_paths_are_stable_read_only_and_authorized_by_committed
         &[],
     )
     .await;
-    invoke(next(&mut calls).await,"mapped-copy",shell_name(),json!({"command":copy_command(&path),"description":"Copy normalized image to a writable workspace file"})).await;
+    let copy = next(&mut calls).await;
+    let arguments = json!({
+        "command": copy_command(&path),
+        "description": "Copy normalized image to a writable workspace file"
+    });
+    #[cfg(not(windows))]
+    let copy = {
+        // Prove the restricted shell refuses the write before the owner changes policy.
+        invoke(
+            copy,
+            "mapped-copy-unavailable",
+            shell_name(),
+            arguments.clone(),
+        )
+        .await;
+        let refused = next(&mut calls).await;
+        let rows = history(&origin, id).await;
+        let result = tool(&rows, "mapped-copy-unavailable");
+        assert_eq!(result["data"]["message"]["content"][0]["isError"], true);
+        assert!(
+            result
+                .to_string()
+                .contains("native shell write confinement is unavailable on this platform"),
+            "{result:#}"
+        );
+        assert!(!work.path().join("editable.png").exists());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert!(fs::metadata(&path).unwrap().permissions().readonly());
+        shell_permission(&origin, id, "danger-full-access").await;
+        refused
+    };
+    invoke(copy, "mapped-copy", shell_name(), arguments).await;
     let copied = next(&mut calls).await;
     let rows = history(&origin, id).await;
     let result = tool(&rows, "mapped-copy");
@@ -369,7 +425,10 @@ async fn normalized_local_paths_are_stable_read_only_and_authorized_by_committed
     assert_eq!(fs::read(&path).unwrap(), bytes);
     assert!(fs::metadata(&path).unwrap().permissions().readonly());
     copied.answer("Writable workspace copy created.").await;
-    let saved = ended(&origin, id, 4).await;
+    ended(&origin, id, 4).await;
+    #[cfg(not(windows))]
+    shell_permission(&origin, id, "workspace-write").await;
+    let saved = history(&origin, id).await;
     let foreign = "mapped-foreign";
     create(&origin, foreign, workspace).await;
     submit(&origin, foreign, "Attempt a foreign normalized path.", &[]).await;
@@ -388,7 +447,12 @@ async fn normalized_local_paths_are_stable_read_only_and_authorized_by_committed
     refused.answer("Foreign image path refused.").await;
     ended(&origin, foreign, 1).await;
     let unmapped = "unbound-filesystem";
-    request(&origin, "session.create", json!({"sessionId":unmapped,"cwd":assets.path(),"agentPreset":"standard"})).await;
+    request(
+        &origin,
+        "session.create",
+        json!({"sessionId":unmapped,"cwd":assets.path(),"agentPreset":"standard"}),
+    )
+    .await;
     submit(
         &origin,
         unmapped,
@@ -398,7 +462,11 @@ async fn normalized_local_paths_are_stable_read_only_and_authorized_by_committed
     .await;
     let limited = next(&mut calls).await;
     let no_path = super::image_offload::expected_placeholder(&attachment);
-    assert!(texts(&limited).iter().any(|text| text.contains(&no_path)), "{:?}", texts(&limited));
+    assert!(
+        texts(&limited).iter().any(|text| text.contains(&no_path)),
+        "{:?}",
+        texts(&limited)
+    );
     for text in texts(&limited).into_iter().filter(|text| {
         text.contains("image omitted to fit request image limits;") || text.starts_with("Image ")
     }) {

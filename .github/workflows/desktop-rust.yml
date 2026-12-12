@@ -42,6 +42,7 @@ jobs:
     env:
       HYDRA_TELEMETRY_DISABLED: '1'
       CARGO_BUILD_JOBS: '2'
+      TZ: UTC
       DESKTOP_BINARY: hydra-desktop-rust${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
       HOST_BINARY: hydra-host-rust${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
       DESKTOP_STAGE: apps/desktop-rust/target/package-${{ matrix.target }}
@@ -81,7 +82,7 @@ jobs:
       - name: Test and build native app
         run: >-
           rustup toolchain install "stable-${{ matrix.target }}" --profile minimal &&
-          cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop,rust-host --target "${{ matrix.target }}" &&
+          ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop,rust-host --target "${{ matrix.target }}" &&
           cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop-rust/Cargo.toml --features desktop,rust-host --target "${{ matrix.target }}" --bins
       - name: Archive and extract release executable
         run: >-

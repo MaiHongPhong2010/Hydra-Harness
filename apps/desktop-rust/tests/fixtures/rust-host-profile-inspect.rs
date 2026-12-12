@@ -42,6 +42,7 @@ fn command(home: &Path, inspect: bool) -> Command {
         .arg("--home")
         .arg(home)
         .env_clear()
+        .env("TZ", "UTC")
         .env("HYDRA_HOME", home)
         .env("HOME", home)
         .env("USERPROFILE", home)

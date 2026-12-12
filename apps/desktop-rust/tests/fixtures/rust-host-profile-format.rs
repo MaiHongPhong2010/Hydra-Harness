@@ -18,6 +18,7 @@ fn command(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_hydra-host-rust"));
     command
         .env_clear()
+        .env("TZ", "UTC")
         .env("HYDRA_HOME", home)
         .env("HOME", home)
         .env("USERPROFILE", home)

@@ -57,10 +57,7 @@ impl Host {
         if let Some(lab) = lab {
             lab.configure_host(&mut command);
         }
-        let cef = lab.map_or_else(
-            || std::env::var_os("HYDRA_DESKTOP_CEF_LAB_WORKER").is_some(),
-            |lab| lab.worker.is_some(),
-        );
+        let cef = lab.is_some() || std::env::var_os("HYDRA_DESKTOP_CEF_LAB_WORKER").is_some();
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;

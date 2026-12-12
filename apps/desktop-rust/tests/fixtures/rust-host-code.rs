@@ -184,11 +184,15 @@ return { count: entries.length };
     let replayed = next(&mut calls).await;
     assert!(tool_names(&replayed).contains(&"todo_write"));
     assert!(tool_names(&replayed).contains(&"run_code"));
-    assert!(replayed.payload["messages"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|message| { message["role"] == "tool" && message["content"] == "42" }));
+    let messages = replayed.payload["messages"].as_array().unwrap();
+    for expected in ["Code Mode execution timed out", "42"] {
+        assert!(
+            messages
+                .iter()
+                .any(|message| message["role"] == "tool" && message["content"] == expected),
+            "missing replayed tool output {expected}"
+        );
+    }
     replayed.finish().await;
     ended(&mut mux).await;
     stop(child).await;

@@ -6543,7 +6543,7 @@ impl Chat {
             let reason = tokio::select! {
                 biased;
                 _ = cancel.wait_for(|cancel| *cancel) => "Code Mode execution canceled",
-                _ = tokio::time::sleep(code::DEADLINE) => "Code Mode execution timed out",
+                _ = tokio::time::sleep(code::DEADLINE) => code::TIMEOUT_MESSAGE,
             };
             let _ = stop.send(true);
             reason

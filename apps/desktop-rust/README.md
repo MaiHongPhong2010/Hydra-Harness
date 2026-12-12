@@ -581,7 +581,7 @@ For sessions with no recorded Agent preset, `tools.mode: code` in the preview's 
 
 Tool calls return JSON values when the tool supplies JSON and strings for text results. The Host dispatches calls in order and enforces the session's current permissions and approvals. Capability selections change the available tools on the next model step.
 
-The Host starts a fresh QuickJS worker for each program. Oxc transforms TypeScript inside the worker. The worker has no module loader, environment variables, network API or filesystem API. Each program allows 24 tool calls, 24 MiB of QuickJS heap, 64 KiB of output and 30 seconds of wall time. Each Host runs up to two workers concurrently.
+The Host starts a fresh QuickJS worker for each program. Oxc transforms TypeScript inside the worker. The worker has no module loader, environment variables, network API or filesystem API. Each program allows 24 tool calls, 24 MiB of QuickJS heap, 64 KiB of output and 30 seconds of wall time. Each Host runs up to two workers concurrently. If the program reaches its deadline, the model receives `Code Mode execution timed out` without partial program output.
 
 ### Native bundle installation
 

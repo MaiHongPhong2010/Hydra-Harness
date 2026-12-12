@@ -29,6 +29,7 @@ use tokio::{
 pub(super) const NAME: &str = "run_code";
 pub(super) const WORKER: &str = "--internal-code-worker";
 pub(super) const DEADLINE: Duration = Duration::from_secs(30);
+pub(super) const TIMEOUT_MESSAGE: &str = "Code Mode execution timed out";
 pub(super) const MAX_CALLS: u32 = 24;
 const MAX_SOURCE: usize = 64 * 1024;
 const MAX_FRAME: usize = 512 * 1024;
@@ -284,7 +285,7 @@ pub(super) fn worker_main() -> io::Result<()> {
         transmit(&mut io::stdout().lock(), &Event::Call { name, arguments })?;
         Ok(serde_json::to_string(&receive::<Reply>(&mut input)?)?)
     };
-    let (text, error, output) = execute(start, call);
+    let (text, error, output) = execute(start, DEADLINE, call);
     transmit(
         &mut io::stdout().lock(),
         &Event::Finish {
@@ -333,20 +334,27 @@ fn transform(code: &str) -> Result<String, String> {
 
 fn execute(
     start: Start,
+    budget: Duration,
     call: impl FnMut(String, String) -> io::Result<String> + 'static,
 ) -> (String, bool, Vec<Output>) {
     if start.code.len() > MAX_SOURCE {
         return ("Code Mode source exceeds 64 KiB".into(), true, Vec::new());
     }
     let output = std::rc::Rc::new(std::cell::RefCell::new(OutputBuffer::default()));
+    let timed_out = std::rc::Rc::new(std::cell::Cell::new(false));
     let result = (|| {
         let source = transform(&start.code)?;
         let runtime = Runtime::new().map_err(|error| error.to_string())?;
         runtime.set_memory_limit(MEMORY);
         runtime.set_max_stack_size(STACK);
-        let deadline = std::time::Instant::now() + DEADLINE;
+        let deadline = std::time::Instant::now() + budget;
+        let interrupted = std::rc::Rc::clone(&timed_out);
         runtime.set_interrupt_handler(Some(Box::new(move || {
-            std::time::Instant::now() >= deadline
+            if std::time::Instant::now() < deadline {
+                return false;
+            }
+            interrupted.set(true);
+            true
         })));
         let ctx = Context::full(&runtime).map_err(|error| error.to_string())?;
         let names = serde_json::to_string(&start.names).map_err(|error| error.to_string())?;
@@ -371,6 +379,10 @@ fn execute(
             .map_err(|error| error.to_string())
         })
     })();
+    // QuickJS can report its interrupt before the Host polls its own deadline.
+    if timed_out.get() {
+        return (TIMEOUT_MESSAGE.to_owned(), true, Vec::new());
+    }
     let mut output = output.take();
     let (result, error) = match result {
         Ok(output) => (output, false),
@@ -455,12 +467,41 @@ impl OutputBuffer {
 mod tests {
     use super::*;
 
+    #[test]
+    fn worker_deadline_matches_the_host_and_cannot_be_faked_by_an_exception() {
+        let (text, error, output) = execute(
+            Start {
+                code: "print('partial'); for (let i = 0; i < 100000; i++) {}".into(),
+                names: Vec::new(),
+            },
+            Duration::ZERO,
+            |_, _| panic!("the fixture has no tools"),
+        );
+        assert!(error);
+        assert_eq!(text, "Code Mode execution timed out");
+        assert!(output.is_empty());
+
+        let (text, error, output) = run("print('kept'); throw new Error('interrupted');");
+        assert!(error);
+        assert!(
+            text.starts_with("Code Mode execution failed: Error: interrupted"),
+            "{text}"
+        );
+        assert_eq!(
+            output,
+            vec![Output::Text {
+                text: "kept\n".into()
+            }]
+        );
+    }
+
     fn run(source: &str) -> (String, bool, Vec<Output>) {
         execute(
             Start {
                 code: source.into(),
                 names: vec!["image".into()],
             },
+            DEADLINE,
             |name, arguments| {
                 assert_eq!(name, "image");
                 assert_eq!(arguments, "{}");

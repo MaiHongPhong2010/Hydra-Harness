@@ -39,7 +39,7 @@ fn browser_smoke_report(request: &Url, destination: &Url) -> Option<serde_json::
     } else {
         fields.len() == 3
             && fields.get("tab").and_then(serde_json::Value::as_u64)
-                .is_some_and(|tab| tab > 0 && tab <= u32::MAX.into())
+                .is_some_and(|tab| tab > 0 && tab <= u64::from(u32::MAX))
             && fields.get("downloads").is_some_and(serde_json::Value::is_array)
             && fields.get("bookmarks").is_some_and(serde_json::Value::is_array)
     };

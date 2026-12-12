@@ -103,7 +103,7 @@ jobs:
           /usr/bin/python3 -B apps/desktop-rust/tests/hotkeys.py --workspace
           /usr/bin/python3 -B apps/desktop-rust/tests/browser-smoke.py
           node apps/desktop-rust/tests/files-workspace.mjs x11
-          xvfb-run -a dbus-run-session -- node apps/desktop-rust/tests/general-settings.mjs
+          xvfb-run -a node apps/desktop-rust/tests/general-settings.mjs
           xvfb-run -a /usr/bin/python3 apps/desktop-rust/tests/notifications.py
           /usr/bin/python3 apps/desktop-rust/tests/hotkeys.py
           /usr/bin/python3 apps/desktop-rust/tests/hotkeys.py --zoom

@@ -1,0 +1,23 @@
+[
+  ["default", 41],
+  ["enabled", 46],
+  ["browser_execute_javascript", "rejected"],
+  ["browser_execute_javascript", "allowed-once"],
+  ["browser_evaluate", "rejected"],
+  ["browser_evaluate", "allowed-once"],
+  ["browser_execute_page_javascript", "rejected"],
+  ["browser_execute_page_javascript", "allowed-once"],
+  ["browser_cdp_command", "rejected"],
+  ["browser_cdp_command", "allowed-once"],
+  ["browser_cdp_read_events", "rejected"],
+  ["browser_cdp_read_events", "allowed-once"],
+  ["cross-target-rejected", true],
+  ["block-after-approval-request", true],
+  ["executions", [
+    ["execute_javascript", {"script":"return document.title;","tabId":7,"expectedOrigin":"https://fixture.invalid","document":17,"hostDebugApproved":true}],
+    ["execute_javascript", {"script":"return document.title;","tabId":7,"expectedOrigin":"https://fixture.invalid","document":17,"hostDebugApproved":true}],
+    ["execute_javascript_page", {"script":"return document.title;","tabId":7,"expectedOrigin":"https://fixture.invalid","document":17,"hostDebugApproved":true}],
+    ["cdp_command", {"method":"Runtime.evaluate","params":{"expression":"document.title","returnByValue":true},"tabId":7,"expectedOrigin":"https://fixture.invalid","cdpScope":17,"hostDebugApproved":true}],
+    ["cdp_read_events", {"afterSequence":4,"limit":2,"method":"Network.responseReceived","tabId":7,"expectedOrigin":"https://fixture.invalid","cdpScope":17,"hostDebugApproved":true}]
+  ]]
+]

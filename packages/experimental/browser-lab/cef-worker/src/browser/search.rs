@@ -30,6 +30,25 @@ impl Search {
     }
 }
 
+/// Only suppress a repeated static label when its own parent supplies the text.
+/// Distinct controls may share a name and still require separate references.
+pub(super) fn visible_label<'a>(node: &'a Json, by_id: &BTreeMap<&str, &Json>) -> Option<&'a str> {
+    let name = node["name"]["value"].as_str()?;
+    let role = node["role"]["value"].as_str()?;
+    if node["ignored"] == true || role == "InlineTextBox" || name.trim().is_empty() {
+        return None;
+    }
+    let parent = node["parentId"].as_str().and_then(|id| by_id.get(id));
+    if role == "StaticText"
+        && parent.is_some_and(|parent| {
+            parent["ignored"] != true && parent["name"]["value"] == name
+        })
+    {
+        return None;
+    }
+    Some(name)
+}
+
 pub(super) fn project(
     tab: i32,
     search: Search,
@@ -47,19 +66,7 @@ pub(super) fn project(
         .iter()
         .enumerate()
         .filter_map(|(index, node)| {
-            let name = node["name"]["value"].as_str()?;
-            let role = node["role"]["value"].as_str()?;
-            if node["ignored"] == true || role == "InlineTextBox" || name.trim().is_empty() {
-                return None;
-            }
-            let parent = node["parentId"].as_str().and_then(|id| by_id.get(id));
-            if role == "StaticText"
-                && parent.is_some_and(|parent| {
-                    parent["ignored"] != true && parent["name"]["value"] == name
-                })
-            {
-                return None;
-            }
+            let name = visible_label(node, &by_id)?;
             let mut chars = name.chars();
             let label: String = chars.by_ref().take(MAX_LABEL_CHARS).collect();
             truncated |= chars.next().is_some();

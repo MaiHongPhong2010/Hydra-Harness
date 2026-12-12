@@ -112,6 +112,32 @@ async fn normal_stop_with_complete_tool_calls_executes_tools_and_continues_the_t
         .as_str()
         .unwrap()
         .contains("Created file"));
+    let encoded = fs::read(transcript_path(profile.path(), id)).unwrap();
+    let mut remaining = encoded.as_slice();
+    let mut final_tool_frame = None;
+    while !remaining.is_empty() {
+        let mut decoder = zstd::stream::read::Decoder::with_buffer(remaining)
+            .unwrap()
+            .single_frame();
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut decoder, &mut bytes).unwrap();
+        remaining = decoder.finish();
+        let rows: Vec<Value> = bytes
+            .split(|byte| *byte == b'\n')
+            .filter(|line| !line.is_empty())
+            .map(|line| serde_json::from_slice(line).unwrap())
+            .collect();
+        if rows.iter().any(|event| {
+            event["type"] == "tool/result"
+                && event["data"]["message"]["source"]["callId"] == "stopped-write"
+        }) {
+            final_tool_frame = Some(rows);
+        }
+    }
+    let final_tool_frame = final_tool_frame.expect("the final tool result was durable before continuation");
+    assert_eq!(final_tool_frame.last().unwrap()["type"], "step/end");
+    assert_eq!(final_tool_frame.last().unwrap()["data"]["step"], 1);
+    assert_eq!(final_tool_frame.iter().filter(|event| event["type"] == "tool/result").count(), 1);
     resumed.answer("Both tools completed after stop.").await;
     idle(&mut events, id).await;
     let saved = history(&origin, id).await;

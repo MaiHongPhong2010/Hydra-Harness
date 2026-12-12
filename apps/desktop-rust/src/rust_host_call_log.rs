@@ -13,6 +13,7 @@ pub(super) enum Purpose {
     Compaction,
     SessionTitle,
     SuggestedPrompts,
+    BrowserPageAgent,
 }
 
 pub(super) enum End {
@@ -78,6 +79,7 @@ impl Record {
             Purpose::Compaction => data["purpose"] = json!("compaction"),
             Purpose::SessionTitle => data["purpose"] = json!("session-title"),
             Purpose::SuggestedPrompts => data["purpose"] = json!("auxiliary"),
+            Purpose::BrowserPageAgent => data["purpose"] = json!("browser-page-agent"),
         }
         let header = model.header(&[], None);
         if let Some(cap) = model.requested_output_cap() {
@@ -213,7 +215,11 @@ impl History {
         if kind == "llm/call-start" {
             if !matches!(
                 text(data, "purpose")?,
-                "conversation" | "compaction" | "session-title" | "auxiliary"
+                "conversation"
+                    | "compaction"
+                    | "session-title"
+                    | "auxiliary"
+                    | "browser-page-agent"
             ) {
                 return Err(invalid("invalid model-call purpose"));
             }
@@ -321,4 +327,22 @@ fn time(value: &Value) -> io::Result<f64> {
 }
 fn optional_time(value: &Value, key: &str) -> io::Result<Option<f64>> {
     value.get(key).map(time).transpose()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detached_page_agent_calls_replay_without_conversation_step_coordinates() {
+        let start = json!({"seq":1,"type":"llm/call-start","data":{"purpose":"browser-page-agent",
+            "provider":"fixture","model":"same-model","messageCount":1,"systemChars":12,"tools":["AgentOutput"]}});
+        let end = json!({"seq":2,"type":"llm/call-end","data":{"provider":"fixture","model":"same-model",
+            "callSeq":1,"elapsedMs":50.0,"outcome":"tool-calls","toolCalls":[]}});
+        assert!(History::replay(&[start.clone(), end]).is_ok());
+        let mut invalid = start;
+        invalid["data"]["turn"] = 1.into();
+        invalid["data"]["step"] = 2.into();
+        assert!(History::replay(&[invalid]).is_err());
+    }
 }

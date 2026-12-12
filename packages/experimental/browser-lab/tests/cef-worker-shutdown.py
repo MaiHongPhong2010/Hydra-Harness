@@ -391,7 +391,7 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 class Worker:
-    def __init__(self, executable, profile, origin, windows):
+    def __init__(self, executable, profile, origin, windows, protected_port=None):
         self.started = time.monotonic()
         self.frames = []
         self.incoming = queue.Queue()
@@ -407,6 +407,10 @@ class Worker:
                        if not key.upper().startswith(("HYDRA_", "WEBVIEW2_"))
                        and not any(word in key.upper() for word in ("KEY", "TOKEN", "SECRET", "PASSWORD"))}
         environment.update(TEMP=str(profile.parent), TMP=str(profile.parent), HYDRA_CEF_LAB_FIXTURE_ORIGIN=origin)
+        if protected_port is not None:
+            if type(protected_port) is not int or not 0 < protected_port <= 65535:
+                raise ValueError('Expected a nonzero protected Host port')
+            environment['HYDRA_CEF_PROTECTED_HOST_PORT'] = str(protected_port)
         self.process = PrivateProcess([str(executable), str(profile)], profile, environment, windows.desktop_name)
         self.readers = [threading.Thread(target=self.read_stdout, daemon=True),
                         threading.Thread(target=self.read_stderr, daemon=True),

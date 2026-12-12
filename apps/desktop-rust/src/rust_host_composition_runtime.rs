@@ -4,7 +4,7 @@ use serde_json::{json, Map, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
-    sync::Arc,
+    sync::{Arc, Mutex},
 };
 
 use super::{
@@ -14,6 +14,58 @@ use super::{
     profile, tools,
 };
 
+/// Retains the latest Host compilation while settings and available providers match.
+#[derive(Default)]
+pub(super) struct Cache {
+    current: Mutex<Option<(CacheKey, Arc<Environment>)>>,
+}
+
+#[derive(PartialEq)]
+struct CacheKey {
+    sections: Map<String, Value>,
+    default_model: profile::Selection,
+    enabled: BTreeSet<Id>,
+    browser: bool,
+    lsp: bool,
+}
+
+impl Cache {
+    /// Reuse one environment only while all composition inputs still match.
+    pub fn resolve(
+        &self,
+        snapshot: &profile::Snapshot,
+        native: &Registry,
+        browser: bool,
+    ) -> io::Result<Arc<Environment>> {
+        let key = CacheKey {
+            sections: snapshot.composition_sections(),
+            default_model: snapshot.default.clone(),
+            enabled: Id::ALL
+                .into_iter()
+                .filter(|id| native.enabled(*id))
+                .collect(),
+            browser,
+            lsp: super::lsp::configured(),
+        };
+        let mut current = self.current.lock().unwrap();
+        if let Some((prior, environment)) = &*current {
+            if prior == &key {
+                return Ok(Arc::clone(environment));
+            }
+        }
+        let environment = Arc::new(Environment::from_providers(snapshot, &key.enabled, browser)?);
+        *current = Some((key, Arc::clone(&environment)));
+        Ok(environment)
+    }
+}
+
+struct CompiledAgent {
+    id: String,
+    document: String,
+    disabled_providers: BTreeSet<Id>,
+    plan: Arc<composition::AgentPlan>,
+}
+
 pub(super) struct Environment {
     pub host: ResolvedGraph,
     pub deployment: composition::Deployment,
@@ -21,6 +73,7 @@ pub(super) struct Environment {
     host_settings: profile::Snapshot,
     builtin_documents: BTreeMap<&'static str, String>,
     disabled_providers: BTreeSet<Id>,
+    compiled_agent: Mutex<Option<CompiledAgent>>,
 }
 
 impl Environment {
@@ -29,23 +82,37 @@ impl Environment {
         native: &Registry,
         browser: bool,
     ) -> io::Result<Self> {
+        let providers = Id::ALL.into_iter().filter(|id| native.enabled(*id)).collect();
+        Self::from_providers(snapshot, &providers, browser)
+    }
+
+    fn from_providers(
+        snapshot: &profile::Snapshot,
+        providers: &BTreeSet<Id>,
+        browser: bool,
+    ) -> io::Result<Self> {
+        let enabled = providers
+            .iter()
+            .copied()
+            .filter(|id| *id != Id::Browser || browser && cfg!(windows))
+            .collect();
         let builtin_documents = [code::Mode::Native, code::Mode::Code, code::Mode::Both]
             .into_iter()
             .map(|mode| {
                 Ok((
                     mode_key(mode),
-                    builtin_agent(mode, snapshot, native, browser)?,
+                    agent_document(mode, snapshot, &enabled)?,
                 ))
             })
             .collect::<io::Result<_>>()?;
         environment(
             snapshot,
-            &enabled(native, browser),
+            &enabled,
             browser,
             builtin_documents,
             Id::ALL
                 .into_iter()
-                .filter(|id| !native.enabled(*id))
+                .filter(|id| !providers.contains(id))
                 .collect(),
         )
     }
@@ -90,6 +157,14 @@ impl Environment {
         id: &str,
         content: &str,
     ) -> Result<Arc<composition::AgentPlan>, Vec<composition::Diagnostic>> {
+        let mut compiled = self.compiled_agent.lock().unwrap();
+        if let Some(cached) = compiled.as_ref().filter(|cached| {
+            cached.id == id
+                && cached.document == content
+                && cached.disabled_providers == self.disabled_providers
+        }) {
+            return Ok(Arc::clone(&cached.plan));
+        }
         let mut graph = migration::from_entries("web", "agent-composition", content)
             .map_err(|_| vec![diagnostic("invalid-agent-composition")])?;
         composition::disable_agent_consumers(&mut graph, &self.disabled_providers);
@@ -98,7 +173,7 @@ impl Environment {
             &BTreeMap::from([(id.into(), graph)]),
             &self.deployment,
         );
-        match analysis.plan {
+        let plan = match analysis.plan {
             Some(mut plan) => plan
                 .agents
                 .remove(id)
@@ -112,7 +187,14 @@ impl Environment {
                 }
                 Err(analysis.diagnostics)
             }
-        }
+        }?;
+        *compiled = Some(CompiledAgent {
+            id: id.into(),
+            document: content.into(),
+            disabled_providers: self.disabled_providers.clone(),
+            plan: Arc::clone(&plan),
+        });
+        Ok(plan)
     }
 }
 
@@ -190,6 +272,7 @@ fn environment(
         host_settings,
         builtin_documents,
         disabled_providers,
+        compiled_agent: Mutex::default(),
     })
 }
 
@@ -383,6 +466,70 @@ fn agent_rows(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unchanged_host_settings_and_pinned_agent_reuse_their_compiled_plans() {
+        let profile = tempfile::tempdir().unwrap();
+        let settings =
+            profile::Settings::open(profile.path(), profile::Selection::new("fixture", "model"))
+                .unwrap();
+        let native = Registry::open(&settings).unwrap();
+        let cache = Cache::default();
+        let snapshot = settings.snapshot();
+        let first = cache.resolve(&snapshot, &native, false).unwrap();
+        let same = cache.resolve(&settings.snapshot(), &native, false).unwrap();
+        assert!(Arc::ptr_eq(&first, &same));
+        let document = first.builtin_document(code::Mode::Native);
+        let plan = first.compile("standard", document).ok().unwrap();
+        let again = same.compile("standard", document).ok().unwrap();
+        assert!(Arc::ptr_eq(&plan, &again));
+        let empty = same.compile("standard", "[]").ok().unwrap();
+        assert!(!Arc::ptr_eq(&plan, &empty));
+        assert!(empty.tools.is_empty());
+        assert!(same.compile("standard", "[invalid").is_err());
+        assert!(Arc::ptr_eq(
+            &empty,
+            &same.compile("standard", "[]").ok().unwrap()
+        ));
+    }
+
+    #[test]
+    fn host_compilation_rechecks_settings_provider_identity_browser_and_plugin_changes() {
+        let profile = tempfile::tempdir().unwrap();
+        let settings = profile::Settings::open(
+            profile.path(),
+            profile::Selection::new("fixture", "same-model"),
+        )
+        .unwrap();
+        let native = Registry::open(&settings).unwrap();
+        let cache = Cache::default();
+        let initial = settings.snapshot();
+        let first = cache.resolve(&initial, &native, false).unwrap();
+        let mut blocked = snapshot(json!({"browser-electron":{"controlEnabled":false}}));
+        blocked.default = initial.default.clone();
+        let blocked = cache.resolve(&blocked, &native, false).unwrap();
+        assert!(!Arc::ptr_eq(&first, &blocked));
+        let mut other_provider = initial.clone();
+        other_provider.default.provider = "other-provider".into();
+        let other_provider = cache.resolve(&other_provider, &native, false).unwrap();
+        assert!(!Arc::ptr_eq(&first, &other_provider));
+        assert_eq!(
+            other_provider.deployment.default_model.provider,
+            "other-provider"
+        );
+        let base = cache.resolve(&initial, &native, false).unwrap();
+        let browser = cache.resolve(&initial, &native, true).unwrap();
+        assert!(!Arc::ptr_eq(&base, &browser));
+        native
+            .set_enabled(
+                &settings,
+                &json!({"entryId":Id::Calls.module(),"enabled":false}),
+            )
+            .unwrap();
+        let changed = cache.resolve(&initial, &native, true).unwrap();
+        assert!(!Arc::ptr_eq(&browser, &changed));
+        assert!(changed.disabled_providers.contains(&Id::Calls));
+    }
 
     #[test]
     fn command_goal_aliases_share_one_effect_and_grant_no_goal_tools() {

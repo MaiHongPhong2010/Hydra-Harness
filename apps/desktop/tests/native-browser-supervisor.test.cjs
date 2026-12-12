@@ -116,16 +116,22 @@ test('the existing CEF deadline requests Job termination before hard kill and st
   assert.equal(fixture.killed, false)
 })
 
-test('the Electron controller retains its direct process and stdin EOF shutdown', async () => {
+test('a missing CEF worker rejects agent startup without launching or attaching another backend', async () => {
   const fixture = controller(false)
-  fixture.receive({ type: 'ready', handle: '123' })
-  assert.equal(fixture.browser.workerPid(), 101)
-  assert.notEqual(fixture.launches[0][1][0], '--cef-worker-supervisor')
-  const stopped = fixture.browser.stop()
+  fixture.browser.fromAgent({ type: 'hydra-browser-connect', connectionId: 'missing-worker', settings: {} })
   await new Promise(setImmediate)
-  assert.equal(fixture.child.stdin.writableEnded, true)
-  fixture.close(0)
-  await stopped
+  const forwarded = fixture.posts.filter(post => post.type === 'desktop-native-browser-forward').map(post => post.frame)
+  assert.deepEqual(forwarded.map(frame => frame.type), ['hydra-browser-error', 'hydra-browser-close'])
+  assert.equal(forwarded[0].connectionId, 'missing-worker')
+  assert.equal(forwarded[0].error, 'The CEF Browser requires an absolute worker executable')
+  assert.equal(forwarded[1].connectionId, 'missing-worker')
+  assert.equal(fixture.launches.length, 0)
+  assert.equal(fixture.browser.workerPid(), undefined)
+  fixture.receive({ type: 'ready', handle: '123' })
+  assert.equal(fixture.posts.some(post => post.type === 'desktop-native-browser-window'), false)
+  await fixture.browser.stop()
+  assert.equal(fixture.writes.length, 0)
+  assert.equal(fixture.killed, false)
 })
 
 test('rejects missing, mismatched, duplicate and supervisor-owned worker identities', () => {

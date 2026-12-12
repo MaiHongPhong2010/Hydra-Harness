@@ -61,21 +61,20 @@ pub(super) fn cancel(tab: Option<i32>) {
 }
 
 pub(super) fn snapshot(nodes: &[Json]) -> (String, Vec<i64>, bool) {
+    let by_id = nodes
+        .iter()
+        .filter_map(|node| Some((node["nodeId"].as_str()?, node)))
+        .collect();
     let mut lines = Vec::new();
     let mut controls = Vec::new();
     let mut remaining = 16_000;
     for node in nodes {
-        let Some(name) = node["name"]["value"]
-            .as_str()
-            .filter(|name| !name.trim().is_empty())
-        else {
+        let Some(name) = super::search::visible_label(node, &by_id) else {
             continue;
         };
         let role = node["role"]["value"].as_str().unwrap_or_default();
         let index = node["backendDOMNodeId"].as_i64().filter(|index| {
-            *index > 0
-                && !matches!(role, "StaticText" | "InlineTextBox" | "RootWebArea")
-                && node["ignored"] != true
+            *index > 0 && !matches!(role, "StaticText" | "RootWebArea")
         });
         let name: String = name
             .chars()
@@ -104,6 +103,29 @@ pub(super) fn snapshot(nodes: &[Json]) -> (String, Vec<i64>, bool) {
         controls.extend(index);
     }
     (lines.join("\n"), controls, false)
+}
+
+#[test]
+fn repeated_text_descendants_do_not_displace_controls_from_the_snapshot() {
+    let mut nodes = Vec::new();
+    for index in 1..=50 {
+        let id = index.to_string();
+        nodes.push(json!({"nodeId":id,"role":{"value":"link"},"backendDOMNodeId":index,"name":{"value":"Read"}}));
+        nodes.push(json!({"parentId":id,"role":{"value":"StaticText"},"name":{"value":"Read"}}));
+        nodes.push(json!({"role":{"value":"InlineTextBox"},"name":{"value":"Read"}}));
+    }
+    nodes.push(json!({"parentId":"1","role":{"value":"StaticText"},"name":{"value":"Details"}}));
+    nodes.push(json!({"nodeId":"hidden","role":{"value":"generic"},"name":{"value":"Status"},"ignored":true}));
+    nodes.push(json!({"parentId":"hidden","role":{"value":"StaticText"},"name":{"value":"Status"}}));
+    let (text, controls, truncated) = snapshot(&nodes);
+    assert!(!truncated);
+    assert_eq!(controls, (1..=50).collect::<Vec<_>>());
+    assert_eq!(text.lines().count(), 52);
+    assert!(text.ends_with("[50] Read\nDetails\nStatus"));
+    for _ in 0..77 {
+        nodes.push(json!({"role":{"value":"StaticText"},"name":{"value":"Another row"}}));
+    }
+    assert!(snapshot(&nodes).2);
 }
 
 struct DropRequest {

@@ -28,6 +28,19 @@ mod agent;
 #[path = "browser_file_preview.rs"]
 mod file_preview;
 
+#[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+#[path = "browser_cef.rs"]
+mod cef;
+
+#[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+pub(crate) fn cef_worker() -> io::Result<Option<PathBuf>> {
+    let Some(worker) = env::var_os("HYDRA_RUST_CEF_WORKER").map(PathBuf::from) else { return Ok(None) };
+    if !worker.is_absolute() || !worker.is_file() {
+        return Err(io::Error::other("HYDRA_RUST_CEF_WORKER requires an absolute CEF worker executable path"));
+    }
+    Ok(Some(dunce::simplified(&worker.canonicalize()?).to_path_buf()))
+}
+
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
 thread_local! {
@@ -38,6 +51,8 @@ pub struct Browser {
     host: Url,
     fixture: Option<Url>,
     profile: PathBuf,
+    #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+    cef_worker: Option<PathBuf>,
     #[cfg(all(windows, feature = "rust-host"))]
     recovery: bool,
 }
@@ -86,6 +101,8 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool, native_home: 
     )?;
     app.manage(Browser {
         host: host.clone(),
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        cef_worker: if native_home.is_some() { cef_worker()? } else { None },
         fixture,
         profile,
         #[cfg(all(windows, feature = "rust-host"))]
@@ -116,13 +133,19 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
         return String::new();
     }
     #[cfg(all(windows, feature = "rust-host"))]
-    let recovery = app.state::<Browser>().recovery;
+    let file_preview = app.state::<Browser>().recovery;
+    #[cfg(not(all(windows, feature = "rust-host")))]
+    let file_preview = false;
+    #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+    let recovery = file_preview && app.state::<Browser>().cef_worker.is_none();
+    #[cfg(all(windows, not(target_arch = "x86_64"), feature = "rust-host"))]
+    let recovery = file_preview;
     #[cfg(not(all(windows, feature = "rust-host")))]
     let recovery = false;
     format!(
         "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserRecovery = {recovery}; const browserFilePreview = {}; {} }}",
         cfg!(windows),
-        cfg!(all(windows, feature = "rust-host")) && recovery,
+        file_preview,
         include_str!("browser_bridge.js"),
     )
 }
@@ -137,6 +160,8 @@ pub(crate) fn forget_window(label: &str) {
 pub(crate) fn close_all() {
     let windows = WINDOWS.with_borrow_mut(std::mem::take);
     drop(windows);
+    #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+    cef::finish_shutdown();
 }
 
 #[derive(Clone, Copy, Default, Deserialize)]
@@ -207,6 +232,8 @@ pub enum Request {
 
 #[derive(Default)]
 struct Tabs {
+    #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+    cef: Option<cef::Pane>,
     pages: Vec<Page>,
     context: Option<WebContext>,
     active: Option<u32>,
@@ -319,6 +346,12 @@ impl Browser {
 impl Tabs {
     #[cfg(windows)]
     fn select_remaining(&mut self) {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        if let Some(pane) = &self.cef {
+            if self.active.is_some_and(|id| pane.contains(id)) { return; }
+            if self.active.is_none() { self.active = pane.active(); }
+            if self.active.is_some_and(|id| pane.contains(id)) { return; }
+        }
         if !self.pages.iter().any(|page| self.is_visible(page) && Some(page.id) == self.active) {
             self.active = self.pages.iter().rev().find(|page| self.is_visible(page)).map(|page| page.id);
         }
@@ -438,6 +471,12 @@ impl Tabs {
                 page.view.set_visible(false)?;
             }
         }
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        if let Some(pane) = &self.cef {
+            let selected = self.active.is_some_and(|id| pane.contains(id));
+            pane.present(window, self.bounds, selected)?;
+            if selected { return Ok(()); }
+        }
         if let (Some(tab), Some(rect)) = (self.active, rect) {
             let view = self.view(tab)?;
             view.set_bounds(rect)?;
@@ -460,6 +499,20 @@ impl Tabs {
                 "agent": page.agent_session.is_some(), "agentPaused": page.signals.paused.get(),
             }))
         }).collect::<Result<Vec<Value>, wry::Error>>()?;
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        let rows = if let Some(pane) = &self.cef {
+            let mut rows = rows;
+            rows.extend(pane.rows());
+            if self.active.is_some_and(|id| pane.contains(id)) {
+                let placement = self.bounds.rect(window)?.map(|rect| {
+                    let pos = rect.position.to_logical::<i32>(window.scale_factor().unwrap_or(1.0));
+                    let size = rect.size.to_logical::<u32>(window.scale_factor().unwrap_or(1.0));
+                    json!({"x":pos.x,"y":pos.y,"width":size.width,"height":size.height})
+                });
+                return Ok(json!({"active":self.active,"tabs":rows,"placement":placement}));
+            }
+            rows
+        } else { rows };
         let placement = match self.active {
             Some(tab) if self.bounds.rect(window)?.is_some() => {
                 let rect = self.view(tab)?.bounds()?;
@@ -486,6 +539,11 @@ impl Tabs {
         browser: &Browser,
         request: Request,
     ) -> Result<Value, Box<dyn std::error::Error>> {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        if cef::control(self, window, browser, &request)? {
+            self.sync_visibility(window)?;
+            return self.snapshot(window);
+        }
         match request {
             Request::State => return self.snapshot(window),
             #[cfg(all(windows, feature = "rust-host"))]
@@ -655,6 +713,8 @@ fn dispatch(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
 #[cfg(all(windows, feature = "rust-host"))]
 fn recovery(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
     let session = with_tabs(owner, |tabs, browser| {
+        #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
+        if browser.cef_worker.is_some() { return Err("Agent login recovery is unavailable with CEF".into()); }
         if !browser.recovery { return Err("Agent login recovery is unavailable".into()); }
         tabs.session.clone().ok_or_else(|| "Open a conversation before restoring an Agent login".into())
     })?;

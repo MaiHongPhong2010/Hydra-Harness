@@ -835,6 +835,15 @@ impl Namespace {
                 }
             }
             browser::permission(&resolved)?;
+            for key in ["uploads", "downloads", "history"] {
+                browser::policy(&resolved, key)?;
+            }
+            browser::limits(&resolved)?;
+            for flag in ["browserLabEnabled", "experimentalScriptExecution", "fullCdpAccessAllowed", "fullCdpAccess"] {
+                if !resolved[flag].is_boolean() {
+                    return Err(invalid("Browser feature switches must be booleans"));
+                }
+            }
             return Ok(resolved);
         }
         if matches!(self, Self::Providers | Self::AccountProviders) {
@@ -1129,6 +1138,14 @@ struct Section {
 }
 
 impl Snapshot {
+    pub fn browser_debug(&self) -> (bool, bool) {
+        browser::debug_flags(&self.browser.value)
+    }
+
+    pub fn browser_lab_enabled(&self) -> bool {
+        self.browser.value["browserLabEnabled"] == true
+    }
+
     /// Preserve raw field omission when deriving an explicit built-in composition.
     pub fn composition_sections(&self) -> Map<String, Value> {
         Namespace::ALL
@@ -1672,11 +1689,16 @@ impl Settings {
     }
 
     pub fn snapshot(&self) -> Snapshot {
+        self.read_snapshot(Clone::clone)
+    }
+
+    /// Read current settings without cloning unrelated namespaces. The reader must not reenter settings.
+    pub fn read_snapshot<T>(&self, read: impl FnOnce(&Snapshot) -> T) -> T {
         let mut current = self.current.lock().unwrap();
         // An invalid external edit leaves the active configuration usable.
         let _ = documents::read(&self.dir, FILE, false)
             .and_then(|text| current.refresh(text, &self.base));
-        current.value.clone()
+        read(&current.value)
     }
 
     /// Read the current Host decision for one canonical registered workspace.
@@ -1697,6 +1719,12 @@ impl Settings {
                 WriteError::Rejected(error) => error,
                 WriteError::Conflict { .. } => unreachable!("trust update has no client revision"),
             })
+    }
+
+    pub fn browser_settings(&self) -> io::Result<Value> {
+        let mut current = self.current.lock().unwrap();
+        current.refresh(documents::read(&self.dir, FILE, false)?, &self.base)?;
+        Ok(current.value.browser.value.clone())
     }
 
     pub fn browser_permission(&self) -> io::Result<browser::Permission> {
@@ -2588,6 +2616,20 @@ fn patch_yaml(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn borrowed_settings_reads_observe_valid_edits_and_preserve_the_last_valid_document() {
+        use super::*;
+        let profile = tempfile::tempdir().unwrap();
+        let settings = Settings::open(profile.path(), Selection::new("fixture", "model")).unwrap();
+        assert!(settings.read_snapshot(|snapshot| snapshot.action_cards().enabled));
+        std::fs::write(profile.path().join(FILE), "action-cards:\n  enabled: false\n").unwrap();
+        assert!(!settings.read_snapshot(|snapshot| snapshot.action_cards().enabled));
+        std::fs::write(profile.path().join(FILE), "[invalid").unwrap();
+        assert!(!settings.read_snapshot(|snapshot| snapshot.action_cards().enabled));
+        std::fs::write(profile.path().join(FILE), "action-cards:\n  enabled: true\n").unwrap();
+        assert!(settings.read_snapshot(|snapshot| snapshot.action_cards().enabled));
+    }
+
     use super::*;
 
     #[test]

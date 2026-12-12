@@ -92,13 +92,21 @@ pub(super) fn start(scope: &str, done: Reply) {
             height: 1,
         },
     );
+    let mut context = match crate::protected_host::context() {
+        Ok(context) => context,
+        Err(error) => {
+            unsafe { DestroyWindow(surface) };
+            done(Err(error));
+            return;
+        }
+    };
     let Some(browser) = browser_host_create_browser_sync(
         Some(&info),
         Some(&mut DataClient::new()),
         Some(&CefString::from("about:blank")),
         Some(&BrowserSettings::default()),
         None,
-        None,
+        context.as_mut(),
     ) else {
         unsafe { DestroyWindow(surface) };
         done(Err(

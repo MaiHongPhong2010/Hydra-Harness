@@ -83,6 +83,17 @@ pub(super) struct WorkflowOwner {
     creator_cancel: Option<watch::Receiver<bool>>,
 }
 
+impl WorkflowOwner {
+    /// A Browser child uses its parent's selected model and the owning tool's cancellation.
+    pub(super) fn browser_child(mut self, cancel: &watch::Receiver<bool>) -> Self {
+        self.creator_cancel = Some(cancel.clone());
+        self.spec.options.provider = None;
+        self.spec.options.model = None;
+        self.spec.max_depth = Some(1);
+        self
+    }
+}
+
 pub(super) struct WorkflowMember<'a> {
     pub owner: &'a WorkflowOwner,
     pub run: &'a str,

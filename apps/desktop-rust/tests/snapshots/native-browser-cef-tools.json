@@ -1,0 +1,141 @@
+[
+  [
+    "core",
+    [
+      "browser_click",
+      "browser_close",
+      "browser_close_tab",
+      "browser_fill",
+      "browser_fill_form",
+      "browser_navigate",
+      "browser_open_tab",
+      "browser_screenshot",
+      "browser_scroll",
+      "browser_snapshot",
+      "browser_state",
+      "browser_switch_tab",
+      "browser_tabs",
+      "browser_take_screenshot",
+      "browser_type"
+    ]
+  ],
+  [
+    "cef",
+    [
+      "browser_back",
+      "browser_click",
+      "browser_click_at",
+      "browser_close",
+      "browser_close_tab",
+      "browser_console_messages",
+      "browser_drag",
+      "browser_drop",
+      "browser_file_upload",
+      "browser_fill",
+      "browser_fill_form",
+      "browser_find",
+      "browser_forward",
+      "browser_handle_dialog",
+      "browser_history_search",
+      "browser_hover",
+      "browser_navigate",
+      "browser_navigate_back",
+      "browser_network_request",
+      "browser_network_requests",
+      "browser_open_tab",
+      "browser_page_agent_run",
+      "browser_page_agent_status",
+      "browser_page_agent_stop",
+      "browser_press",
+      "browser_press_key",
+      "browser_resize",
+      "browser_screenshot",
+      "browser_scroll",
+      "browser_scroll_horizontally",
+      "browser_select_option",
+      "browser_select_text",
+      "browser_snapshot",
+      "browser_state",
+      "browser_switch_tab",
+      "browser_tabs",
+      "browser_take_screenshot",
+      "browser_type",
+      "browser_upload_file",
+      "browser_wait",
+      "browser_wait_for"
+    ]
+  ],
+  [
+    "browser_find",
+    "allowed-once",
+    "Found Submit at e1."
+  ],
+  [
+    "browser_hover",
+    "allowed-once",
+    "Hovered Submit."
+  ],
+  [
+    "browser_console_messages",
+    "allowed-once",
+    "Fixture console error."
+  ],
+  [
+    "browser_press_key",
+    "allowed-once",
+    "Pressed Enter."
+  ],
+  [
+    "dispatch",
+    [
+      [
+        "find_element",
+        {
+          "text": "Submit",
+          "tabId": 7
+        }
+      ],
+      [
+        "hover_element",
+        {
+          "target": "#submit",
+          "tabId": 7
+        }
+      ],
+      [
+        "console_messages",
+        {
+          "level": "error",
+          "tabId": 7
+        }
+      ],
+      [
+        "press",
+        {
+          "key": "Enter",
+          "tabId": 7
+        }
+      ]
+    ]
+  ],
+  [
+    "browser_upload_file",
+    "blocked"
+  ],
+  [
+    "browser_file_upload",
+    "blocked"
+  ],
+  [
+    "browser_drop",
+    "blocked"
+  ],
+  [
+    "browser_history_search",
+    "blocked"
+  ],
+  [
+    "blocked",
+    true
+  ]
+]

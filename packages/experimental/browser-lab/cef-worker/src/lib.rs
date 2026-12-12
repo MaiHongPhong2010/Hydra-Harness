@@ -3,6 +3,7 @@
 mod browser;
 mod network_sandbox;
 mod process_tree;
+mod protected_host;
 
 use cef::{
     CefString, MainArgs, Settings, api_hash, execute_process, initialize, run_message_loop,
@@ -27,6 +28,10 @@ unsafe extern "C" fn RunWinMain(
     let child_exit = execute_process(Some(&args), None, sandbox_info);
     if child_exit >= 0 {
         return child_exit;
+    }
+    if let Err(error) = protected_host::initialize() {
+        eprintln!("CEF Host protection: {error}");
+        return 1;
     }
     if supervised {
         use std::io::Write;
@@ -77,6 +82,7 @@ unsafe extern "C" fn RunWinMain(
     }
     run_message_loop();
     browser::report_shutdown();
+    protected_host::release_context();
     shutdown();
     0
 }

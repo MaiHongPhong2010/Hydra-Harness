@@ -195,6 +195,11 @@ wrap_app! {
         fn on_before_command_line_processing(&self, process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
             let Some(command_line) = command_line.filter(|_| process_type.is_none_or(|process| process.to_string().is_empty())) else { return; };
             command_line.append_switch(Some(&CefString::from("disable-default-apps")));
+            if let Some(port) = crate::protected_host::port() {
+                let rules = format!("MAP *:{port} ^NOTFOUND");
+                command_line.append_switch_with_value(Some(&CefString::from("host-resolver-rules")),
+                    Some(&CefString::from(rules.as_str())));
+            }
             append_feature(command_line, "enable-features", "NetworkServiceSandbox");
             if self.retry_network_sandbox {
                 append_feature(command_line, "disable-features", "PersistFailedLaunchState");
@@ -226,7 +231,9 @@ wrap_browser_process_handler! {
                 close();
                 return;
             }
-            send(json!({"type":"ready","handle":format!("{:x}", window as usize)}));
+            let mut ready = json!({"type":"ready","handle":format!("{:x}", window as usize)});
+            if let Some(port) = crate::protected_host::port() { ready["protectedHostPort"] = json!(port); }
+            send(ready);
             publish_tabs();
             std::thread::spawn(read_commands);
         }
@@ -501,6 +508,7 @@ wrap_request_handler! {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, gesture: i32, redirect: i32) -> i32 {
             let Some((browser, request)) = browser.zip(request) else { return 1 };
             let url = CefString::from(&request.url()).to_string();
+            if crate::protected_host::blocked(&url) { return 1; }
             let main = frame.as_deref().is_some_and(|frame| frame.is_main() == 1);
             if let Some(allowed) = document_tools::before_browse(browser, &url, main, redirect != 0) {
                 return i32::from(!allowed);
@@ -536,8 +544,9 @@ wrap_request_handler! {
         }
 
         fn resource_request_handler(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, _is_navigation: i32, _is_download: i32, _initiator: Option<&CefString>, _disable_default: Option<&mut i32>) -> Option<ResourceRequestHandler> {
-            request.filter(|request| request.resource_type() == ResourceType::MAIN_FRAME)
-                .map(|_| navigation::resource_handler())
+            if request.is_some_and(|request| request.resource_type() == ResourceType::MAIN_FRAME) {
+                Some(navigation::resource_handler())
+            } else { crate::protected_host::handler() }
         }
 
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _code: i32, _message: Option<&CefString>) {
@@ -983,6 +992,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
         if state.closing { return Err("CEF Browser is closing"); }
         Ok(state.parent)
     })?;
+    let mut context = crate::protected_host::context()?;
     let surface = tab_surface(parent)?;
     let info = WindowInfo {
         runtime_style: RuntimeStyle::ALLOY,
@@ -1005,7 +1015,7 @@ fn new_tab(select: bool) -> Result<i32, String> {
         Some(&CefString::from("about:blank")),
         Some(&BrowserSettings::default()),
         None,
-        None,
+        context.as_mut(),
     ) else {
         unsafe { DestroyWindow(surface) };
         return Err("CEF could not create the Browser tab".into());
@@ -1237,7 +1247,15 @@ fn handle(frame: &Json) {
             let request = if agent { &frame["message"] } else { frame };
             let request_id = request["id"].clone();
             let method = request["method"].as_str().unwrap_or_default();
-            let script = (agent && page_script::handles(method)).then(|| page_script::arm(&request["args"], &request_id)).flatten();
+            let script = if agent && page_script::handles(method) {
+                match page_script::arm(&request["args"], &request_id) {
+                    Ok(script) => Some(script),
+                    Err(error) => {
+                        send(json!({"type":"reply","id":id,"value":{"id":request_id,"ok":false,"error":error},"error":null}));
+                        return;
+                    }
+                }
+            } else { None };
             let observation = agent && method == "get_browser_state" && request["args"]["waitForReady"] == true;
             let raw_cdp_call = agent && method == "cdp_command";
             let owned_args;
@@ -1385,7 +1403,7 @@ fn command(method: &str, args: &Json, agent: bool, done: Reply) {
                 readiness::configure(args["readinessTimeoutMs"].as_u64());
             }
             done(download::configure(args, from_host).and_then(|()| navigation::configure(args, from_host))
-                .map(|()| json!({"fullCdpAccessAllowed":raw_cdp::configure(args, from_host),"extendedSitePermissions":true})));
+                .map(|()| json!({"fullCdpAccessAllowed":raw_cdp::configure(args, from_host),"extendedSitePermissions":true,"scriptTargetPinning":true})));
             return;
         }
         "cancel_browser_call" if agent => {

@@ -8,6 +8,22 @@
 mod browser;
 #[cfg(feature = "desktop")]
 mod browser_address;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+mod browser_cef_surface;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+mod browser_cef_regex;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+mod browser_cef_history;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+mod cef_process;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+mod cef_session;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+#[path = "../../desktop/native/src/cef_worker_supervisor.rs"]
+mod cef_worker_supervisor;
+#[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+#[path = "../../desktop/native/src/cef_worker_temp.rs"]
+mod cef_worker_temp;
 #[cfg(all(feature = "desktop", windows))]
 mod browser_pipe;
 #[cfg(all(feature = "desktop", windows))]
@@ -291,12 +307,17 @@ fn open_window(
             ), success)
         }
         #[cfg(any(windows, target_os = "macos"))]
-        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {}, {});",
-            include_str!("browser_platform_smoke.js"),
+        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {}, {}, {});",
+            if env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("cef-agent") {
+                include_str!("browser_cef_smoke.js")
+            } else {
+                include_str!("browser_platform_smoke.js")
+            },
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
             serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default())?,
             node_cli.is_none(),
             env::var("HYDRA_DESKTOP_BROWSER_SMOKE_HIDDEN").as_deref() == Ok("1"),
+            serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_FIXTURE_WORKSPACE").ok())?,
         ), "native Browser pane navigated isolated tabs"),
         #[cfg(windows)]
         (Some(WindowSmoke::SharedTexture), _) => ("texture-smoke", include_str!("shared_texture_smoke.js").to_owned(), ""),
@@ -389,7 +410,9 @@ fn open_window(
             if (cfg!(windows) && (smoke.is_none() || (native_home.is_some() && smoke == Some(WindowSmoke::Fork))))
                 || smoke == Some(WindowSmoke::Browser)
             {
-                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos"), native_home.as_deref())?;
+                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos")
+                    || (smoke == Some(WindowSmoke::Browser) && env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("cef-agent")),
+                    native_home.as_deref())?;
             }
             #[cfg(windows)]
             let texture_bridge = native_home.is_some() && browser_port.is_some();
@@ -761,6 +784,14 @@ fn run_native_installation(
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(all(windows, target_arch = "x86_64", feature = "desktop", feature = "rust-host"))]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--cef-worker-supervisor")) {
+        let code = cef_worker_supervisor::run(&env::args_os().skip(1).collect::<Vec<_>>())?;
+        if code != 0 {
+            return Err(io::Error::other(format!("CEF worker supervisor exited with code {code}")).into());
+        }
+        return Ok(());
+    }
     #[cfg(all(feature = "desktop", feature = "rust-host"))]
     if !matches!(mode.as_deref().and_then(std::ffi::OsStr::to_str),
         Some("--launch" | "--rust-host" | "--smoke-rust-host" | "--help")) {

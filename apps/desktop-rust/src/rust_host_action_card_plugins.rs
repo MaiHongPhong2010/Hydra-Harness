@@ -30,7 +30,8 @@ impl SkillProvider {
     }
 
     pub fn enabled(&self) -> bool {
-        self.settings.snapshot().action_cards().enabled && self.registry.enabled(Id::ActionCards)
+        self.settings.read_snapshot(|snapshot| snapshot.action_cards().enabled)
+            && self.registry.enabled(Id::ActionCards)
     }
 
     pub fn available(&self) -> io::Result<bool> {

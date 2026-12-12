@@ -128,7 +128,10 @@ pub(super) fn owned_registrations(
             .collect(),
         Id::Browser => browser::Tool::ALL
             .into_iter()
-            .map(|tool| (tool.name().into(), tool.name()))
+            .map(|tool| tool.name())
+            .chain(browser::debug::Tool::ALL.into_iter().map(|tool| tool.name()))
+            .chain(["browser_task", "browser_tab"])
+            .map(|name| (name.into(), name))
             .collect(),
         Id::SkillTools => skills::Tool::ALL
             .into_iter()
@@ -430,6 +433,9 @@ pub(super) enum Tool<'a> {
     External(&'a Deferred),
     File(fs_tools::Tool),
     Browser(browser::Tool),
+    BrowserDebug(browser::debug::Tool),
+    BrowserTask,
+    BrowserTab,
     Skill(skills::Tool),
     WorkspaceDependencies,
     Office(office_tools::Tool),
@@ -472,6 +478,9 @@ impl Tool<'_> {
             Self::External(_) | Self::ConnectorLoader(_) => return None,
             Self::File(tool) => (Id::Files, tool.name()),
             Self::Browser(tool) => (Id::Browser, tool.name()),
+            Self::BrowserDebug(tool) => (Id::Browser, tool.name()),
+            Self::BrowserTask => (Id::Browser, "browser_task"),
+            Self::BrowserTab => (Id::Browser, "browser_tab"),
             Self::Skill(tool) => (Id::SkillTools, tool.name()),
             Self::WorkspaceDependencies => {
                 (Id::WorkspaceDependencies, workspace_dependencies_tool::NAME)
@@ -600,7 +609,7 @@ impl Registry {
         &mut self,
         sources: &Sources,
         workspace: Option<WorkspaceAccess>,
-        browser: bool,
+        browser: Option<&super::browser_pipe::Desktop>,
         skills: Option<skills::Scope>,
         todo: Option<todo::Config>,
         shell: Option<bool>,
@@ -633,9 +642,9 @@ impl Registry {
                 push(Tool::File(tool), tool.schema());
             }
         }
-        if browser {
-            for tool in browser::Tool::ALL {
-                push(Tool::Browser(tool), tool.schema());
+        if let Some(desktop) = browser {
+            for tool in browser::Tool::available(desktop.cef()) {
+                push(Tool::Browser(tool), tool.schema_for(desktop.cef()));
             }
         }
         if let Some(background) = shell {
@@ -1035,6 +1044,33 @@ impl Offered {
                 .into_iter()
                 .map(|(tool, schema)| NativeEntry::new(Tool::Subagent(tool), schema)),
         );
+        self
+    }
+
+    pub fn with_browser_debug(mut self, flags: Option<(bool,bool)>) -> Self {
+        if let Some((script, cdp)) = flags {
+            for tool in browser::debug::Tool::ALL {
+                if tool.available(script, cdp) {
+                    self.native.push(NativeEntry::new(Tool::BrowserDebug(tool), tool.schema()));
+                }
+            }
+        }
+        self
+    }
+
+    pub fn with_browser_lab(mut self, task: Option<Value>, child: bool, enabled: bool) -> Self {
+        if child {
+            self.native.clear();
+            self.discovered.clear();
+            self.external.clear();
+            self.connectors.clear();
+            self.skills = None;
+            if enabled {
+                self.native.push(NativeEntry::new(Tool::BrowserTab, browser::lab::schema()));
+            }
+        } else if let Some(schema) = task {
+            self.native.push(NativeEntry::new(Tool::BrowserTask, schema));
+        }
         self
     }
 

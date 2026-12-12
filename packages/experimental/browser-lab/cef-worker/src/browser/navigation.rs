@@ -487,9 +487,14 @@ wrap_resource_request_handler! {
     impl ResourceRequestHandler {
         fn on_before_resource_load(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, request: Option<&mut Request>, callback: Option<&mut Callback>) -> ReturnValue {
             let Some(((browser, request), callback)) = browser.zip(request).zip(callback) else { return ReturnValue::CANCEL };
+            if crate::protected_host::blocked(&CefString::from(&request.url()).to_string()) { return ReturnValue::CANCEL; }
             if post_resource_task(&mut Load::new(self.request_id, request.identifier(), browser.identifier(), CefString::from(&request.url()).to_string(), CefString::from(&request.method()).to_string(), is_form_submission(request.transition_type()), callback.clone())) {
                 ReturnValue::CONTINUE_ASYNC
             } else { ReturnValue::CANCEL }
+        }
+
+        fn on_resource_redirect(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _response: Option<&mut Response>, destination: Option<&mut CefString>) {
+            crate::protected_host::redirect(destination);
         }
 
         fn on_resource_load_complete(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, _request: Option<&mut Request>, _response: Option<&mut Response>, status: UrlrequestStatus, _bytes: i64) {

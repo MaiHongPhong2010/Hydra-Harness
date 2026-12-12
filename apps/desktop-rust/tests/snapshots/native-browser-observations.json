@@ -1,0 +1,90 @@
+[
+  {
+    "tool": "browser_navigate",
+    "mode": "full",
+    "compact": false,
+    "truncated": false,
+    "document": 1,
+    "connection": 1,
+    "contentLines": 50,
+    "control7": "[7]<button> Control 7",
+    "added": null,
+    "changed": null,
+    "removed": null,
+    "unchanged": null
+  },
+  {
+    "tool": "browser_click",
+    "mode": "diff",
+    "compact": true,
+    "truncated": false,
+    "document": 1,
+    "connection": 1,
+    "contentLines": 0,
+    "control7": null,
+    "added": [],
+    "changed": ["[7]<button> Confirmed"],
+    "removed": [],
+    "unchanged": false
+  },
+  {
+    "tool": "browser_snapshot",
+    "mode": "full",
+    "compact": false,
+    "truncated": false,
+    "document": 1,
+    "connection": 1,
+    "contentLines": 50,
+    "control7": "[7]<button> Confirmed",
+    "added": null,
+    "changed": null,
+    "removed": null,
+    "unchanged": null
+  },
+  {
+    "tool": "browser_click",
+    "mode": "diff",
+    "compact": true,
+    "truncated": false,
+    "document": 1,
+    "connection": 1,
+    "contentLines": 0,
+    "control7": null,
+    "added": [],
+    "changed": [],
+    "removed": [],
+    "unchanged": true
+  },
+  {
+    "tool": "browser_close",
+    "text": "Browser closed."
+  },
+  {
+    "tool": "browser_click",
+    "mode": "full",
+    "compact": true,
+    "truncated": false,
+    "document": 1,
+    "connection": 2,
+    "contentLines": 50,
+    "control7": "[7]<button> Confirmed",
+    "added": null,
+    "changed": null,
+    "removed": null,
+    "unchanged": null
+  },
+  {
+    "tool": "browser_click",
+    "mode": "full",
+    "compact": true,
+    "truncated": false,
+    "document": 2,
+    "connection": 2,
+    "contentLines": 50,
+    "control7": "[7]<button> Confirmed",
+    "added": null,
+    "changed": null,
+    "removed": null,
+    "unchanged": null
+  }
+]

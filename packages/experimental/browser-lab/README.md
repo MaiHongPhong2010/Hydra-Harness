@@ -16,13 +16,17 @@ For reusable build folders outside the checkout, pass the worker and Desktop Car
 
 The worker passes `--disable-default-apps` only to its Chromium browser process. This excludes unmanaged Windows registry and preinstalled extension providers while retaining mandatory/recommended policy providers and the explicitly loaded Hydra data-clear helper. See the [isolation proposal](../../../.agents/notes/proposed/architecture/2026-12-05-cef-unmanaged-extension-isolation.md) for pinned upstream behavior and pending native coverage. Run `python tests/cef-startup-config.py --output <scratch-directory>` from this lab directory for the std-only callback configuration regression; it does not start CEF.
 
+Compact observations and text search skip inline layout text and static labels already present on their parent. Controls with the same label retain distinct references. The compact observation reports truncation when the remaining rows exceed its line or character budget.
+
 ## Continuous integration
 
 Source tests run real parent and child loops with scripted model replies and a private CEF transport fixture. They verify scoped tools, tab authority, cancellation and revalidated SQLite recall. These tests do not start Chromium or establish model performance.
 
-The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the preview shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. The regular Rust Desktop keeps its separate platform matrix.
+The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the preview shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. When called by [primary CI](../../../.github/workflows/ci.yml), it shares the worker with the [native CEF package check](../../../apps/desktop-rust/CEF.md#continuous-integration).
 
 `build-cef.ps1 -Release -TargetDir <directory>` places Cargo output and the staged CEF runtime in the selected directory; without `-TargetDir`, it uses `.hydra-build/cef-lab`. The profile-import tests run after the Host build through the built-bin smoke, because the migration scripts load workspace libraries through their published exports.
+
+[Rust Desktop](../../../apps/desktop-rust/README.md#other-native-entry-points) can start this worker with a reserved Host port. It requires the worker to report the same port before admitting commands. Run `python -B tests/cef-host-isolation.py --worker <absolute-worker-path> --temporary-root <existing-directory>` from this directory to verify protected requests and allowed network controls on a private Windows desktop.
 
 ## Verify worker shutdown without Desktop
 

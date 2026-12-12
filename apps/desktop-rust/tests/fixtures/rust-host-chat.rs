@@ -55,6 +55,8 @@ mod read_image;
 mod authored_agent_presets;
 #[path = "rust-host-browser.rs"]
 mod browser;
+#[path = "rust-host-browser-cef.rs"]
+mod browser_cef;
 #[path = "rust-host-code.rs"]
 mod code;
 #[cfg(windows)]

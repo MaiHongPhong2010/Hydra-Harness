@@ -2059,6 +2059,7 @@ dependencies = [
  "encoding_rs",
  "flate2",
  "futures-util",
+ "getrandom 0.3.4",
  "gtk",
  "http-body-util",
  "httpdate",

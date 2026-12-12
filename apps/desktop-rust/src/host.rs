@@ -97,6 +97,16 @@ impl Host {
         command.arg(frontend.canonicalize()?).env("HYDRA_RUST_DESKTOP_INSTANCE", &instance);
         command.env_remove("HYDRA_DESKTOP_BROWSER_BRIDGE").env_remove("HYDRA_DESKTOP_BRIDGE_TOKEN");
         command.env_remove("HYDRA_RUST_SHARED_TEXTURE_SMOKE");
+        command.env_remove("HYDRA_RUST_BROWSER_BACKEND").env_remove("HYDRA_RUST_CEF_WORKER");
+        if profile.is_some() && std::env::var_os("HYDRA_RUST_CEF_WORKER").is_some() {
+            #[cfg(all(feature = "desktop", windows, target_arch = "x86_64"))]
+            {
+                crate::browser_platform::cef_worker()?;
+                command.env("HYDRA_RUST_BROWSER_BACKEND", "cef");
+            }
+            #[cfg(not(all(feature = "desktop", windows, target_arch = "x86_64")))]
+            return Err(io::Error::other("The native CEF Browser requires Windows x64 Desktop"));
+        }
         if texture_smoke {
             command.env("HYDRA_RUST_SHARED_TEXTURE_SMOKE", "1");
         }
@@ -150,6 +160,8 @@ impl Host {
             .env_remove("HYDRA_RUST_DESKTOP_WSL")
             .env_remove("HYDRA_DESKTOP_BROWSER_BRIDGE")
             .env_remove("HYDRA_DESKTOP_BRIDGE_TOKEN")
+            .env_remove("HYDRA_RUST_CEF_WORKER")
+            .env_remove("HYDRA_RUST_BROWSER_BACKEND")
             .env_remove("ELECTRON_RUN_AS_NODE");
         Ok(command)
     }

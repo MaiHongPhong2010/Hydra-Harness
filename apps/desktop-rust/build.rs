@@ -1,6 +1,13 @@
 fn main() {
     #[cfg(feature = "rust-host")]
-    write_host_vocabulary();
+    {
+        write_host_vocabulary();
+        // Nested agent admission runs on the single-threaded Host runtime. Reserve stack
+        // address space for the full call chain while keeping MSVC's demand commit.
+        if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+            println!("cargo:rustc-link-arg-bin=hydra-host-rust=/STACK:8388608");
+        }
+    }
     #[cfg(feature = "desktop")]
     tauri_build::try_build(tauri_build::Attributes::new().app_manifest(
         tauri_build::AppManifest::new().commands(&[

@@ -186,13 +186,14 @@ fn cancel_component_downloads(root: &Path, deadline: Instant) -> io::Result<()> 
                 if files.GetCount()? == 1 {
                     let mut file = [None];
                     files.Next(&mut file, &raw mut fetched)?;
-                    if let [Some(file)] = file
-                        && is_component_download(
+                    if let [Some(file)] = file {
+                        if is_component_download(
                             Path::new(&take_string(file.GetLocalName()?)),
                             root,
                         )
-                    {
-                        job.Cancel()?;
+                        {
+                            job.Cancel()?;
+                        }
                     }
                 }
             }

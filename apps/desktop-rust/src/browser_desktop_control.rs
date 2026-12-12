@@ -9,6 +9,8 @@ use tauri::{AppHandle, Manager, Url, WebviewWindow};
 struct Connection {
     window: String,
     session: String,
+    #[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+    debug: crate::cef_session::DebugPolicy,
     replies: Replies,
 }
 
@@ -31,7 +33,7 @@ pub(crate) fn install(app: &AppHandle, port: Port) {
     });
 }
 
-fn send(replies: &Replies, id: &str, line: Value) {
+pub(super) fn send(replies: &Replies, id: &str, line: Value) {
     replies.send(json!({
         "type": "hydra-browser-line", "connectionId": id, "line": line.to_string()
     }));
@@ -51,7 +53,18 @@ pub(super) fn forget_window(label: &str) {
     }));
 }
 
+#[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+pub(super) fn retire(id: &str) {
+    if let Some(connection) = CONNECTIONS.with_borrow_mut(|connections| connections.remove(id)) {
+        close(&connection.replies, id);
+    }
+}
+
 fn remove_session(tabs: &mut Tabs, session: &str) {
+    #[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+    if tabs.cef.as_ref().is_some_and(|pane| pane.owner == session) {
+        tabs.cef.take();
+    }
     tabs.agent_tabs.remove(session);
     tabs.pages.retain(|page| page.agent_session.as_deref() != Some(session));
     tabs.select_remaining();
@@ -109,6 +122,11 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             };
             CONNECTIONS.with_borrow_mut(|connections| connections.insert(id.into(), Connection {
                 window: window.label().into(), session: session.into(), replies: replies.clone(),
+                #[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+                debug: crate::cef_session::DebugPolicy {
+                    scripts: frame["settings"]["debug"]["scripts"] == true,
+                    full_cdp: frame["settings"]["debug"]["cdp"] == true,
+                },
             }));
             send(replies, id, json!({"event":"ready"}));
         }
@@ -124,6 +142,24 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
             }
             close(replies, id);
         }
+        #[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+        Some("hydra-browser-callback") => {
+            let Some(connection) = CONNECTIONS.with_borrow(|connections| connections.get(id).cloned()) else {
+                close(replies, id);
+                return;
+            };
+            let Some(window) = app.get_webview_window(&connection.window)
+                .filter(|window| session_windows::trusted(window, session_windows::host_url(app))) else {
+                close(replies, id);
+                return;
+            };
+            if window.state::<Browser>().cef_worker.is_none() {
+                return;
+            }
+            if let Err(error) = super::cef::callback(&window, &connection.session, id, frame["message"].clone()) {
+                eprintln!("CEF Browser callback: {error}");
+            }
+        }
         Some("hydra-browser-line") => {
             let Some(connection) = CONNECTIONS.with_borrow(|connections| connections.get(id).cloned()) else {
                 close(replies, id);
@@ -138,6 +174,13 @@ fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
                 close(replies, id);
                 return;
             };
+            #[cfg(all(feature = "rust-host", target_arch = "x86_64"))]
+            if window.state::<Browser>().cef_worker.is_some() {
+                if let Err(error) = super::cef::dispatch(&window, &connection.session, id, replies.clone(), call, connection.debug) {
+                    send(replies, id, json!({"id":request,"ok":false,"error":error}));
+                }
+                return;
+            }
             let result = with_tabs(&window, |tabs, browser| {
                 if tabs.session.as_deref() != Some(&connection.session) {
                     return Err("Switch back to the owning conversation to use its Browser tabs".into());
@@ -207,7 +250,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             "title": page.signals.title.borrow().as_str(), "settled": !page.signals.loading.get()
         }),
         "get_browser_state" => {
-            let snapshot = if args["metadataOnly"] == true { Value::Null }
+            let snapshot = if args["metadataOnly"] == true || page.signals.loading.get() { Value::Null }
                 else { agent::perform(page, "snapshot", &Value::Null)? };
             let rows = tabs.pages.iter().filter(|page| owned(page)).map(|page| {
                 Ok(json!({
@@ -219,7 +262,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             json!({
                 "url": page.view.url().map_err(|error| error.to_string())?,
                 "title": page.signals.title.borrow().as_str(), "tabId": target, "activeTabId": selected.unwrap_or(target),
-                "tabs": rows, "settled": !page.signals.loading.get(),
+                "tabs": rows, "settled": !page.signals.loading.get(), "document": page.signals.document.get(),
                 "content": snapshot["content"].as_str().unwrap_or_default(),
                 "header": snapshot["text"].as_str().unwrap_or_default(), "footer": "",
                 "capturedAt": agent::timestamp(),
@@ -261,7 +304,7 @@ fn success(message: &str) -> Value {
     json!({ "success": true, "message": message })
 }
 
-fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
+pub(super) fn agent_url(browser: &Browser, address: &str) -> Result<Url, String> {
     Url::parse(address).ok().filter(|url| super::allowed(url, &browser.host, browser.fixture.as_ref()))
         .ok_or_else(|| "This address cannot be opened in the embedded browser".into())
 }

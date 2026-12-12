@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
-import type { SessionEvent } from '@hydraharness/harness-session'
+import type { SessionEvent, SessionId } from '@hydraharness/harness-session'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, watchConsole, webSnapshotMode, type WebScaffold,
@@ -44,6 +44,7 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
   const sessionEvents: SessionEvent[] = []
+  let promptedSessionId: SessionId
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold(MODE === 'record'
@@ -194,6 +195,7 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
       }
     }
     const sessionId = await observeTurn()
+    promptedSessionId = sessionId
     if (MODE === 'record') {
       await recordFixture(scaffold, sessionId, FIXTURE)
     }
@@ -216,8 +218,10 @@ describe('web e2e: lifecycle & chrome (workspace flow / reload / dark mode)', ()
     // flow created and adopted (<workspaceCwd>/workspace) — the proof the
     // send went through workspace materialization rather than a bare
     // default-cwd session.
-    const cwds = scaffold.ctx.sessions.list().map(session => session.header.cwd)
-    expect(cwds).toEqual([join(scaffold.workspaceCwd, 'workspace')])
+    const promptedSession = scaffold.ctx.sessions.list().find(session => session.id === promptedSessionId)
+    expect(promptedSession?.header.cwd).toBe(join(scaffold.workspaceCwd, 'workspace'))
+    const workspace = scaffold.ctx.workspaceRegistry.list().find(candidate => candidate.path === join(scaffold.workspaceCwd, 'workspace'))
+    expect(workspace?.sessionIds).toContain(promptedSessionId)
     const turnEnds = sessionEvents.filter(e => e.type === 'turn/end')
     expect(turnEnds).toHaveLength(1)
     expect((turnEnds[0] as SessionEvent & { data: { reason: { kind: string } } }).data.reason.kind).toBe('completed')

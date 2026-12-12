@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
+import { SessionId } from '@hydraharness/harness-session'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, seedBlankSession,
@@ -53,6 +54,10 @@ describe('web e2e: cold blank Session visibility', () => {
     const tree = page.getByRole('tree', { name: 'Sessions' })
     await tree.waitFor({ timeout: 30_000 })
     expect(await tree.getByText(WORKSPACE_NAME, { exact: true }).count()).toBe(0)
+    await tree.getByRole('treeitem', { name: 'New Session', exact: true }).waitFor({ timeout: 15_000 })
+    expect(scaffold.ctx.agents.get(SessionId(SESSION_ID))).toBeUndefined()
+    const persisted = (await scaffold.ctx.sessionPersistence.list()).find(header => header.id === SESSION_ID)
+    expect(persisted?.cwd).toBe(join(scaffold.workspaceCwd, WORKSPACE_NAME))
     const sidebar = await captureStableAria(page, '[role="tree"][aria-label="Sessions"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(SIDEBAR_EXPECTED, sidebar, MODE)
     expect(tripwire.pageErrors).toEqual([])

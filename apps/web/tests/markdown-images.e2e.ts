@@ -24,7 +24,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/markdown-images', import.meta.url))
 const UI_EXPECTED = fileURLToPath(new URL('./snapshots/markdown-images/ui.expected.md', import.meta.url))
@@ -167,8 +167,10 @@ describe('web e2e: remote Markdown image rendering', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-images'))
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
-    await groupRow.click()
-    const sessionRow = page.locator('[role="treeitem"]').nth(1)
+    await ensureSessionGroupExpanded(groupRow)
+    const sessionRow = page.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).first()
     await sessionRow.waitFor({ timeout: 10_000 })
     await sessionRow.click()
     await expect.poll(() => page.getByText('REMOTE_IMAGE_DONE', { exact: true }).count(), {

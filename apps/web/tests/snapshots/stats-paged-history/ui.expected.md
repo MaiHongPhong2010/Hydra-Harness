@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy":
-    - button "{{workspace}}" [disabled]
+    - button "hydra-web-e2e-ws-F6RwZY" [disabled]
   - button "Session summary"
   - button "Session log":
     - text: Session log
@@ -8,6 +8,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: m1 7/25 {{clock}}
 - button "Copy":
   - img

@@ -395,23 +395,27 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     await nestedRow.waitFor({ timeout: 15_000 })
     const clickArea = nestedRow.locator(':scope > div')
     expect(await clickArea.count()).toBe(1)
-    const [treeBox, clickAreaBox] = await Promise.all([
+    const openBeside = nestedRow.getByRole('button', { name: `Open ${NESTED_LABEL} beside`, exact: true })
+    const [treeBox, clickAreaBox, besideBox] = await Promise.all([
       tree.boundingBox(),
       clickArea.boundingBox(),
+      openBeside.boundingBox(),
     ])
     expect(treeBox).not.toBeNull()
     expect(clickAreaBox).not.toBeNull()
+    expect(besideBox).not.toBeNull()
+    // The row starts after the menu inset. Open beside also has eight pixels of trailing padding.
     expect([
       Math.round(clickAreaBox!.x - treeBox!.x),
-      Math.round(treeBox!.x + treeBox!.width - clickAreaBox!.x - clickAreaBox!.width),
-    // Four pixels of menu padding plus its one-pixel border inset each row.
-    ]).toEqual([5, 5])
+      Math.round(treeBox!.x + treeBox!.width - besideBox!.x - besideBox!.width),
+    ]).toEqual([5, 13])
+    expect(clickAreaBox!.x + clickAreaBox!.width).toBeLessThanOrEqual(besideBox!.x)
     await compareOrRefreshGolden(
       BRANCHLESS_EXPECTED,
       await captureStableAria(page, '[role="tree"][aria-label="Subagent sessions"]', scaffold.workspaceCwd),
       MODE,
     )
-    await nestedRow.click()
+    await clickArea.click()
     await page.getByText('The parent session is offline; reopen it to continue sending messages.').waitFor()
     // The offline banner renders from the descriptor alone, so it says nothing
     // about the transcript below it. The golden pins that transcript, and

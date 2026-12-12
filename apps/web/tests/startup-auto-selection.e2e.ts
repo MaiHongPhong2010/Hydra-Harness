@@ -12,9 +12,10 @@
 // assembled application can show is that the path a user actually takes
 // reaches it: the real selection service, the real client session opening over
 // the real /api transport, and a real browser deciding what is painted.
-// The initial Workspace pick also records the resident Hero/composer nodes and
-// proves that opening the first blank Session fills the strict outlets without
-// replacing those nodes.
+// Cold startup records the resident Hero/composer nodes before the Host creates
+// the projectless Session, then proves that adopting that Session preserves them.
+// Selecting the first project switches to a distinct Session: its conversation
+// tree must reset and must not inherit the projectless Session's composer draft.
 //
 // The round-trip against a loopback host is far too fast to observe, so this
 // scenario HOLDS the `session.history` response open in the browser's network
@@ -56,8 +57,6 @@ describe('web e2e: startup auto-selection', () => {
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)
-    await page.goto(scaffold.baseUrl, { waitUntil: 'load' })
-    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
   }, 180_000)
 
   afterAll(async () => {
@@ -65,33 +64,47 @@ describe('web e2e: startup auto-selection', () => {
     await scaffold?.close()
   })
 
-  it('keeps the resident Hero and composer nodes when the first Workspace session appears', async () => {
+  it('adopts the startup session in place and resets the conversation when selecting a project', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-first-workspace-stable-tree'))
-    await page.locator(`${ROOT_PHASE}[data-phase="hero"]`).waitFor({ timeout: 15_000 })
-    const headline = page.getByText('Good to see you', { exact: true })
-    const fishHitbox = headline.locator('xpath=preceding-sibling::span[1]')
-    const fish = fishHitbox.locator('svg')
-    expect(await fish.evaluate(node => getComputedStyle(node).color))
-      .toBe(await headline.evaluate(node => getComputedStyle(node).color))
-    await fish.hover()
-    await expect.poll(() => fish.locator('image').count()).toBe(2)
-    expect(await fish.locator('image').first().evaluate(node => getComputedStyle(node).visibility)).toBe('hidden')
-    await page.evaluate(() => {
-      const refs = {
-        root: document.querySelector('div[data-phase="hero"]'),
-        workspaceChip: document.querySelector('[aria-label="Choose workspace"]'),
-        scrollBody: document.querySelector('[data-conversation-scroll]'),
-        composerSeat: document.querySelector('[data-composer-seat]'),
-        textarea: document.querySelector('textarea'),
-      }
-      if (Object.values(refs).some(node => node === null)) throw new Error('incomplete initial Hero tree')
-      ;(window as unknown as { __heroTree: typeof refs }).__heroTree = refs
+    let releaseCreate = (): void => {}
+    const createHeld = new Promise<void>((resolve) => { releaseCreate = resolve })
+    const createRequested = page.waitForRequest('**/api/session.create')
+    const created = page.waitForResponse('**/api/session.create')
+    await page.route('**/api/session.create', async (route) => {
+      await createHeld
+      await route.continue()
     })
-
-    // A registered Workspace is the precondition for the reload case below;
-    // this first connection is also the no-Workspace → Workspace path.
-    await connectFreshWorkspace(page, scaffold.workspaceCwd, 'startup-auto-selection')
-
+    try {
+      await page.goto(scaffold.baseUrl, { waitUntil: 'commit' })
+      const createRequest = (await createRequested).postDataJSON() as { payload: unknown }
+      expect(createRequest.payload).toEqual({ projectless: true })
+      await page.locator(`${ROOT_PHASE}[data-phase="hero"]`).waitFor({ timeout: 15_000 })
+      const headline = page.getByText('Good to see you', { exact: true })
+      const fishHitbox = headline.locator('xpath=preceding-sibling::span[1]')
+      const fish = fishHitbox.locator('svg')
+      expect(await fish.evaluate(node => getComputedStyle(node).color))
+        .toBe(await headline.evaluate(node => getComputedStyle(node).color))
+      await fish.hover()
+      await expect.poll(() => fish.locator('image').count()).toBe(2)
+      expect(await fish.locator('image').first().evaluate(node => getComputedStyle(node).visibility)).toBe('hidden')
+      await page.evaluate(() => {
+        const refs = {
+          root: document.querySelector('div[data-phase="hero"]'),
+          workspaceChip: document.querySelector('[aria-label="Choose workspace"]'),
+          scrollBody: document.querySelector('[data-conversation-scroll]'),
+          composerSeat: document.querySelector('[data-composer-seat]'),
+          textarea: document.querySelector('textarea'),
+        }
+        if (Object.values(refs).some(node => node === null)) throw new Error('incomplete initial Hero tree')
+        ;(window as unknown as { __heroTree: typeof refs }).__heroTree = refs
+      })
+    } finally {
+      releaseCreate()
+    }
+    const initial = await (await created).json() as { result: { ok: boolean; value: { sessionId: string } } }
+    expect(initial.result.ok).toBe(true)
+    await page.unroute('**/api/session.create')
+    await page.locator('textarea:enabled[placeholder="Describe what you want to build"]').waitFor({ timeout: 15_000 })
     expect(await page.evaluate(() => {
       const before = (window as unknown as { __heroTree: Record<string, Element> }).__heroTree
       return {
@@ -111,6 +124,32 @@ describe('web e2e: startup auto-selection', () => {
       composerSeat: true,
       textarea: true,
       textareaEnabled: true,
+    })
+
+    const draft = 'Keep this draft in the standalone startup session'
+    await page.locator('textarea').fill(draft)
+    const projectCreated = page.waitForResponse('**/api/session.create')
+    // Registering the first project also prepares the reload case below.
+    await connectFreshWorkspace(page, scaffold.workspaceCwd, 'startup-auto-selection')
+    const project = await (await projectCreated).json() as { result: { ok: boolean; value: { sessionId: string } } }
+    expect(project.result.ok).toBe(true)
+    expect(project.result.value.sessionId).not.toBe(initial.result.value.sessionId)
+    expect(await page.locator('textarea').inputValue()).toBe('')
+    expect(await page.evaluate(() => {
+      const before = (window as unknown as { __heroTree: Record<string, Element> }).__heroTree
+      return {
+        phase: document.querySelector('div[data-phase]')?.getAttribute('data-phase'),
+        root: document.querySelector('div[data-phase="hero"]') === before.root,
+        workspaceChip: document.querySelector('[aria-label="Choose workspace"]') === before.workspaceChip,
+        scrollBody: document.querySelector('[data-conversation-scroll]') === before.scrollBody,
+        composerSeat: document.querySelector('[data-composer-seat]') === before.composerSeat,
+        textarea: document.querySelector('textarea') === before.textarea,
+        textareaEnabled: !(document.querySelector('textarea') as HTMLTextAreaElement).disabled,
+        previousTreeDetached: Object.values(before).every(node => !node.isConnected),
+      }
+    })).toEqual({
+      phase: 'hero', root: false, workspaceChip: false, scrollBody: false, composerSeat: false,
+      textarea: false, textareaEnabled: true, previousTreeDetached: true,
     })
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)

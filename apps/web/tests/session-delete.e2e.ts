@@ -11,7 +11,7 @@ import {
   compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole,
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/session-delete', import.meta.url))
 const DELETE_DIALOG_EXPECTED = join(SNAPSHOT_DIR, 'delete-dialog.expected.md')
@@ -47,15 +47,10 @@ describe('web e2e: permanent Session deletion', () => {
     const group = page.getByRole('treeitem').filter({ hasText: workspace.title }).first()
     await group.waitFor({ timeout: 15_000 })
     const section = group.locator('xpath=ancestor::*[contains(@class, "groupSection")][1]')
-    await expect.poll(async () => {
-      if (await group.getAttribute('aria-expanded') !== 'true') {
-        await group.click()
-        await page.waitForTimeout(50)
-      }
-      return await section.locator('[role="treeitem"]').filter({
-        has: page.locator('button[aria-label^="Session actions for "]'),
-      }).count()
-    }, { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
+    await ensureSessionGroupExpanded(group)
+    await expect.poll(() => section.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
     const row = section.locator('[role="treeitem"]').filter({ hasText: title }).filter({
       has: page.locator('button[aria-label^="Session actions for "]'),
     }).first()

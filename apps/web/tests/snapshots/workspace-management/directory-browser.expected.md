@@ -28,6 +28,11 @@
         - text: browse-golden
         - img
     - listitem:
+      - button "projectless-tasks":
+        - img
+        - text: projectless-tasks
+        - img
+    - listitem:
       - button "same-name":
         - img
         - text: same-name

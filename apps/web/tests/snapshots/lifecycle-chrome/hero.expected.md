@@ -17,6 +17,9 @@
     - img
     - text: workspace
   - treeitem "New Session" [selected]
+- button "More":
+  - img
+  - text: More
 - button "Settings":
   - img
   - text: Settings

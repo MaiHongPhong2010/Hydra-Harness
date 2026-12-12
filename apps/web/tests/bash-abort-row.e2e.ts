@@ -11,7 +11,7 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../examples/acp-agent/tests/snapshots/cancel-tool-calls/session.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/bash-abort-row', import.meta.url))
@@ -39,8 +39,10 @@ describe.skipIf(MODE === 'record')('web e2e: cancelled Bash row disclosure', () 
 
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
-    await groupRow.click()
-    const sessionRow = page.locator('[role="treeitem"]').nth(1)
+    await ensureSessionGroupExpanded(groupRow)
+    const sessionRow = page.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).first()
     await sessionRow.waitFor({ timeout: 10_000 })
     await sessionRow.click()
     await page.locator('[data-sample="bash"]').nth(1).waitFor({ timeout: 15_000 })

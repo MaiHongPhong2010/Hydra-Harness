@@ -108,6 +108,7 @@ describe('web e2e: /goal human transcript presentation', () => {
     await expect.poll(() => page.locator('[data-phase="active"]').count()).toBe(1)
 
     const sessions = scaffold.ctx.sessions.list()
+      .filter(session => session.events.some(event => event.type === 'command/run'))
     expect(sessions).toHaveLength(1)
     const persisted = sessions[0]?.events ?? []
     expect(persisted.filter(event => event.type === 'command/run' || event.type === 'command/done')

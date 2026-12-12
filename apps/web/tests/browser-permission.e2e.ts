@@ -8,7 +8,7 @@ import type { default as BrowserSessionService, BrowserChildProcess } from '@hyd
 import type { SessionId } from '@hydraharness/harness-session/types'
 import { settingsNamespace } from '@hydraharness/harness-settings'
 import { chromium, type Browser, type Page } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   captureStableAria, compareOrRefreshGolden, fixtureUserPrompts, launchWebScaffold,
   webSnapshotMode, type WebScaffold,
@@ -28,6 +28,8 @@ describe('browser permission in chat', () => {
   const MODE = webSnapshotMode()
 
   beforeAll(async () => {
+    // The recorded actions include the full Desktop tool set, selected at registration.
+    vi.stubEnv('HYDRA_DESKTOP_BROWSER_BACKEND', 'cef')
     scaffold = await launchWebScaffold({
       replayFixture: FIXTURE, paceMs: 15, toolsMode: 'native',
       extraPatches: [{ id: 'browser-runtime', disabled: false }],
@@ -40,6 +42,7 @@ describe('browser permission in chat', () => {
   }, 120_000)
 
   afterAll(async () => {
+    vi.unstubAllEnvs()
     await browser?.close()
     await scaffold?.close()
   })
@@ -64,7 +67,7 @@ describe('browser permission in chat', () => {
           url: 'https://shop.test/order', title: 'Order form', header: '', content: '', footer: '', tabs: [],
           tabId: 1, activeTabId: 1, settled: true, capturedAt: '2026-09-07T00:00:00.000Z',
         } })}\n`)
-      } else stdout.write(`${JSON.stringify({ id: request.id, ok: true, result: { success: true, message: `${request.method} succeeded` } })}\n`)
+      } else stdout.write(`${JSON.stringify({ id: request.id, ok: true, result: { success: true, tabId: 1, message: `${request.method} succeeded` } })}\n`)
     })
     stdin.on('finish', () => events.emit('exit'))
     service.spawnChild = () => {

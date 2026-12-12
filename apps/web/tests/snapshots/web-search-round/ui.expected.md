@@ -10,6 +10,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Use web_search once with queries ["Hydra harness snapshot search","Hydra harness multi-query search"]. Then reply exactly SEARCH_DONE and stop. {{clock}}
 - button "Copy":
   - img

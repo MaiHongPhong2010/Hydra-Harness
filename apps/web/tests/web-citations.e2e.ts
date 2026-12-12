@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, parseSeedFixture, realizeSeedFixture, renderSeedFixture, seedSession, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage } from './support.ts'
 
 const fixture = fileURLToPath(new URL('../../../examples/acp-agent/tests/snapshots/web-fetch/session.jsonl', import.meta.url))
 const expected = fileURLToPath(new URL('./snapshots/web-citations/ui.expected.md', import.meta.url))
@@ -35,8 +35,10 @@ describe('web citations in recorded history', () => {
     await page.goto(scaffold.baseUrl, { waitUntil: 'load' })
     const group = page.locator('[role="treeitem"]').first()
     await group.waitFor({ timeout: 30_000 })
-    await group.click()
-    await page.locator('[role="treeitem"]').nth(1).click()
+    await ensureSessionGroupExpanded(group)
+    await page.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).first().click()
   }, 120_000)
   afterAll(async () => { await browser?.close(); await scaffold?.close() })
   it('links an exact recorded passage and leaves invalid citations inert', async () => {

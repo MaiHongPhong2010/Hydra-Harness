@@ -25,7 +25,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, conversationContextKey, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, connectFreshWorkspace, conversationContextKey, saveFailureShot } from './support.ts'
 
 const MODE = webSnapshotMode()
 const OVERLAY = fileURLToPath(new URL('../../../examples/web-schedule/cordis.yml', import.meta.url))
@@ -346,14 +346,7 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
     const workspaceItem = page.locator('[role="treeitem"]').first()
     await workspaceItem.waitFor({ timeout: 15_000 })
-    const expansionDeadline = Date.now() + 5_000
-    while (await workspaceItem.getAttribute('aria-expanded') !== 'true') {
-      if (Date.now() >= expansionDeadline) throw new Error('workspace item did not expand')
-      if (await workspaceItem.getAttribute('aria-expanded') !== 'true') {
-        await workspaceItem.click()
-      }
-      await new Promise<void>(resolve => setTimeout(resolve, 50))
-    }
+    await ensureSessionGroupExpanded(workspaceItem)
     const atSession = page.getByRole('treeitem', { name: /Explicit local-time reminder/ })
     await atSession.waitFor({ timeout: 15_000 })
     await atSession.click()

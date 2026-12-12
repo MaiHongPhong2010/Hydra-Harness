@@ -8,7 +8,7 @@ import { SessionId } from '@hydraharness/harness-session'
 import {
   launchWebScaffold, seedSession, watchConsole, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SEED = fileURLToPath(new URL('./snapshots/seeded-history/seed.jsonl', import.meta.url))
 const SESSION_ID = 'archived-settings-restore'
@@ -71,7 +71,7 @@ describe('web e2e: archived Sessions in Settings', () => {
     await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
     const group = page.getByRole('treeitem').filter({ hasText: workspace.title }).first()
     await group.waitFor({ timeout: 10_000 })
-    if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+    await ensureSessionGroupExpanded(group)
     const groupSection = group.locator('xpath=ancestor::*[contains(@class, "groupSection")][1]')
     await expect.poll(() => groupSection.getByText(SESSION_TITLE, { exact: true }).count(), { timeout: 10_000 }).toBe(2)
     expect(await page.getByRole('button', { name: 'Settings', exact: true }).evaluate(el => el === document.activeElement)).toBe(true)

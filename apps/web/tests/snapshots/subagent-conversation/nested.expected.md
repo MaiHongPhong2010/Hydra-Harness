@@ -12,6 +12,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Give one concrete event sourcing example. {{clock}}
 - button "Copy":
   - img

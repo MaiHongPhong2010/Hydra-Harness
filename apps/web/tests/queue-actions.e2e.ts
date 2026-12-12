@@ -112,23 +112,18 @@ describe('web e2e: queue row actions', () => {
     ).toBe(2)
 
     await page.setViewportSize({ width: 640, height: 1000 })
-    const queueBox = await page.locator('[data-queue-dock]').boundingBox()
-    const composerBox = await page.locator('[data-composer-card]').boundingBox()
-    expect(queueBox).not.toBeNull()
-    expect(composerBox).not.toBeNull()
-    expect(queueBox!.x).toBeGreaterThanOrEqual(composerBox!.x)
-    expect(queueBox!.x + queueBox!.width)
-      .toBeLessThanOrEqual(composerBox!.x + composerBox!.width)
-    const queueLeftInset = queueBox!.x - composerBox!.x
-    const queueRightInset = composerBox!.x + composerBox!.width - queueBox!.x - queueBox!.width
-    const composerMetrics = await page.locator('[data-composer-card]').evaluate((element) => {
-      const style = getComputedStyle(element)
-      return {
-        dockInset: Number.parseFloat(style.getPropertyValue('--hydra-composer-dock-inset')),
-      }
-    })
-    expect(queueLeftInset).toBeCloseTo(composerMetrics.dockInset, 1)
-    expect(queueRightInset).toBeCloseTo(composerMetrics.dockInset, 1)
+    // Read both rectangles in the same layout frame after the responsive columns settle.
+    await expect.poll(() => page.locator('[data-composer-card]').evaluate((card) => {
+      const dock = document.querySelector('[data-queue-dock]')
+      if (dock === null) throw new Error('Queue dock is missing')
+      const composer = card.getBoundingClientRect()
+      const queue = dock.getBoundingClientRect()
+      const inset = Number.parseFloat(getComputedStyle(card).getPropertyValue('--hydra-composer-dock-inset'))
+      const left = queue.left - composer.left
+      const right = composer.right - queue.right
+      if (inset <= 0 || left < 0 || right < 0) throw new Error('Queue dock must sit inside the composer')
+      return Math.max(Math.abs(left - inset), Math.abs(right - inset))
+    })).toBeLessThan(0.05)
     await page.setViewportSize({ width: 1680, height: 1000 })
 
     const editRow = page.getByText(EDIT, { exact: true }).locator('..')

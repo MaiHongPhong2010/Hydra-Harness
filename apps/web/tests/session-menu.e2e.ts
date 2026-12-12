@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { SessionId } from '@hydraharness/harness-session'
 import { acknowledgeReloadConnectionLoss, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const ID = 'session-menu-acceptance'
 const DIR = fileURLToPath(new URL('./snapshots/session-menu', import.meta.url))
@@ -40,7 +40,7 @@ describe('web e2e: session context menu', () => {
     await page.goto(scaffold.baseUrl)
     const ungrouped = page.getByRole('treeitem').filter({ hasText: 'Ungrouped' }).first()
     await ungrouped.waitFor()
-    if (await ungrouped.getAttribute('aria-expanded') !== 'true') await ungrouped.click()
+    await ensureSessionGroupExpanded(ungrouped)
     await row().waitFor()
     await mkdir(DIR, { recursive: true })
     await mkdir(ARTIFACTS, { recursive: true })

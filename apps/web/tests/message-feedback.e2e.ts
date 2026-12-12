@@ -11,7 +11,7 @@ import {
   acknowledgeReloadConnectionLoss, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 // Borrowed read-only: this scenario needs any settled assistant message to
 // address, not a new recording (message-actions / sidebar-scrollbar pattern).
@@ -50,8 +50,10 @@ describe('web e2e: durable per-message feedback', () => {
   async function openSeededSession(): Promise<void> {
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
-    if (await groupRow.getAttribute('aria-expanded') !== 'true') await groupRow.click()
-    const sessionRow = page.locator('[role="treeitem"]').nth(1)
+    await ensureSessionGroupExpanded(groupRow)
+    const sessionRow = page.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).first()
     await sessionRow.waitFor({ timeout: 15_000 })
     await sessionRow.click()
   }

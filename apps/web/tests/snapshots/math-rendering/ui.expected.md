@@ -8,6 +8,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Render this mathematical proof. {{clock}}
 - button "Copy":
   - img

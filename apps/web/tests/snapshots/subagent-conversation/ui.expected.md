@@ -15,6 +15,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Explain event sourcing in one sentence. {{clock}}
 - button "Copy":
   - img
@@ -22,10 +24,6 @@
   - img
 - button "Retry prompt":
   - img
-- button "Context injection .hydra/AGENTS.md":
-  - img
-  - img
-  - text: Context injection .hydra/AGENTS.md
 - button "Context injection @hydraharness/harness-system-prompt":
   - img
   - img

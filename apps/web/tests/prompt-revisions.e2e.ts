@@ -15,7 +15,7 @@ import { RpcId } from '@hydraharness/harness-host-apiproxy'
 import type { PromptRevisionRequest, RevisionMessage, RpcResponse } from '@hydraharness/harness-host-apiproxy'
 import { sessionReviseRequestSchema } from '../../../packages/host/apiproxy/src/api/sessions.schema.ts'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const golden = fileURLToPath(new URL('./snapshots/prompt-revisions/active.expected.md', import.meta.url))
 const request = <P>(payload: P) => ({ rpcId: RpcId(randomUUID()), payload })
@@ -114,7 +114,7 @@ describe('prompt revisions: immutable conversation paths', () => {
     await page.goto(scaffold.baseUrl)
     await page.getByRole('tree', { name: 'Sessions', exact: true }).waitFor()
     const group = page.getByRole('treeitem').first()
-    if (await group.getAttribute('aria-expanded') === 'false') await group.click()
+    await ensureSessionGroupExpanded(group)
     await page.getByText(title, { exact: true }).first().click()
   }
 

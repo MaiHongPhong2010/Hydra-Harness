@@ -3,7 +3,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { Browser, Page } from 'playwright'
+import type { Browser, Locator, Page } from 'playwright'
 
 /** The built page under test; `pnpm run test:web` rebuilds it before running. */
 export const DIST_INDEX = fileURLToPath(new URL('../dist/index.html', import.meta.url))
@@ -95,4 +95,19 @@ export async function saveFailureShot(page: Page, name: string): Promise<void> {
  */
 export function conversationContextKey(kind: string, id: string): string {
   return `${kind.length}:${kind}${id}`
+}
+
+/**
+ * Expand a sidebar group while preserving an already expanded selection.
+ * @param group - Workspace or Ungrouped treeitem with aria-expanded.
+ */
+export async function ensureSessionGroupExpanded(group: Locator): Promise<void> {
+  await group.waitFor({ state: 'visible', timeout: 15_000 })
+  const deadline = Date.now() + 10_000
+  while (await group.getAttribute('aria-expanded') !== 'true') {
+    if (await group.getAttribute('aria-expanded') === null) throw new Error('Session group has no expansion state')
+    if (Date.now() >= deadline) throw new Error('Session group did not expand')
+    await group.click()
+    await group.page().waitForTimeout(50)
+  }
 }

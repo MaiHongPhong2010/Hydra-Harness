@@ -23,7 +23,7 @@ import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { ensureSessionGroupExpanded, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/workspace-management', import.meta.url))
 // The seed is another scenario's committed fixture, reused read-only: this
@@ -229,15 +229,12 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
     // The header row is wrapped by its HoverCard anchor span, so the section
     // is the nearest groupSection ancestor, not the immediate parent.
     const groupSection = groupRow.locator('xpath=ancestor::*[contains(@class, "groupSection")][1]')
-    await expect.poll(async () => {
-      const count = await groupSection.locator('[role="treeitem"]').count()
-      if (count < 2 && await groupRow.getAttribute('aria-expanded') !== 'true') {
-        await groupRow.click()
-        await page.waitForTimeout(50)
-      }
-      return await groupSection.locator('[role="treeitem"]').count()
-    }, { timeout: 10_000 }).toBeGreaterThanOrEqual(2)
-    const seededRow = groupSection.locator('[role="treeitem"]').nth(1)
+    await ensureSessionGroupExpanded(groupRow)
+    await expect.poll(() => groupSection.locator('[role="treeitem"]').count(), { timeout: 10_000 })
+      .toBeGreaterThanOrEqual(2)
+    const seededRow = groupSection.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    }).first()
     await seededRow.click()
     await expect.poll(() => seededRow.getAttribute('aria-selected'), { timeout: 10_000 }).toBe('true')
 
@@ -415,9 +412,12 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
       const dialog = await browseTo(staged)
       await expect.poll(() => dialog.getByText('alpha', { exact: true }).count(), { timeout: 10_000 }).toBe(1)
       const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
-      await compareOrRefreshGolden(BROWSER_EXPECTED, snapshot, MODE)
-      await dialog.getByRole('button', { name: 'Cancel' }).click()
-      await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      try {
+        await compareOrRefreshGolden(BROWSER_EXPECTED, snapshot, MODE)
+      } finally {
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await dialog.waitFor({ state: 'hidden', timeout: 10_000 })
+      }
     } finally {
       if (realHome === undefined) delete process.env.HOME
       else process.env.HOME = realHome
@@ -471,18 +471,14 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
    * @returns the session row locator, already present.
    */
   async function seededSessionRow() {
-    const ungroupedRow = page.getByText('Ungrouped', { exact: true }).locator('..').locator('..')
-    const ungroupedSection = ungroupedRow.locator('..')
+    const ungroupedRow = page.getByRole('treeitem', { name: /^Ungrouped/ })
+    const ungroupedSection = ungroupedRow.locator('xpath=ancestor::*[contains(@class, "groupSection")][1]')
     // Initial-current auto-expansion can race this gesture; converge on
     // expanded rather than assuming which update wins first.
-    await expect.poll(async () => {
-      if (await ungroupedRow.getAttribute('aria-expanded') !== 'true') {
-        await page.getByText('Ungrouped', { exact: true }).click()
-        await page.waitForTimeout(50)
-      }
-      return await ungroupedRow.getAttribute('aria-expanded')
-    }, { timeout: 5_000 }).toBe('true')
-    const row = ungroupedSection.locator('[role="treeitem"]').nth(1)
+    await ensureSessionGroupExpanded(ungroupedRow)
+    const row = ungroupedSection.locator('[role="treeitem"]').filter({
+      has: page.locator('button[aria-label^="Session actions for "]'),
+    })
     await row.waitFor({ timeout: 10_000 })
     return row
   }
@@ -556,15 +552,9 @@ describe('web e2e: workspace management (create / rename / flat view / hover aff
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-archive'))
     // The seeded session lives under Ungrouped (expanded by the hover-card
     // test's gesture; converge again for order independence).
-    const ungroupedRow = page.getByText('Ungrouped', { exact: true }).locator('..').locator('..')
-    const ungroupedSection = ungroupedRow.locator('..')
-    await expect.poll(async () => {
-      if (await ungroupedRow.getAttribute('aria-expanded') !== 'true') {
-        await page.getByText('Ungrouped', { exact: true }).click()
-        await page.waitForTimeout(50)
-      }
-      return await ungroupedRow.getAttribute('aria-expanded')
-    }, { timeout: 5_000 }).toBe('true')
+    const ungroupedRow = page.getByRole('treeitem', { name: /^Ungrouped/ })
+    const ungroupedSection = ungroupedRow.locator('xpath=ancestor::*[contains(@class, "groupSection")][1]')
+    await ensureSessionGroupExpanded(ungroupedRow)
     // Anchor on session rows (the rows carrying a session actions button),
     // not a positional index, and assert the single-stray assumption loudly
     // so a fixture gaining a second stray fails here instead of archiving
@@ -680,14 +670,13 @@ describe('web e2e: Ungrouped orphan-chat actions', () => {
   it('deletes only nonblank orphan chats from Ungrouped', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-ungrouped-delete'))
 
-    const ungroupedRow = page.getByText('Ungrouped', { exact: true }).locator('..').locator('..')
+    const ungroupedRow = page.getByRole('treeitem', { name: /^Ungrouped/ })
     await ungroupedRow.waitFor({ timeout: 15_000 })
-    const trigger = ungroupedRow.getByRole('button', { name: 'Ungrouped actions', exact: true })
+    const trigger = ungroupedRow.locator('button[aria-label="Ungrouped actions"]')
     await expect.poll(async () => {
       await ungroupedRow.hover()
-      return await trigger.isVisible()
-    }, { timeout: 10_000 }).toBe(true)
-    await expect.poll(() => trigger.isEnabled(), { timeout: 15_000 }).toBe(true)
+      return await trigger.isVisible() && await trigger.isEnabled()
+    }, { timeout: 15_000 }).toBe(true)
     await trigger.click()
 
     const menu = page.getByRole('menu').last()
@@ -714,10 +703,11 @@ describe('web e2e: Ungrouped orphan-chat actions', () => {
 
     await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
     await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
-    await ungroupedRow.click()
+    await ensureSessionGroupExpanded(ungroupedRow)
     expect(await page.getByText(ORPHAN_A_TITLE, { exact: true }).count()).toBe(1)
     expect(await page.getByText(ORPHAN_B_TITLE, { exact: true }).count()).toBe(1)
 
+    await ungroupedRow.hover()
     await trigger.click()
     await page.getByRole('menu').last().getByRole('menuitem', { name: 'Delete orphan chats', exact: true }).click()
     const confirm = page.getByRole('dialog', { name: 'Delete selected sessions (2)', exact: true })

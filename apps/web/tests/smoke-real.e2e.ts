@@ -121,7 +121,9 @@ describe('hydra web keyless CLI smoke', () => {
     requireDist()
     const workspace = mkdtempSync(join(tmpdir(), 'hydra-web-workspace-'))
     mkdirSync(join(workspace, '.git'))
+    mkdirSync(join(workspace, '.hydra'))
     writeFileSync(join(workspace, 'AGENTS.md'), 'web-workspace-context-probe\n')
+    writeFileSync(join(workspace, '.hydra', 'AGENTS.md'), 'web-workspace-local-context-probe\n')
 
     interface NativeProviderRequest {
       messages?: { role?: string; content?: string }[]
@@ -163,7 +165,7 @@ describe('hydra web keyless CLI smoke', () => {
           ...process.env,
           DEEPSEEK_API_KEY: 'keyless-web-workspace',
           DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
-          HYDRA_HOME: join(workspace, '.hydra'),
+          HYDRA_HOME: join(workspace, '.hydra-home'),
           HYDRA_AGENTS_HOME: join(workspace, '.agents'),
           TSX_TSCONFIG_PATH: join(REPO_ROOT, 'tsconfig.json'),
         },
@@ -205,6 +207,11 @@ describe('hydra web keyless CLI smoke', () => {
         Instructions from: AGENTS.md
 
         web-workspace-context-probe
+
+
+        Instructions from: .hydra/AGENTS.md
+
+        web-workspace-local-context-probe
 
         </system-reminder>",
           "role": "user",
@@ -283,7 +290,7 @@ describe('hydra web keyless CLI smoke', () => {
           ...process.env,
           DEEPSEEK_API_KEY: 'keyless-web-retry',
           DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
-          HYDRA_HOME: join(workspace, '.hydra'),
+          HYDRA_HOME: join(workspace, '.hydra-home'),
           TSX_TSCONFIG_PATH: join(REPO_ROOT, 'tsconfig.json'),
         },
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -328,8 +335,10 @@ describe('hydra web keyless CLI smoke', () => {
   it('HYDRA_TOOLS_MODE=code collapses the provider wire tools to run_code with the SDK prompt section', async () => {
     requireDist()
     const workspace = mkdtempSync(join(tmpdir(), 'hydra-web-code-mode-'))
+    const promptMarker = 'WEB_CODE_MODE_REQUEST'
 
     interface CodeModeProviderRequest {
+      max_tokens?: number
       messages?: { role?: string; content?: string }[]
       tools?: { function?: { name?: string } }[]
     }
@@ -342,7 +351,9 @@ describe('hydra web keyless CLI smoke', () => {
       request.setEncoding('utf8')
       request.on('data', (chunk: string) => { body += chunk })
       request.on('end', () => {
-        resolveProviderRequest(JSON.parse(body) as CodeModeProviderRequest)
+        const parsed = JSON.parse(body) as CodeModeProviderRequest
+        if (parsed.max_tokens !== 64 && parsed.messages?.some(message =>
+          message.role === 'user' && message.content?.includes(promptMarker))) resolveProviderRequest(parsed)
         response.writeHead(200, { 'content-type': 'text/event-stream' })
         response.end([
           'data: {"choices":[{"delta":{"role":"assistant","content":null,"reasoning_content":""}}]}',
@@ -367,7 +378,7 @@ describe('hydra web keyless CLI smoke', () => {
           DEEPSEEK_API_KEY: 'keyless-web-code-mode',
           DEEPSEEK_BASE_URL: `http://127.0.0.1:${address.port}`,
           HYDRA_TOOLS_MODE: 'code',
-          HYDRA_HOME: join(workspace, '.hydra'),
+          HYDRA_HOME: join(workspace, '.hydra-home'),
           HYDRA_AGENTS_HOME: join(workspace, '.agents'),
           TSX_TSCONFIG_PATH: join(REPO_ROOT, 'tsconfig.json'),
         },
@@ -381,7 +392,7 @@ describe('hydra web keyless CLI smoke', () => {
       await rpc<{ accepted: true }>(baseUrl, 'session.prompt', {
         sessionId: created.sessionId,
         mode: 'queue',
-        content: [{ type: 'text', text: 'go' }],
+        content: [{ type: 'text', text: promptMarker }],
       })
       const captured = await Promise.race([
         providerRequest,

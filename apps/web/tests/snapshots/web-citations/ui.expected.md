@@ -16,10 +16,10 @@
   - treeitem "Ungrouped" [expanded]:
     - img
     - text: Ungrouped
-  - treeitem "Use the web_fetch tool exactly Session actions for Use the web_fetch tool exactly" [selected]:
-    - text: Use the web_fetch tool exactly
-    - button "Session actions for Use the web_fetch tool exactly":
-      - img
+  - treeitem "Use the web_fetch tool exactly 1min" [selected]
+- button "More":
+  - img
+  - text: More
 - button "Settings":
   - img
   - text: Settings
@@ -33,6 +33,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Use the web_fetch tool exactly once to fetch http://127.0.0.1:43117/menu.html, then reply with exactly DONE. Do not describe the content. 7/26 {{clock}}
 - button "Copy":
   - img

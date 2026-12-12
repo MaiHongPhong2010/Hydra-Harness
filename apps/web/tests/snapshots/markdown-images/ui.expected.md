@@ -8,6 +8,8 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+  - button "More conversation views":
+    - img
 - text: Show the Markdown image policy. {{clock}}
 - button "Copy":
   - img

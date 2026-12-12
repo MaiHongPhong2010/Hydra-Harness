@@ -6,6 +6,25 @@ const { join } = require('node:path')
 const { createServer } = require('node:http')
 const { once } = require('node:events')
 
+/** Requires both CEF site ALLOW representations before applying Chromium's Windows permission overlay. */
+function allowedLocationState(diagnostic, origin) {
+  const context = JSON.stringify(diagnostic)
+  assert.equal(diagnostic?.origin, origin, `Wrong permission diagnostic origin: ${context}`)
+  assert.equal(diagnostic.chromium, '158.0.8127.89', `Review the pinned Chromium permission overlay before upgrading: ${context}`)
+  assert.equal(diagnostic.geolocation, 1, `CEF geolocation did not retain ALLOW: ${context}`)
+  assert.equal(diagnostic.geolocationWithOptions?.precise, 1, `CEF precise geolocation did not retain ALLOW: ${context}`)
+  assert.equal(diagnostic.geolocationWithOptions?.approximate, 1, `CEF approximate geolocation did not retain ALLOW: ${context}`)
+  const system = diagnostic.systemLocation
+  assert.ok(system && system.error === undefined, `Windows location capability could not be measured: ${context}`)
+  const states = {
+    allowed: [4, 'granted'], 'not-determined': [3, 'prompt'],
+    'denied-by-system': [0, 'denied'], 'not-declared-by-app': [1, 'denied'], 'denied-by-user': [2, 'denied'],
+  }
+  const state = Object.hasOwn(states, system.status) ? states[system.status] : undefined
+  assert.ok(state && system.value === state[0], `Unknown Windows location capability: ${context}`)
+  return state[1]
+}
+
 /** Permission policy page: location requests can only be refused, and notifications cannot be displayed. */
 const sitePermissionPolicyFixture = `<!doctype html><title>CEF permission policy</title>
   <button id="location">Request refused location</button>
@@ -43,6 +62,7 @@ async function verifySitePermissionPolicy({ launch, permissions, browserPanel, f
   const stored = async () => JSON.parse(await readFile(path, 'utf8')).sites
   const child = await launch()
   const operations = []
+  const locationDiagnostics = []
   try {
     const tabId = await child.call('lab_claim_tab', {})
     const show = async text => {
@@ -51,6 +71,12 @@ async function verifySitePermissionPolicy({ launch, permissions, browserPanel, f
       assert.ok(!state.content?.includes('Forbidden '), 'The fixture attempted OS delivery')
       assert.equal(state.tabId, tabId, 'The permission task changed its assigned tab')
       operations.push({ text, url: state.url, tabId: state.tabId })
+    }
+    const showAllowed = async notifications => {
+      const diagnostic = await browserPanel('lab-smoke-site-permission-diagnostics', { origin })
+      const locationState = allowedLocationState(diagnostic, origin)
+      locationDiagnostics.push({ ...diagnostic, expectedState: locationState })
+      await show(`Site settings ${locationState} ${notifications}`)
     }
     const request = async (kind, label, choice, requestedOrigin = origin) => {
       const click = child.call('click_element', { name: label })
@@ -73,10 +99,10 @@ async function verifySitePermissionPolicy({ launch, permissions, browserPanel, f
     await show('Site settings denied prompt')
     assert.equal((await stored())[origin].geolocation, 'block')
     await browserPanel('set-site', { origin, access: 'default', media: 'default', geolocation: 'allow' })
-    await show('Site settings granted prompt')
+    await showAllowed('prompt')
     await request('notifications', 'Request policy notifications', 'always')
     await show('Notification permission granted')
-    await show('Site settings granted granted')
+    await showAllowed('granted')
     assert.deepEqual((await stored())[origin], { access: 'default', media: 'default', geolocation: 'allow', notifications: 'allow' })
     const other = createServer((_request, response) => response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(sitePermissionPolicyFixture))
     let otherOrigin
@@ -91,7 +117,7 @@ async function verifySitePermissionPolicy({ launch, permissions, browserPanel, f
       await show('Notification permission default')
       assert.equal((await stored())[otherOrigin], undefined)
       assert.equal((await child.call('navigate', { url: fixture, navigationApproved: true })).success, true)
-      await show('Site settings granted granted')
+      await showAllowed('granted')
     } finally {
       await new Promise(resolve => { other.close(resolve); other.closeAllConnections() })
     }
@@ -116,8 +142,8 @@ async function verifySitePermissionPolicy({ launch, permissions, browserPanel, f
     await browserPanel('set-site', { origin, ...expected })
     assert.deepEqual((await stored())[origin], expected)
     return { tabId, title: 'CEF permission policy', sitePermissionPolicy: { phase: 'write', origin, profile: path, operations,
-      persisted: expected, takeoverCancelled: true, lateGrantIgnored: true, sameTab: true, isolatedOrigin: otherOrigin } }
+      persisted: expected, locationDiagnostics, takeoverCancelled: true, lateGrantIgnored: true, sameTab: true, isolatedOrigin: otherOrigin } }
   } finally { await child.close() }
 }
 
-module.exports = { sitePermissionPolicyFixture, verifySitePermissionPolicy }
+module.exports = { sitePermissionPolicyFixture, verifySitePermissionPolicy, allowedLocationState }

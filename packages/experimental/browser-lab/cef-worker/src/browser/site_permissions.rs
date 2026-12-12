@@ -204,6 +204,60 @@ pub(super) fn configure(args: &Json) -> Result<(), String> {
     Ok(())
 }
 
+/// Private smoke evidence; never requests Windows access or changes a CEF setting.
+pub(super) fn smoke_diagnostics(args: &Json) -> Result<Json, String> {
+    let origin = args["origin"].as_str().ok_or("Expected a site origin")?;
+    if !http_url(origin).is_some_and(|url| url.origin().ascii_serialization() == origin) {
+        return Err("Expected a canonical site origin".into());
+    }
+    let context = request_context_get_global_context().ok_or("The CEF profile is unavailable")?;
+    let cef_origin = CefString::from(origin);
+    let scoped = Some(&cef_origin);
+    let options = context.website_setting(scoped, scoped, ContentSettingTypes::GEOLOCATION_WITH_OPTIONS)
+        .map(|mut value| {
+            let encoded = CefString::from(&write_json(Some(&mut value), JsonWriterOptions::DEFAULT)).to_string();
+            serde_json::from_str::<Json>(&encoded).unwrap_or_else(|_| json!({"invalidJson": encoded}))
+        });
+    let system = std::thread::spawn(smoke_system_location).join()
+        .unwrap_or_else(|_| json!({"error":"Location capability diagnostic thread failed"}));
+    Ok(json!({"origin":origin,
+        "chromium":format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR,
+            sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH),
+        "geolocation":context.content_setting(scoped, scoped, ContentSettingTypes::GEOLOCATION).get_raw(),
+        "geolocationWithOptions":options,
+        "notifications":context.content_setting(scoped, scoped, ContentSettingTypes::NOTIFICATIONS).get_raw(),
+        "systemLocation":system}))
+}
+
+fn smoke_system_location() -> Json {
+    use windows::{
+        Security::Authorization::AppCapabilityAccess::{AppCapability, AppCapabilityAccessStatus},
+        Win32::System::WinRT::{RO_INIT_SINGLETHREADED, RoInitialize, RoUninitialize},
+        core::HSTRING,
+    };
+    // Chromium's pinned Windows source queries this capability on a COM STA worker.
+    if let Err(error) = unsafe { RoInitialize(RO_INIT_SINGLETHREADED) } {
+        return json!({"error":"RoInitialize", "hresult":error.code().0});
+    }
+    let result = (|| {
+        let capability = AppCapability::Create(&HSTRING::from("location"))
+            .map_err(|error| json!({"error":"AppCapability.Create", "hresult":error.code().0}))?;
+        let status = capability.CheckAccess()
+            .map_err(|error| json!({"error":"AppCapability.CheckAccess", "hresult":error.code().0}))?;
+        let name = match status {
+            AppCapabilityAccessStatus::Allowed => "allowed",
+            AppCapabilityAccessStatus::UserPromptRequired => "not-determined",
+            AppCapabilityAccessStatus::DeniedBySystem => "denied-by-system",
+            AppCapabilityAccessStatus::DeniedByUser => "denied-by-user",
+            AppCapabilityAccessStatus::NotDeclaredByApp => "not-declared-by-app",
+            _ => return Err(json!({"error":"Unknown AppCapability status", "value":status.0})),
+        };
+        Ok(json!({"status":name, "value":status.0}))
+    })();
+    unsafe { RoUninitialize() };
+    result.unwrap_or_else(|error| error)
+}
+
 pub(super) fn prepare(origin: &str) {
     if !SETTINGS.with_borrow_mut(|state| state.prepared.insert(origin.to_owned())) {
         return;

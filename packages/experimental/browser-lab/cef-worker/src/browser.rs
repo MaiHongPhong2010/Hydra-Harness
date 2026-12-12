@@ -1306,6 +1306,11 @@ fn cancel_stale_user_interactions() {
 
 fn command(method: &str, args: &Json, agent: bool, done: Reply) {
     match method {
+        "lab_smoke_site_permission_diagnostics" if !agent
+            && std::env::var("HYDRA_CEF_LAB_TEST_PERMISSION_DIAGNOSTICS").as_deref() == Ok("1") => {
+            done(site_permissions::smoke_diagnostics(args));
+            return;
+        }
         #[cfg(debug_assertions)]
         "lab_smoke_context_menu" if !agent => {
             user_fixture::open_context_menu(args, done);

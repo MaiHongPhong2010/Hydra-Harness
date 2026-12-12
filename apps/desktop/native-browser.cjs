@@ -659,6 +659,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
     delete env.HYDRA_DESKTOP_BRIDGE_TOKEN
     delete env.HYDRA_CEF_LAB_TEST_MEDIA_DEVICES
     delete env.HYDRA_CEF_LAB_TEST_LOCATION
+    delete env.HYDRA_CEF_LAB_TEST_PERMISSION_DIAGNOSTICS
     delete env.HYDRA_CEF_LAB_TEST_USER_INPUT
     delete env.HYDRA_CEF_SUPERVISOR_JOB
     const mediaFixture = process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1'
@@ -670,6 +671,7 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       env.HYDRA_CEF_LAB_TEST_LOCATION = '1'
     }
     if (labExecutable !== undefined && process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1') {
+      if (process.env.HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY === '1') env.HYDRA_CEF_LAB_TEST_PERMISSION_DIAGNOSTICS = '1'
       if (process.env.HYDRA_CEF_LAB_SMOKE_FILE_PICKER === '1') env.HYDRA_CEF_LAB_TEST_USER_INPUT = 'file-picker'
       else if (process.env.HYDRA_CEF_LAB_SMOKE_CONTEXT_MENU === '1') env.HYDRA_CEF_LAB_TEST_USER_INPUT = 'context-menu'
     }
@@ -976,6 +978,10 @@ function createNativeBrowser(post, childEnv, profile, labExecutable, fixtureOrig
       return
     }
     if (labExecutable !== undefined) {
+      if (operation === 'lab-smoke-site-permission-diagnostics'
+        && process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1' && process.env.HYDRA_CEF_LAB_SMOKE_SITE_PERMISSION_POLICY === '1') {
+        return await request({ type: 'command', method: 'lab_smoke_site_permission_diagnostics', args: value })
+      }
       if (operation === 'lab-smoke-file-picker'
         && process.env.HYDRA_DESKTOP_BROWSER_SMOKE === '1' && process.env.HYDRA_CEF_LAB_SMOKE_FILE_PICKER === '1') {
         return await request({ type: 'command', method: 'lab_smoke_file_picker', args: value })

@@ -52,7 +52,7 @@ python packages/experimental/browser-lab/tests/cef-site-permissions.py --worker 
 
 The fixture also checks that a loaded blocked iframe prevents screenshot capture and a fresh document permits it. It records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup, and supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
 
-The [private-desktop policy fixture](../../../apps/desktop/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes the assembled Desktop and actual Host settings persistence, same-tab approvals, origin isolation, takeover and graceful shutdown, then verifies restored decisions after restarting Desktop. It also avoids location and notification delivery.
+The [private-desktop policy fixture](../../../apps/desktop/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes assembled Desktop, Host persistence, same-tab approvals, origin isolation, takeover, graceful shutdown and restored decisions after restart. Its private worker diagnostic separately verifies CEF site ALLOW and the page state imposed by Windows location capability. It neither changes Windows consent nor delivers a location or notification.
 
 The [private-desktop input fixture](../../../apps/desktop/native/README.md#verify-assigned-cef-tab-input-on-a-private-desktop) verifies scoped native browser input on assigned tab A while user tab B is selected, takeover, rejected stale authority and fresh-controller recovery. It records page events without Windows input injection or a website overlay.
 

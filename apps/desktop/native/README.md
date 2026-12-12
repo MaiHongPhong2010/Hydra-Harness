@@ -37,7 +37,7 @@ python packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py -
 
 The temporary root must already exist. Add `--probe-only` to verify the suspended process launch, owned Job Object and benign Python-to-Node child desktop inheritance before running Desktop. The full fixture uses a disposable Hydra home and an unswitched private Windows desktop. It mediates approvals on one assigned tab, checks exact-origin isolation, reads the Host's persisted permission file, exercises takeover and stale replies, and starts Desktop again to verify restoration. Each phase requires normal Host exit and an empty Job before cleanup. The JSON receipt identifies the binaries, Host scripts, private windows and process cleanup.
 
-Granted location is queried without acquiring a position. Location requests are refused and the page blocks notification construction. The fixture sends no global input and does not certify physical keyboard routing, delivered locations or Windows toast presentation.
+Site location ALLOW is verified independently in both CEF setting formats. The fixture queries Windows location capability in the worker and requires the page state dictated by the pinned Chromium version: granted, prompt or denied ([decision](../../../.agents/notes/implemented/testing/2026-12-12-cef-site-permission-system-overlay.md)). Unknown capability results and diagnostic failures fail the fixture. No Windows consent is requested or changed. Location requests are refused and the page blocks notification construction. The fixture sends no global input and does not certify physical keyboard routing, delivered locations or Windows toast presentation.
 
 ## Verify assigned CEF tab input on a private desktop
 

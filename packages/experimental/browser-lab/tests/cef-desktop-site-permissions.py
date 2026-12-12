@@ -247,6 +247,22 @@ def phase(windows, command, environment, home, restore, scenario='site-permissio
                 report['error'] = 'Desktop did not return the expected Site Permissions policy evidence'
             if not restore and not all(policy.get(key) is True for key in ('takeoverCancelled', 'lateGrantIgnored', 'sameTab')):
                 report['error'] = 'Desktop did not verify same-tab takeover and stale replies'
+            if not restore:
+                diagnostics = policy.get('locationDiagnostics', [])
+                states = {'allowed': (4, 'granted'), 'not-determined': (3, 'prompt'),
+                          'denied-by-system': (0, 'denied'), 'not-declared-by-app': (1, 'denied'),
+                          'denied-by-user': (2, 'denied')}
+                if len(diagnostics) != 3:
+                    report['error'] = 'Desktop omitted the real worker location capability and CEF ALLOW evidence'
+                for diagnostic in diagnostics:
+                    system = diagnostic.get('systemLocation', {})
+                    expected = states.get(system.get('status'))
+                    if (diagnostic.get('origin') != policy.get('origin') or diagnostic.get('chromium') != '158.0.8127.89'
+                            or diagnostic.get('geolocation') != 1
+                            or diagnostic.get('geolocationWithOptions') != {'precise': 1, 'approximate': 1}
+                            or 'error' in system or expected is None or system.get('value') != expected[0]
+                            or diagnostic.get('expectedState') != expected[1]):
+                        report['error'] = 'Desktop returned invalid CEF ALLOW or Windows location capability evidence'
         else:
             pointer = summary.get('browser', {}).get('agentPointer', {})
             if (not isinstance(pointer, dict) or not pointer.get('revoked') or not pointer.get('inventories')

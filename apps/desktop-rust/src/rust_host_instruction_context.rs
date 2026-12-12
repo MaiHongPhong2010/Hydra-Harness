@@ -713,11 +713,16 @@ pub(super) fn prepare(
         if !touch.is_absolute() {
             continue;
         }
-        let touch = absolute(touch)?;
-        let Some(directory) = touch.parent().filter(|directory| inside(&cwd, directory)) else {
+        // The recorded spelling may use a short name or a symlinked temporary root.
+        // Only walk ancestors after resolving the parent into the same namespace as cwd.
+        let Some(directory) = touch
+            .parent()
+            .and_then(|parent| canonical(parent).ok())
+            .filter(|parent| parent.starts_with(&cwd))
+        else {
             continue;
         };
-        for directory in chain(&cwd, directory).into_iter().skip(1) {
+        for directory in chain(&cwd, &directory).into_iter().skip(1) {
             let relative = relative(&root, &directory)?;
             if seen_directories.insert(relative) {
                 candidates.extend(directory_candidates(&directory, &root, config)?);
@@ -1090,6 +1095,56 @@ mod tests {
             .as_str()
             .unwrap()
             .ends_with("CLAUDE.md"));
+    }
+
+    #[test]
+    fn aliased_touch_discovers_only_canonical_descendants_of_the_active_directory() {
+        let home = tempfile::tempdir().unwrap();
+        let root = tempfile::tempdir().unwrap();
+        let cwd = root.path().join("work");
+        let nested = cwd.join("pkg");
+        let sibling = root.path().join("other");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir(&sibling).unwrap();
+        fs::write(nested.join("AGENTS.md"), "INSIDE_SCOPE").unwrap();
+        fs::write(sibling.join("AGENTS.md"), "SIBLING_SCOPE").unwrap();
+        #[cfg(unix)]
+        let (alias, outside) = {
+            let alias = root.path().join("alias");
+            let outside = cwd.join("outside");
+            std::os::unix::fs::symlink(&nested, &alias).unwrap();
+            std::os::unix::fs::symlink(&sibling, &outside).unwrap();
+            (alias, outside)
+        };
+        #[cfg(not(unix))]
+        let (alias, outside) = (
+            nested.canonicalize().unwrap(),
+            sibling.canonicalize().unwrap(),
+        );
+        let touches = [alias.join("file.rs"), outside.join("file.rs")];
+        let loaded = prepare(
+            home.path(),
+            &cwd,
+            Some(root.path()),
+            &config(),
+            &[],
+            &touches,
+        )
+        .unwrap();
+        assert_eq!(loaded.len(), 1);
+        assert!(text(&loaded[0]).contains("INSIDE_SCOPE"));
+        assert!(!text(&loaded[0]).contains("SIBLING_SCOPE"));
+        let denied = super::prepare(
+            home.path(),
+            &cwd,
+            Some(root.path()),
+            &config(),
+            &[],
+            &touches,
+            false,
+        )
+        .unwrap();
+        assert!(denied.is_empty());
     }
 
     #[test]

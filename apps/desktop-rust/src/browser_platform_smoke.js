@@ -44,22 +44,33 @@
     if (!api?.basicNavigation) throw new Error('the window has no native navigation bridge')
     const owner = new URL(location.href)
     if (!owner.searchParams.has(marker)) {
-      const title = 'Agent cookie fixture'
       let session
-      if (nativeHost && agentCookieSmoke) {
+      if (agentCookieSmoke) {
+        const writer = 'native-cookie-owner'
         const sessionId = cookiePhase === 'agent-cookie-recover-other' ? 'native-cookie-recovery-other'
           : recoverySmoke ? 'native-cookie-recovery'
-          : cookiePhase === 'agent-cookie-other' ? 'native-cookie-other' : 'native-cookie-owner'
+          : cookiePhase === 'agent-cookie-other' ? 'native-cookie-other' : writer
         const cwd = (await rpc('host.describe', {})).cwd
-        session = (await rpc('session.create', { sessionId, cwd })).sessionId
+        if (nativeHost) {
+          session = (await rpc('session.create', { sessionId, cwd })).sessionId
+        } else {
+          // Both CLI conversations use the same workspace. Only the session may select the cookie profile.
+          const { workspace } = await rpc('workspace.create', { path: cwd })
+          if (cookiePhase !== 'agent-cookie-write') {
+            const { items } = await rpc('session.list', {})
+            if (!items.some(item => item.sessionId === writer && item.blank === false)) {
+              throw new Error('The conversation from the Agent cookie write phase is missing')
+            }
+            if (cookiePhase === 'agent-cookie-other' && items.some(item => item.sessionId === sessionId)) {
+              throw new Error('The isolation check requires a fresh conversation')
+            }
+          }
+          session = (await rpc('session.create', { sessionId, workspaceId: workspace.workspaceId })).sessionId
+        }
+        if (session !== sessionId) throw new Error('The Host opened a different Agent cookie conversation')
+        if (!nativeHost) await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       } else {
-        session = cookiePhase === 'agent-cookie-read'
-          ? (await rpc('session.list', {})).items.find(item => item.projections?.values?.title === title)?.sessionId
-          : await createSession()
-      }
-      if (!session) throw new Error('The conversation from the Agent cookie write phase is missing')
-      if (!nativeHost && cookiePhase === 'agent-cookie-write') {
-        await rpc('session.rename', { sessionId: session, title })
+        session = await createSession()
       }
       owner.searchParams.set('session', session)
       owner.searchParams.set(marker, 'fixture')
@@ -95,12 +106,16 @@
     if (agentCookieSmoke) {
       const sessionId = owner.searchParams.get('session')
       // The Browser pane can mount before the selected conversation has attached its approval UI.
-      const ownerEditor = () => [...document.querySelectorAll('textarea[data-quote-composer]')]
-        .find(field => field.dataset.quoteComposer === sessionId && field.getClientRects().length > 0)
+      const editors = () => [...document.querySelectorAll('textarea[data-quote-composer]')]
+      const ownerEditor = () => editors().find(field =>
+        field.dataset.quoteComposer === sessionId && field.getClientRects().length > 0)
+      let blocked = false
       await until('Agent cookie owner ' + cookiePhase, () => {
-        if (blockingDialog()) return false
-        return ownerEditor()?.dataset.phase === 'plain'
-      }, () => ': ' + (ownerEditor()?.dataset.phase ?? 'missing'))
+        blocked = Boolean(blockingDialog())
+        return !blocked && ownerEditor()?.dataset.phase === 'plain'
+      }, () => ': ' + (ownerEditor()?.dataset.phase ?? 'missing') + ' ' + JSON.stringify({
+        blocked, editors: editors().length, attached: editors().some(field => field.dataset.quoteComposer === sessionId),
+      }))
       await api.bindSession(sessionId)
       if (nativeHost && recoverySmoke) {
         if (!api.agentProfiles || !api.selectAgentProfile) throw new Error('Native Agent login recovery is unavailable')
@@ -147,7 +162,6 @@
         ;(await until('Close Agent login chooser', restoreButton)).click()
         await until('Agent login chooser closed', () => !document.querySelector('form[aria-label="Restore Agent login"]'))
       }
-      if (!nativeHost) await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: cookiePhase }] })
       let approvalSeen = false
       let agentTabs = 0

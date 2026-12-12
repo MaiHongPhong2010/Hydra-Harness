@@ -70,6 +70,56 @@ test('rejects a permanently disabled address field with diagnostics before inspe
   assert.ok(f.calls.every(call => call.type === 'hydra:open-desktop-panel' && call.detail === 'browser'))
 })
 
+const writer = { sessionId: 'native-cookie-owner', blank: false }
+async function openCliCookie(phase, items = [], overrideId) {
+  let next
+  const calls = []
+  const open = runInNewContext(source, {
+    URL, URLSearchParams,
+    window: { hydraBrowser: { basicNavigation: true } },
+    location: { href: 'http://localhost/', replace: url => { next = new URL(url, 'http://localhost/') } },
+    fetch: async (_, request) => {
+      const { method, payload } = JSON.parse(request.body)
+      calls.push([method, payload])
+      const value = {
+        'host.describe': { cwd: '/work' },
+        'workspace.create': { workspace: { workspaceId: 'project' } },
+        'session.list': { items },
+        'session.create': { sessionId: overrideId ?? payload.sessionId },
+        'session.selectModel': {},
+      }[method]
+      return { ok: true, json: () => ({ result: { ok: true, value } }) }
+    },
+  })
+  await open('http://localhost/', 'agent-cookie-' + phase)
+  return { calls, next: next.searchParams }
+}
+
+test('the CLI reopens the writer and prepares a different chat in the same workspace before reload', async () => {
+  for (const [phase, expected] of [['write', writer.sessionId], ['read', writer.sessionId], ['other', 'native-cookie-other']]) {
+    const { calls, next } = await openCliCookie(phase, phase === 'write' ? [] : [writer])
+    assert.equal(next.get('browser-platform-smoke'), 'fixture')
+    assert.equal(next.get('session'), expected)
+    assert.deepEqual(calls[1], ['workspace.create', { path: '/work' }])
+    assert.deepEqual(calls.at(-2), ['session.create', { sessionId: expected, workspaceId: 'project' }])
+    assert.equal(calls.at(-1)[0], 'session.selectModel')
+    assert.equal(calls.at(-1)[1].sessionId, expected)
+  }
+})
+
+for (const [reason, phase, items, override] of [
+  ['missing writer', 'read', []],
+  ['blank writer', 'other', [{ ...writer, blank: true }]],
+  ['reused isolation chat', 'other', [writer, { sessionId: 'native-cookie-other' }]],
+  ['mismatched Host session', 'other', [writer], writer.sessionId],
+]) {
+  test('the CLI rejects a ' + reason + ' before selecting a model', async () => {
+    const { calls, next } = await openCliCookie(phase, items, override)
+    assert.equal(next.get('browser-platform-smoke'), 'error')
+    assert.equal(calls.some(([method]) => method === 'session.selectModel'), false)
+  })
+}
+
 const ownerProbe = between('      const sessionId = owner.searchParams.get', '      if (nativeHost && recoverySmoke) {')
 const resultProbe = between('      let approvalSeen = false', '      if (nativeHost) {')
 const cookiePhase = 'agent-cookie-read'

@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Sign in · Hydra</title>
+<style>
+:root{font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#252924;background:#f5f6f2;color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 20px}main{width:100%;max-width:480px}.panel{padding:32px;border:1px solid #dde2d6;border-radius:16px;background:#fff;box-shadow:0 6px 30px #273c1b06}h1{font-size:32px;line-height:1.2;letter-spacing:-.035em;margin:0 0 14px;font-weight:650}p{margin:0 0 20px}.muted{color:#61695f}.notice{padding:14px 16px;background:#eef2e9;border-radius:10px;color:#4f5d49}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}button{font:inherit;line-height:1.25;padding:12px 18px;border:1px solid #d1d9c9;border-radius:9px;background:#fff;color:#303d28;cursor:pointer}button.primary{color:#fff;background:#3d5633;border-color:#3d5633}button:hover:enabled{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #91ab79;outline-offset:3px}#details{border-top:1px solid #e4e8df;margin-top:24px;padding-top:24px}#code{display:block;font:600 clamp(25px,7vw,34px)/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.13em;margin:8px 0 14px;overflow-wrap:anywhere}#countdown{margin-bottom:0}#status{margin:20px 0 0;min-height:1.55em}#error{color:#9b382d;margin:18px 0 0}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{color:#e5e9e0;background:#141813}.panel{background:#1d231b;border-color:#394333;box-shadow:none}.muted{color:#a9b2a2}.notice{background:#2a3524;color:#c0d0b4}button{background:#222b1e;color:#dce8d3;border-color:#4a5841}button.primary{background:#aec697;border-color:#aec697;color:#192414}#details{border-color:#394333}#error{color:#ffaaa0}}
+.panel+.panel{margin-top:20px}h1{margin-bottom:24px}h2{font-size:23px;line-height:1.3;letter-spacing:-.02em;margin:0 0 14px}label{display:block;font-weight:600;margin-bottom:8px}input{width:100%;min-width:0;font:14px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;padding:11px 12px;border:1px solid #d1d9c9;border-radius:8px;background:#f9faf7;color:inherit}input:focus-visible{outline:3px solid #91ab79;outline-offset:3px}input:disabled{opacity:.6}#token-hint{font-size:13px;margin:10px 0 18px}#token-status{margin:18px 0 0;min-height:1.55em}#token-error{color:#9b382d;margin:16px 0 0}@media(prefers-color-scheme:dark){input{background:#151b12;border-color:#4a5841}#token-error{color:#ffaaa0}}
+</style>
+</head>
+<body>
+<main>
+<h1>Sign in to Hydra</h1>
+<section class="panel" aria-labelledby="token-heading">
+<h2 id="token-heading">Use a token</h2>
+<form id="token-form" autocomplete="off" novalidate>
+<label for="token-input">Token or sign-in link</label>
+<input id="token-input" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="token-hint" disabled>
+<p id="token-hint" class="muted">Paste the token or sign-in link copied from the Hydra portal. Continue only if you trust this Host.</p>
+<button id="token-submit" class="primary" type="submit" disabled>Sign in</button>
+</form>
+<p id="token-status" role="status" aria-live="polite">Enter a token to sign in.</p>
+<p id="token-error" role="alert" hidden></p>
+</section>
+<section class="panel" aria-label="Pair this device">
+<h2>Pair this device</h2>
+<p class="muted">Ask the Host owner to approve access from this device.</p>
+<p class="notice">Approval grants access to this Hydra Host. Continue only if you trust its owner.</p>
+<div id="details" hidden>
+<p class="muted">Show this code to the Host owner and ask them to approve the matching request.</p>
+<output id="code" aria-label="Pairing code"></output>
+<p id="countdown" class="muted" role="timer" aria-live="off"></p>
+</div>
+<div class="actions">
+<button id="request" class="primary" type="button">Request to pair</button>
+<button id="retry" class="primary" type="button" hidden>Retry</button>
+<button id="cancel" type="button" hidden>Cancel request</button>
+</div>
+<p id="status" role="status" aria-live="polite">No pairing request is active.</p>
+<p id="error" role="alert" hidden></p>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const requestButton = document.getElementById('request');
+  const retryButton = document.getElementById('retry');
+  const cancelButton = document.getElementById('cancel');
+  const details = document.getElementById('details');
+  const code = document.getElementById('code');
+  const countdown = document.getElementById('countdown');
+  const status = document.getElementById('status');
+  const error = document.getElementById('error');
+  let credential;
+  let intent = 'request';
+  let retries = 0;
+  let timer;
+  let clock;
+  let controller;
+  let running = false;
+  let suspended = false;
+  let disposed = false;
+  let resumePending = false;
+  let deadline;
+  const terminal = {
+    denied: 'The Host owner declined this request.',
+    cancelled: 'The pairing request was cancelled.',
+    expired: 'This pairing request expired.',
+  };
+  const showError = text => { error.textContent = text; error.hidden = !text; };
+  const controls = () => {
+    requestButton.hidden = credential !== undefined;
+    requestButton.disabled = running || suspended || disposed;
+    cancelButton.hidden = credential === undefined;
+    cancelButton.disabled = running || suspended || disposed;
+    retryButton.disabled = running || suspended || disposed;
+  };
+  const stopTimers = () => { clearTimeout(timer); clearInterval(clock); timer = undefined; clock = undefined; };
+  const clear = () => {
+    stopTimers();
+    credential = undefined;
+    deadline = undefined;
+    code.textContent = '';
+    countdown.textContent = '';
+    details.hidden = true;
+    retryButton.hidden = true;
+    retries = 0;
+    resumePending = false;
+    controls();
+  };
+  const finish = message => {
+    clear();
+    requestButton.textContent = 'Request again';
+    status.textContent = message;
+    showError('');
+  };
+  const signedIn = () => {
+    clear();
+    disposed = true;
+    controls();
+    status.textContent = 'Device paired. Opening Hydra…';
+    location.replace('/');
+  };
+  const send = async (path, options, signal, readJson) => {
+    if (signal.aborted) throw new Error('Request interrupted');
+    const attempt = new AbortController();
+    let timeout;
+    let interrupt;
+    const interrupted = new Promise((resolve, reject) => {
+      interrupt = () => { clearTimeout(timeout); attempt.abort(); reject(new Error('Request interrupted')); };
+      signal.addEventListener('abort', interrupt, { once: true });
+      timeout = setTimeout(interrupt, 10000);
+    });
+    try {
+      return await Promise.race([
+        (async () => {
+          const response = await fetch(path, { ...options, signal: attempt.signal });
+          const value = readJson && response.ok ? await response.json() : undefined;
+          return { response, value };
+        })(),
+        interrupted,
+      ]);
+    } finally {
+      clearTimeout(timeout);
+      signal.removeEventListener('abort', interrupt);
+    }
+  };
+  const head = async signal => {
+    try {
+      const { response } = await send('/', { method: 'HEAD', credentials: 'same-origin', mode: 'same-origin',
+        cache: 'no-store', redirect: 'error' }, signal, false);
+      return response.status === 200;
+    } catch { return false; }
+  };
+  const schedule = delay => {
+    clearTimeout(timer);
+    if (!suspended && !disposed && credential) {
+      const remaining = Math.max(0, delay - 2147483647);
+      timer = setTimeout(() => { if (remaining) schedule(remaining); else void run(); }, Math.min(delay, 2147483647));
+    }
+  };
+  const tick = () => {
+    if (deadline !== undefined) {
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      countdown.textContent = remaining ? 'Expires in ' + Math.floor(remaining / 60) + ':' + String(remaining % 60).padStart(2, '0')
+        : 'Checking whether this request is still available…';
+    }
+  };
+  const retryDelay = response => {
+    const value = response && response.headers.get('retry-after');
+    const seconds = value && /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value || '') - Date.now();
+    const backoff = Math.min(10000, 2000 * 2 ** retries);
+    return Number.isFinite(seconds) && seconds > 0 ? Math.max(backoff, seconds) : backoff;
+  };
+  const recover = (response, current) => {
+    if (credential !== current || suspended || disposed) return;
+    if (retries < 3) {
+      const delay = retryDelay(response);
+      retries += 1;
+      status.textContent = 'Waiting to reconnect…';
+      showError('The request has not been confirmed. Retrying with the same request.');
+      schedule(delay);
+    } else {
+      status.textContent = 'The request has not been confirmed.';
+      showError('Retry to check this request, or cancel it. A new request will not be created.');
+      retryButton.hidden = false;
+    }
+  };
+  const parse = value => {
+    if (!value || typeof value !== 'object' || !['pending', 'approved', 'denied', 'cancelled', 'expired', 'collected'].includes(value.state)
+      || (value.code !== undefined && (typeof value.code !== 'string' || !/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(value.code)))
+      || (value.remainingMs !== undefined && (!Number.isSafeInteger(value.remainingMs) || value.remainingMs < 0))
+      || (value.pollIntervalMs !== undefined && (!Number.isSafeInteger(value.pollIntervalMs) || value.pollIntervalMs <= 0))) throw new Error('Invalid pairing response');
+    return value;
+  };
+  const run = async () => {
+    const current = credential;
+    if (!current || running || suspended || disposed) return;
+    running = true;
+    retryButton.hidden = true;
+    controller = new AbortController();
+    const signal = controller.signal;
+    const operation = intent;
+    controls();
+    try {
+      const { response, value: received } = await send('/pairing/' + operation, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(current),
+        credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error',
+      }, signal, true);
+      if (signal.aborted || suspended || disposed || credential !== current) return;
+      if (response.status === 404 || response.status === 410) {
+        const authenticated = await head(signal);
+        if (signal.aborted || suspended || disposed || credential !== current) return;
+        if (authenticated) signedIn();
+        else finish('This pairing request is no longer available.');
+        return;
+      }
+      if (!response.ok) {
+        if (await head(signal)) {
+          if (!signal.aborted && !suspended && !disposed && credential === current) signedIn();
+        } else recover(response, current);
+        return;
+      }
+      const value = parse(received);
+      if (signal.aborted || suspended || disposed || credential !== current) return;
+      if (value.state === 'collected') {
+        if (operation === 'status') signedIn();
+        else if (await head(signal)) {
+          if (!signal.aborted && !suspended && !disposed && credential === current) signedIn();
+        } else { intent = 'status'; recover(undefined, current); }
+        return;
+      }
+      if (Object.hasOwn(terminal, value.state)) {
+        const authenticated = value.state === 'expired' || operation === 'cancel' ? await head(signal) : false;
+        if (signal.aborted || suspended || disposed || credential !== current) return;
+        if (authenticated) signedIn();
+        else finish(terminal[value.state]);
+        return;
+      }
+      if (value.code !== undefined) { code.textContent = value.code.slice(0, 4) + ' ' + value.code.slice(4); details.hidden = false; }
+      if (value.remainingMs !== undefined) deadline = Date.now() + value.remainingMs;
+      tick();
+      if (clock === undefined) clock = setInterval(tick, 1000);
+      showError('');
+      if (operation === 'cancel') {
+        status.textContent = 'Cancellation has not been confirmed.';
+        recover(undefined, current);
+      } else {
+        retries = 0;
+        intent = 'status';
+        status.textContent = value.state === 'approved' ? 'Approved. Completing sign-in…' : 'Waiting for the Host owner to approve this code.';
+        schedule(value.pollIntervalMs === undefined ? 2000 : value.pollIntervalMs);
+      }
+    } catch {
+      if (!signal.aborted && !suspended && !disposed && credential === current) {
+        if (await head(signal)) {
+          if (!signal.aborted && !suspended && !disposed && credential === current) signedIn();
+        } else recover(undefined, current);
+      }
+    } finally {
+      running = false;
+      controller = undefined;
+      controls();
+      if (resumePending && !suspended && !disposed && credential) {
+        resumePending = false;
+        schedule(0);
+      }
+    }
+  };
+  requestButton.addEventListener('click', () => {
+    if (credential || running || suspended || disposed) return;
+    try {
+      const bytes = crypto.getRandomValues(new Uint8Array(32));
+      credential = { id: crypto.randomUUID(), secret: btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') };
+      intent = 'request';
+      retries = 0;
+      showError('');
+      status.textContent = 'Requesting access…';
+      void run();
+    } catch {
+      showError('This device could not create a secure pairing request. Try again in a supported browser.');
+    }
+  });
+  retryButton.addEventListener('click', () => {
+    if (!credential || running || suspended || disposed) return;
+    retries = 0;
+    void run();
+  });
+  cancelButton.addEventListener('click', () => {
+    if (!credential || running || suspended || disposed) return;
+    clearTimeout(timer);
+    intent = 'cancel';
+    retries = 0;
+    status.textContent = 'Cancelling request…';
+    void run();
+  });
+  window.addEventListener('pagehide', event => {
+    suspended = true;
+    stopTimers();
+    if (controller) controller.abort();
+    if (!event.persisted) {
+      disposed = true;
+      if (credential) {
+        void fetch('/pairing/cancel', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(credential),
+          credentials: 'same-origin', mode: 'same-origin', cache: 'no-store', redirect: 'error', keepalive: true })
+          .catch(() => { /* The page is leaving; the Host also expires uncollected requests. */ });
+      }
+      clear();
+    }
+    controls();
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted || disposed) return;
+    suspended = false;
+    controls();
+    if (credential) {
+      retries = 0;
+      if (intent !== 'cancel' && intent !== 'request') intent = 'status';
+      if (running) resumePending = true;
+      else schedule(0);
+    }
+  });
+  controls();
+})();
+(() => {
+  'use strict';
+  const form = document.getElementById('token-form');
+  const input = document.getElementById('token-input');
+  const submit = document.getElementById('token-submit');
+  const status = document.getElementById('token-status');
+  const error = document.getElementById('token-error');
+  let lifetime = new AbortController();
+  let memory = '';
+  let busy = false;
+  let closed = false;
+  let epoch = 0;
+  let interrupted = false;
+  const controls = () => { input.disabled = busy || closed; submit.disabled = busy || closed; };
+  const showError = text => { error.textContent = text; error.hidden = !text; };
+  const canonical = value => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+    try {
+      const bytes = atob(value.replace(/-/g, '+').replace(/_/g, '/') + '=');
+      return bytes.length === 32 && btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === value;
+    } catch { return false; }
+  };
+  const parse = value => {
+    if (canonical(value)) return value;
+    const match = /^https:\/\/((?:[A-Za-z0-9.-]+|\[[0-9a-f:.]+\])(?::[0-9]{1,5})?)\/\?token=([A-Za-z0-9_-]{43})$/i.exec(value);
+    if (!match) return undefined;
+    const token = match[2];
+    if (!canonical(token)) return undefined;
+    try {
+      const url = new URL(value);
+      if (url.protocol === 'https:' && url.origin === location.origin && url.pathname === '/' && !url.username && !url.password
+        && !url.hash && url.search === '?token=' + token) return token;
+    } catch { return undefined; }
+    return undefined;
+  };
+  const send = async (path, options) => {
+    const signal = lifetime.signal;
+    if (signal.aborted) throw new Error('Sign-in interrupted');
+    const controller = new AbortController();
+    let timeout;
+    let interrupt;
+    const stopped = new Promise((resolve, reject) => {
+      interrupt = () => { clearTimeout(timeout); controller.abort(); reject(new Error('Sign-in interrupted')); };
+      signal.addEventListener('abort', interrupt, { once: true });
+      timeout = setTimeout(interrupt, 10000);
+    });
+    try {
+      return await Promise.race([fetch(path, { ...options, credentials: 'same-origin', mode: 'same-origin',
+        cache: 'no-store', redirect: 'error', signal: controller.signal }), stopped]);
+    } finally { clearTimeout(timeout); signal.removeEventListener('abort', interrupt); }
+  };
+  const success = () => {
+    memory = '';
+    input.value = '';
+    closed = true;
+    controls();
+    status.textContent = 'Signed in. Opening Hydra…';
+    location.replace('/');
+  };
+  const check = async current => {
+    try {
+      const response = await send('/', { method: 'HEAD' });
+      if (current === epoch && !closed && response.status === 200) { success(); return true; }
+    } catch { /* A failed probe leaves sign-in unconfirmed and available for manual retry. */ }
+    return false;
+  };
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (busy || closed) return;
+    const token = parse(input.value || memory);
+    input.value = '';
+    if (!token) {
+      memory = '';
+      submit.textContent = 'Sign in';
+      status.textContent = 'Enter a token to sign in.';
+      showError('Use a valid token or the HTTPS sign-in link for this Host.');
+      input.focus();
+      return;
+    }
+    memory = token;
+    busy = true;
+    const current = epoch;
+    controls();
+    showError('');
+    status.textContent = 'Signing in…';
+    try {
+      const response = await send('/authentication/token', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: token });
+      if (current !== epoch || closed) return;
+      if (response.status === 204) { success(); return; }
+      if (response.status === 401) {
+        memory = '';
+        submit.textContent = 'Sign in';
+        status.textContent = 'Not signed in.';
+        showError('This token was not accepted. Paste a valid token and try again.');
+        return;
+      }
+      if (await check(current) || current !== epoch || closed) return;
+      submit.textContent = 'Retry sign in';
+      status.textContent = 'Sign-in has not been confirmed.';
+      showError('Check your connection and retry, or enter a different token.');
+    } catch {
+      if (current !== epoch || closed) return;
+      if (await check(current) || current !== epoch || closed) return;
+      submit.textContent = 'Retry sign in';
+      status.textContent = 'Sign-in has not been confirmed.';
+      showError('Check your connection and retry, or enter a different token.');
+    } finally {
+      if (current === epoch) { busy = false; controls(); }
+    }
+  });
+  input.addEventListener('input', () => { memory = ''; submit.textContent = 'Sign in'; showError(''); });
+  window.addEventListener('pagehide', () => {
+    interrupted = busy;
+    epoch += 1;
+    closed = true;
+    busy = false;
+    memory = '';
+    input.value = '';
+    lifetime.abort();
+    controls();
+  });
+  window.addEventListener('pageshow', async event => {
+    if (!event.persisted) return;
+    lifetime = new AbortController();
+    closed = false;
+    submit.textContent = 'Sign in';
+    const current = epoch;
+    busy = interrupted;
+    controls();
+    if (interrupted) {
+      interrupted = false;
+      status.textContent = 'Checking sign-in…';
+      if (await check(current) || current !== epoch || closed) return;
+      busy = false;
+      controls();
+    }
+    status.textContent = 'Enter a token to sign in.';
+  });
+  controls();
+})();
+</script>
+</body>
+</html>

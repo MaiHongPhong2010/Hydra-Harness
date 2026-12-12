@@ -18,6 +18,12 @@
       "path": "../../llm/llm"
     },
     {
+      "path": "../../interaction/commands"
+    },
+    {
+      "path": "../../interaction/user-questions"
+    },
+    {
       "path": "../../core/session"
     },
     {

@@ -8,3 +8,5 @@
     - button "Browser": Browser Browse alongside your agent. Ctrl+Shift+B
     - button "Terminal": "Terminal Run commands in a terminal. Ctrl+`"
     - button "Review": Review Inspect and undo agent file changes.
+  - button "More tools":
+    - img

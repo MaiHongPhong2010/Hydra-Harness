@@ -1,0 +1,20 @@
+{
+  "surface": "web",
+  "action": "create_personalized_page",
+  "slot": "sidebar-left",
+  "phases": ["creating", "installed", "removed", "installed"],
+  "freshWorkspace": true,
+  "parentContextInherited": false,
+  "childFileWrites": 4,
+  "structuredReady": true,
+  "shellMcpDelegationAvailable": false,
+  "profileCreationRecords": 1,
+  "profileApplication": "not-applied",
+  "cardApplication": "unconfirmed",
+  "undoRestoreSameReviewedRevision": true,
+  "plainTextCompletion": "failed",
+  "plainTextInstalled": false,
+  "rightSidebar": "refused-before-generation",
+  "repeatedCreate": "same-job",
+  "cancelled": "never-installed"
+}

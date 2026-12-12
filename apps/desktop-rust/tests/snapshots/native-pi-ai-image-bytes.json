@@ -1,0 +1,17 @@
+{
+  "sourceDimensions": [16,8],
+  "maximumRequestDimensions": [2,2],
+  "maximumRequestPixels": 4,
+  "rawImageCap": 1024,
+  "budgetFrom": "twice the actual prepared base64 payload",
+  "retainedImages": 2,
+  "initialOffloadIndexes": [[0],[0]],
+  "toolOffloadIndexes": [1],
+  "offloadEvents": 2,
+  "mappedSourceDimensions": [16,8],
+  "restartExact": true,
+  "originalEventsUnchanged": true,
+  "originalBytesReadable": true,
+  "toolSharesBudget": true,
+  "providerRetries": 0
+}

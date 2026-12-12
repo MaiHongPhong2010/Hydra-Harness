@@ -44,6 +44,9 @@ A shipped preset opens in the read-only viewer. It is the known-good composition
 
 Beside copying sits the conversational entry: when the roster carries the self-referential `cordis` preset, a dashed add-card (the Models page's affordance) stages it and starts a new session — the section closes the settings panel through the shell's owner-prop `close` and the new-session chip's own applier composes the blank session the workspace flow produces. The seat keeps a late roster load from regressing the display: staged pick first, then the composition the current session already carries, then the deployment default.
 
+The sidebar **More**, **More conversation views**, and Desktop **More tools** menus offer **Create your plugin** and, when the catalog is available, **Browse other plugins**. Browse opens the main Plugins list. Create confirms Creator mode on the chosen blank chat, adds a region-specific request to its existing draft, and opens it for review. The draft keeps its attachments and waits for the user to send it.
+
+
 The dialog mirrors the host's own containment rule (`[a-z0-9][a-z0-9-]*`) and refuses a name already in use — a copy never overwrites. Both checks are conveniences: the host re-applies them and its answer is what the dialog reports on failure.
 
 Deleting removes the preset directory. Sessions already composed from it keep running — a composition is mounted once at session creation and nothing re-reads the file.

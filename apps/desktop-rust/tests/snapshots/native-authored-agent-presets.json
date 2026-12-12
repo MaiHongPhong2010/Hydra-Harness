@@ -1,0 +1,22 @@
+{
+  "afterRemovalTools": [
+    "ask_user_question",
+    "run_code"
+  ],
+  "completedTurns": 2,
+  "continuedTools": [
+    "ask_user_question",
+    "run_code"
+  ],
+  "initialTools": [
+    "ask_user_question",
+    "run_code"
+  ],
+  "newGeneration": {
+    "codeOffered": false,
+    "nativeTodoOffered": true
+  },
+  "newSessionError": "agent-preset-not-found",
+  "result": "Authored composition remains selected",
+  "selectedPreset": "chosen"
+}

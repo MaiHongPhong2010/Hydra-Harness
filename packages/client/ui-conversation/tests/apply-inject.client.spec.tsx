@@ -20,12 +20,15 @@ import type { SessionBehaviorOverrides } from '@hydraharness/harness-client-test
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import type { ISession, SessionId, UserMessageNode } from '@hydraharness/harness-client-runtime/client'
 import type { DraftAttachmentId } from '@hydraharness/harness-client-ui-conversation/client'
+import { AttachmentId } from '@hydraharness/harness-attachment'
+import type { FileUploadResult, FileUploadService, ImageUploadResult } from '@hydraharness/harness-client-file-upload/client'
 import { apply, inject } from '@hydraharness/harness-client-ui-conversation/client'
 import type {
   ChatViewInjected, ComposerBarInjected, ConversationInjected, ConversationSessionHeaderInjected,
   ConversationSessionInjected, DetailsInjected,
 } from '@hydraharness/harness-client-ui-conversation/client'
 import type { createChatStore } from '../src/client/stores.ts'
+import type { ConversationController } from '../src/client/service.ts'
 
 // The service reads its initial locale from the browser, so these specs state
 // the browser language they assume.
@@ -143,7 +146,12 @@ async function bench(withBrowserAnnotation = false, readAttachment?: ISession['r
   const inputApi = (id: SessionId) => {
     const info = runtime.sessions.provideInfo(id)!
     const state = info.hooks['input'] as {
-      getSnapshot: () => { draft: string; imageIds?: readonly DraftAttachmentId[]; browserAnnotationIds?: readonly DraftAttachmentId[] }
+      getSnapshot: () => {
+        draft: string
+        imageIds?: readonly DraftAttachmentId[]
+        fileIds?: readonly DraftAttachmentId[]
+        browserAnnotationIds?: readonly DraftAttachmentId[]
+      }
       subscribe: (fn: () => void) => () => void
     }
     const actions = info.props['inputActions'] as {
@@ -158,6 +166,22 @@ async function bench(withBrowserAnnotation = false, readAttachment?: ISession['r
     sessionFake, layoutFake,
     emitBrowserAnnotation: (annotation: BrowserAnnotation) => { browserAnnotation?.(annotation) },
   }
+}
+
+function workspaceUploads(runtime: SlotTestRuntime) {
+  const upload = vi.fn<FileUploadService['upload']>(async sessionId => ({ ok: true, value: {
+    receiptId: `file-${sessionId}` as Extract<FileUploadResult, { ok: true }>['value']['receiptId'],
+    file: { attachmentId: AttachmentId('file-1'), name: 'notes.txt', bytes: 4 },
+  } }))
+  const uploadImage = vi.fn<FileUploadService['uploadImage']>(async sessionId => ({ ok: true, value: {
+    receiptId: `image-${sessionId}` as Extract<ImageUploadResult, { ok: true }>['value']['receiptId'],
+    image: { attachmentId: AttachmentId('image-1'), mediaType: 'image/png', bytes: 1, width: 1, height: 1 },
+  } }))
+  runtime.provide('fileUpload', {
+    available: true, maxConcurrentUploads: 2, upload, uploadImage,
+    post: async () => { throw new Error('unexpected raw upload') },
+  } satisfies FileUploadService)
+  return { upload, uploadImage }
 }
 
 describe('conversation slot inject API', () => {
@@ -386,7 +410,7 @@ describe('conversation slot inject API', () => {
     const { injected } = b.chatViewApi(ROOT)
     await injected.openFile('src/a.ts')
     await vi.waitFor(() => {
-      expect(b.runtime.workspaces.calls).toContainEqual({ method: 'openPath', args: ['/proj/src/a.ts'] })
+      expect(b.runtime.workspaces.calls).toContainEqual({ method: 'openPath', args: ['/proj/src/a.ts', '/proj'] })
     })
     await b.runtime.dispose()
   })
@@ -425,6 +449,130 @@ describe('conversation slot inject API', () => {
     expect(state.getSnapshot().draft).toBe('')
     expect(b.inputApi(OTHER).state.getSnapshot().draft).toBe('carry me')
     await b.runtime.dispose()
+  })
+
+  it('carries files and staged images added while workspace creation is pending using new target receipts', async () => {
+    const b = await bench()
+    const OTHER = 'workspace-target' as SessionId
+    const target = sessionFakeFor()
+    await b.runtime.sessions.add({ id: OTHER, session: target }, { current: false })
+    const { upload, uploadImage } = workspaceUploads(b.runtime)
+    const created = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:workspace-image')
+    const revoked = vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
+    let resolveConnect!: (id: SessionId) => void
+    b.runtime.workspaces.stub('connectWorkspace', () => new Promise<SessionId>((resolve) => { resolveConnect = resolve }))
+    try {
+      const moving = b.residentApi(ROOT).selectWorkspace('workspace-files' as never)
+      const composer = b.composerApi(ROOT)
+      b.inputApi(ROOT).actions.setDraft('carry the files')
+      expect(composer.addFiles?.([new File(['file'], 'notes.txt')])).toBeNull()
+      expect(composer.addImages?.([new File(['x'], 'image.png', { type: 'image/png' })], true)).toBeNull()
+      const files = b.inputApi(ROOT).state.getSnapshot().fileIds!
+      const images = b.inputApi(ROOT).state.getSnapshot().imageIds!
+      await vi.waitFor(() => {
+        expect(composer.hooks.fileUploads.getSnapshot()[files[0]!]?.status).toBe('ready')
+        expect(composer.hooks.imageUploads.getSnapshot()[images[0]!]?.status).toBe('ready')
+      })
+      expect(b.runtime.sessions.calls.filter(call => call.method === 'open')).toHaveLength(0)
+      resolveConnect(OTHER)
+      await moving
+      expect(b.inputApi(ROOT).state.getSnapshot()).toMatchObject({ draft: '', imageIds: [] })
+      expect(b.inputApi(ROOT).state.getSnapshot().fileIds).toBeUndefined()
+      expect(b.inputApi(OTHER).state.getSnapshot()).toMatchObject({ draft: 'carry the files', imageIds: images, fileIds: files })
+      const destination = b.composerApi(OTHER)
+      await vi.waitFor(() => {
+        expect(destination.hooks.fileUploads.getSnapshot()[files[0]!]).toMatchObject({ status: 'ready', receiptId: `file-${OTHER}` })
+        expect(destination.hooks.imageUploads.getSnapshot()[images[0]!]).toMatchObject({ status: 'ready', receiptId: `image-${OTHER}` })
+      })
+      expect(upload.mock.calls.map(call => call[0])).toEqual([ROOT, OTHER])
+      expect(uploadImage.mock.calls.map(call => call[0])).toEqual([ROOT, OTHER])
+      b.inputApi(OTHER).actions.submit()
+      await vi.waitFor(() => { expect(target.prompt).toHaveBeenCalledOnce() })
+      expect(target.prompt).toHaveBeenCalledWith([
+        { type: 'file', receiptId: `image-${OTHER}` }, { type: 'file', receiptId: `file-${OTHER}` },
+        { type: 'text', text: 'carry the files' },
+      ], 'queue', expect.any(AbortSignal))
+      expect(b.sessionFake.prompt).not.toHaveBeenCalled()
+    } finally {
+      await b.runtime.dispose()
+      created.mockRestore()
+      revoked.mockRestore()
+    }
+  })
+
+  it('keeps the original draft and upload authority when the target bundle or receipt preflight refuses', async () => {
+    for (const failure of ['target', 'receipts']) {
+      const b = await bench()
+      const OTHER = 'blocked-target' as SessionId
+      const target = sessionFakeFor()
+      await b.runtime.sessions.add({ id: OTHER, session: target }, { current: false })
+      const { upload } = workspaceUploads(b.runtime)
+      const composer = b.composerApi(ROOT)
+      b.inputApi(ROOT).actions.setDraft('keep this draft')
+      expect(composer.addFiles?.([new File(['file'], 'notes.txt')])).toBeNull()
+      const files = b.inputApi(ROOT).state.getSnapshot().fileIds!
+      await vi.waitFor(() => { expect(composer.hooks.fileUploads.getSnapshot()[files[0]!]?.status).toBe('ready') })
+      b.runtime.workspaces.stub('connectWorkspace', () => Promise.resolve(OTHER))
+      const controller = b.runtime.ctx.get('conversation') as ConversationController
+      const rebind = vi.spyOn(controller, 'rebindDraftUploads')
+      let finishTarget!: () => void
+      if (failure === 'target') {
+        target.prompt.mockImplementation(() => new Promise((resolve) => {
+          finishTarget = () => { resolve({ ok: true, value: { accepted: true } }) }
+        }))
+        b.inputApi(OTHER).actions.setDraft('already submitting')
+        b.inputApi(OTHER).actions.submit()
+        await vi.waitFor(() => { expect(target.prompt).toHaveBeenCalledOnce() })
+      } else {
+        rebind.mockImplementation(() => { throw new Error('receipt owner unavailable') })
+      }
+      try {
+        await expect(b.residentApi(ROOT).selectWorkspace('workspace-blocked' as never)).rejects.toThrow(
+          failure === 'target' ? 'cannot receive' : 'receipt owner unavailable',
+        )
+        expect(b.inputApi(ROOT).state.getSnapshot()).toMatchObject({ draft: 'keep this draft', fileIds: files })
+        expect(b.inputApi(OTHER).state.getSnapshot().fileIds).toBeUndefined()
+        expect(upload).toHaveBeenCalledOnce()
+        expect(composer.hooks.fileUploads.getSnapshot()[files[0]!]).toMatchObject({ status: 'ready', receiptId: `file-${ROOT}` })
+        expect(b.runtime.sessions.calls.filter(call => call.method === 'open')).toHaveLength(0)
+        if (failure === 'target') expect(rebind).not.toHaveBeenCalled()
+      } finally {
+        finishTarget?.()
+        rebind.mockRestore()
+        await b.runtime.dispose()
+      }
+    }
+  })
+
+  it('keeps an attachment-only admission in its original session until it settles', async () => {
+    const b = await bench()
+    const OTHER = 'attachment-target' as SessionId
+    await b.runtime.sessions.add({ id: OTHER, session: sessionFakeFor() }, { current: false })
+    const { upload } = workspaceUploads(b.runtime)
+    const composer = b.composerApi(ROOT)
+    expect(composer.addFiles?.([new File(['file'], 'notes.txt')])).toBeNull()
+    const files = b.inputApi(ROOT).state.getSnapshot().fileIds!
+    await vi.waitFor(() => { expect(composer.hooks.fileUploads.getSnapshot()[files[0]!]?.status).toBe('ready') })
+    let finishPrompt!: () => void
+    b.sessionFake.prompt.mockImplementation(() => new Promise((resolve) => {
+      finishPrompt = () => { resolve({ ok: true, value: { accepted: true } }) }
+    }))
+    b.inputApi(ROOT).actions.submit()
+    await vi.waitFor(() => { expect(b.sessionFake.prompt).toHaveBeenCalledOnce() })
+    b.runtime.workspaces.stub('connectWorkspace', () => Promise.resolve(OTHER))
+    try {
+      await expect(b.residentApi(ROOT).selectWorkspace('workspace-busy' as never)).rejects.toThrow('being submitted')
+      expect(b.inputApi(ROOT).state.getSnapshot().fileIds).toEqual(files)
+      expect(b.inputApi(OTHER).state.getSnapshot().fileIds).toBeUndefined()
+      expect(upload).toHaveBeenCalledOnce()
+      expect(composer.hooks.fileUploads.getSnapshot()[files[0]!]).toMatchObject({ status: 'ready', receiptId: `file-${ROOT}` })
+      expect(b.runtime.sessions.calls.filter(call => call.method === 'open')).toHaveLength(0)
+      finishPrompt()
+      await vi.waitFor(() => { expect(b.inputApi(ROOT).state.getSnapshot().fileIds).toBeUndefined() })
+    } finally {
+      finishPrompt?.()
+      await b.runtime.dispose()
+    }
   })
 
   it('selectWorkspace edge arms: no-session resident, empty-draft move, connect failure retryable', async () => {
@@ -492,6 +640,25 @@ describe('conversation slot inject API', () => {
     unsub()
     await b.runtime.dispose()
   })
+
+  it('declares and observes additive View actions until their contribution is disposed', async () => {
+    const b = await bench()
+    const { injected } = b.conversationHeaderApi(ROOT)
+    const listener = vi.fn()
+    const offWatch = injected.views.subscribe(listener)
+    expect(injected.views.hasActions?.()).toBe(false)
+    const before = injected.views.version()
+    const off = b.slots.register({ name: 'conversation.session.header.views.actions', id: 'more' }, () => null)
+    await Promise.resolve()
+    expect(injected.views.hasActions?.()).toBe(true)
+    expect(injected.views.version()).toBeGreaterThan(before)
+    expect(listener).toHaveBeenCalled()
+    off()
+    await Promise.resolve()
+    expect(injected.views.hasActions?.()).toBe(false)
+    offWatch()
+    await b.runtime.dispose()
+  })
 })
 
 describe('details inject API', () => {
@@ -506,6 +673,28 @@ describe('details inject API', () => {
     const conv = b.runtime.storeOf('conversation.session', ROOT)
     const details = b.runtime.storeOf('details', ROOT)
     expect(details).toBe(conv)
+    await b.runtime.dispose()
+  })
+})
+
+describe('Creator draft owner', () => {
+  it('accepts through the existing shell, hydrates restored text, retains files, and unregisters on disposal', async () => {
+    const b = await bench()
+    const shell = b.runtime.ctx.conversation.input.for(b.runtime.sessions.scope(ROOT)!)
+    if (shell.addFiles === undefined) throw new Error('conversation input must support file drafts')
+    shell.addFiles(['retained-file' as DraftAttachmentId])
+    expect(b.runtime.ctx.bail('workspaces/session-draft', { sessionId: ROOT, prompt: 'Create a plugin' })).toBe(true)
+    const { instance, injected } = b.conversationApi(ROOT)
+    instance.actions.setDraft('An unsent draft')
+    const unbind = injected.bindDraftMirror(instance.actions.setDraft, instance.getSnapshot().draft)
+    expect(b.inputApi(ROOT).state.getSnapshot()).toMatchObject({
+      draft: 'An unsent draft\n\nCreate a plugin', fileIds: ['retained-file'],
+    })
+    expect(instance.getSnapshot().draft).toBe('An unsent draft\n\nCreate a plugin')
+    expect(b.sessionFake.prompt).not.toHaveBeenCalled()
+    unbind()
+    await b.feature.dispose()
+    expect(b.runtime.ctx.bail('workspaces/session-draft', { sessionId: ROOT, prompt: 'Never appended' })).toBeUndefined()
     await b.runtime.dispose()
   })
 })

@@ -28,6 +28,15 @@ interface SessionEventMap {
   /** Select a stored transcript path; future events extend that path. */
   'session/version-selected': { versionId: SessionVersionId }
   /**
+   * Commits the effective local working directory for subsequent Session operations.
+   * The immutable Session header retains the original project directory.
+   * This log-only record contributes no model message by itself.
+   */
+  'workspace-root/change': {
+    /** Absolute directory validated by the operation that records the change. */
+    cwd: string
+  }
+  /**
    * Opens turn `turn` before the loop claims queued input or runs pre-step.
    * Rejection, empty input, cancellation, or failure may close it with no
    * step; otherwise the following identified `user/message` event or batch

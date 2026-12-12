@@ -117,12 +117,12 @@ describe('ui-permission browser plugin', () => {
     await injected!.reset!()
     const full = b.ctx.slots.entries('settings.general.permissions.item').find(entry => entry.options.id === 'full-access')!
     expect(resolveSlotLabel(full.options.label)).toBe('Full access')
-    expect((full.inject!() as PermissionRowInjected).fullAccess).toBe(true)
+    expect(full.inject!().fullAccess).toBe(true)
   })
 
   it('follows the addressed settings document and reuses its controller when returning', async () => {
     const b = await bench()
-    const injected = b.permissionRow()!.inject!() as PermissionRowInjected
+    const injected = b.permissionRow()!.inject!() as PermissionRowInjected & Record<string, unknown>
     await injected.load()
     expect(injected.hooks.permission.getSnapshot().status).toBe('unavailable')
     await b.ctx.settingsScope.selectTarget({ workspaceId: 'workspace-a' as never, layer: 'local' })

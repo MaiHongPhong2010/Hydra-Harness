@@ -1,0 +1,94 @@
+{
+  "generation": {
+    "message": {
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Generated 1 image(s) with gemini-web (gemini-web-image).\nImage attachments: [{\"attachmentId\":\"sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d\",\"mediaType\":\"image/webp\",\"width\":1,\"height\":1}]",
+              "type": "text"
+            }
+          ],
+          "isError": false,
+          "toolCallId": "gemini-image",
+          "type": "tool-result"
+        }
+      ],
+      "id": "<allocated-2>",
+      "role": "user",
+      "source": {
+        "callId": "gemini-image",
+        "kind": "tool"
+      }
+    },
+    "meta": {
+      "images": [
+        {
+          "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+          "bytes": 44,
+          "height": 1,
+          "mediaType": "image/webp",
+          "name": "generated-1.png",
+          "width": 1
+        }
+      ],
+      "jobId": "<job-id>",
+      "kind": "tool-images",
+      "model": "gemini-web-image",
+      "provider": "gemini-web"
+    },
+    "step": 1,
+    "turn": 1
+  },
+  "retrieval": {
+    "message": {
+      "content": [
+        {
+          "content": [
+            {
+              "text": "Retrieved Gemini Web image. jobId=<job-id>.\nImage attachments: [{\"attachmentId\":\"sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d\",\"mediaType\":\"image/webp\",\"width\":1,\"height\":1}]",
+              "type": "text"
+            }
+          ],
+          "isError": false,
+          "toolCallId": "gemini-retrieve",
+          "type": "tool-result"
+        }
+      ],
+      "id": "<allocated-3>",
+      "role": "user",
+      "source": {
+        "callId": "gemini-retrieve",
+        "kind": "tool"
+      }
+    },
+    "meta": {
+      "images": [
+        {
+          "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+          "bytes": 44,
+          "height": 1,
+          "mediaType": "image/webp",
+          "name": "generated-1.png",
+          "width": 1
+        }
+      ],
+      "jobId": "<job-id>",
+      "kind": "tool-images",
+      "model": "gemini-web-image",
+      "provider": "gemini-web"
+    },
+    "step": 1,
+    "turn": 2
+  },
+  "savedJob": {
+    "accountId": "715bfed2a3994e3624c5dbb39b733e19ff11fdf5395fee9ac3218197d512d3c2",
+    "cid": "c_fixture",
+    "id": "<job-id>",
+    "kind": "image",
+    "rcid": "rc_fixture",
+    "rid": "r_fixture",
+    "status": "downloaded",
+    "version": 1
+  }
+}

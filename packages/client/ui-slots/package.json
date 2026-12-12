@@ -28,6 +28,7 @@
   "license": "MIT",
   "devDependencies": {
     "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-typert-protocol": "workspace:^",
     "@types/react": "~18.3.1",
     "@hydraharness/cordis": "workspace:^"
   },
@@ -38,6 +39,7 @@
   ],
   "peerDependencies": {
     "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-typert-protocol": "workspace:^",
     "@hydraharness/cordis": "workspace:^"
   }
 }

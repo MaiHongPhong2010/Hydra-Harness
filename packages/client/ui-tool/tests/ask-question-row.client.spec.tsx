@@ -39,10 +39,35 @@ function rowProps(block: unknown): Parameters<typeof AskQuestionRow>[0] {
     openFile: vi.fn(),
     sessionId: 's1',
     useSessions: () => undefined,
+    useProjection: () => undefined,
   } as unknown as Parameters<typeof AskQuestionRow>[0]
 }
 
 const answers = (entries: unknown[]): string => JSON.stringify({ answers: entries })
+
+describe('persistent question transcript navigation', () => {
+  it('reopens an answerable continued call instead of expanding its pending JSON', () => {
+    const revealQuestion = vi.fn(() => true)
+    const props = rowProps(resultNode(ARGS, '{"pending":true}'))
+    render(<AskQuestionRow {...props} revealQuestion={revealQuestion}
+      useProjection={(() => ({ active: [{ callId: 'c1', state: 'continued', questions: [] }], settled: [] }))} />)
+    fireEvent.click(screen.getByText('Ask question'))
+    expect(revealQuestion).toHaveBeenCalledWith('s1', 'c1', undefined)
+    expect(screen.queryByText('{"pending":true}')).toBeNull()
+  })
+
+  it('reopens accepted projected answers as a read-only question record', () => {
+    const revealQuestion = vi.fn(() => true)
+    const questions = [{ id: 'q', question: 'Which option?' }]
+    const settled = [{ id: 'q', selected: ['A'] }]
+    const props = rowProps(resultNode(JSON.stringify({ questions }), '{"pending":true}'))
+    render(<AskQuestionRow {...props} revealQuestion={revealQuestion}
+      useProjection={(() => ({ active: [], settled: [{ callId: 'c1', answers: settled }] }))} />)
+    expect(screen.getByText('1/1 answered')).toBeTruthy()
+    fireEvent.click(screen.getByText('Ask question'))
+    expect(revealQuestion).toHaveBeenCalledWith('s1', 'c1', { questions, answers: settled })
+  })
+})
 
 describe('AskQuestionRow', () => {
   it('running call reads waiting (args-independent: the composer takeover shows the questions)', () => {
@@ -132,7 +157,7 @@ describe('AskQuestionRow', () => {
     askQuestionToolview.apply({ slots: { inject, register } } as never)
     expect(inject).toHaveBeenCalledWith('tool.call.toolview', expect.any(Function))
     expect(register).toHaveBeenCalledWith(
-      { name: 'tool.call.toolview', key: 'ask_user_question', locale: 'conversation' },
+      { name: 'tool.call.toolview', key: 'ask_user_question', locale: 'conversation', inject: expect.any(Function) as unknown },
       AskQuestionRow,
     )
   })

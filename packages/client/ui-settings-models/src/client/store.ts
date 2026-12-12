@@ -66,6 +66,13 @@ export interface ModelsSettingsState {
    * The adapter stays mounted; Add provider can restore the row.
    */
   officialDeepSeekDeclined: boolean
+  /** Accepted authorization inventory, shared with account-owned browser features. */
+  authorization?: {
+    generation: number
+    accountIdsByKey: Readonly<Record<string, readonly string[]>>
+    /** Native account metadata is capability evidence, absent on legacy Hosts. */
+    nativeDeepSeek: boolean
+  }
 }
 
 /**
@@ -97,8 +104,24 @@ export function deriveKeyRef(provider: string): string {
  * @returns its authorization key, or undefined for API-key routes.
  */
 export function providerAccountKey(namespace: string, provider: string): string | undefined {
+  if (namespace === 'llm-deepseek-account' && provider === 'deepseek-account') return 'deepseek-account-platform/default'
   return namespace === 'llm-account-auth'
     ? `${namespace}/${provider === 'gemini-api' ? 'antigravity' : provider}` : undefined
+}
+
+/**
+ * Whether the dedicated catalog editor is permitted by the provider's catalog settings.
+ * @param namespace - current settings description for this provider.
+ * @param path - provider profile path within that namespace.
+ * @param schema - shared schema readers.
+ * @returns false for directory-owned catalogs whose settings expose only overrides.
+ */
+export function providerModelsEditable(namespace: SettingsNamespaceView | undefined, path: readonly string[],
+  schema: SettingsSchemaOperations): boolean {
+  if (namespace === undefined) return false
+  const root = schema.rehydrate(namespace.schema)
+  return schema.nodeAtPath(root, [...path, 'models']) !== undefined
+    || schema.nodeAtPath(root, [...path, 'modelOverrides']) === undefined
 }
 
 /**
@@ -280,12 +303,19 @@ export class ModelsSettingsStore {
       }
     }
     const accounts = new Map<string, number>()
+    const accountIdsByKey: Record<string, readonly string[]> = {}
+    let nativeDeepSeek = false
     let accountsLoaded = false
     if (rows.some(row => providerAccountKey(row.entry.settingsNs, row.entry.provider) !== undefined)) {
       try {
         const response = await this.api.authorization.list({})
         if (!response.result.ok) throw new Error(response.result.error.message)
-        for (const entry of response.result.value.entries) accounts.set(entry.key, entry.accounts.length)
+        for (const entry of response.result.value.entries) {
+          accounts.set(entry.key, entry.accounts.length)
+          accountIdsByKey[entry.key] = entry.accounts.map(account => account.id)
+          if (entry.key === 'deepseek-account-platform/default' && entry.platformLinks !== undefined
+            && rows.some(row => row.entry.provider === 'deepseek-account')) nativeDeepSeek = true
+        }
         accountsLoaded = true
       } catch (error) {
         credentialError = messageOf(error)
@@ -311,6 +341,8 @@ export class ModelsSettingsStore {
       })
       s.namespaces = namespaces
       s.officialDeepSeekDeclined = officialDeepSeekDeclined
+      if (accountsLoaded) s.authorization = { generation, accountIdsByKey, nativeDeepSeek }
+      else delete s.authorization
     })
   }
 }

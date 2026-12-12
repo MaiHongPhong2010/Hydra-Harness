@@ -1,0 +1,9 @@
+{
+  "prompt": "Enter DeepSeek API key",
+  "kind": "secret",
+  "status": "authorized",
+  "events": ["credentials/record-updated", "authorization/settled"],
+  "answer": "Login proof saved.\n",
+  "file": "Native login survived restart.",
+  "logout": "saved provider record removed; sibling references and records retained"
+}

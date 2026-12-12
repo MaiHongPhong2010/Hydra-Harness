@@ -1,0 +1,8 @@
+{
+  "totals": {"uncachedInputTokens":190,"outputTokens":35,"cacheReadTokens":110,"cacheWriteTokens":30},
+  "models": [{"provider":"fixture","model":"fixture-text","uncachedInputTokens":190,"outputTokens":35,"cacheReadTokens":110,"cacheWriteTokens":30}],
+  "messages": [
+    {"inputTokens":60,"outputTokens":15,"cacheReadTokens":50,"cacheWriteTokens":20,"reasoningTokens":4},
+    {"inputTokens":130,"outputTokens":20,"cacheReadTokens":60,"cacheWriteTokens":10}
+  ]
+}

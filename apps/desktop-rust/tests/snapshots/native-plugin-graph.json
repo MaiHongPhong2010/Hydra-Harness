@@ -1,0 +1,103 @@
+{
+  "liveGraph": {
+    "initial": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-client-ui-message-feedback",
+      "@hydraharness/harness-session-log-export",
+      "@hydraharness/harness-client-ui-suggested-prompts",
+      "@hydraharness/harness-client-ui-deepseek-chat-import",
+      "@fixture/feedback-dependent",
+      "@fixture/feedback-transitive"
+    ],
+    "feedbackDisabled": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-session-log-export",
+      "@hydraharness/harness-client-ui-suggested-prompts",
+      "@hydraharness/harness-client-ui-deepseek-chat-import"
+    ],
+    "exportDisabled": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-client-ui-suggested-prompts",
+      "@hydraharness/harness-client-ui-deepseek-chat-import"
+    ],
+    "feedbackRestored": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-client-ui-message-feedback",
+      "@hydraharness/harness-client-ui-suggested-prompts",
+      "@hydraharness/harness-client-ui-deepseek-chat-import",
+      "@fixture/feedback-dependent",
+      "@fixture/feedback-transitive"
+    ],
+    "allRestored": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-client-ui-message-feedback",
+      "@hydraharness/harness-session-log-export",
+      "@hydraharness/harness-client-ui-suggested-prompts",
+      "@hydraharness/harness-client-ui-deepseek-chat-import",
+      "@fixture/feedback-dependent",
+      "@fixture/feedback-transitive"
+    ],
+    "profileEdit": [
+      "@fixture/base",
+      "@hydraharness/harness-client-hmr",
+      "@hydraharness/harness-client-ui-message-feedback",
+      "@hydraharness/harness-session-log-export",
+      "@hydraharness/harness-client-ui-deepseek-chat-import",
+      "@fixture/feedback-dependent",
+      "@fixture/feedback-transitive"
+    ],
+    "providerIds": 61,
+    "feedbackHttpStatuses": [
+      200,
+      501,
+      200
+    ],
+    "presets": [
+      "standard",
+      "chat",
+      "code",
+      "minimal",
+      "cordis",
+      "graph-authored"
+    ],
+    "restartPendingKeepsRunningGraph": true,
+    "invalidEditKeepsRunningGraph": true,
+    "transports": [
+      "sse",
+      "websocket"
+    ],
+    "websocketOriginRequired": true
+  },
+  "bundleRebuild": {
+    "id": "@hydraharness/harness-client-ui-message-feedback",
+    "revisions": [
+      "4b498e040ba1",
+      "d895a9d757fa",
+      "c86fe031b59b"
+    ],
+    "transports": [
+      "sse",
+      "websocket"
+    ],
+    "legacyHintOrder": [
+      "graph",
+      "rebuilt"
+    ],
+    "transientAbsentRetainsGraph": true,
+    "whitespaceRetainsGraph": true,
+    "restoreSameBytesIsInert": true,
+    "previousRevisionServesExactBytes": true,
+    "olderRevisionStatus": 404,
+    "unknownRevisionStatus": 404,
+    "bareUrlServesCurrentBytes": true,
+    "reconnectSeesCurrentGraph": true,
+    "restartSeesCurrentAssetRevision": true,
+    "restartDoesNotRestoreEvictedBytes": true,
+    "literalScriptRevisionsTrackBoot": true
+  }
+}

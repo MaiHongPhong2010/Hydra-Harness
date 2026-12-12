@@ -9,16 +9,18 @@ import { GenericCommandCard } from './GenericCommandCard.tsx'
 
 interface CompactionCommandCardProps extends CommandRowOwnerProps {
   t: ChatViewSlotProps['t']
+  hiddenFenceLanguages?: readonly string[] | undefined
 }
 
 /** Render one manual compaction lifecycle without duplicating its checkpoint marker. */
-export function CompactionCommandCard({ node, compaction, t }: CompactionCommandCardProps) {
+export function CompactionCommandCard({ node, compaction, t, hiddenFenceLanguages }: CompactionCommandCardProps) {
   if (compaction !== undefined) {
     return (
       <CompactionItem
         node={compaction}
         title="compact"
         fallbackSummary={node.outcome?.text ?? null}
+        hiddenFenceLanguages={hiddenFenceLanguages}
         t={t}
       />
     )

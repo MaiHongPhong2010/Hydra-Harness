@@ -20,6 +20,17 @@ function fakePanels(): PanelActions {
 }
 
 describe('LayoutController', () => {
+  it('keeps resource-open requests transient and consumes only the accepted request', () => {
+    const service = new LayoutController()
+    service.openResourceChat('dsh-resource://subagentchat/session/first')
+    const first = service.resourceChatRequest.getSnapshot()!
+    service.openResourceChat('dsh-resource://subagentchat/session/second')
+    const second = service.resourceChatRequest.getSnapshot()!
+    service.consumeResourceChatRequest(first.sequence)
+    expect(service.resourceChatRequest.getSnapshot()).toBe(second)
+    service.consumeResourceChatRequest(second.sequence)
+    expect(service.resourceChatRequest.getSnapshot()).toBeUndefined()
+  })
   it('forwards the three panel actions to the attached set', () => {
     const service = new LayoutController()
     const panels = fakePanels()

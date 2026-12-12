@@ -11,7 +11,7 @@ import { Context } from '@hydraharness/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createElement, type ComponentProps, type FC, type ReactNode } from 'react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
 import {
   ConversationEventRegistry, ConversationViewRegistry, createSnapshotStore,
@@ -228,7 +228,8 @@ function mount(slots: SlotRegistry, nodes: ConversationSnapshot['nodes'] = NODES
     draft: '', imageIds: [], draftRev: 0, phase: 'plain', occurrences: [], queue: [],
   })) as never
   const inputActions = {
-    setDraft: vi.fn(), addImages: vi.fn(), removeImage: vi.fn(), pruneImages: vi.fn(), submit: vi.fn(),
+    setDraft: vi.fn(), insertQuote: vi.fn(() => false as const), addImages: vi.fn(),
+    removeImage: vi.fn(), pruneImages: vi.fn(), submit: vi.fn(),
   }
   // Minimal outlet twin: resolve the ring entry by the `only` filter and
   // render it with the session standard kit (what SlotOutlet does for a
@@ -274,6 +275,7 @@ function mount(slots: SlotRegistry, nodes: ConversationSnapshot['nodes'] = NODES
         renderSlot={() => null}
         views={views}
         useInput={useInput}
+        useResource={useEmptyResource}
         inputActions={inputActions}
         open={vi.fn()}
         t={tConversation}
@@ -291,6 +293,7 @@ function mount(slots: SlotRegistry, nodes: ConversationSnapshot['nodes'] = NODES
         views={views}
         releaseSessionImages={vi.fn()}
         useInput={useInput}
+        useResource={useEmptyResource}
         inputActions={inputActions}
         bindDraftMirror={() => () => {}}
       />

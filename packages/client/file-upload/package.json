@@ -51,10 +51,16 @@
     "lib/types/**/*.d.ts"
   ],
   "peerDependencies": {
+    "@hydraharness/harness-attachment": "workspace:^",
+    "@hydraharness/harness-brand": "workspace:^",
+    "@hydraharness/harness-session-projection": "workspace:^",
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^"
   },
   "devDependencies": {
+    "@hydraharness/harness-attachment": "workspace:^",
+    "@hydraharness/harness-brand": "workspace:^",
+    "@hydraharness/harness-session-projection": "workspace:^",
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^"
   }

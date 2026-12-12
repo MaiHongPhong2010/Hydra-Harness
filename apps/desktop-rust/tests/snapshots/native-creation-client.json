@@ -1,0 +1,19 @@
+{
+  "initialInstalledClient": true,
+  "revision": "reviewed-tree-sha256",
+  "assetBytesMatch": true,
+  "assetHead": 200,
+  "foreignAssetOrigin": 403,
+  "assetPost": 405,
+  "unknownRevision": 404,
+  "sseMatchesBoot": true,
+  "undoWithdrawsGraphAndAsset": true,
+  "restoreSameRevision": true,
+  "reconnectCurrentGraph": true,
+  "staticBaselineSurvives": true,
+  "stagedOnlyProjected": false,
+  "tamperedPrelaunchProjected": false,
+  "rawEsmProjected": false,
+  "runtimeJavaScriptExecuted": false,
+  "modelCalls": 0
+}

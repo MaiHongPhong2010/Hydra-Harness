@@ -425,16 +425,104 @@ describe('slot-store scope prune hook', () => {
 })
 
 describe('catalog-addressed navigation', () => {
+  it('rolls back a retained holder when scope setup throws or synchronously aborts', async () => {
+    const b = bench()
+    await b.ctx.plugin(() => {}).await()
+    try {
+      b.api.onSubagentList = () => Promise.resolve(ok({
+        entries: [{ kind: 'child', id: sid('child'), mode: 'continuable', label: 'Child', activity: 'inactive', hasChildren: false }],
+        parentAvailable: true,
+      }))
+      await feedList(b, [{ id: 'root' }])
+      await b.svc.refreshSubagents(sid('root'))
+      const address = { parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable' as const }
+      const fail = b.svc.provide({ resolve: () => { throw new Error('provider failed') } })
+      expect(() => b.svc.retain(address)).toThrow('provider failed')
+      fail()
+      expect(b.svc.binding(sid('child'))).toBeUndefined()
+      const controller = new AbortController()
+      const abort = b.svc.provide({ resolve: () => {
+        controller.abort()
+        return {}
+      } })
+      expect(() => b.svc.retain(address, { signal: controller.signal })).toThrow('cancelled')
+      abort()
+      expect(b.svc.binding(sid('child'))).toBeUndefined()
+      expect(b.api.callsOf('subagent.history')).toEqual([])
+    } finally { await b.ctx.fiber.dispose() }
+  })
+
+  it('retains exact child holders without changing selection or releasing another holder', async () => {
+    const b = bench()
+    try {
+      b.api.onSubagentList = () => Promise.resolve(ok({
+        entries: [{ kind: 'child', id: sid('child'), mode: 'continuable', label: 'Child', activity: 'inactive', hasChildren: false }],
+        parentAvailable: true,
+      }))
+      await feedList(b, [{ id: 'root' }])
+      b.svc.open(sid('root'))
+      await b.svc.refreshSubagents(sid('root'))
+      const address = { parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable' as const }
+      const controller = new AbortController()
+      const first = b.svc.retain(address, { signal: controller.signal })
+      const second = b.svc.retain(address)
+      const binding = b.svc.binding(sid('child'))
+      await b.svc.scope(sid('root'))?.fiber.await()
+      await binding?.ctx.fiber.await()
+      expect(first.session).toBe(second.session)
+      expect(b.svc.list.getSnapshot().current).toBe('root')
+      expect(first.session.getSnapshot().subagent?.address).toEqual(address)
+      controller.abort()
+      first.release()
+      expect(b.svc.binding(sid('child'))).toBe(binding)
+      second.release()
+      expect(b.svc.binding(sid('child'))).toBeUndefined()
+      expect(b.svc.list.getSnapshot().current).toBe('root')
+      expect(b.api.callsOf('subagent.history')).toEqual([{
+        parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable', maxMessages: 50,
+      }])
+    } finally {
+      await b.ctx.plugin(() => {}).await()
+      await b.ctx.fiber.dispose()
+    }
+  })
+
+  it('rejects wrong parents, wrong modes and cancelled holders without selecting a fallback', async () => {
+    const b = bench()
+    try {
+      b.api.onSubagentList = payload => Promise.resolve(ok({
+        entries: payload.parentSessionId === sid('root')
+          ? [{ kind: 'child', id: sid('child'), mode: 'continuable', label: 'Child', activity: 'inactive', hasChildren: false }]
+          : [], parentAvailable: true,
+      }))
+      await feedList(b, [{ id: 'root' }, { id: 'child' }])
+      await b.svc.refreshSubagents(sid('root'))
+      await b.svc.refreshSubagents(sid('other'))
+      expect(() => b.svc.retain({ parentSessionId: sid('other'), childSessionId: sid('child'), mode: 'continuable' }))
+        .toThrow('healthy catalog child')
+      expect(() => b.svc.retain({ parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'one-shot' }))
+        .toThrow('healthy catalog child')
+      const controller = new AbortController()
+      controller.abort()
+      expect(() => b.svc.retain(sid('root'), { signal: controller.signal })).toThrow('cancelled')
+      expect(b.svc.list.getSnapshot().current).toBeUndefined()
+      expect(b.api.callsOf('subagent.history')).toEqual([])
+    } finally {
+      await b.ctx.plugin(() => {}).await()
+      await b.ctx.fiber.dispose()
+    }
+  })
+
   it('uses catalog labels for a listed addressed route', async () => {
     const b = bench()
     b.api.onSubagentList = (payload) => {
-      const { parentSessionId } = payload as { parentSessionId: SessionId }
+      const { parentSessionId } = payload
       if (parentSessionId === sid('root')) {
         return Promise.resolve(ok({
           entries: [{
             kind: 'child', id: sid('child'), mode: 'continuable', label: 'Child',
             activity: 'inactive', hasChildren: true,
-          }] as never[],
+          }],
           parentAvailable: true,
         }))
       }
@@ -443,7 +531,7 @@ describe('catalog-addressed navigation', () => {
           entries: [{
             kind: 'child', id: sid('grandchild'), mode: 'continuable', label: 'Grandchild',
             activity: 'inactive', hasChildren: false,
-          }] as never[],
+          }],
           parentAvailable: false,
         }))
       }
@@ -467,13 +555,13 @@ describe('catalog-addressed navigation', () => {
   it('projects a directly opened descendant route without retaining ancestor scopes or addresses', async () => {
     const b = bench()
     b.api.onSubagentList = (payload) => {
-      const { parentSessionId } = payload as { parentSessionId: SessionId }
+      const { parentSessionId } = payload
       if (parentSessionId === sid('root')) {
         return Promise.resolve(ok({
           entries: [{
             kind: 'child', id: sid('child'), mode: 'continuable', label: 'Child',
             activity: 'inactive', hasChildren: true,
-          }] as never[],
+          }],
           parentAvailable: true,
         }))
       }
@@ -482,7 +570,7 @@ describe('catalog-addressed navigation', () => {
           entries: [{
             kind: 'child', id: sid('grandchild'), mode: 'continuable', label: 'Grandchild',
             activity: 'inactive', hasChildren: false,
-          }] as never[],
+          }],
           parentAvailable: false,
         }))
       }

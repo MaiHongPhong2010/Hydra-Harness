@@ -1,0 +1,105 @@
+{
+  "metadata": {
+    "initial": {
+      "absolutePath": "$ROOT/payload.bin",
+      "version": "$VERSION_1",
+      "bytes": 5
+    },
+    "binaryMetadataOnly": true,
+    "relativeAndAbsoluteEqual": true,
+    "otherBoundRootBytes": 27,
+    "boundStandaloneTaskBytes": 10,
+    "refused": [
+      {
+        "case": "sessionless",
+        "code": "gateway/bad-request"
+      },
+      {
+        "case": "pathless",
+        "code": "gateway/bad-request"
+      },
+      {
+        "case": "empty",
+        "code": "gateway/bad-request"
+      },
+      {
+        "case": "unknown-session",
+        "code": "workspace-file/unknown-workspace"
+      },
+      {
+        "case": "unbound-session",
+        "code": "workspace-file/unknown-workspace"
+      },
+      {
+        "case": "missing",
+        "code": "workspace-file/not-found"
+      },
+      {
+        "case": "directory",
+        "code": "workspace-file/not-regular-file"
+      },
+      {
+        "case": "root",
+        "code": "gateway/bad-request"
+      },
+      {
+        "case": "traversal",
+        "code": "workspace-file/access-denied"
+      },
+      {
+        "case": "foreign-absolute",
+        "code": "workspace-file/access-denied"
+      },
+      {
+        "case": "wrong-session-absolute",
+        "code": "workspace-file/access-denied"
+      },
+      {
+        "case": "outside-link",
+        "code": "workspace-file/access-denied"
+      },
+      {
+        "case": "inside-link",
+        "code": "workspace-file/access-denied"
+      },
+      {
+        "case": "hardlink",
+        "code": "workspace-file/access-denied"
+      }
+    ],
+    "foreignRequestsStatus": 403,
+    "historyUnchanged": true,
+    "coldVersionStable": true,
+    "workspaceRegistryUnchanged": true,
+    "setupModelCalls": 1,
+    "resourceModelCalls": 0
+  },
+  "observation": {
+    "transport": "snapshot-first-ndjson",
+    "firstFramesEqualStat": true,
+    "editedBytes": [
+      4,
+      5,
+      6,
+      7
+    ],
+    "versionsChangeWithMetadata": true,
+    "dropOneKeepsOtherLive": true,
+    "absence": {
+      "ok": false,
+      "code": "workspace-file/not-found",
+      "terminal": false
+    },
+    "samePathRecreation": true,
+    "reopenedSnapshotEqualStat": true,
+    "initialAbsenceRecovers": true,
+    "terminalCodes": [
+      "workspace-file/not-regular-file",
+      "workspace-file/unknown-workspace",
+      "workspace-file/access-denied"
+    ],
+    "noAgentActivation": true,
+    "workspaceRegistryUnchanged": true,
+    "modelCalls": 0
+  }
+}

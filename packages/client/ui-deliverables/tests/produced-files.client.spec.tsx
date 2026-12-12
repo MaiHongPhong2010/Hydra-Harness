@@ -23,12 +23,13 @@ import {
   fitProducedFiles, ProducedFiles, type ProducedFilesProps,
 } from '../src/client/ProducedFiles.tsx'
 import {
-  basename, deliverablesDefinition, producedFileMentions, producedForClosing, selectProducedFiles,
+  basename, deliverablesDefinition, presentedForClosing, producedFileMentions, producedForClosing, selectDeliverables, selectProducedFiles,
   type DeliverablesTurnData,
 } from '../src/client/turn-deliverables.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as applyInvariant } from '../src/invariant.ts'
 import { en } from '../src/client/locales.ts'
+import type { DeliverablesInjected } from '../src/client/Deliverables.tsx'
 
 const originalClientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth')
 
@@ -173,6 +174,32 @@ function deliverablesOf(value: ConversationNodeAssembler, turn = 1): Readonly<De
 }
 
 describe('produced-file Turn data', () => {
+  it('projects declared files with original indices and latest declarations independently of mutation results', () => {
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      call(2, 'write', diff('source.ts')),
+      result(3, 'write'),
+      at(4, 'deliverables/presented', { turn: 1, callId: 'present', files: [
+        { path: 'report.pdf', description: 'First' }, { path: '' }, { path: 'table.xlsx' },
+      ] }),
+      at(6, 'deliverables/presented', { turn: 1, callId: 'nested-present', files: [
+        { path: 'report.pdf', description: 'Final' },
+      ] }),
+      at(7, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+      at(8, 'turn/start', { turn: 2 }),
+    ])
+    const data = deliverablesOf(value)
+    expect(selectDeliverables(tailOwner(data, 5))).toEqual({
+      produced: ['source.ts'], presented: [
+        { path: 'report.pdf', description: 'Final', seq: 6, index: 0 },
+        { path: 'table.xlsx', seq: 4, index: 2 },
+      ],
+    })
+    expect(presentedForClosing(deliverablesOf(value, 2))).toEqual([])
+    expect(deliverablesDefinition.match(at(9, 'deliverables/presented', {
+      turn: 0, callId: 'invalid', files: [],
+    }).event)).toBeNull()
+  })
   it('deduplicates paths in first-seen order and stops at the closing Assistant seq', () => {
     const data = produced(
       [3, 'out/index.html'],
@@ -475,7 +502,13 @@ describe('plugin registration', () => {
     await fiber.await()
     const [entry] = ctx.slots.entries('conversation.chat.turnTail')
     expect(entry).toBeDefined()
-    expect(entry?.inject?.()).toEqual({ isLoopback: false, hooks: { hostDescription } })
+    const injected = entry?.inject?.() as DeliverablesInjected | undefined
+    expect(injected?.isLoopback).toBe(false)
+    expect(injected?.hooks.hostDescription).toBe(hostDescription)
+    expect(injected?.hooks.presented.getSnapshot).toBeTypeOf('function')
+    expect(injected?.hooks.presented.subscribe).toBeTypeOf('function')
+    expect(injected?.loadPresentedHost).toBeTypeOf('function')
+    expect(injected?.openPresented).toBeTypeOf('function')
 
     // The prose face is live while the plugin is: a produced turn yields a
     // resolver whose matches open through the owner-supplied opener.
@@ -489,6 +522,10 @@ describe('plugin registration', () => {
     const mentions = service?.forClosing(owner)
     mentions?.resolve('report.html')?.open()
     expect(opened).toEqual(['site/report.html'])
+    service?.forClosing(tailOwner({ produced: [], presented: [
+      { path: 'final/report.pdf', seq: 4, index: 1 },
+    ] }, 3, (path) => { opened.push(path) }))?.resolve('report.pdf')?.open()
+    expect(opened).toEqual(['site/report.html', 'final/report.pdf'])
     // A turn that produced nothing yields no vocabulary at all.
     expect(service?.forClosing(tailOwner(undefined, 2))).toBeUndefined()
 

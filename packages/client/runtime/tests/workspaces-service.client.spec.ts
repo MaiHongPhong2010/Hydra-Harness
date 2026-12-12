@@ -389,6 +389,20 @@ describe('WorkspaceRuntime', () => {
     await expect(workspaces.openPath('/missing')).rejects.toThrow(/path open failed/)
   })
 
+  it('uses the native Browser when it accepts the file and delegates other files to the Host', async () => {
+    const ctx = new Context()
+    const api = new FakeApiClient()
+    const workspaces = new WorkspaceRuntime(ctx, api, new SessionRuntime(ctx, api, fakeRemote()))
+    const open = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false)
+    vi.stubGlobal('window', { hydraOpenBrowserFile: open })
+    try {
+      await workspaces.openPath('/w/report.html', '/w')
+      await workspaces.openPath('/w/notes.md', '/w')
+      expect(open.mock.calls).toEqual([['/w/report.html', '/w'], ['/w/notes.md', '/w']])
+      expect(api.callsOf('host.openPath')).toEqual([{ path: '/w/notes.md' }])
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('deletes a Workspace or preserves it when the Host rejects deletion', async () => {
     const ctx = new Context()
     const api = new FakeApiClient()

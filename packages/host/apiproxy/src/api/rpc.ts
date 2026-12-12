@@ -8,7 +8,7 @@
 import type { z as zCore } from 'zod'
 type ZodIssue = zCore.core.$ZodIssue
 import type { Branded } from '@hydraharness/harness-brand'
-import type { MessageId } from '@hydraharness/harness-llm/brand'
+import type { CallId, MessageId } from '@hydraharness/harness-llm/brand'
 import type { SessionId } from '@hydraharness/harness-session/types'
 
 /**
@@ -32,6 +32,12 @@ export function RpcId(id: string): RpcId {
 export interface RpcErrorDetailsMap {
   'bad-request': { issues: ZodIssue[] }
   'cancelled': {}
+  /** The native question's foreground answer budget elapsed. */
+  'ASK_TIMED_OUT': {}
+  /** Native question answers that do not match the pending question. */
+  'BAD_ANSWER': { sessionId: SessionId; callId: CallId }
+  /** A native late question answer is already waiting for delivery. */
+  'REPLY_QUEUED': { sessionId: SessionId; callId: CallId }
   'session-not-found': { sessionId: SessionId }
   'model-unavailable': { provider: string; model: string }
   'session-conflict': { sessionId: SessionId; requestedCwd: string; existingCwd?: string }

@@ -636,6 +636,7 @@ describe('pending interactions', () => {
     session.handleMuxEnvelope('rq-answer' as never, { type: 'question/requested', sessionId: SID, questions: [] })
     const wait = session.getSnapshot().pending[0]!
     expect(wait).toMatchObject({ kind: 'question', key: 'q:rq-answer', sessionId: SID, payload: { questions: [] } })
+    if (wait.kind !== 'question') throw new Error('Expected the requested question wait')
     const receipt = await wait.respond({
       ok: true,
       value: { sessionId: SID, answer: { answers: [{ id: 'mode', selected: ['Fast'] }] } },
@@ -654,6 +655,7 @@ describe('pending interactions', () => {
     const { api, session } = makeSession()
     session.handleMuxEnvelope('rq1' as never, { type: 'question/requested', sessionId: SID, questions: [] })
     const wait = session.getSnapshot().pending[0]!
+    if (wait.kind !== 'question') throw new Error('Expected the requested question wait')
     session.handleMuxEnvelope('ry' as never, { type: 'question/resolved', sessionId: SID, questionRpcId: 'rq1' as never, outcome: 'answered' })
     expect(session.getSnapshot().pending).toEqual([])
     expect(() => wait.respond({ ok: false, error: { code: 'internal', message: 'x', details: {} } }))
@@ -956,6 +958,7 @@ describe('resync', () => {
     await session.open()
     session.handleMuxEnvelope('rq-replay' as never, { type: 'question/requested', sessionId: SID, questions: [] })
     const before = session.getSnapshot().pending[0]!
+    if (before.kind !== 'question') throw new Error('Expected the requested question wait')
     await session.resync()
     session.handleMuxEnvelope('rq-replay' as never, { type: 'question/requested', sessionId: SID, questions: [] })
     const after = session.getSnapshot().pending[0]!

@@ -3,6 +3,41 @@
   padding: 4px 12px 0;
 }
 
+.fileMeta {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.fileProgress {
+  width: 100%;
+  max-width: 220px;
+}
+
+.fileError {
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.fileRetry {
+  justify-self: start;
+  border: none;
+  padding: 2px 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.fileRetry:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: 2px;
+}
+
 .annotationRail {
   display: flex;
   flex-wrap: wrap;

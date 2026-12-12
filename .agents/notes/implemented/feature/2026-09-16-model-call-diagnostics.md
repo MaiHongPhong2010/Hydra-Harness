@@ -24,6 +24,6 @@ Timing starts at stream consumption and uses a monotonic clock. First output and
 
 ## Consequences
 
-Each model stream adds at most three small records. Calls without a live session id have no session attribution, and a crash can leave an unmatched start. A closed stream does not imply model success. Tool call/result intervals retain approval, scheduling, and ordered publication time rather than claiming pure execution duration. Older exported logs cannot gain missing measurements.
+Each model stream adds at most three small records. Calls without a live session id have no session attribution, and a crash can leave an unmatched start. A closed stream does not imply model success. Tool call/result intervals retain approval, scheduling, and ordered publication time rather than claiming pure execution duration. Older exported logs cannot gain missing measurements. The [native observer](../architecture/2026-12-10-native-model-call-diagnostics.md) owns Rust collector staging and provider-closure integration; this note retains the shared observer semantics.
 
 The focused checks cover concurrent routes, reasoning versus text, incomplete tool calls, failures, cancellation, unchanged chunks and history, disposal, and invalid record correlation. The headless runnable-example snapshot covers a model/tool/model round trip through the real Loader, loop, persistence, and CLI output.

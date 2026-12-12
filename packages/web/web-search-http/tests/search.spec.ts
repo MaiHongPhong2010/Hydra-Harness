@@ -57,7 +57,7 @@ describe('search provider selection', () => {
     const ctx = await boot()
     expect(ctx.web.searchPreferences()?.provider).toBe('')
     await expect(ctx.web.search({ query: 'q' })).rejects.toMatchObject({ code: 'CONFIG_ERROR' })
-    expect(ctx.web.listSearchProviders().map(item => item.displayName)).toEqual(['DeepSeek', 'Serper.dev', 'Other'])
+    expect(ctx.web.listSearchProviders().map(item => item.displayName)).toEqual(['DeepSeek', 'Serper.dev', 'Firecrawl', 'TinyFish', 'Other'])
   })
 
   it('persists an explicit legacy DeepSeek choice and respects a later empty selection', async () => {
@@ -111,14 +111,74 @@ describe('search provider selection', () => {
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('removes both provider registrations when the plugin is disposed', async () => {
+  it('removes HTTP provider registrations when the plugin is disposed', async () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(WebRuntime)
     const fiber = await ctx.plugin(http, {})
-    expect(ctx.web.listSearchProviders()).toHaveLength(2)
+    expect(ctx.web.listSearchProviders()).toHaveLength(4)
     await fiber.dispose()
     expect(ctx.web.listSearchProviders()).toEqual([])
+  })
+})
+
+describe('built-in JSON providers', () => {
+  it('tries configured keys in order within one search', async () => {
+    vi.stubEnv('SERPER_API_KEY', 'fixture-primary')
+    vi.stubEnv('SERPER_BACKUP', 'fixture-backup')
+    const ctx = await boot({
+      'web-search': { provider: 'serper' },
+      'web-search-serper': { apiKeyFallbackEnvs: ['SERPER_MISSING', 'SERPER_API_KEY', 'SERPER_BACKUP'] },
+    })
+    const used: Array<string | null> = []
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const key = new Headers(init?.headers).get('x-api-key')
+      used.push(key)
+      return key === 'fixture-primary' ? response({}, 429) : response({ organic: [] })
+    })
+    await expect(ctx.web.search({ query: 'Hydra' })).resolves.toMatchObject({ sources: [] })
+    expect(used).toEqual(['fixture-primary', 'fixture-backup'])
+  })
+
+  it('uses Firecrawl v2 web results and Bearer authentication', async () => {
+    vi.stubEnv('FIRECRAWL_API_KEY', 'fixture-firecrawl-key')
+    const ctx = await boot({ 'web-search': { provider: 'firecrawl' } })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({
+      success: true,
+      data: { web: [{ url: 'https://example.com/docs', title: 'Docs', description: 'Excerpt' }] },
+    }))
+    await expect(ctx.web.search({ query: 'Docs', maxResults: 2, country: 'vn' })).resolves.toMatchObject({
+      sources: [{ provider: 'firecrawl', url: 'https://example.com/docs', title: 'Docs', snippet: 'Excerpt' }],
+    })
+    const [url, init] = fetch.mock.calls[0]!
+    expect(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url).toBe('https://api.firecrawl.dev/v2/search')
+    expect(init).toMatchObject({ method: 'POST', redirect: 'error' })
+    expect(new Headers(init?.headers).get('Authorization')).toBe('Bearer fixture-firecrawl-key')
+    expect(JSON.parse(init?.body as string)).toEqual({ query: 'Docs', limit: 2, country: 'vn' })
+  })
+
+  it('uses TinyFish query parameters and caps results locally', async () => {
+    vi.stubEnv('TINYFISH_API_KEY', 'fixture-tinyfish-key')
+    const ctx = await boot({ 'web-search': { provider: 'tinyfish' }, 'web-search-tinyfish': { maxResults: 1 } })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response({
+      results: [
+        { url: 'https://example.com/docs', title: 'Docs', snippet: 'Excerpt', date: '2026-12-11', position: 1 },
+        { url: 'https://example.com/other', position: 2 },
+      ],
+    }))
+    const result = await ctx.web.search({ query: 'API docs', maxResults: 3, country: 'vn', language: 'vi' })
+    expect(result.sources).toHaveLength(1)
+    expect(result).toMatchObject({
+      truncated: true,
+      sources: [{ provider: 'tinyfish', url: 'https://example.com/docs', title: 'Docs', snippet: 'Excerpt', publishedAt: '2026-12-11', position: 1 }],
+    })
+    const [url, init] = fetch.mock.calls[0]!
+    const endpoint = new URL(typeof url === 'string' ? url : url instanceof URL ? url.href : url.url)
+    expect(endpoint.origin).toBe('https://api.search.tinyfish.ai')
+    expect(Object.fromEntries(endpoint.searchParams)).toEqual({ query: 'API docs', location: 'vn', language: 'vi' })
+    expect(init).toMatchObject({ method: 'GET', redirect: 'error' })
+    expect(init?.body).toBeUndefined()
+    expect(new Headers(init?.headers).get('X-API-Key')).toBe('fixture-tinyfish-key')
   })
 })
 

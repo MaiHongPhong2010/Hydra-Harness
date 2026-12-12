@@ -1,0 +1,30 @@
+{
+  "questions": [
+    {
+      "id": "format",
+      "question": "Which delivery format?",
+      "header": "Format",
+      "options": [
+        { "label": "PDF", "description": "Preserve the page layout." },
+        { "label": "Markdown" }
+      ]
+    },
+    { "id": "recipient", "question": "Whose name should appear on the document?" }
+  ],
+  "rejected": [
+    { "accepted": false, "reason": "bad-response" },
+    { "accepted": false, "reason": "bad-response" },
+    { "accepted": false, "reason": "bad-response" },
+    { "accepted": false, "reason": "bad-response" }
+  ],
+  "accepted": { "accepted": true },
+  "duplicate": { "accepted": false, "reason": "not-pending" },
+  "outcome": "answered",
+  "result": {
+    "answers": [
+      { "id": "format", "selected": ["PDF"] },
+      { "id": "recipient", "selected": [], "custom": "Lan" }
+    ]
+  },
+  "afterRestart": { "accepted": false, "reason": "not-pending" }
+}

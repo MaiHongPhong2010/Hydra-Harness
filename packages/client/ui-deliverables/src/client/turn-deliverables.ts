@@ -1,7 +1,6 @@
 /**
- * Turn-scoped produced-file Definition and readers. Client-only and
- * model-free: the vocabulary is the mutation tools' own follow-along
- * `locations`, never the closing prose.
+ * Turn-scoped file facts from mutation presentation locations and durable
+ * deliverables/presented declarations, independently of closing prose.
  */
 import type {
   ConversationNodeDefinition, ToolResultNode,
@@ -9,15 +8,24 @@ import type {
 import { isAppendSurfaceEvent } from '@hydraharness/harness-client-runtime/client'
 import type { MarkdownFileMentions } from '@hydraharness/harness-client-ui-primitives'
 import type { TurnTailOwnerProps } from '@hydraharness/harness-client-ui-conversation/client'
+import type { PresentedFile } from '../presented-event.ts'
+import { isPresentedData, isPresentedFile } from '../presented.ts'
 
 interface ProducedPath {
   readonly seq: number
   readonly path: string
 }
 
-/** Immutable produced-file facts published against one Turn. */
+/** Declared file with its persisted event coordinates for native actions. */
+export interface PresentedPath extends PresentedFile {
+  readonly seq: number
+  readonly index: number
+}
+
+/** Immutable mutation and declaration facts published against one Turn. */
 export interface DeliverablesTurnData {
   readonly produced: readonly ProducedPath[]
+  readonly presented?: readonly PresentedPath[]
 }
 
 declare module '@hydraharness/harness-client-runtime/client' {
@@ -94,11 +102,43 @@ export function selectProducedFiles(owner: TurnTailOwnerProps): readonly string[
   return paths.length === 0 ? null : paths
 }
 
-/** Turn-local successful mutation accumulator; it publishes no view Node. */
+/**
+ * Read final declarations, retaining first path order and the latest coordinates.
+ * @param data - complete Turn-local declaration data.
+ * @returns deduplicated declarations, including those after the closing text.
+ */
+export function presentedForClosing(data: Readonly<DeliverablesTurnData> | undefined): readonly PresentedPath[] {
+  const files = new Map<string, PresentedPath>()
+  for (const file of data?.presented ?? []) files.set(file.path, file)
+  return [...files.values()]
+}
+
+/** The two independent file facts shown at the end of one Turn. */
+export interface DeliverablesMatch {
+  produced: readonly string[]
+  presented: readonly PresentedPath[]
+}
+
+/**
+ * Claim a closing turn with successful mutations or declared deliverables.
+ * @param owner - closing message and engine-published Turn data.
+ * @returns both file groups, or null when neither exists.
+ */
+export function selectDeliverables(owner: TurnTailOwnerProps): DeliverablesMatch | null {
+  const data = owner.turn.data.get('deliverables')
+  const produced = producedForClosing(data, owner.seq)
+  const presented = presentedForClosing(data)
+  return produced.length === 0 && presented.length === 0 ? null : { produced, presented }
+}
+
+/** Turn-local mutation and declaration accumulator; it publishes no view Node. */
 export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesState> = {
   kind: 'deliverables',
   match: (event) => {
     if (event.type === 'turn/start') return { id: String(event.data.turn), role: 'start' }
+    if (event.type === 'deliverables/presented' && isPresentedData(event.data)) {
+      return { id: String(event.data.turn), role: 'update' }
+    }
     if (event.type === 'tool/call') return { id: String(event.data.turn), role: 'update' }
     if (event.type === 'tool/result' && isAppendSurfaceEvent(event)) {
       return { id: String(event.data.turn), role: 'update' }
@@ -107,9 +147,14 @@ export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesStat
   },
   start: (_context, match) => {
     if (match.event.type !== 'turn/start') throw new Error('deliverables start requires turn/start')
-    return { turn: match.event.data.turn, calls: new Map(), produced: [] }
+    return { turn: match.event.data.turn, calls: new Map(), produced: [], presented: [] }
   },
   update: (context, match) => {
+    if (match.event.type === 'deliverables/presented' && isPresentedData(match.event.data)) {
+      const additions = match.event.data.files.flatMap((file, index) => isPresentedFile(file)
+        ? [{ ...file, seq: match.event.seq, index }] : [])
+      return { ...context.state, presented: [...(context.state.presented ?? []), ...additions] }
+    }
     if (match.event.type === 'tool/call') {
       const calls = new Map(context.state.calls)
       calls.set(
@@ -134,7 +179,7 @@ export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesStat
       kind: 'turn',
       turn: context.state.turn,
       key: 'deliverables',
-      value: { produced: context.state.produced },
+      value: { produced: context.state.produced, presented: context.state.presented ?? [] },
     },
 }
 

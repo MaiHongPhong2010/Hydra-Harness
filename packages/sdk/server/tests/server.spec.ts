@@ -19,6 +19,7 @@ import type { JsonRpcTransportPeer } from '@hydraharness/harness-sdk-protocol'
 import { HarnessSdkJsonRpcServer } from '../src/index.ts'
 import { createScope } from '@hydraharness/harness-scope'
 import AgentDefaultModelConfig from '@hydraharness/harness-agent-default-model'
+import { AttachmentId } from '@hydraharness/harness-attachment'
 
 class FakeTransport implements JsonRpcTransportPeer {
   notifications: { method: string; params?: Record<string, unknown> }[] = []
@@ -113,6 +114,31 @@ async function settleSubagent(
 }
 
 describe('HarnessSdkJsonRpcServer', () => {
+  it('queues only admitted images and rechecks the live agent after asynchronous admission', async () => {
+    const followup = vi.fn<Agent['followup']>()
+    const agent = { id: SessionId('inline'), followup } as unknown as Agent
+    const handle = { agent, dispose: vi.fn(async () => undefined) }
+    let live = true
+    const attachment = { attachmentId: AttachmentId('sha256:sdk-image'), mediaType: 'image/webp', bytes: 44, width: 1, height: 1 }
+    const saveImages = vi.fn(async () => [attachment])
+    const ctx = {
+      on: vi.fn(() => () => undefined),
+      agents: { create: vi.fn(async () => handle), get: () => live ? agent : undefined },
+      get: (name: string) => name === 'attachments' ? { saveImages } : undefined,
+    } as unknown as Context
+    const server = new HarnessSdkJsonRpcServer(ctx, new FakeTransport())
+    const contentBlocks = [{ type: 'text', text: 'before' }, { type: 'image', data: 'AAEC', mimeType: 'image/png' }, { type: 'text', text: 'after' }]
+    const receipt = await server.handleRequest('session/prompt', { sessionId: 'inline', contentBlocks })
+    expect((receipt as { messageId: unknown }).messageId).toBeTypeOf('string')
+    expect(followup.mock.calls[0]?.[0].content).toEqual([contentBlocks[0], { type: 'image', attachment }, contentBlocks[2]])
+    expect(saveImages).toHaveBeenCalledOnce()
+    saveImages.mockImplementationOnce(async () => { live = false; return [attachment] })
+    await expect(server.handleRequest('session/prompt', { sessionId: 'inline', contentBlocks }))
+      .rejects.toThrow('session agent was disposed outside the server: inline')
+    expect(followup).toHaveBeenCalledOnce()
+    await server.shutdown()
+  })
+
   it('mounts the composed default preset before dispatching an explicitly bounded SDK turn', async () => {
     const storageDir = await mkdtemp(join(tmpdir(), 'hydra-jsonrpc-preset-'))
     const llmServer = await mockCompletionServer()

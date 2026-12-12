@@ -41,6 +41,22 @@
   font-weight: 600;
 }
 
+.rightToolsActions {
+  min-width: 0;
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.rightToolsActions:empty {
+  display: none;
+}
+
+.emptyPanel > .rightToolsActions {
+  width: min(560px, 100%);
+  justify-content: flex-end;
+}
+
 .tabs {
   --hydra-scrollbar-thumb: transparent;
   --hydra-scrollbar-thumb-hover: transparent;
@@ -525,6 +541,12 @@ form.nativeBrowserAddress input {
 
 .labDialog > input {
   min-width: 0;
+}
+
+.agentProfileField {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
 }
 
 .labDialogActions {

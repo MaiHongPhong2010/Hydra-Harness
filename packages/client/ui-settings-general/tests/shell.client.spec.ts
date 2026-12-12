@@ -55,6 +55,25 @@ const CHILD_SPECS = {
 } as const
 
 describe('ui-settings apply', () => {
+  it('advertises Plugins navigation only while the shell and real catalog tab are registered', async () => {
+    const b = await bench()
+    declare(b.slots)
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const navigation = b.ctx.settingsNavigation
+    expect(navigation.availability.getSnapshot().plugins).toBe(false)
+    const removePlugins = b.slots.register({ name: 'settings.section', id: 'plugins',
+      children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
+    } as never, () => null)
+    const removeAll = b.slots.register({ name: 'settings.plugins.tab', id: 'all' } as never, () => null)
+    await vi.waitFor(() => { expect(navigation.availability.getSnapshot().plugins).toBe(true) })
+    removeAll()
+    await vi.waitFor(() => { expect(navigation.availability.getSnapshot().plugins).toBe(false) })
+    removePlugins()
+    await fiber.dispose()
+    expect(navigation.availability.getSnapshot().plugins).toBe(false)
+  })
+
   it('projects preference labels into a cached, ordered search source shared with General', async () => {
     const b = await bench()
     declare(b.slots)
@@ -100,7 +119,7 @@ describe('ui-settings apply', () => {
   })
 
   it('declares only the slot registry (a pure composition face, no locale)', () => {
-    expect(inject).toEqual(['slots', 'locale', 'connection', 'settingsScope'])
+    expect(inject).toEqual(['slots', 'locale', 'connection', 'settingsScope', 'settingsNavigation'])
   })
 
   it('registers the shell and declares every child slot, before or after the declaration', async () => {

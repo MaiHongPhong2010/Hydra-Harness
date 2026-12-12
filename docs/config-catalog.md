@@ -3741,10 +3741,14 @@ export interface Config {
   apiKey?: string
   /** Credential reference resolved for each search; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
+  /** Ordered backup credential references. */
+  apiKeyFallbackEnvs?: string[]
   /** Anthropic-compatible endpoint base; `/messages` is appended. */
   baseURL?: string
   /** Anthropic-format model name. Defaults to `deepseek-v4-flash`. */
   model?: string
+  /** Ordered backup model IDs at the same Messages endpoint. */
+  modelFallbacks?: string[]
   /** `anthropic-version` header value. Defaults to `2023-06-01`. */
   apiVersion?: string
   /** Upper bound on generated tokens for the Messages request. Defaults to 4096. */
@@ -3790,10 +3794,16 @@ Requires: `web`
 /** Operator bases for the independent saved provider sections. */
 export interface Config {
   /** Serper credential reference and request limits. */
-  serper?: Pick<Partial<HttpSearchConfig>, 'apiKeyEnv' | 'maxResults' | 'timeoutMs' | 'maxResponseBytes'>
+  serper?: BuiltinConfig
+  /** Firecrawl credential reference and request limits. */
+  firecrawl?: BuiltinConfig
+  /** TinyFish credential reference and request limits. */
+  tinyfish?: BuiltinConfig
   /** Other provider endpoint, authentication, and JSON mappings. */
   custom?: Partial<HttpSearchConfig>
 }
+
+type BuiltinConfig = Pick<Partial<HttpSearchConfig>, 'apiKeyEnv' | 'apiKeyFallbackEnvs' | 'maxResults' | 'timeoutMs' | 'maxResponseBytes'>
 
 /** Fully resolved, secret-free configuration captured once per request. */
 export interface HttpSearchConfig {
@@ -3809,9 +3819,11 @@ export interface HttpSearchConfig {
   authHeader: string
   /** Credential reference; never a plaintext key. */
   apiKeyEnv: string
+  /** Ordered backup credential references for the primary authentication header. */
+  apiKeyFallbackEnvs: string[]
   /** Dot-path receiving the search query. */
   queryField: string
-  /** Dot-path receiving the provider result cap; empty omits it. */
+  /** Dot-path receiving the result cap; empty applies the provider cap locally. */
   limitField: string
   /** Dot-path to the response result array. */
   resultsPath: string
@@ -3843,12 +3855,12 @@ export interface HttpSearchConfig {
   timeoutMs: number
   /** Maximum JSON response size in bytes before parsing. */
   maxResponseBytes: number
-  /** Provider request limit; the common tool may impose a smaller total. */
+  /** Provider result limit; the common tool may impose a smaller total. */
   maxResults: number
 }
 ```
 
-Source: [`packages/web/web-search-http/src/index.ts:74`](../packages/web/web-search-http/src/index.ts)
+Source: [`packages/web/web-search-http/src/index.ts:87`](../packages/web/web-search-http/src/index.ts)
 
 <a id="hydraharness-web-search-perplexity"></a>
 
@@ -3932,17 +3944,23 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@hydraharness/harness-api-gateway` — requires `typert` ([`packages/api/gateway/src/index.ts`](../packages/api/gateway/src/index.ts))
 - `@hydraharness/harness-api-remotes` ([`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts))
 - `@hydraharness/harness-authorization` — requires `credentials` ([`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts))
+- `@hydraharness/harness-client-device-hub` ([`packages/client/device-hub/src/index.ts`](../packages/client/device-hub/src/index.ts))
 - `@hydraharness/harness-client-file-upload` ([`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts))
 - `@hydraharness/harness-client-locale` ([`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts))
 - `@hydraharness/harness-client-modules` — requires `webServer` · `loader` ([`packages/client/modules/src/index.ts`](../packages/client/modules/src/index.ts))
 - `@hydraharness/harness-client-runtime` ([`packages/client/runtime/src/index.ts`](../packages/client/runtime/src/index.ts))
+- `@hydraharness/harness-client-shared-texture` ([`packages/client/shared-texture/src/index.ts`](../packages/client/shared-texture/src/index.ts))
 - `@hydraharness/harness-client-ui-agent-preset` ([`packages/client/ui-agent-preset/src/index.ts`](../packages/client/ui-agent-preset/src/index.ts))
+- `@hydraharness/harness-client-ui-agent-team` ([`packages/client/ui-agent-team/src/index.ts`](../packages/client/ui-agent-team/src/index.ts))
 - `@hydraharness/harness-client-ui-attachment` ([`packages/client/ui-attachment/src/index.ts`](../packages/client/ui-attachment/src/index.ts))
 - `@hydraharness/harness-client-ui-brand-official` ([`packages/client/ui-brand-official/src/index.ts`](../packages/client/ui-brand-official/src/index.ts))
 - `@hydraharness/harness-client-ui-commands` ([`packages/client/ui-commands/src/index.ts`](../packages/client/ui-commands/src/index.ts))
+- `@hydraharness/harness-client-ui-connector-account` ([`packages/client/ui-connector-account/src/index.ts`](../packages/client/ui-connector-account/src/index.ts))
 - `@hydraharness/harness-client-ui-conversation` ([`packages/client/ui-conversation/src/index.ts`](../packages/client/ui-conversation/src/index.ts))
 - `@hydraharness/harness-client-ui-cordis` ([`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts))
+- `@hydraharness/harness-client-ui-deepseek-chat-import` ([`packages/client/ui-deepseek-chat-import/src/index.ts`](../packages/client/ui-deepseek-chat-import/src/index.ts))
 - `@hydraharness/harness-client-ui-deliverables` — requires `systemPrompt` ([`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts))
+- `@hydraharness/harness-client-ui-device-info` ([`packages/client/ui-device-info/src/index.ts`](../packages/client/ui-device-info/src/index.ts))
 - `@hydraharness/harness-client-ui-directory-picker-browse` ([`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts))
 - `@hydraharness/harness-client-ui-directory-picker-native` ([`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts))
 - `@hydraharness/harness-client-ui-goal` ([`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts))
@@ -3956,6 +3974,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 - `@hydraharness/harness-client-ui-reference` ([`packages/client/ui-reference/src/index.ts`](../packages/client/ui-reference/src/index.ts))
 - `@hydraharness/harness-client-ui-renderer` ([`packages/client/ui-renderer/src/index.ts`](../packages/client/ui-renderer/src/index.ts))
 - `@hydraharness/harness-client-ui-review` ([`packages/client/ui-review/src/index.ts`](../packages/client/ui-review/src/index.ts))
+- `@hydraharness/harness-client-ui-schedule` ([`packages/client/ui-schedule/src/index.ts`](../packages/client/ui-schedule/src/index.ts))
 - `@hydraharness/harness-client-ui-settings` ([`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts))
 - `@hydraharness/harness-client-ui-settings-general` ([`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts))
 - `@hydraharness/harness-client-ui-settings-models` ([`packages/client/ui-settings-models/src/index.ts`](../packages/client/ui-settings-models/src/index.ts))

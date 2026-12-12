@@ -6,7 +6,7 @@
  * @module @hydraharness/harness-web-search-deepseek/provider
  */
 
-import { WebError, SearchProviderError, searchHttpError, WEB_SEARCH_CAPABILITIES } from '@hydraharness/harness-web'
+import { WebError, SearchProviderError, searchHttpError, searchWithKeys, WEB_SEARCH_CAPABILITIES } from '@hydraharness/harness-web'
 import type {
   WebSearchProvider,
   WebSearchRequest,
@@ -89,12 +89,16 @@ export interface DeepSeekSearchProviderOptions {
   apiKey?: string
   /** Resolve the current DeepSeek API key for one search operation. */
   resolveApiKey?: () => Promise<string | undefined>
+  /** Resolve backup keys in preference order as needed. */
+  resolveFallbackKeys?: ReadonlyArray<() => Promise<string | undefined>>
   /** Credential reference named by missing-credential diagnostics. */
   apiKeyEnv?: CredentialRef
   /** Endpoint base; `/messages` is appended. */
   baseURL: string
   /** Anthropic-format model name. */
   model: string
+  /** Backup model IDs tried when the current model is unavailable. */
+  modelFallbacks?: readonly string[]
   /** `anthropic-version` header value. */
   apiVersion: string
   /** Upper bound on generated tokens for the Messages request. */
@@ -180,6 +184,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     capabilities: WEB_SEARCH_CAPABILITIES, settingsNs: 'web-search-deepseek', credentialRef: 'DEEPSEEK_API_KEY',
     fields: [
       { key: 'model', label: 'Search Model', kind: 'text' as const },
+      { key: 'modelFallbacks', label: 'Fallback Search Models', kind: 'text' as const, advanced: true, hint: 'Enter model IDs separated by commas, in the order Hydra should try them.' },
       { key: 'maxUses', label: 'Max Server Searches', kind: 'number' as const },
       { key: 'maxTokens', label: 'Max Output Tokens', kind: 'number' as const },
       { key: 'baseURL', label: 'Endpoint', kind: 'text' as const, advanced: true },
@@ -198,7 +203,7 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
 
   available(): boolean {
     const options = this.resolveOptions()
-    return ((options.apiKey?.length ?? 0) > 0 || options.resolveApiKey !== undefined)
+    return ((options.apiKey?.length ?? 0) > 0 || options.resolveApiKey !== undefined || (options.resolveFallbackKeys?.length ?? 0) > 0)
       && URL.canParse(options.baseURL)
       && isPositiveInteger(options.maxTokens)
       && isPositiveInteger(options.maxUses)
@@ -216,8 +221,6 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     if (!['http:', 'https:'].includes(base.protocol) || base.username || base.password || base.search || base.hash) {
       throw new SearchProviderError(this.id, 'CONFIG_ERROR')
     }
-    const apiKey = await this.apiKey(options, signal)
-    throwIfSearchAborted(signal)
     const endpoint = `${options.baseURL}/messages`
     const body: DeepSeekSearchLlmRequest['body'] = {
       model: options.model,
@@ -232,6 +235,29 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
       }],
       tools: [{ type: 'web_search_20250305', name: 'web_search', max_uses: options.maxUses }],
     }
+    const models = [...new Set([options.model, ...options.modelFallbacks ?? []])]
+    const primary = options.apiKey ? () => Promise.resolve(options.apiKey) : options.resolveApiKey
+    const keys = [primary, ...options.resolveFallbackKeys ?? []]
+    return searchWithKeys(this.id, keys.map(resolve => () => this.apiKey(resolve, signal)), async (key, tried) => {
+      for (const [index, model] of models.entries()) {
+        try { return await this.send(options, endpoint, { ...body, model }, key, tried, signal) }
+        catch (error) {
+          if (!(error instanceof SearchProviderError) || error.statusCode !== 404 || index === models.length - 1) throw error
+        }
+      }
+      throw new SearchProviderError(this.id, 'CONFIG_ERROR')
+    })
+  }
+
+  private async send(
+    options: DeepSeekSearchProviderOptions,
+    endpoint: string,
+    body: DeepSeekSearchLlmRequest['body'],
+    apiKey: string,
+    tried: ReadonlySet<string>,
+    signal?: AbortSignal,
+  ): Promise<WebSearchResult> {
+    throwIfSearchAborted(signal)
     options.recordRequest?.({
       endpoint,
       apiVersion: options.apiVersion,
@@ -269,7 +295,8 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
     try {
       const payload = await response.json() as AnthropicResponse
       const result = mapAnthropicResponse(payload)
-      if (JSON.stringify(result).includes(apiKey)) throw new SearchProviderError(this.id, 'INVALID_RESPONSE')
+      const serialized = JSON.stringify(result)
+      if ([...tried].some(key => serialized.includes(key))) throw new SearchProviderError(this.id, 'INVALID_RESPONSE')
       return { ...result, statusCode: response.status }
     } catch (error: unknown) {
       if (signal?.aborted === true || isAbortError(error)) throw searchAborted(signal)
@@ -279,22 +306,18 @@ export class DeepSeekSearchProvider implements WebSearchProvider {
 
   /**
    * Resolve one operation's credential without retaining it on the provider.
-   * @param options - the caller's snapshot, so the key and the endpoint it is sent to come from one section.
+   * @param resolve - reader captured from the same settings snapshot as the endpoint.
    * @param signal - abort signal for the surrounding search.
-   * @returns the resolved key.
+   * @returns the resolved key, if configured.
    */
-  private async apiKey(options: DeepSeekSearchProviderOptions, signal?: AbortSignal): Promise<string> {
+  private async apiKey(resolve: (() => Promise<string | undefined>) | undefined, signal?: AbortSignal): Promise<string | undefined> {
     throwIfSearchAborted(signal)
-    if (options.apiKey !== undefined && options.apiKey.length > 0) return options.apiKey
-    let resolved: string | undefined
     try {
-      resolved = await abortable(options.resolveApiKey?.() ?? Promise.resolve(undefined), signal)
+      return await abortable(resolve?.() ?? Promise.resolve(undefined), signal)
     } catch (error: unknown) {
       if (signal?.aborted === true || isAbortError(error)) throw searchAborted(signal)
       throw new SearchProviderError(this.id, 'CONFIG_ERROR')
     }
-    if (resolved !== undefined && resolved.length > 0) return resolved
-    throw new SearchProviderError(this.id, 'CONFIG_ERROR')
   }
 }
 

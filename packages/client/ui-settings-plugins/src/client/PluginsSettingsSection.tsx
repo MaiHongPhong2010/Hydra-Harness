@@ -6,7 +6,7 @@ import type {
 } from '@hydraharness/harness-client-ui-slots'
 import { Input } from '@hydraharness/harness-client-ui-primitives'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
-import type { SettingsSelectionSnapshot } from '@hydraharness/harness-client-ui-settings/client'
+import type { SettingsSelectionSnapshot, SettingsNavigationRequest } from '@hydraharness/harness-client-ui-settings/client'
 import css from './PluginsSettingsSection.module.css'
 
 /** One tab projected from a `settings.plugins.tab` contribution. */
@@ -19,6 +19,8 @@ export interface PluginsSettingsTabEntry {
 /** Registration-side business face for the section. */
 export interface PluginsSettingsSectionInjected {
   hooks: {
+    /** Navigation to the main catalog, including when another tab is already open. */
+    navigation: HostObservable<SettingsNavigationRequest | null>
     /** Ordered, locale-aware projection of the Plugins tab ledger. */
     tabs: HostObservable<readonly PluginsSettingsTabEntry[]>
     selection: HostObservable<SettingsSelectionSnapshot>
@@ -33,7 +35,7 @@ export type PluginsSettingsSectionProps =
   & InjectFace<PluginsSettingsSectionInjected>
 
 /** Render one Plugins page whose contents arrive from feature-owned tabs. */
-export function PluginsSettingsSection({ t, renderSlot, useTabs, useSelection }: PluginsSettingsSectionProps) {
+export function PluginsSettingsSection({ t, renderSlot, useTabs, useSelection, useNavigation }: PluginsSettingsSectionProps) {
   const tabsId = useId()
   const searchId = useId()
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([])
@@ -43,6 +45,12 @@ export function PluginsSettingsSection({ t, renderSlot, useTabs, useSelection }:
   const [activeId, setActiveId] = useState<string>()
   const [query, setQuery] = useState('')
   const [visitedIds, setVisitedIds] = useState<ReadonlySet<string>>(() => new Set())
+  const navigation = useNavigation(value => value)
+  useEffect(() => {
+    if (navigation === null) return
+    setActiveId(navigation.tab)
+    setQuery('')
+  }, [navigation])
   const active = rows.find(row => row.id === activeId)?.id ?? rows[0]?.id
 
   // A tab mounts only when first selected, then stays mounted while hidden so
@@ -121,7 +129,7 @@ export function PluginsSettingsSection({ t, renderSlot, useTabs, useSelection }:
                   aria-labelledby={`${tabsId}-tab-${row.id}`}
                   hidden={!selected}
                 >
-                  {renderSlot('settings.plugins.tab', { query, active: selected }, { only: row.id })}
+                  {renderSlot('settings.plugins.tab', { query, active: selected, workspace }, { only: row.id })}
                 </div>
               )
             })}
@@ -130,6 +138,7 @@ export function PluginsSettingsSection({ t, renderSlot, useTabs, useSelection }:
     </div>
   )
 }
+
 
 declare module '@hydraharness/harness-client-ui-slots' {
   interface LocaleNamespaceMap {

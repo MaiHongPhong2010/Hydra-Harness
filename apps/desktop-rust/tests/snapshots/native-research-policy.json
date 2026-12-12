@@ -1,0 +1,9 @@
+{
+  "searchOutput": "Sources:\n- [Research evidence](https://example.test/research) — Collected local search evidence.\n\nCite the relevant URLs above as markdown links in your answer.",
+  "queryDenial": "RESEARCH_BUDGET_EXHAUSTED: Research budget exhausted for this task and its subagents. Use the evidence already collected.",
+  "fetchDenial": "RESEARCH_BUDGET_EXHAUSTED: Research budget exhausted for this task and its subagents. Use the evidence already collected.",
+  "charges": [
+    {"owner":"research-fixture","kind":"search","queries":2},
+    {"owner":"research-fixture","kind":"fetch","queries":0}
+  ]
+}

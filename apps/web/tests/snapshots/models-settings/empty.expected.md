@@ -31,85 +31,90 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Models" [level=2]
-  - paragraph: Configure providers, API keys, model catalogs, and default models.
-  - region "Default model":
-    - text: Default model
-    - combobox "Default model"
-    - paragraph: Used by new chats. Existing chats keep their selected model.
-  - region "Image and video generation":
-    - heading "Image and video generation" [level=3]
-    - button "Refresh models"
-    - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
-    - text: Image model
-    - combobox "Image model":
-      - option "Automatic fallback" [selected]
-    - text: Video model
-    - combobox "Video model":
-      - option "Automatic fallback" [selected]
+  - banner:
+    - heading "Models" [level=2]
+    - paragraph: Configure providers, API keys, model catalogs, and default models.
+  - region "Model defaults":
+    - heading "Model defaults" [level=3]
+    - region "Default model":
+      - text: Default model
+      - combobox "Default model"
+      - paragraph: Used by new chats. Existing chats keep their selected model.
+    - region "Image and video generation":
+      - heading "Image and video generation" [level=3]
+      - button "Refresh models"
+      - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
+      - text: Image model
+      - combobox "Image model":
+        - option "Automatic fallback" [selected]
+      - text: Video model
+      - combobox "Video model":
+        - option "Automatic fallback" [selected]
+  - region "Provider catalogs":
+    - heading "Provider catalogs" [level=3]
+    - searchbox "Search configured providers"
+    - region "API keys":
+      - heading "API keys" [level=4]
+      - paragraph: Configure provider API keys and optional fallback keys.
+      - status: No providers configured in this group.
+      - text: Provider
+      - combobox "Provider":
+        - option "amazon-bedrock"
+        - option "ant-ling"
+        - option "anthropic"
+        - option "azure-openai-responses"
+        - option "cerebras"
+        - option "cloudflare-ai-gateway"
+        - option "cloudflare-workers-ai"
+        - option "deepseek"
+        - option "fireworks"
+        - option "github-copilot"
+        - option "google"
+        - option "google-vertex"
+        - option "groq"
+        - option "huggingface"
+        - option "kimi-coding"
+        - option "minimax"
+        - option "minimax-cn" [selected]
+        - option "mistral"
+        - option "moonshotai"
+        - option "moonshotai-cn"
+        - option "nvidia"
+        - option "openai"
+        - option "openai-codex"
+        - option "opencode"
+        - option "opencode-go"
+        - option "openrouter"
+        - option "qwen-token-plan"
+        - option "qwen-token-plan-cn"
+        - option "together"
+        - option "vercel-ai-gateway"
+        - option "xai"
+        - option "xiaomi"
+        - option "xiaomi-token-plan-ams"
+        - option "xiaomi-token-plan-cn"
+        - option "xiaomi-token-plan-sgp"
+        - option "zai"
+        - option "zai-coding-cn"
+      - text: API key
+      - textbox "API key":
+        - /placeholder: Enter an API key, or leave blank to use environment authentication
+      - button "Add API key"
+      - paragraph: Keys are tried in order. If a request fails, the next key retries it. Stop cancels all retries.
+      - group: Customized settings
+      - button "Cancel"
+      - button "Apply"
+    - region "Account-backed models":
+      - heading "Account-backed models" [level=4]
+      - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
+      - button "Manage accounts"
+      - status: No providers configured in this group.
+      - button "Add provider":
+        - img
+        - text: Add provider
   - region "Decision model":
     - heading "Decision model" [level=3]
-    - text: Decision model
+    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - combobox "Decision model" [disabled]:
       - option "Off" [selected]
-    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - button "Manage plugins"
-  - region "API keys":
-    - heading "API keys" [level=3]
-    - paragraph: Configure provider API keys and optional fallback keys.
-    - list
-    - text: Provider
-    - combobox "Provider":
-      - option "amazon-bedrock"
-      - option "ant-ling"
-      - option "anthropic"
-      - option "azure-openai-responses"
-      - option "cerebras"
-      - option "cloudflare-ai-gateway"
-      - option "cloudflare-workers-ai"
-      - option "deepseek"
-      - option "fireworks"
-      - option "github-copilot"
-      - option "google"
-      - option "google-vertex"
-      - option "groq"
-      - option "huggingface"
-      - option "kimi-coding"
-      - option "minimax"
-      - option "minimax-cn" [selected]
-      - option "mistral"
-      - option "moonshotai"
-      - option "moonshotai-cn"
-      - option "nvidia"
-      - option "openai"
-      - option "openai-codex"
-      - option "opencode"
-      - option "opencode-go"
-      - option "openrouter"
-      - option "qwen-token-plan"
-      - option "qwen-token-plan-cn"
-      - option "together"
-      - option "vercel-ai-gateway"
-      - option "xai"
-      - option "xiaomi"
-      - option "xiaomi-token-plan-ams"
-      - option "xiaomi-token-plan-cn"
-      - option "xiaomi-token-plan-sgp"
-      - option "zai"
-      - option "zai-coding-cn"
-    - text: API key
-    - textbox "API key":
-      - /placeholder: Enter an API key, or leave blank to use environment authentication
-    - button "Add API key"
-    - paragraph: Keys are tried in order. If a request fails, the next key retries it. Stop cancels all retries.
-    - group: Customized settings
-    - button "Cancel"
-    - button "Apply"
-  - region "Account-backed models":
-    - heading "Account-backed models" [level=3]
-    - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
-    - button "Manage accounts"
-    - list
-    - button "Add provider":
-      - img
-      - text: Add provider

@@ -21,13 +21,13 @@ import {
   IconCheckOutline16, IconChevronDownOutline14, IconChevronRightOutline14,
   IconWarningOutline16, Toast,
 } from '@hydraharness/harness-client-ui-primitives'
-import type { PropsLocale } from '@hydraharness/harness-client-ui-slots'
-import type { ModelSelectInjected } from './slots.ts'
+import type { PropsLocale, PropsRenderSlots } from '@hydraharness/harness-client-ui-slots'
+import type { ModelMenuPane, ModelSelectInjected } from './slots.ts'
 import css from './ModelSelect.module.css'
 import { GenerationMenu } from './GenerationMenu.tsx'
 
 /** Root menu or one drilled-in model, effort, or generation list. */
-type Pane = 'root' | 'model' | 'effort' | 'imageModel' | 'videoModel'
+type Pane = 'root' | 'model' | 'effort' | 'imageModel' | 'videoModel' | ModelMenuPane
 
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -44,8 +44,9 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, generation, t }:
-  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'>,
+  { locked, available, directory, load, select, generation, renderSlot, t }:
+  ModelSelectInjected & { locked: boolean } & PropsLocale<'model'>
+  & PropsRenderSlots<'conversation.input.model.options' | 'conversation.input.model.pane'>,
 ) {
   const state = useSyncExternalStore(
     fn => directory.subscribe(fn),
@@ -140,7 +141,9 @@ export function ModelSelect(
   }
 
   const moveFocus = (offset: number): void => {
-    const items = itemRefs.current.filter(item => item !== null)
+    const items = Array.from(rootRef.current?.querySelectorAll<HTMLButtonElement>(
+      '[role="menuitem"]:not([disabled]), [role="menuitemradio"]:not([disabled]), [role="switch"]:not([disabled])',
+    ) ?? [])
     if (items.length === 0) return
     const active = items.findIndex(item => item === document.activeElement)
     const next = (Math.max(active, 0) + offset + items.length) % items.length
@@ -266,8 +269,23 @@ export function ModelSelect(
               )}
               {generation !== undefined && <GenerationMenu {...generation} pane="root" onPane={setPane}
                 onClose={() => { close(true) }} itemRef={itemRef} t={t} />}
+              {renderSlot('conversation.input.model.options', { locked: locked || busy, openPane: setPane })}
             </>
           )}
+
+          {typeof pane === 'object' && <>
+            <button type="button" role="menuitem" className={css.cell} onClick={() => { setPane('root') }}>
+              <span className={css.cellLabel}>{t('menu.back')}</span><span className={css.cellValue}>{pane.title}</span>
+            </button>
+            {renderSlot('conversation.input.model.pane', {
+              locked: locked || busy,
+              dismiss: () => { close(true) },
+              reportFailure: (message) => {
+                toastSeq.current += 1
+                setToast({ seq: toastSeq.current, text: message })
+              },
+            }, { entryKey: pane.key })}
+          </>}
 
           {(pane === 'imageModel' || pane === 'videoModel') && generation !== undefined && <GenerationMenu {...generation}
             pane={pane} onPane={setPane} onClose={() => { close(true) }} itemRef={itemRef} t={t} />}

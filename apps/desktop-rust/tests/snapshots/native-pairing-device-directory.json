@@ -1,0 +1,31 @@
+{
+  "handoff": {
+    "pendingState": {"source": "dsh/admission", "status": "pending"},
+    "pendingSecure": true,
+    "pendingKind": "phone",
+    "pendingPlatform": "Android",
+    "pendingLastLoginAt": false,
+    "provisionalUuidVersion": 4,
+    "provisionalDiffersFromApplicantAndReview": true,
+    "pendingLogout": "rejected/not-found",
+    "approvedRetainsPendingIdentity": true,
+    "collectedRetainsIdentity": true,
+    "collectedState": {"source": "dsh/admission", "status": "preparing"},
+    "collectedLastLoginAt": true,
+    "presenceRetainsIdentity": true,
+    "presenceState": {"source": "dsh/gateway", "status": "live"},
+    "realRpcAfterCollection": true,
+    "profileRecognitionMergesKnownDevice": true,
+    "denialWithdraws": true,
+    "cancelWithdraws": true,
+    "approvedCancelWithdraws": true,
+    "pairingCredentialsAndNetworkMetadataVisible": false
+  },
+  "expiry": {
+    "lifetimeMs": 200,
+    "unexpiredAdmissionVisible": true,
+    "expiredAdmissionVisible": false,
+    "state": "expired",
+    "cookieMinted": false
+  }
+}

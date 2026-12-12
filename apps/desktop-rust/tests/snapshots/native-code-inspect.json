@@ -1,0 +1,23 @@
+[
+  {
+    "case": "mapped",
+    "printReturnImages": 0,
+    "selectedBlocks": ["text", "image", "image", "image", "text"],
+    "selectedImageWidths": [1, 2, 1],
+    "duplicatesPreserved": true,
+    "unselectedNestedImages": 1,
+    "untrustedImages": 0,
+    "staleSerializedDescriptorImages": 0,
+    "errorBlocks": ["text", "image"],
+    "imageAfterRunError": true,
+    "historyUnchangedAfterRestart": true,
+    "canonicalBytesVerified": true
+  },
+  {
+    "case": "unmapped",
+    "outerImages": 0,
+    "fallbackImages": 2,
+    "fallbackContentUnchanged": true,
+    "historyUnchangedAfterRestart": true
+  }
+]

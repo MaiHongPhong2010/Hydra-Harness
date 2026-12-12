@@ -30,6 +30,9 @@ export type PluginsSettingsLocaleKey =
   | 'userMcpCwdHint' | 'userMcpWorkspaceCwdHint'
   | 'userMcpEnvHint' | 'userMcpEnvInvalid' | 'userMcpEnvStored' | 'userMcpUrl' | 'userMcpUrlInvalid' | 'userMcpHeaders'
   | 'userMcpHeadersHint' | 'userMcpHeadersInvalid' | 'userMcpHeadersStored' | 'userMcpTools'
+  | 'userMcpAuthentication' | 'userMcpAuthenticationHeaders' | 'userMcpAuthenticationOAuth'
+  | 'userMcpOAuthKey' | 'userMcpOAuthClient' | 'userMcpOAuthScope' | 'userMcpOAuthAccountsHint'
+  | 'userMcpOAuthReplacesHeader' | 'userMcpOAuthInvalid' | 'userMcpOAuthHeadersInvalid'
   | 'userMcpStarted' | 'userMcpStarting' | 'userMcpFailed' | 'userMcpInvalid'
   | 'userHooksDescription' | 'userHooksTrust' | 'userHooksAdd' | 'userHooksAddTitle'
   | 'userHooksEditTitle' | 'userHooksFormDescription' | 'userHooksEmpty' | 'userHooksEmptySearch'
@@ -170,6 +173,16 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   userMcpHeadersHint: 'Values are never shown again. Leave blank to keep what is saved.',
   userMcpHeadersInvalid: 'Each line needs a Name=value pair.',
   userMcpHeadersStored: 'Headers',
+  userMcpAuthentication: 'Authentication',
+  userMcpAuthenticationHeaders: 'None or configured headers',
+  userMcpAuthenticationOAuth: 'OAuth sign-in',
+  userMcpOAuthKey: 'Credential key',
+  userMcpOAuthClient: 'Client ID (optional)',
+  userMcpOAuthScope: 'Scopes (optional, separated by spaces)',
+  userMcpOAuthAccountsHint: 'Enable this server, then open Connector accounts to sign in.',
+  userMcpOAuthReplacesHeader: 'Saving OAuth removes the saved Authorization header.',
+  userMcpOAuthInvalid: 'Use a credential key beginning with mcp-client/ followed by a lowercase letter, lowercase letters, digits or hyphens.',
+  userMcpOAuthHeadersInvalid: 'Remove the Authorization header to use OAuth sign-in.',
   userMcpTools: 'Tools',
   userMcpStarted: 'Connected',
   userMcpStarting: 'Connecting…',

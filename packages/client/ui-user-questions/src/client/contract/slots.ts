@@ -11,6 +11,7 @@ import type { PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-
 // entry) into every program that sees this contract, so PropsRuntime resolves.
 import type {} from '@hydraharness/harness-client-ui-conversation/client'
 import type { PendingWait } from '@hydraharness/harness-client-runtime/client'
+import type { QuestionCard, QuestionDraft } from '../question-card.ts'
 import type { QuestionResponsePayload } from '@hydraharness/harness-api-remotes/client'
 
 /** The pending question carrier the owner dispatches into the composer slot. */
@@ -95,7 +96,7 @@ export class PendingQuestion {
   /**
    * @param wait - the runtime carrier for one pending question request.
    */
-  constructor(private readonly wait: QuestionWait) {}
+  constructor(private readonly wait: QuestionWait | QuestionCard) {}
 
   /** Opaque render identity (React key / draft remount axis), forwarded from the carrier. */
   get key(): string {
@@ -107,11 +108,24 @@ export class PendingQuestion {
     return this.wait.payload.questions
   }
 
+  /** Tool-call-keyed panel state; absent for legacy blocking waits. */
+  get card(): QuestionCard | undefined { return this.wait.kind === 'user-question' ? this.wait : undefined }
+
+  /** Drafts retained while a persistent panel is hidden. */
+  get drafts(): QuestionDraft[] | undefined { return this.card?.drafts }
+
+  /**
+   * Persist the editable draft on a call-keyed card.
+   * @param drafts - answers in the original question order.
+   */
+  saveDrafts(drafts: QuestionDraft[]): void { if (this.card !== undefined) this.card.drafts = drafts }
+
   /**
    * Deliver the whole answer batch; a rejected carrier receipt throws.
    * @param answer - complete structured answer batch.
    */
   async answer(answer: QuestionAnswer): Promise<void> {
+    if (this.wait.kind === 'user-question') return this.wait.answer(answer)
     const receipt = await this.wait.respond({
       ok: true, value: { sessionId: this.wait.sessionId, answer },
     })
@@ -122,6 +136,7 @@ export class PendingQuestion {
 
   /** Reject the whole wait (the host resolves the tool call as cancelled); a rejected receipt throws. */
   async cancel(): Promise<void> {
+    if (this.wait.kind === 'user-question') { this.wait.hide(); return }
     const receipt = await this.wait.respond({
       ok: false,
       error: { code: 'cancelled', message: 'the user closed this question request', details: {} },
@@ -140,4 +155,4 @@ export class PendingQuestion {
  * whole behavior surface.
  */
 export type QuestionComposerProps =
-  PropsRuntime<'conversation.composer'> & { matched: QuestionWait } & PropsLocale<'question'>
+  PropsRuntime<'conversation.composer'> & { matched: QuestionWait | QuestionCard } & PropsLocale<'question'>

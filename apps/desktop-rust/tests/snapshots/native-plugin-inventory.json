@@ -1,0 +1,5 @@
+{
+  "beforeRestart": {"todo": true, "files": true, "skills": true, "discovery": true, "ralph": true, "lsp": false},
+  "afterRestart": {"todo": false, "files": false, "skills": false, "discovery": false, "ralph": false, "lsp": false},
+  "refused": "Unknown tool"
+}

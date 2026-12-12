@@ -2,6 +2,9 @@
   - navigation:
     - text: Settings
     - searchbox "Search settings"
+    - combobox "Settings scope":
+      - option "Global settings" [selected]
+      - option "workspace"
     - button "General":
       - img
       - text: General
@@ -31,46 +34,52 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT"
-    - option "Google"
-    - option "Claude"
-    - option "xAI"
-    - option "Kimi Code"
-    - option "Cursor"
-    - option "Kiro"
-    - option "Gemini Web" [selected]
-  - button "Fetch models" [disabled]
-  - paragraph:
-    - link "Read the full cookie-copy guide":
-      - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
-  - text: Sign-in method
-  - combobox "Sign-in method" [disabled]:
-    - option "Connect Gemini Web"
-    - option "Import Cookies" [selected]
-  - button "Import Cookies" [disabled]
-  - button "Cancel sign-in"
-  - status
-  - text: Gemini cookies JSON
-  - paragraph: Choose a Google cookie export or paste its JSON below. Include HttpOnly cookies and domain, path, expiry and security metadata. Hydra validates the session before saving. Failed imports keep the connected account. Partitioned cookies are unsupported.
-  - group:
-    - text: How to copy cookies
-    - list:
-      - listitem:
-        - text: "In the Edge or Chrome profile where you use Gemini, install the extension from its official website:"
-        - link "Cookie-Editor":
-          - /url: https://cookie-editor.com/
-        - text: .
-      - listitem: Open gemini.google.com, sign in to the intended account, and keep that tab active. Open Cookie-Editor and allow access to this site if requested.
-      - listitem: Choose Export → JSON to copy all cookies for that tab. Keep the complete JSON array and its metadata.
-      - listitem: Paste the JSON into the masked field below, or save it as cookies.json and select the file. Choose Continue and wait for session validation.
-    - paragraph: Cookies grant access to your account. Paste them only into Hydra; do not share them in chats or screenshots. Console document.cookie omits HttpOnly cookies; Cookie headers and Netscape exports are unsupported.
-  - text: Cookies JSON file
-  - button "Cookies JSON file"
-  - textbox "Gemini cookies JSON":
-    - /placeholder: Paste exported Google cookies JSON
-  - button "Continue" [disabled]
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT"
+      - option "Google"
+      - option "Claude"
+      - option "xAI"
+      - option "Kimi Code"
+      - option "Cursor"
+      - option "Kiro"
+      - option "Gemini Web" [selected]
+    - paragraph:
+      - link "Read the full cookie-copy guide":
+        - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
+    - text: Sign-in method
+    - combobox "Sign-in method" [disabled]:
+      - option "Connect Gemini Web"
+      - option "Import Cookies" [selected]
+    - button "Import Cookies" [disabled]
+    - button "Cancel sign-in"
+    - status
+    - text: Gemini cookies JSON
+    - paragraph: Choose a Google cookie export or paste its JSON below. Include HttpOnly cookies and domain, path, expiry and security metadata. Hydra validates the session before saving. Failed imports keep the connected account. Partitioned cookies are unsupported.
+    - group:
+      - text: How to copy cookies
+      - list:
+        - listitem:
+          - text: "In the Edge or Chrome profile where you use Gemini, install the extension from its official website:"
+          - link "Cookie-Editor":
+            - /url: https://cookie-editor.com/
+          - text: .
+        - listitem: Open gemini.google.com, sign in to the intended account, and keep that tab active. Open Cookie-Editor and allow access to this site if requested.
+        - listitem: Choose Export → JSON to copy all cookies for that tab. Keep the complete JSON array and its metadata.
+        - listitem: Paste the JSON into the masked field below, or save it as cookies.json and select the file. Choose Continue and wait for session validation.
+      - paragraph: Cookies grant access to your account. Paste them only into Hydra; do not share them in chats or screenshots. Console document.cookie omits HttpOnly cookies; Cookie headers and Netscape exports are unsupported.
+    - text: Cookies JSON file
+    - button "Cookies JSON file"
+    - textbox "Gemini cookies JSON":
+      - /placeholder: Paste exported Google cookies JSON
+    - button "Continue" [disabled]
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models" [disabled]

@@ -31,73 +31,79 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT" [selected]
-    - option "Google"
-  - button "Fetch models"
-  - button "Add account"
-  - text: Accounts 100 accounts
-  - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
-  - searchbox "Search accounts"
-  - checkbox "Select this page"
-  - text: Select this page
-  - list "Accounts":
-    - listitem:
-      - checkbox "Select account-000@example.test"
-      - text: account-000@example.test
-      - button "Show usage for account-000@example.test": Usage
-      - button "Sign out account-000@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-001@example.test"
-      - text: account-001@example.test
-      - button "Show usage for account-001@example.test": Usage
-      - button "Sign out account-001@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-002@example.test"
-      - text: account-002@example.test
-      - button "Show usage for account-002@example.test": Usage
-      - button "Sign out account-002@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-003@example.test"
-      - text: account-003@example.test
-      - button "Show usage for account-003@example.test": Usage
-      - button "Sign out account-003@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-004@example.test"
-      - text: account-004@example.test
-      - button "Show usage for account-004@example.test": Usage
-      - button "Sign out account-004@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-005@example.test"
-      - text: account-005@example.test
-      - button "Show usage for account-005@example.test": Usage
-      - button "Sign out account-005@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-006@example.test"
-      - text: account-006@example.test
-      - button "Show usage for account-006@example.test": Usage
-      - button "Sign out account-006@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-007@example.test"
-      - text: account-007@example.test
-      - button "Show usage for account-007@example.test": Usage
-      - button "Sign out account-007@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-008@example.test"
-      - text: account-008@example.test
-      - button "Show usage for account-008@example.test": Usage
-      - button "Sign out account-008@example.test": Sign out
-    - listitem:
-      - checkbox "Select account-009@example.test"
-      - text: account-009@example.test
-      - button "Show usage for account-009@example.test": Usage
-      - button "Sign out account-009@example.test": Sign out
-  - text: 1–10 of 100
-  - button "Previous accounts page" [disabled]: Previous
-  - text: 1 / 10
-  - button "Next accounts page": Next
-  - status
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT" [selected]
+      - option "Google"
+    - button "Add account"
+    - text: Accounts 100 accounts
+    - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
+    - searchbox "Search accounts"
+    - checkbox "Select this page"
+    - text: Select this page
+    - list "Accounts":
+      - listitem:
+        - checkbox "Select account-000@example.test"
+        - text: account-000@example.test
+        - button "Show usage for account-000@example.test": Usage
+        - button "Sign out account-000@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-001@example.test"
+        - text: account-001@example.test
+        - button "Show usage for account-001@example.test": Usage
+        - button "Sign out account-001@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-002@example.test"
+        - text: account-002@example.test
+        - button "Show usage for account-002@example.test": Usage
+        - button "Sign out account-002@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-003@example.test"
+        - text: account-003@example.test
+        - button "Show usage for account-003@example.test": Usage
+        - button "Sign out account-003@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-004@example.test"
+        - text: account-004@example.test
+        - button "Show usage for account-004@example.test": Usage
+        - button "Sign out account-004@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-005@example.test"
+        - text: account-005@example.test
+        - button "Show usage for account-005@example.test": Usage
+        - button "Sign out account-005@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-006@example.test"
+        - text: account-006@example.test
+        - button "Show usage for account-006@example.test": Usage
+        - button "Sign out account-006@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-007@example.test"
+        - text: account-007@example.test
+        - button "Show usage for account-007@example.test": Usage
+        - button "Sign out account-007@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-008@example.test"
+        - text: account-008@example.test
+        - button "Show usage for account-008@example.test": Usage
+        - button "Sign out account-008@example.test": Sign out
+      - listitem:
+        - checkbox "Select account-009@example.test"
+        - text: account-009@example.test
+        - button "Show usage for account-009@example.test": Usage
+        - button "Sign out account-009@example.test": Sign out
+    - text: 1–10 of 100
+    - button "Previous accounts page" [disabled]: Previous
+    - text: 1 / 10
+    - button "Next accounts page": Next
+    - status
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models"

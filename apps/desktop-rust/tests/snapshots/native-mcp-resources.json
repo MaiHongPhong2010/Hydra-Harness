@@ -1,0 +1,10 @@
+{
+  "resources": ["fixture://guide", "fixture://appendix"],
+  "resourcePage": { "uri": "fixture://manual", "nextCursor": "manual-next" },
+  "templates": ["fixture://guide/{id}", "fixture://appendix/{id}"],
+  "templatePage": { "uriTemplate": "fixture://manual/{id}", "nextCursor": "manual-next" },
+  "read": {
+    "text": "Guide body",
+    "blob": "[binary resource: 32 base64 characters; available to programmatic callers]"
+  }
+}

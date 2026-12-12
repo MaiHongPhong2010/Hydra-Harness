@@ -12,7 +12,14 @@ use serde_json::json;
 
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
 
-pub struct SessionWindows { root: Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool, session_smoke: bool }
+pub struct SessionWindows {
+    root: Url,
+    general_smoke: bool,
+    browser_smoke: bool,
+    appearance_smoke: bool,
+    session_smoke: bool,
+    native_home: Option<std::path::PathBuf>,
+}
 
 fn is_session_popup(root: &Url, request: &Url) -> bool {
     if request.origin() != root.origin()
@@ -45,7 +52,10 @@ pub(crate) fn trusted(window: &tauri::WebviewWindow, root: &Url) -> bool {
         && window.url().is_ok_and(|url| url.origin() == root.origin())
 }
 
-pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool, appearance_smoke: bool, session_smoke: bool) -> tauri::Result<()> {
+pub fn initialize(
+    app: &impl Manager<Wry>, root: &Url, general_smoke: bool, browser_smoke: bool,
+    appearance_smoke: bool, session_smoke: bool, native_home: Option<std::path::PathBuf>,
+) -> tauri::Result<()> {
     let origin = root.origin().ascii_serialization();
     let mut permissions = vec!["allow-open-session-window", "allow-open-system-link"];
     if uses_native_picker(app) {
@@ -58,7 +68,9 @@ pub fn initialize(app: &impl Manager<Wry>, root: &Url, general_smoke: bool, brow
         "webviews": ["main", "session-popout-*"],
         "permissions": permissions,
     }).to_string())?;
-    app.manage(SessionWindows { root: root.clone(), general_smoke, browser_smoke, appearance_smoke, session_smoke });
+    app.manage(SessionWindows {
+        root: root.clone(), general_smoke, browser_smoke, appearance_smoke, session_smoke, native_home,
+    });
     Ok(())
 }
 
@@ -222,6 +234,7 @@ fn build(
     if let Some(features) = features {
         builder = builder.window_features(features);
     }
+    builder = use_webview_profile(app, builder);
     let origin = root.origin().ascii_serialization();
     builder = builder.initialization_script(crate::native_preferences::bridge(app, &origin, false))
         .initialization_script(crate::files_ipc::bridge(&origin));
@@ -235,7 +248,7 @@ fn build(
             builder = builder.incognito(true);
             #[cfg(windows)]
             {
-                builder = builder.data_directory(crate::browser_platform::fixture_home()?.join("shell-fixture"));
+                builder = builder.data_directory(crate::browser_platform::fixture_home(app.state::<SessionWindows>().native_home.as_deref())?.join("shell-fixture"));
             }
         }
         builder = builder.initialization_script(crate::browser_platform::bridge(app, &origin));
@@ -323,6 +336,28 @@ fn build(
         }
     }
     result
+}
+
+pub(crate) fn use_webview_profile<'a, M: Manager<Wry>>(
+    app: &impl Manager<Wry>,
+    builder: WebviewWindowBuilder<'a, Wry, M>,
+) -> WebviewWindowBuilder<'a, Wry, M> {
+    let windows = app.state::<SessionWindows>();
+    let Some(home) = &windows.native_home else { return builder };
+    // WebView2 windows sharing one user-data directory require matching browser arguments.
+    #[cfg(windows)]
+    let builder = builder.additional_browser_args("--enable-features=msWebView2TextureStream");
+    let profile = home.join("desktop-rust/webview");
+    #[cfg(windows)]
+    let profile = dunce::simplified(&profile).to_path_buf();
+    #[cfg(target_os = "macos")]
+    {
+        use sha2::{Digest, Sha256};
+        let hash = Sha256::digest(profile.as_os_str().as_encoded_bytes());
+        builder.profile_identifier(hash[..16].try_into().expect("SHA-256 contains 32 bytes"))
+    }
+    #[cfg(not(target_os = "macos"))]
+    builder.data_directory(profile.clone())
 }
 
 #[cfg(test)]

@@ -63,7 +63,7 @@ export class WorkspaceRuntime implements IWorkspaces {
    * @param api - shared wire client.
    * @param sessions - cross-domain sessions face used for recency and blank-session reuse.
    */
-  constructor(ctx: Context, private readonly api: IApiClient, private readonly sessions: SessionsPort) {
+  constructor(private readonly ctx: Context, private readonly api: IApiClient, private readonly sessions: SessionsPort) {
     this.manager = new WorkspaceManager(api)
     this.list = createSnapshotStore<WorkspaceListState>({
       items: [], archivedSessionIds: [], state: 'idle', phase: 'pending', error: null,
@@ -188,13 +188,33 @@ export class WorkspaceRuntime implements IWorkspaces {
    * The shared New Session action behind the shell entry points (sidebar
    * button, workspace browser): resolve the target Workspace — explicit wins,
    * then the current Session's Workspace, then the recent-Workspace
-   * projection — connect its blank session and navigate there; with no
-   * Workspace at all, clear the selection into the New Session view state.
+   * projection — connect its blank session and navigate there; without a
+   * project Workspace, create a standalone chat.
    * Connect failures are non-fatal (console diagnostics; the current view
    * stays usable).
    * @param workspaceId - explicit target Workspace for scoped actions.
    */
   startSession(workspaceId?: WorkspaceId): void {
+    void this.resolveSessionTarget(workspaceId).then(
+      (sessionId) => { this.sessions.open(sessionId) },
+      (reason: unknown) => { console.warn('new session failed:', reason) },
+    )
+  }
+
+  /** @inheritdoc */
+  async prepareSessionDraft(prompt: string): Promise<void> {
+    if (prompt.trim() === '') throw new Error('A Creator prompt cannot be empty.')
+    const sessionId = await this.resolveSessionTarget(undefined, true)
+    const response = await this.api.agentPresets.select({ sessionId, agentPreset: 'cordis' })
+    if (!response.result.ok) throw new Error(`Creator preset could not be selected: ${response.result.error.message}`)
+    this.sessions.noteAgentPreset(sessionId, response.result.value.agentPreset)
+    if (this.ctx.bail('workspaces/session-draft', { sessionId, prompt }) !== true) {
+      throw new Error('The conversation composer is not available for this Creator draft.')
+    }
+    this.sessions.open(sessionId)
+  }
+
+  private resolveSessionTarget(workspaceId?: WorkspaceId, reuseStandalone = false): Promise<SessionId> {
     const workspace = this.list.getSnapshot()
     const current = this.sessions.list.getSnapshot().current
     const currentWorkspaceId = current === undefined
@@ -203,13 +223,13 @@ export class WorkspaceRuntime implements IWorkspaces {
     const recent = workspace.items.find(item => item.kind !== 'task' && item.workspaceId === workspace.recentWorkspaceId)?.workspaceId
     const target = workspaceId ?? currentWorkspaceId ?? (current === undefined ? recent : undefined)
     if (target === undefined) {
-      void this.sessions.create({ projectless: true }).then((id) => { this.sessions.open(id) }, (error: unknown) => { console.warn('New standalone chat failed:', error) })
-      return
+      const summary = current === undefined ? undefined : this.sessions.list.getSnapshot().byId[current]
+      if (reuseStandalone && summary !== undefined && summary.blank && !summary.running
+        && summary.parentId === undefined && summary.origin !== 'subagent'
+        && !workspace.archivedSessionIds.includes(summary.id)) return Promise.resolve(summary.id)
+      return this.sessions.create({ projectless: true })
     }
-    void this.connectWorkspace(target).then(
-      (sessionId) => { this.sessions.open(sessionId) },
-      (reason: unknown) => { console.warn('new session failed:', reason) },
-    )
+    return this.connectWorkspace(target)
   }
 
   /**
@@ -260,10 +280,14 @@ export class WorkspaceRuntime implements IWorkspaces {
   }
 
   /**
-   * Open a filesystem path with the Host operating system's default application.
+   * Open a filesystem path, preferring the embedded Browser for previewable workspace files on native Desktop.
    * @param path - absolute or host-resolvable path.
+   * @param workspacePath - absolute workspace directory for the optional browser preview.
    */
-  async openPath(path: string): Promise<void> {
+  async openPath(path: string, workspacePath?: string): Promise<void> {
+    const browser = typeof window === 'undefined' ? undefined
+      : (window as Window & { hydraOpenBrowserFile?: (path: string, root: string) => Promise<boolean> }).hydraOpenBrowserFile
+    if (browser !== undefined && workspacePath !== undefined && await browser(path, workspacePath)) return
     const response = await this.api.host.openPath({ path })
     if (!response.result.ok) {
       throw new Error(`path open failed: ${response.result.error.message}`)

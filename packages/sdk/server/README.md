@@ -6,6 +6,8 @@ The `jsonrpc` plugin serves newline-delimited JSON-RPC over stdio so out-of-proc
 
 `inject: ['agents']`. The server gets or creates one agent per `sessionId`. When [`workspace-config`](../../workspace/workspace-config/README.md) is composed, each new agent joins the workspace resolved from `initialize.cwd`, including its effective MCP/hooks and optional preset. An explicit provider/model pair wins; omission uses the global [`agent-default-model`](../../core/agent-default-model/README.md). Missing defaults or an incomplete pair reject initialization. Changed defaults apply only to later sessions. Without workspace configuration, capabilities come from the surrounding `cordis.yml`; a configured preset roster is joined before publication. It forwards subagent completions only when the service-snapshotted lifecycle `local` flag is true; provider names, child ids, and durable lineage never establish locality. A registered adapter wins, an unowned `deepseek-official` route mounts `@hydraharness/harness-llm-deepseek`, and any other unowned provider fails initialization.
 
+Inline SDK images require a global [`attachments`](../../attachment/attachment/README.md) service, such as [`attachment-local`](../../attachment/attachment-local/README.md), in the surrounding Node composition. The server admits the ordered image batch before queuing the user message. Missing storage, malformed base64, unsupported media types, and image-policy failures reject the prompt. The server accepts existing durable content blocks as regular prompt input.
+
 ## Config
 
 `maxTokensAsSuccess` defaults to `false` and affects only the deployment-mapped status on `subagent.finished`; root-session prompts have no prompt-level status. `JsonRpcConfig.input`, `output`, and `exit` are runtime-only transport hooks; production uses process stdio and `process.exit`.
@@ -28,7 +30,7 @@ The plugin answers `shutdown`, flushes the response, disposes the root context s
 
 #### What the model sees
 
-For each accepted `session/prompt`, the conversation model receives the caller-supplied `contentBlocks` verbatim as one user message in that SDK session. This package adds no system-prompt prose or tool schema; those come from the plugins in the surrounding `cordis.yml`.
+For each accepted `session/prompt`, the conversation model receives one user message in that SDK session. Inline raster inputs become attachment references at their original positions. The surrounding `cordis.yml` plugins supply system-prompt sections and tool schemas.
 
 #### Token effect
 

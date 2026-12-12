@@ -2508,6 +2508,13 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         if (summary === undefined) {
           return err(request, { code: 'session-not-found', message: `no session ${id}`, details: { sessionId: id } })
         }
+        if (!content.every(block => block.type !== 'file')) {
+          return err(request, {
+            code: 'attachment-error',
+            message: 'This host does not support file upload receipts.',
+            details: { reason: 'ATTACHMENT_FILES_UNSUPPORTED' },
+          })
+        }
         if (options.rejectPrompt) {
           if (content.some(block => block.type === 'image')) {
             return err(request, {

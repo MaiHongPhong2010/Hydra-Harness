@@ -9,11 +9,11 @@ Status: implemented
 Two distinct causes were found, both pre-existing:
 
 1. The test sends a real native mouse click on a link immediately after an agent-triggered `Enter` keypress on that same link was correctly blocked by navigation policy. Sometimes Chromium never fires a fresh `will-navigate` for the click at all — it appears to treat a navigation to the same URL, issued too soon after an identical one was just cancelled, as a duplicate and silently drops it. The DOM `click` event still fires normally (`defaultPrevented: false`), so nothing at the JavaScript layer signals that navigation was swallowed.
-2. Separately, the `press` command's `contents.focus()` call in `packages/browser/browser-electron/electron-app/main.cjs` runs unconditionally, even when the target is already focused. Occasionally this redundant focus call raced with the synthetic `keyDown` sent immediately after it, and the renderer never received the key event at all (confirmed via `document.hasFocus()`/`document.activeElement` staying correct throughout, with `will-navigate` never firing for that press).
+2. Separately, the `press` command's `contents.focus()` call in `electron-app/main.cjs` runs unconditionally, even when the target is already focused. Occasionally this redundant focus call raced with the synthetic `keyDown` sent immediately after it, and the renderer never received the key event at all (confirmed via `document.hasFocus()`/`document.activeElement` staying correct throughout, with `will-navigate` never firing for that press).
 
 ## Decision
 
-**Settle delays around the two known Chromium timing gaps**, in `packages/browser/browser-electron/tests/chrome-ui.cjs`: one after establishing DOM focus and before sending the blocked `Enter` press, one after that press is confirmed blocked and before the real mouse click on the same link. Both are ~150ms — the minimum needed to consistently unstick the corresponding gap.
+**Settle delays around the two known Chromium timing gaps**, in `tests/chrome-ui.cjs`: one after establishing DOM focus and before sending the blocked `Enter` press, one after that press is confirmed blocked and before the real mouse click on the same link. Both are ~150ms — the minimum needed to consistently unstick the corresponding gap.
 
 **Retry the blocked `Enter` press up to 5 times** (spaced 1s apart, well inside the test's 25s stall budget) before asserting it was blocked, since a single `sendInputEvent` delivery isn't guaranteed.
 
@@ -31,4 +31,4 @@ Empirically dropped the failure rate on this test from roughly 40-60% (dominant 
 
 ## Verification
 
-`packages/browser/browser-electron/tests/electron.spec.ts`'s full suite (50 tests) passed in 2 of 3 back-to-back real-Electron runs before this fix reliably reproduced the target test's failure; after the fix, the target test passed ~98+ of ~100 isolated runs and the full suite passed 3/3, plus `service.spec.ts` (68 tests) and `tool-browser.spec.ts` (65 tests) alongside it.
+`tests/electron.spec.ts`'s full suite (50 tests) passed in 2 of 3 back-to-back real-Electron runs before this fix reliably reproduced the target test's failure; after the fix, the target test passed ~98+ of ~100 isolated runs and the full suite passed 3/3, plus `service.spec.ts` (68 tests) and `tool-browser.spec.ts` (65 tests) alongside it.

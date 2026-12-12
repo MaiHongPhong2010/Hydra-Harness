@@ -16,6 +16,37 @@ it('waits for injected Accounts dependencies before rendering', () => {
   expect(view.container.textContent).toBe('')
 })
 
+it('offers directory-owned DeepSeek browser login without an editable models catalog', async () => {
+  const { controller, authorization, api } = mount()
+  await screen.findByText('Alice')
+  const key = 'deepseek-account-platform/default'
+  authorization.list.mockResolvedValue(ok({ entries: [
+    { key, label: 'DeepSeek', methods: [{ id: 'browser', label: 'DeepSeek' }], inFlight: false, accounts: [] },
+  ] }))
+  const config = Schema.object({ modelOverrides: Schema.dict(Schema.object({ name: Schema.string() })) })
+  act(() => {
+    controller.store.update((state) => {
+      state.namespaces = new Map([['llm-deepseek-account', {
+        ns: 'llm-deepseek-account', schema: config.toJSON(), revision: 1, applies: 'live', secrets: [],
+        value: {}, base: {}, user: {},
+      }]])
+      state.rows = [{
+        entry: { provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account',
+          settingsPath: [], active: true },
+        configured: true, removable: false, apiKeyEnv: undefined, credential: undefined, fallbackCredentials: {}, accountCount: 0,
+      }]
+    })
+  })
+  await screen.findByText(en.accountsEmpty)
+  expect(screen.getByLabelText<HTMLSelectElement>(en.provider).value).toBe(key)
+  expect(screen.queryByRole('button', { name: en.fetchAccountModels })).toBeNull()
+  expect(screen.queryByRole('button', { name: en.apply })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: en.accountAdd }))
+  await waitFor(() => { expect(authorization.begin).toHaveBeenCalledWith({ key }) })
+  expect(api.settings.mutate).not.toHaveBeenCalled()
+  expect(api.llm.discoverModels).not.toHaveBeenCalled()
+})
+
 it('explains why model fetching is disabled for a missing account or unsupported account transport', async () => {
   const { controller } = mount()
   await screen.findByText('Alice')

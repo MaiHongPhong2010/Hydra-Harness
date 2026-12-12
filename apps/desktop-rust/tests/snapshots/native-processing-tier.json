@@ -1,0 +1,30 @@
+{
+  "requests": [
+    {
+      "config": {
+        "provider": "fixture",
+        "model": "fixture-text",
+        "maxTokens": 256,
+        "reasoningEffort": "low",
+        "nativeReasoning": {"version": 1, "api": "openai-responses", "parameters": {"reasoning": {"effort": "low"}}},
+        "serviceTier": "priority",
+        "requestedServiceTier": "priority"
+      },
+      "adapterDefaults": {"reasoningEffort": true, "serviceTier": true}
+    },
+    {
+      "config": {
+        "provider": "fixture",
+        "model": "fixture-text",
+        "maxTokens": 256,
+        "reasoningEffort": "low",
+        "nativeReasoning": {"version": 1, "api": "openai-responses", "parameters": {"reasoning": {"effort": "low"}}},
+        "serviceTier": "standard",
+        "requestedServiceTier": "standard"
+      },
+      "adapterDefaults": {"reasoningEffort": true, "serviceTier": true}
+    }
+  ],
+  "reportedTiers": ["default", "default"],
+  "toolResults": 1
+}

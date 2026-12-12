@@ -1,0 +1,9 @@
+{
+  "tools": ["schedule_create", "schedule_list", "schedule_view", "schedule_edit"],
+  "created": { "kind": "rrule", "title": "Model task", "prompt": "SCHEDULE_MODEL_TASK", "rrule": "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY;COUNT=1", "target": { "kind": "session", "sessionId": "schedule-tool-root" }, "status": "active" },
+  "listed": { "titles": ["Management task", "Model task"], "shown": 2, "total": 2, "limit": 5, "offset": 0 },
+  "edited": { "kind": "rrule", "title": "Paused model task", "prompt": "SCHEDULE_MODEL_TASK", "rrule": "DTSTART:20990101T000000Z\nRRULE:FREQ=DAILY;COUNT=1", "target": { "kind": "session", "sessionId": "schedule-tool-root" }, "status": "paused" },
+  "deleted": true,
+  "staleRevision": "schedule_conflict",
+  "missing": "schedule_not_found"
+}

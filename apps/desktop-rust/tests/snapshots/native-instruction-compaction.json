@@ -1,0 +1,67 @@
+[
+  {
+    "recoveredUserMessages": [
+      "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.\n\n<compacted-summary>Retain the user's requested task and inspect current evidence.</compacted-summary>",
+      "Continue using the current workspace instructions.",
+      "<system-reminder>\nThe following workspace instructions may be relevant to your work. Use them as guidance when applicable. More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.\n\nInstructions from: AGENTS.md\n\nNATIVE_BASELINE_AFTER_COMPACTION: verify the current workspace before acting.\n</system-reminder>",
+      "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"$WORK\"."
+    ],
+    "source": {
+      "baseline": true,
+      "baselineIdentity": "{\"projectRoot\":\"\",\"projectRootMarkers\":[\".git\"],\"maxBytes\":65536,\"maxSourceBytes\":1048576,\"instructionFileCandidates\":[\"AGENTS.md\",\"CLAUDE.md\"],\"localInstructionFileCandidates\":[\"AGENTS.local.md\",\"CLAUDE.local.md\"],\"workspaceInstructionPaths\":[\".hydra/AGENTS.md\",\".hydra/AGENTS.local.md\"]}",
+      "changes": [
+        {
+          "action": "set",
+          "digest": "3ebc85ad072e2ef9c91347e915dc5780b8d0b309",
+          "path": "AGENTS.md",
+          "scope": ".\u0000AGENTS.md"
+        }
+      ],
+      "form": "instructions",
+      "kind": "agent-instructions"
+    },
+    "steps": [
+      {
+        "step": 1,
+        "turn": 1
+      },
+      {
+        "step": 1,
+        "turn": 2
+      }
+    ],
+    "trigger": "pressure"
+  },
+  {
+    "recoveredUserMessages": [
+      "This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.\n\n<compacted-summary>Retain the user's requested task and inspect current evidence.</compacted-summary>",
+      "<system-reminder>\nThe following workspace instructions may be relevant to your work. Use them as guidance when applicable. More specific instructions take precedence over broader ones. They do not override system, developer, or direct user instructions.\n\nInstructions from: AGENTS.md\n\nNATIVE_BASELINE_AFTER_COMPACTION: verify the current workspace before acting.\n</system-reminder>",
+      "Current runtime context. This snapshot supersedes earlier runtime-context snapshots.\n\nCurrent working directory: \"$WORK\"."
+    ],
+    "source": {
+      "baseline": true,
+      "baselineIdentity": "{\"projectRoot\":\"\",\"projectRootMarkers\":[\".git\"],\"maxBytes\":65536,\"maxSourceBytes\":1048576,\"instructionFileCandidates\":[\"AGENTS.md\",\"CLAUDE.md\"],\"localInstructionFileCandidates\":[\"AGENTS.local.md\",\"CLAUDE.local.md\"],\"workspaceInstructionPaths\":[\".hydra/AGENTS.md\",\".hydra/AGENTS.local.md\"]}",
+      "changes": [
+        {
+          "action": "set",
+          "digest": "3ebc85ad072e2ef9c91347e915dc5780b8d0b309",
+          "path": "AGENTS.md",
+          "scope": ".\u0000AGENTS.md"
+        }
+      ],
+      "form": "instructions",
+      "kind": "agent-instructions"
+    },
+    "steps": [
+      {
+        "step": 1,
+        "turn": 1
+      },
+      {
+        "step": 2,
+        "turn": 1
+      }
+    ],
+    "trigger": "overflow"
+  }
+]

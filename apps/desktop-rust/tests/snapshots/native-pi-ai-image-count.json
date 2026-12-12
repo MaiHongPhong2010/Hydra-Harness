@@ -1,0 +1,15 @@
+{
+  "admittedGroups": [20,20,11],
+  "physicalImageCounts": [20,40,41],
+  "distinctAttachments": 1,
+  "offloadEvents": 1,
+  "oldestIndexes": [0,1,2,3,4,5,6,7,8,9],
+  "countLimit": 50,
+  "countQuantum": 10,
+  "restartInlineImages": 41,
+  "restartPlaceholderCount": 10,
+  "mappedSourceDimensions": [1,1],
+  "originalEventsUnchanged": true,
+  "normalizedBytesReadable": true,
+  "providerRetries": 0
+}

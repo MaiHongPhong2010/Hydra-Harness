@@ -10,6 +10,8 @@ Per-change Cargo targets, packaged installs, and extracted app copies repeat dep
 
 The [development guide](../../../../docs/development.md#daily-commands) uses focused source checks, reusable checkout builds, and packaging for archive verification or delivery. The [CEF preview packer](../../../../packages/experimental/browser-lab/README.md#windows-preview-archive) accepts existing Cargo target roots and puts its temporary install on the destination volume. A same-volume move publishes the completed ZIP without replacing an existing destination. The invocation removes its staging directory on success and handled failure.
 
+The [Rust build and cache policy](../../../../docs/development.md#rust-build-and-cache-policy) defines when to reuse Cargo targets and how to coordinate compilation and authorized cleanup. Cargo owns artifact freshness because source revisions alone cannot establish whether compiler flags, features, or build script inputs still match.
+
 ## Alternatives considered
 
 **Keep a separate build and extraction for every commit.** Test receipts can identify the commit and command without preserving a full copy. Packaging tests and delivery still need a ZIP.

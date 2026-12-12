@@ -193,6 +193,16 @@ describe('stored records', () => {
     await registry.define({ mode: 'replace', name: 'remote', transport: 'streamable-http', url: 'https://mcp.example.test/new' })
     expect(await readFile(settingsPath, 'utf8')).not.toContain('private-query')
   })
+
+  it('refuses managed OAuth definitions in the Node registry before saving', async () => {
+    const { registry } = await harness()
+    await expect(registry.define({
+      mode: 'create', name: 'oauth-server', transport: 'streamable-http',
+      url: 'https://mcp.example.test/v1', oauth: { credentialKey: 'mcp-client/oauth-server' },
+    })).rejects.toThrow('managed OAuth requires the Rust Host')
+    expect(registry.list().servers).toEqual([])
+  })
+
   it('writes the selected layer without copying local secrets and preserves edits when trust is off', async () => {
     const { ctx, registry, settingsPath } = await harness()
     await registry.define({ ...STDIO, command: 'global', env: { TOKEN: 'global-secret' } })

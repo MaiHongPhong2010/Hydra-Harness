@@ -1,0 +1,68 @@
+{
+  "afterDelete": {
+    "hasMore": false,
+    "items": [
+      {
+        "sessionId": "search-second",
+        "snippet": "needle phrase"
+      }
+    ]
+  },
+  "afterRestart": {
+    "hasMore": false,
+    "items": [
+      {
+        "sessionId": "search-first",
+        "snippet": "needle phrase needle phrase"
+      },
+      {
+        "sessionId": "search-second",
+        "snippet": "needle phrase"
+      }
+    ]
+  },
+  "archivedSessionIds": [],
+  "deleted": {
+    "deleted": true,
+    "sessionIds": [
+      "search-first"
+    ]
+  },
+  "invalidQueryCodes": [
+    "bad-request",
+    "bad-request",
+    "bad-request"
+  ],
+  "removedFrame": {
+    "deleted": true,
+    "sessionId": "search-first",
+    "type": "host/session-removed"
+  },
+  "repeatedDelete": {
+    "deleted": true,
+    "sessionIds": [
+      "search-first"
+    ]
+  },
+  "search": {
+    "hasMore": false,
+    "items": [
+      {
+        "sessionId": "search-first",
+        "snippet": "needle phrase needle phrase"
+      },
+      {
+        "sessionId": "search-second",
+        "snippet": "needle phrase"
+      }
+    ]
+  },
+  "syntaxAsData": {
+    "hasMore": false,
+    "items": []
+  },
+  "workspaceSessions": [
+    "search-miss",
+    "search-second"
+  ]
+}

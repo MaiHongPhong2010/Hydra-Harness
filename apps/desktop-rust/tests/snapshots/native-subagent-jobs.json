@@ -1,0 +1,7 @@
+{
+  "drained": "subagent run was cancelled\n[status: killed, agent cancelled]",
+  "kill": "requested cancellation of job $CANCELLED_JOB",
+  "output": "Actual child job output.\n[status: completed, agent completed]",
+  "secondStart": "started background subagent job $CANCELLED_JOB",
+  "start": "started background subagent job $JOB"
+}

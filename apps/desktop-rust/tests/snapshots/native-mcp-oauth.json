@@ -1,0 +1,97 @@
+{
+  "account": "mcp:native-oauth",
+  "credentialKey": "mcp-client/native-oauth",
+  "authorization": {
+    "pkce": "S256",
+    "resourceBound": true,
+    "scope": "weather.read",
+    "callbackSingleUse": true,
+    "duplicateStateRefused": true,
+    "wrongIssuerRefused": true
+  },
+  "sameAccountAcrossPresets": [
+    "minimal",
+    "code",
+    "chat",
+    "cordis",
+    "standard",
+    "oauth-authored"
+  ],
+  "samePluginRegistryAcrossPresets": true,
+  "pluginIdsUnique": true,
+  "cancelPreservesGrant": true,
+  "staleCancelRefused": true,
+  "dynamicRegistrationReused": true,
+  "reauthorizationReplacesConnection": true,
+  "expiredTokenRefreshed": true,
+  "connectedAfterRestart": true,
+  "rejectedTokenRefreshedOnce": true,
+  "scopeFailureRetried": false,
+  "scopeFailureStartedAuthorization": false,
+  "scopeResult": {
+    "tools": [],
+    "unavailableServers": 1
+  },
+  "signOutRequiresConfirmation": true,
+  "grantRemovedAfterSignOut": true,
+  "clientRegistrationRetainedAfterSignOut": true,
+  "turns": [
+    {
+      "tool": "mcp__native-oauth__lookup",
+      "result": "Authorized weather in Hue",
+      "loggedToolResult": true,
+      "privateTokenVisible": false
+    },
+    {
+      "tool": "mcp__native-oauth__lookup",
+      "result": "Authorized weather in Hue",
+      "loggedToolResult": true,
+      "privateTokenVisible": false
+    },
+    {
+      "tool": "mcp__native-oauth__lookup",
+      "result": "Authorized weather in Hue",
+      "loggedToolResult": true,
+      "privateTokenVisible": false
+    },
+    {
+      "tool": "mcp__native-oauth__lookup",
+      "result": "Authorized weather in Hue",
+      "loggedToolResult": true,
+      "privateTokenVisible": false
+    },
+    {
+      "tool": "mcp__native-oauth__lookup",
+      "result": "Authorized weather in Hue",
+      "loggedToolResult": true,
+      "privateTokenVisible": false
+    }
+  ],
+  "scopeUpgrade": {
+    "blockedState": "disconnected",
+    "reason": "scope",
+    "repeatedSearch": {
+      "tools": [],
+      "unavailableServers": 1
+    },
+    "staleToolLoadRefused": true,
+    "grantRetainedBeforeConsent": true,
+    "requestedScopes": [
+      "weather.read",
+      "weather.write"
+    ],
+    "cancelledState": "disconnected",
+    "cancelledReason": "scope",
+    "cancelRetainsGrant": true,
+    "recoveredState": "connected",
+    "recoveredReason": null,
+    "presets": [
+      "standard",
+      "oauth-authored"
+    ],
+    "downgradedState": "disconnected",
+    "downgradedReason": "scope",
+    "downgradedOutcome": "failed",
+    "downgradeRetainsGrant": true
+  }
+}

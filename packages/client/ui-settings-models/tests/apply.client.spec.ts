@@ -48,6 +48,7 @@ function declare(slots: SlotRegistry): () => void {
       children: {
         'settings.section': { kind: 'list', scope: 'root' },
         'settings.onboarding': { kind: 'list', scope: 'root' },
+        'settings.launcher.notifications': { kind: 'list', scope: 'root' },
         'settings.general.general.item': { kind: 'list', scope: 'root' },
       },
     } as never,
@@ -208,7 +209,9 @@ describe('ui-settings-models apply', () => {
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(b.locale.bind('settings.models')('nav')).toBe('Models')
+    expect(b.slots.entries('settings.launcher.notifications')).toHaveLength(1)
     await fiber.dispose()
+    expect(b.slots.entries('settings.launcher.notifications')).toHaveLength(0)
     expect(b.slots.entries('settings.section')).toHaveLength(0)
     expect(b.slots.entries('settings.onboarding')).toHaveLength(0)
     // The (ns, locale) seats are free again — the dictionary disposers ran.

@@ -7,6 +7,8 @@
     - option "Select provider…"
     - option "DeepSeek" [selected]
     - option "Serper.dev"
+    - option "Firecrawl"
+    - option "TinyFish"
     - option "Other"
   - text: API Key / Header Value Configured
   - textbox "API Key / Header Value":
@@ -14,7 +16,9 @@
     - text: fixture-replacement-key
   - button "Replace"
   - button "Remove"
-  - text: Stored through Credentials. Save applies replacement or removal. Search Model
+  - text: Stored through Credentials. Save applies replacement or removal.
+  - button "Add API key"
+  - text: Search Model
   - textbox "Search Model": deepseek-v4-flash
   - text: Max Server Searches
   - spinbutton "Max Server Searches": "5"

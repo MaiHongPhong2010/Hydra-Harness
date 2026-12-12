@@ -5,7 +5,24 @@
  * abstract doFetch (transport) + overridable onEnvelope (tap). ApiProxy (the impl face) is untouched.
  */
 
-import type { z } from 'zod'
+import { z } from 'zod'
+import type { SessionId } from '@hydraharness/harness-session/types'
+import type { CallId } from '@hydraharness/harness-llm/brand'
+import type { AskUserQuestionAnswer } from '@hydraharness/harness-user-questions/types'
+import type {
+  DeepSeekAccountBalanceValue, DeepSeekAccountClient, DeepSeekAccountNotification,
+  DeepSeekAccountNotificationBatch, DeepSeekAccountProfileValue,
+} from '../api/deepseek-account.ts'
+import {
+  deepSeekAccountBalanceValueSchema, deepSeekAccountNotificationSchema,
+  deepSeekAccountNotificationsValueSchema, deepSeekAccountProfileValueSchema,
+} from '../api/deepseek-account.schema.ts'
+export type {
+  DeepSeekAccountBalanceValue, DeepSeekAccountClient, DeepSeekAccountClientMetadata,
+  DeepSeekAccountNotification, DeepSeekAccountNotificationAction, DeepSeekAccountNotificationBatch,
+  DeepSeekAccountNotificationEvent, DeepSeekAccountNotificationId, DeepSeekAccountProfile,
+  DeepSeekAccountProfileValue, DeepSeekAccountRequest, DeepSeekAccountUserId, DeepSeekAccountWallet,
+} from '../api/deepseek-account.ts'
 import type { ApiProxy, HostFrame, MuxFrame } from '../api/index.ts'
 import type { RequestPayload, ResponseValue, RpcMethodMap } from '../api/rpc-map.ts'
 import type { ClientRequest, ClientResponse, RpcMessage, RpcReceipt, RpcRequest, RpcResponse, ServerRequest } from '../api/rpc.ts'
@@ -99,6 +116,29 @@ import {
  * Derived per method key from RpcMethodMap so a map row addition updates this mechanically.
  */
 export interface IApiClient {
+  /** Native Platform account details and notifications; absent on clients without that transport. */
+  deepseekAccount?: DeepSeekAccountClient
+  /** Native question operations, used only when a requested question carries `wait` metadata. */
+  userQuestions?: {
+    /**
+     * Attach a live wait without a transport deadline. The first record reports the remaining budget;
+     * iteration remains open until settlement. Aborting or returning the iterator detaches the wait.
+     * @param payload - session and tool call that own the pending question.
+     * @param signal - cancellation for this physical wait attachment.
+     * @returns the initial remaining milliseconds, followed by stream settlement.
+     */
+    attachWait(payload: { sessionId: SessionId; callId: CallId }, signal?: AbortSignal): AsyncIterable<{ remainingMs: number }>
+    /**
+     * Submit an answer for a native question, including a question whose model wait already ended.
+     * @param payload - owning session, tool call, and complete structured answer.
+     * @param signal - cancellation for this answer request.
+     * @returns whether the answer was accepted, or the Host's validation/delivery refusal.
+     */
+    answer(
+      payload: { sessionId: SessionId; callId: CallId; answer: AskUserQuestionAnswer },
+      signal?: AbortSignal,
+    ): Promise<RpcResponse<{ accepted: boolean }>>
+  }
   review: {
     list(payload: RequestPayload<'review.list'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'review.list'>>>
     workspace(payload: RequestPayload<'review.workspace'>, signal?: AbortSignal): Promise<RpcResponse<ResponseValue<'review.workspace'>>>
@@ -417,6 +457,16 @@ export abstract class AbstractApiClient implements IApiClient {
     signal?: AbortSignal,
     timeoutPolicy: UnaryTimeoutPolicy = 'default',
   ): Promise<RpcResponse<ResponseValue<K>>> {
+    return this.callValue<ResponseValue<K>>(method, payload, UNARY_VALUE_SCHEMAS[method], signal, timeoutPolicy)
+  }
+
+  private async callValue<T>(
+    method: string,
+    payload: unknown,
+    schema: z.ZodType<Wire<T>>,
+    signal?: AbortSignal,
+    timeoutPolicy: UnaryTimeoutPolicy = 'default',
+  ): Promise<RpcResponse<T>> {
     const message: ClientRequest = { type: 'client-request', rpcId: this.mintRpcId(), method, payload }
     this.onEnvelope(message)
     const response = await this.postJson(`/api/${method}`, message, signal, timeoutPolicy)
@@ -426,8 +476,68 @@ export abstract class AbstractApiClient implements IApiClient {
     if (!full.result.ok) return { rpcId: full.rpcId, result: full.result }
     // Second-level S→C parse: the ok value must match the method's Value schema (mirror of the
     // handler's request-payload parse). The cast collapses the Wire<> widening, same as the handler side.
-    const value = UNARY_VALUE_SCHEMAS[method].parse(full.result.value) as ResponseValue<K>
+    const value = schema.parse(full.result.value) as T
     return { rpcId: full.rpcId, result: { ok: true, value } }
+  }
+
+  private async * attachQuestionWait(
+    payload: { sessionId: SessionId; callId: CallId },
+    signal?: AbortSignal,
+  ): AsyncIterable<{ remainingMs: number }> {
+    const response = await this.doFetch(new URL('/api/userQuestions.attachWait', this.resolveBase()), {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload),
+      ...signal === undefined ? {} : { signal },
+    })
+    if (!response.ok) throw new Error(`transport failure for userQuestions.attachWait: HTTP ${response.status}`)
+    if (response.headers.get('content-type')?.split(';', 1)[0]?.trim() !== 'application/x-ndjson' || response.body === null) {
+      throw new Error('userQuestions.attachWait requires an NDJSON response body')
+    }
+    const reader = response.body.getReader()
+    const cancel = (): void => { void reader.cancel().catch(() => { /* The transport may already be aborted. */ }) }
+    signal?.addEventListener('abort', cancel, { once: true })
+    const decoder = new TextDecoder('utf-8', { fatal: true })
+    let pending = ''
+    let received = false
+    try {
+      signal?.throwIfAborted()
+      while (true) {
+        const chunk = await reader.read()
+        signal?.throwIfAborted()
+        if (!received) {
+          pending += decoder.decode(chunk.value, { stream: !chunk.done })
+          const newline = pending.indexOf('\n')
+          if (newline >= 0 || chunk.done) {
+            const line = newline < 0 ? pending : pending.slice(0, newline)
+            const record = z.object({ remainingMs: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER) }).parse(JSON.parse(line))
+            received = true
+            pending = ''
+            yield record
+          }
+        }
+        if (chunk.done) break
+      }
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      await reader.cancel().catch(() => { /* Closed or aborted transports need no further cancellation. */ })
+      reader.releaseLock()
+    }
+  }
+
+  readonly userQuestions: NonNullable<IApiClient['userQuestions']> = {
+    attachWait: (payload, signal) => this.attachQuestionWait(payload, signal),
+    answer: (payload, signal) => this.callValue('userQuestions.answer', payload, z.object({ accepted: z.boolean() }), signal),
+  }
+
+  readonly deepseekAccount: DeepSeekAccountClient = {
+    profile: (payload, signal) => this.callValue<DeepSeekAccountProfileValue>(
+      'deepseekAccount.profile', payload, deepSeekAccountProfileValueSchema, signal),
+    balance: (payload, signal) => this.callValue<DeepSeekAccountBalanceValue>(
+      'deepseekAccount.balance', payload, deepSeekAccountBalanceValueSchema, signal),
+    notifications: (payload, signal) => this.callValue<DeepSeekAccountNotificationBatch | null>(
+      'deepseekAccount.notifications', payload, deepSeekAccountNotificationsValueSchema, signal),
+    notificationContent: (payload, signal) => this.callValue<DeepSeekAccountNotification | null>(
+      'deepseekAccount.notificationContent', payload, deepSeekAccountNotificationSchema.nullable(), signal),
+    notificationEvent: (payload, signal) => this.callValue('deepseekAccount.notificationEvent', payload, z.boolean(), signal),
   }
 
   /** Mux stream opener; virtual for the same override reason as callUnary. */

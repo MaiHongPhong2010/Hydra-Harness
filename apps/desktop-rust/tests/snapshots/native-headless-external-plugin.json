@@ -1,0 +1,11 @@
+[
+  ["tool/call", "search", "capability_search"],
+  ["tool/result", "search", false],
+  ["tool/call", "load", "capability_load"],
+  ["tool/result", "load", false],
+  ["tool/call", "probe", "mcp__external_fixture__probe"],
+  ["approval/asked", "probe"],
+  ["approval/decided", "unavailable"],
+  ["tool/result", "probe", true],
+  ["turn/end", "completed"]
+]

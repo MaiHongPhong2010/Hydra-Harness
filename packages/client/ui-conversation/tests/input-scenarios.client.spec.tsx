@@ -19,7 +19,7 @@ import type {
   ClientSessionContext, CommandClaim, PickOutcome, SubmitEnvelope, SubmitImageAttachment, SubmitOutcome,
 } from '@hydraharness/harness-client-ui-input-trigger/client'
 import { FakeApiClient, fakeRemote, ok } from '../../runtime/tests/fake-api.client.ts'
-import { makeTranslate } from '@hydraharness/harness-client-test-runtime'
+import { makeTranslate, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
 import type { DraftAttachmentId } from '../src/client/input/contract.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
@@ -136,6 +136,7 @@ async function scopedBench(register?: (inputTriggers: InputTriggerService) => vo
     promptError: null, blank: false, subagent: null, lastAgentError: null,
   })
   const barProps: InputBarProps = {
+    useResource: useEmptyResource,
     sessionId,
     SessionProvider: ({ children }) => children(sessionId),
     useSession: bindSnapshotSelector(sessionStore),
@@ -171,6 +172,8 @@ async function scopedBench(register?: (inputTriggers: InputTriggerService) => vo
       })
     },
     useNotices: bindSnapshotSelector(shell.notices),
+    useFileUploads: bindSnapshotSelector(createSnapshotStore({})),
+    useImageUploads: bindSnapshotSelector(createSnapshotStore({})),
     useComposerPreferences: select => select({ busyEnter: 'queue', plainText: false, showContextUsage: true, sendShortcut: 'enter' }),
     useLexicon: bindSnapshotSelector(shell.lexicon),
     useMenuLauncher: bindSnapshotSelector(controller.launcher),

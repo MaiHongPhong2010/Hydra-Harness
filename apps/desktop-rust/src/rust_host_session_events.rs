@@ -85,6 +85,22 @@ pub(super) fn append_record(record: Value, events: &mut Vec<Value>) -> io::Resul
             )
         }
         _ => {
+            if kind == "request/header-delta"
+                || (kind == "request/header" && record["data"]["reason"] == "fallback")
+            {
+                return Err(invalid("unsupported legacy request header"));
+            }
+            let ignorable = record.get("ignorable");
+            if ignorable.is_some_and(|flag| flag != &Value::Bool(true)) {
+                return Err(invalid("invalid ignorable session event marker"));
+            }
+            if ignorable.is_none()
+                && super::vocabulary::SESSION_EVENT_TYPES
+                    .binary_search(&kind)
+                    .is_err()
+            {
+                return Err(invalid("unknown required session event type"));
+            }
             if record["seq"].as_u64() != Some(events.len() as u64)
                 || !record["time"]
                     .as_i64()
@@ -93,6 +109,8 @@ pub(super) fn append_record(record: Value, events: &mut Vec<Value>) -> io::Resul
             {
                 return Err(invalid("invalid or non-contiguous session event"));
             }
+            super::retry::validate(events, &record)?;
+            super::subagents::validate_admission_event(&record)?;
             events.push(record);
             Ok(())
         }
@@ -137,6 +155,10 @@ struct Version {
 }
 
 fn version_path(events: &[Value]) -> io::Result<Version> {
+    version_path_requested(events, None)
+}
+
+fn version_path_requested(events: &[Value], requested: Option<&str>) -> io::Result<Version> {
     let mut heads = HashMap::<&str, Option<usize>>::from([(ORIGINAL, None)]);
     let mut previous: Vec<Option<usize>> = vec![None; events.len()];
     let mut selected = ORIGINAL;
@@ -182,6 +204,12 @@ fn version_path(events: &[Value]) -> io::Result<Version> {
             }
         }
     }
+    if let Some(id) = requested {
+        selected = *heads
+            .get_key_value(id)
+            .ok_or_else(|| invalid("requested session version does not exist"))?
+            .0;
+    }
     let versioned = heads.len() > 1;
     let mut visible = vec![!versioned; events.len()];
     if versioned {
@@ -204,6 +232,53 @@ fn version_path(events: &[Value]) -> io::Result<Version> {
         versioned,
         visible,
     })
+}
+
+/// The selected version keeps immutable prefix events in their original sequence order.
+pub(super) fn selected(events: &[Value]) -> io::Result<Vec<&Value>> {
+    let version = version_path(events)?;
+    Ok(events
+        .iter()
+        .enumerate()
+        .filter_map(|(seq, event)| version.visible[seq].then_some(event))
+        .collect())
+}
+
+pub(super) fn current_version(events: &[Value]) -> io::Result<String> {
+    Ok(version_path(events)?.current)
+}
+
+pub(super) fn selected_version<'a>(events: &'a [Value], id: &str) -> io::Result<Vec<&'a Value>> {
+    let version = version_path_requested(events, Some(id))?;
+    Ok(events
+        .iter()
+        .enumerate()
+        .filter_map(|(seq, event)| version.visible[seq].then_some(event))
+        .collect())
+}
+
+pub(super) fn version_state(events: &[Value]) -> io::Result<Value> {
+    let current = current_version(events)?;
+    let mut versions = vec![json!({"id":ORIGINAL})];
+    for event in events {
+        if event["type"] == "session/version" {
+            versions.push(json!({"id":event["data"]["versionId"]}));
+        }
+        if event["type"] == "session/revision" {
+            let id = event["data"]["versionId"].as_str().unwrap_or(ORIGINAL);
+            if let Some(version) = versions.iter_mut().find(|version| version["id"] == id) {
+                version["revision"] = event["data"].clone();
+            }
+        }
+    }
+    Ok(json!({"current":current,"versions":versions}))
+}
+
+pub(super) fn restore_inbox(events: &[Value], seed_length: u64) -> io::Result<super::inbox::Inbox> {
+    let version = version_path(events)?;
+    super::inbox::Inbox::replay(events.iter().enumerate().filter_map(|(seq, event)| {
+        (seq as u64 >= seed_length && version.visible[seq]).then_some(event)
+    }))
 }
 
 /// Page backward by appended messages while keeping their source chunks on the same page.
@@ -245,10 +320,39 @@ pub(super) fn page(
             break;
         }
     }
-    let rows: Vec<_> = (cut..tail)
-        .filter(|&seq| version.visible[seq])
-        .map(|seq| json!({"event":events[seq]}))
-        .collect();
+    let mut rows = Vec::new();
+    let mut calls = HashMap::new();
+    for seq in (0..tail).filter(|&seq| version.visible[seq]) {
+        let event = &events[seq];
+        let mut entry = json!({"event":event});
+        if let Some(view) = super::web::call_view(event)
+            .or_else(|| super::shell_presentation::call(event))
+            .or_else(|| super::media_presentation::call(event))
+            .or_else(|| crate::schedule_tools::call_view(event))
+            .or_else(|| crate::session_control::call_view(event))
+        {
+            if let Some(id) = event["data"]["callId"].as_str() {
+                calls.insert(id, event);
+            }
+            entry["view"] = view;
+        } else if let Some(call) = event["data"]["message"]["source"]["callId"]
+            .as_str()
+            .and_then(|id| calls.remove(id))
+        {
+            if let Some(view) = super::web::result_view(event, call)
+                .or_else(|| super::shell_presentation::result(event, call))
+                .or_else(|| super::media_presentation::result(event, call))
+            {
+                entry["view"] = view;
+            }
+        }
+        if event["type"] == "turn/end" {
+            calls.clear();
+        }
+        if seq >= cut {
+            rows.push(entry);
+        }
+    }
     let mut result = json!({"events":rows,"hasMore":cut > 0});
     if version.versioned {
         result["versionId"] = json!(version.current)

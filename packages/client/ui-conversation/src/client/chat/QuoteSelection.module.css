@@ -1,0 +1,5 @@
+.action {
+  position: fixed;
+  z-index: 40;
+  box-shadow: var(--dsw-shadow-lv2);
+}

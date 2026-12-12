@@ -1,0 +1,57 @@
+{
+  "cleanRgbPng": {
+    "dimensions": [
+      4,
+      2
+    ],
+    "byteIdentical": true,
+    "digestOfStoredBytes": true
+  },
+  "metadataPng": {
+    "dimensions": [
+      4,
+      2
+    ],
+    "storedMediaType": "image/jpeg",
+    "metadataRemoved": true,
+    "digestChanges": true
+  },
+  "orientation": {
+    "sourceDimensions": [
+      80,
+      40
+    ],
+    "storedDimensions": [
+      40,
+      80
+    ],
+    "quadrantsRotateClockwise": true,
+    "originalDimensionsAbsentWithoutResize": true
+  },
+  "largeSource": {
+    "sourceDimensions": [
+      3000,
+      2000
+    ],
+    "storedDimensions": [
+      2508,
+      1672
+    ],
+    "originalDimensions": {
+      "width": 3000,
+      "height": 2000
+    }
+  },
+  "streamedInlineSameNormalizedReference": true,
+  "modelImageOccurrences": 6,
+  "normalizedPreviewPaths": true,
+  "normalizedAttachmentExportBytes": true,
+  "restartUnchanged": true,
+  "authoredSourceCap": "IMAGE_DIMENSION_TOO_LARGE",
+  "gif": {
+    "sourceFrames": 2,
+    "storedMediaType": "image/webp",
+    "firstFrameOnly": true,
+    "transparentKeyPreserved": true
+  }
+}

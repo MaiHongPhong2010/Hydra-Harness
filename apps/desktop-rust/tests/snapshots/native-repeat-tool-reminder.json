@@ -1,0 +1,18 @@
+{
+  "toolCalls": 9,
+  "toolResults": 9,
+  "notices": [
+    {
+      "source": {"kind":"plugin","plugin":"repeat-tool-reminder","form":"notice","summary":"todo_write × 3"},
+      "text": "You are repeating the exact same tool call with identical arguments. Carefully analyze the previous result before calling again: if the task is not complete, try a different approach or different arguments instead of repeating the call."
+    },
+    {
+      "source": {"kind":"plugin","plugin":"repeat-tool-reminder","form":"notice","summary":"todo_write × 5"},
+      "text": "Repeated tool call detected:\n- tool: todo_write\n- consecutive_calls: 5\n- arguments: {\"todos\":[{\"content\":\"Repeat safely\",\"status\":\"completed\"}]}\nThe repeated calls are not making progress. Do not call this tool with these exact arguments again. Inspect the latest result and choose a different action, different arguments, or finish the task if enough evidence has been gathered."
+    },
+    {
+      "source": {"kind":"plugin","plugin":"repeat-tool-reminder","form":"notice","summary":"todo_write × 8"},
+      "text": "Repeated tool call detected:\n- tool: todo_write\n- consecutive_calls: 8\n- arguments: {\"todos\":[{\"content\":\"Repeat safely\",\"status\":\"completed\"}]}\nThe repeated calls are not making progress. Do not call this tool with these exact arguments again. Inspect the latest result and choose a different action, different arguments, or finish the task if enough evidence has been gathered."
+    }
+  ]
+}

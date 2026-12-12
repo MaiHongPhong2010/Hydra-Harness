@@ -1,0 +1,7 @@
+[
+  ["tool/call", "write-note", "write"],
+  ["tool/result", "write-note", false],
+  ["tool/call", "outside", "write"],
+  ["tool/result", "outside", true],
+  ["turn/end", "completed"]
+]

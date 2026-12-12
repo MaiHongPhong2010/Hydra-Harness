@@ -5,6 +5,7 @@
 // must keep the generic question flow.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import type {
   ConversationSnapshot, SessionId, SessionListState, WorkspaceListState,
 } from '@hydraharness/harness-client-runtime/client'
@@ -27,6 +28,7 @@ const seatOver = (dict: Record<string, string>, common: Record<string, string>):
 
 /** Framework standard-kit stubs: the panel consumes only the locale seat. */
 const kit = {
+  useResource: useEmptyResource,
   sessionId: SID,
   session: undefined,
   useSession: (() => { throw new Error('unused') }) as unknown as SnapshotSelectorHook<ConversationSnapshot>,

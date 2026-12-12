@@ -1,0 +1,6 @@
+[
+  ["start", true],
+  ["summary", 3, "fixture", 64],
+  ["replacement", "compact"],
+  ["end", true]
+]

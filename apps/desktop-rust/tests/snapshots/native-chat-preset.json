@@ -1,0 +1,14 @@
+{
+  "presets": ["standard", "chat", "code", "minimal", "cordis"],
+  "chatTools": ["web_fetch", "web_search"],
+  "reminderCounts": [1, 1, 2],
+  "sourceKind": "latest-reminder",
+  "browserZoneWins": true,
+  "fallbackZoneUsed": true,
+  "personaComplete": true,
+  "runtimeContext": false,
+  "realWebFetch": true,
+  "replayKeepsBytes": true,
+  "registryUniqueAndShared": true,
+  "modelRequests": 3
+}

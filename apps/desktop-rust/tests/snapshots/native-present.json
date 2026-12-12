@@ -1,0 +1,29 @@
+{
+  "tool": "present",
+  "fileArgumentRequired": ["files"],
+  "surfaces": [
+    {"preset":"standard","directPresent":true},
+    {"preset":"cordis","directPresent":true},
+    {"preset":"minimal","directPresent":false}
+  ],
+  "fileOrder": ["report.txt","asset.bin"],
+  "descriptions": ["Final report",null],
+  "rejected": ["missing","directory","mixed","outside","linked","empty","too-many","blank-path"],
+  "afterSuccessfulResult": true,
+  "mixedCallPublishesNothing": true,
+  "sourceContentsUnchanged": true,
+  "sourceContentsNotInModel": true,
+  "liveMatchesDurable": true,
+  "restartReplaysExactEvents": true,
+  "openPreflight": {
+    "valid": 200,
+    "value": [],
+    "unknownSession": 404,
+    "foreignSession": 404,
+    "wrongEvent": 404,
+    "wrongIndex": 404,
+    "deletedSource": 404,
+    "postWithoutMatchingOrigin": 403,
+    "invalidPost": 404
+  }
+}

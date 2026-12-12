@@ -24,7 +24,7 @@ import { WebError } from './types.ts'
 export {
   WebError,
 } from './types.ts'
-export { normalizedSearchUrl, SearchProviderError, searchHttpError, WEB_SEARCH_CAPABILITIES } from './search.ts'
+export { normalizedSearchUrl, SearchProviderError, searchHttpError, searchWithKeys, WEB_SEARCH_CAPABILITIES } from './search.ts'
 export type { SearchConfigField, SearchErrorCode, WebSearchProviderDescriptor, WebSearchType } from './search.ts'
 export type { WebSearchSettings } from './settings.ts'
 export type {
@@ -194,7 +194,7 @@ export class WebRuntime extends Service {
         : error instanceof SearchProviderError ? error : new SearchProviderError(id, 'UNKNOWN')
       throw failure
     } finally {
-      this.ctx.logger('web-search').info('provider=%s queries=1 duration=%d results=%d status=%s retries=0 error=%s',
+      this.ctx.logger('web-search').info('provider=%s queries=1 duration=%d results=%d status=%s error=%s',
         id, Date.now() - started, result?.sources.length ?? 0, result?.statusCode ?? failure?.statusCode ?? '-', failure?.code ?? '-')
     }
   }

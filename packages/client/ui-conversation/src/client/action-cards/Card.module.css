@@ -1,0 +1,15 @@
+.card {
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-control);
+  padding: 16px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+.title { font-size: 14px; line-height: 22px; }
+.text { margin: 8px 0 0; white-space: pre-wrap; font-size: 13px; line-height: 20px; }
+.toggle { margin-top: 4px; }
+.footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.status { margin: 12px 0 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); }

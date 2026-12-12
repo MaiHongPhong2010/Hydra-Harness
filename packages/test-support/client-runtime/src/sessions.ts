@@ -6,7 +6,8 @@ import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client
 import type {
   AgentContext, ConversationSnapshot, ISessions, ObservableSnapshot, ProjectionsFace, SessionFace, SessionId,
   SessionListState, SessionProvideDescriptor, SessionSearchResultItem, SessionSummary, SnapshotStore,
-  SubagentAddress,
+  SubagentAddress, PendingInteraction,
+  SessionReference,
 } from '@hydraharness/harness-client-runtime/client'
 // The double reports the wire schema's own search bound, like the production
 // service — a transport-varying limit would be a fiction no client can see.
@@ -179,6 +180,7 @@ export class TestSessions implements ISessions {
    */
   readonly currentProvideInfo: HostObservable<SessionMaybeProvideInfo>
   private readonly records = new Map<SessionId, SessionRecord>()
+  private readonly interactions = new Map<SessionId, Map<string, { interaction: PendingInteraction }>>()
   /** The production provide channel (roster, materialization rules, current projection) — no test-side mirror. */
   private readonly channel: SessionProvideChannel
 
@@ -186,8 +188,52 @@ export class TestSessions implements ISessions {
   readonly calls: {
     method: 'open' | 'openSubagent' | 'setSubagentCatalogOpen' | 'refreshSubagents' | 'refresh'
       | 'clear' | 'search' | 'fork' | 'revise' | 'selectVersion' | 'create' | 'delete'
+      | 'retain' | 'release'
     args: unknown[]
   }[] = []
+
+  /**
+   * Retain an explicitly added fixture without changing the current selection.
+   * @param address - fixture identity or exact addressed child.
+   * @param options - optional cancellation for this independent holder.
+   * @returns the fixture face with an idempotent, recorded release.
+   */
+  retain(address: SessionId | SubagentAddress, options?: { signal?: AbortSignal }): SessionReference {
+    options?.signal?.throwIfAborted()
+    const id = typeof address === 'string' ? address : address.childSessionId
+    const session = this.require(id).session
+    this.calls.push({ method: 'retain', args: [address, options] })
+    let released = false
+    const release = (): void => {
+      if (released) return
+      released = true
+      options?.signal?.removeEventListener('abort', release)
+      this.calls.push({ method: 'release', args: [id] })
+    }
+    options?.signal?.addEventListener('abort', release, { once: true })
+    return { sessionId: id, session, release }
+  }
+
+  /** @inheritdoc */
+  publishInteraction(interaction: PendingInteraction): () => void {
+    const record = this.require(interaction.sessionId)
+    let publications = this.interactions.get(interaction.sessionId)
+    if (publications === undefined) {
+      publications = new Map()
+      this.interactions.set(interaction.sessionId, publications)
+    }
+    const publication = { interaction }
+    publications.set(interaction.key, publication)
+    record.snapshot.update((draft) => {
+      draft.pending = [...draft.pending.filter(item => item.key !== interaction.key), interaction]
+    })
+    return () => {
+      if (publications.get(interaction.key) !== publication) return
+      publications.delete(interaction.key)
+      if (publications.size === 0) this.interactions.delete(interaction.sessionId)
+      record.snapshot.update((draft) => { draft.pending = draft.pending.filter(item => item.key !== interaction.key) })
+    }
+  }
 
   async create(opts: {
     workspaceId?: import('@hydraharness/harness-api-remotes/client').WorkspaceId
@@ -328,6 +374,7 @@ export class TestSessions implements ISessions {
   async remove(id: string): Promise<void> {
     const record = this.require(id)
     this.records.delete(id as SessionId)
+    this.interactions.delete(id as SessionId)
     await this.stabilize(async () => {
       this.list.update((draft) => {
         draft.ids = draft.ids.filter(existing => existing !== id)

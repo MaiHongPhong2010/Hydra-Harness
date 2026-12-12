@@ -303,3 +303,23 @@
 .refresh:hover {
   background: var(--dsw-alias-interactive-bg-hover);
 }
+
+.openAside {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-control);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+
+.openAside:hover,
+.openAside:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}

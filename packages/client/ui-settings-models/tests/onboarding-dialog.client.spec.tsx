@@ -153,6 +153,7 @@ function harness(options: {
     openSection,
     useSessions: unusedHook,
     useWorkspaces: unusedHook,
+    useResource: unusedHook,
     controller,
     useModels: bindSnapshotSelector(controller.store),
   }

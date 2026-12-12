@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   createSnapshotStore, EMPTY_CHAT_SNAPSHOT, EMPTY_CONVERSATION_VIEWS,
 } from '@hydraharness/harness-client-runtime/client'
@@ -133,8 +133,10 @@ describe('render branch tails', () => {
         useWorkspaces={bindSnapshotSelector(emptyWorkspaces)}
         useProjection={(() => undefined)}
         useInput={(() => { throw new Error('unused') })}
+        useResource={useEmptyResource}
         inputActions={{
           setDraft: () => {},
+          insertQuote: () => false,
           addImages: () => true,
           removeImage: () => {},
           pruneImages: () => {},
@@ -190,8 +192,10 @@ describe('render branch tails', () => {
         useWorkspaces={bindSnapshotSelector(emptyWorkspaces)}
         useProjection={(() => undefined)}
         useInput={(() => { throw new Error('unused') })}
+        useResource={useEmptyResource}
         inputActions={{
           setDraft: () => {},
+          insertQuote: () => false,
           addImages: () => true,
           removeImage: () => {},
           pruneImages: () => {},

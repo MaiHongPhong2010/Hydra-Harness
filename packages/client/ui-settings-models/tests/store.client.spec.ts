@@ -1,10 +1,11 @@
 /** Page-store join: directory × namespaces × credentials, with last-good rows on failure. */
+import Schema from '@hydraharness/schemastery'
 import { describe, expect, it } from 'vitest'
 import type { RpcResponse, SettingsNamespaceView } from '@hydraharness/harness-api-remotes/client'
 import type { IApiClient } from '@hydraharness/harness-api-remotes/client'
 import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings/src/client/settings-mirror.ts'
 import { settingsSchema } from './settings-schema.client.ts'
-import { isOfficialDeepSeekEntry, messageOf, ModelsSettingsStore } from '../src/client/store.ts'
+import { isOfficialDeepSeekEntry, messageOf, ModelsSettingsStore, providerModelsEditable } from '../src/client/store.ts'
 
 let nextRpc = 0
 function ok<T>(value: T): RpcResponse<T> {
@@ -80,6 +81,59 @@ function api(overrides: {
 }
 
 describe('ModelsSettingsStore', () => {
+  it('joins the DeepSeek Account directory to its single platform authorization identity', async () => {
+    const { face, mirror } = api({
+      providers: async () => ok({ providers: [{ provider: 'deepseek-account', displayName: 'DeepSeek Account',
+        settingsNs: 'llm-deepseek-account', settingsPath: [], active: true }] }),
+      describeSettings: async () => ok({ writable: true, hasDocument: true, namespaces: [
+        { ns: 'llm-deepseek-account', schema: {}, value: {}, base: {}, user: {}, applies: 'live', secrets: [], revision: 0 },
+      ] }),
+      accounts: async () => ok({ entries: [{ key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [],
+        inFlight: false, accounts: [{ id: 'deepseek-user', label: 'DeepSeek User' }],
+        platformLinks: { usageUrl: 'https://fixture.invalid/usage', topUpUrl: 'https://fixture.invalid/top-up' } }] }),
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    expect(store.store.getSnapshot().rows[0]).toMatchObject({
+      accountCount: 1, apiKeyEnv: undefined, credential: undefined,
+    })
+    expect(store.store.getSnapshot().authorization).toMatchObject({ nativeDeepSeek: true,
+      accountIdsByKey: { 'deepseek-account-platform/default': ['deepseek-user'] } })
+  })
+
+  it('preserves account capability when only its inference route is dormant', async () => {
+    const { face, mirror } = api({
+      providers: async () => ok({ providers: [{ provider: 'deepseek-account', displayName: 'DeepSeek Account',
+        settingsNs: 'llm-deepseek-account', settingsPath: [], active: false }] }),
+      accounts: async () => ok({ entries: [{ key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [],
+        inFlight: false, accounts: [{ id: 'stored-account', label: 'DeepSeek' }],
+        platformLinks: { usageUrl: 'https://fixture.invalid/usage', topUpUrl: 'https://fixture.invalid/top-up' } }] }),
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    expect(store.store.getSnapshot().authorization?.nativeDeepSeek).toBe(true)
+  })
+
+  it('does not expose stored account capability when its native provider is absent', async () => {
+    const { face, mirror } = api({
+      providers: async () => ok({ providers: [{ provider: 'chatgpt', displayName: 'ChatGPT',
+        settingsNs: 'llm-account-auth', settingsPath: ['providers', 'chatgpt'], active: true }] }),
+      accounts: async () => ok({ entries: [{ key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [],
+        inFlight: false, accounts: [{ id: 'stored-account', label: 'DeepSeek' }],
+        platformLinks: { usageUrl: 'https://fixture.invalid/usage', topUpUrl: 'https://fixture.invalid/top-up' } }] }),
+    })
+    const store = new ModelsSettingsStore(face, settingsSchema, mirror)
+    await store.load()
+    expect(store.store.getSnapshot().authorization?.nativeDeepSeek).toBe(false)
+  })
+
+  it('declines dedicated catalog editing when a schema exposes only model overrides', () => {
+    const schema = Schema.object({ modelOverrides: Schema.dict(Schema.object({})) })
+    const namespace = { ns: 'llm-deepseek-account', schema: schema.toJSON(), value: {}, base: {}, user: {},
+      applies: 'live', secrets: [], revision: 0 } as SettingsNamespaceView
+    expect(providerModelsEditable(namespace, [], settingsSchema)).toBe(false)
+    expect(providerModelsEditable(undefined, [], settingsSchema)).toBe(false)
+  })
   it.each(['accounts', 'missing', 'denied', 'transport'])('enriches account routes with %s authorization state', async (outcome) => {
     const { face, mirror } = api({
       providers: async () => ok({ providers: [{ provider: 'chatgpt', displayName: 'ChatGPT',

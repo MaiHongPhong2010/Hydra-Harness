@@ -1,0 +1,14 @@
+{
+  "persona": "You are a helpful software engineer assistant.",
+  "shellArgumentFields": ["command"],
+  "sameTurn": {"cwd":"nested","environment":"kept","function":"function-kept"},
+  "separateTurnStateMatches": true,
+  "separateChat": {"environment":"unset","function":"absent","differentProcess":true},
+  "permissionSwitchRefused": true,
+  "settingsCode": "permission-live-shell",
+  "authorityUnchanged": true,
+  "originalProcessRetained": true,
+  "shutdownTreeStopped": true,
+  "toolCalls": 4,
+  "toolResults": 4
+}

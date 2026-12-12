@@ -27,6 +27,7 @@ pub(crate) fn install(app: &AppHandle, port: Port) {
                 break;
             }
         }
+        let _ = app.run_on_main_thread(crate::shared_texture::disconnect);
     });
 }
 
@@ -52,9 +53,28 @@ pub(super) fn forget_window(label: &str) {
 
 fn remove_session(tabs: &mut Tabs, session: &str) {
     tabs.agent_tabs.remove(session);
-    tabs.agent_profiles.remove(session);
     tabs.pages.retain(|page| page.agent_session.as_deref() != Some(session));
     tabs.select_remaining();
+}
+
+#[cfg(feature = "rust-host")]
+pub(super) fn reset_session(app: &AppHandle, session: &str) -> Result<(), String> {
+    CONNECTIONS.with_borrow_mut(|connections| connections.retain(|id, connection| {
+        if connection.session != session { return true; }
+        close(&connection.replies, id);
+        false
+    }));
+    let labels = WINDOWS.with_borrow(|windows| windows.keys().cloned().collect::<Vec<_>>());
+    for label in labels {
+        let Some(window) = app.get_webview_window(&label) else { continue; };
+        with_tabs(&window, |tabs, _| {
+            remove_session(tabs, session);
+            tabs.sync_visibility(&window).map_err(|error| error.to_string())
+        })?;
+        window.eval("window.dispatchEvent(new Event('hydra:browser-tab-state-changed'))")
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
 }
 
 fn session_window(app: &AppHandle, session: &str) -> Option<WebviewWindow> {
@@ -67,6 +87,10 @@ fn session_window(app: &AppHandle, session: &str) -> Option<WebviewWindow> {
 }
 
 fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
+    if frame["type"].as_str().is_some_and(|kind| kind.starts_with("hydra-texture-")) {
+        crate::shared_texture::receive(app, replies, frame);
+        return;
+    }
     let Some(id) = frame["connectionId"].as_str().filter(|value| uuid::Uuid::parse_str(value).is_ok()) else { return };
     match frame["type"].as_str() {
         Some("hydra-browser-connect") => {
@@ -143,7 +167,7 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
     }
     if method == "open_new_tab" || method == "navigate" && !tabs.pages.iter().any(owned) && args["tabId"].is_null() {
         let url = args["url"].as_str().map(|address| agent_url(browser, address)).transpose()?;
-        let id = tabs.add(window, browser, url, Some(session))?;
+        let id = tabs.add(window, browser, url, super::PageMode::Agent(session))?;
         tabs.agent_tabs.insert(session.into(), id);
         window.eval("window.dispatchEvent(new Event('hydra:open-native-browser'))")
             .map_err(|error| error.to_string())?;
@@ -204,7 +228,11 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
         "navigate" => {
             let url = agent_url(browser, args["url"].as_str().ok_or("Enter an absolute page URL")?)?;
             *page.signals.agent_origin.borrow_mut() = Some(url.origin().ascii_serialization());
-            page.view.load_url(url.as_str()).map_err(|error| error.to_string())?;
+            page.signals.loading.set(true);
+            if let Err(error) = page.view.load_url(url.as_str()) {
+                page.signals.loading.set(false);
+                return Err(error.to_string());
+            }
             success("Navigated")
         }
         "click_element" | "input_text" | "fill_fields" | "scroll" => {
@@ -217,7 +245,12 @@ fn action(tabs: &mut Tabs, window: &WebviewWindow, browser: &Browser, session: &
             if args["fullPage"] == true || !args["clip"].is_null() {
                 return Err("The Desktop Browser supports viewport captures".into());
             }
-            agent::screenshot(&page.view, target)?
+            if tabs.active != Some(target) || tabs.bounds.rect(window).map_err(|error| error.to_string())?.is_none()
+                || !window.is_visible().map_err(|error| error.to_string())?
+            {
+                return Err("Show the Agent tab before taking a screenshot".into());
+            }
+            agent::screenshot(page)?
         }
         _ => return Err("This operation is unavailable in the desktop Browser".into()),
     };

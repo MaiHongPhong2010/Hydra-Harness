@@ -17,10 +17,11 @@ import {
   IconCordisPluginOutline14, IconDataOutline16, IconPersonalizationOutline16, IconSettingsOutline16, Modal,
   Button, IconUserOutline16,
 } from '@hydraharness/harness-client-ui-primitives'
-import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
+import type { SettingsRootComponentProps, SettingsRootInjected, SettingsSectionRow } from './shell-contract.ts'
 import css from './SettingsRoot.module.css'
 import type { GeneralItem } from './GeneralSection.tsx'
-import type { WorkspaceId } from '@hydraharness/harness-api-remotes/client'
+import type { WorkspaceId, WorkspaceView } from '@hydraharness/harness-api-remotes/client'
+import type { SettingsSelectionSnapshot } from '@hydraharness/harness-client-ui-settings/client'
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
@@ -48,11 +49,18 @@ function navIcon(id: string) {
 }
 
 type PanelProps = {
+  navigationId: number | undefined
   generalItems: readonly GeneralItem[]
   searchCopy: SettingsRootComponentProps['searchCopy']
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   activeId: string | undefined
+  scope: SettingsRootInjected['scope']
+  selection: SettingsSelectionSnapshot
+  projects: readonly WorkspaceView[]
+  trustSaving: boolean
+  trustError: string | undefined
+  onTrust: (workspace: WorkspaceView) => void
   onSelect: (id: string) => void
   onClose: () => void
 }
@@ -60,11 +68,20 @@ type PanelProps = {
 /**
  * Settings navigation and content inside the shared modal's focus and dismissal lifecycle.
  */
-function SettingsPanel({ rows, generalItems, searchCopy, renderSlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ navigationId, rows, generalItems, searchCopy, renderSlot, activeId, scope, selection, projects,
+  trustSaving, trustError, onTrust, onSelect, onClose }: PanelProps) {
   const [query, setQuery] = useState('')
+  useEffect(() => { setQuery('') }, [navigationId])
+  const { target } = selection
+  const project = projects.find(row => row.workspaceId === target.workspaceId)
+  const scoped = target.workspaceId !== undefined
+  const documentKey = `${target.workspaceId ?? ''}:${target.layer ?? ''}`
   const needle = query.trim().toLocaleLowerCase()
-  const visibleRows = rows.filter(row => row.label.toLocaleLowerCase().includes(needle)
-    || (row.id === 'general' && generalItems.some(item => item.label.toLocaleLowerCase().includes(needle))))
+  const visibleRows = rows.filter(row => !scoped || ['general', 'plugins', 'agent-presets'].includes(row.id))
+    .map(row => scoped && row.id === 'general' && scope !== undefined ? { ...row, label: scope.copy.permissions } : row)
+    .filter(row => row.label.toLocaleLowerCase().includes(needle)
+      || (row.id === 'general' && generalItems.some(item => (!scoped || item.slot === 'settings.general.permissions.item')
+        && item.label.toLocaleLowerCase().includes(needle))))
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = visibleRows.find(r => r.id === activeId)?.id ?? visibleRows[0]?.id
@@ -96,6 +113,21 @@ function SettingsPanel({ rows, generalItems, searchCopy, renderSlot, activeId, o
         <div className={css.navTitle} id={titleId}>{renderSlot('settings.header', {})}</div>
         <input data-hydra-control="field" type="search" aria-label={searchCopy.label}
           placeholder={searchCopy.label} value={query} onChange={(event) => { setQuery(event.target.value) }} />
+        {scope !== undefined && projects.length > 0 && <div className={css.scope}>
+          <select data-hydra-control="field" aria-label={scope.copy.label} value={project?.workspaceId ?? ''}
+            onChange={(event) => {
+              const next = projects.find(row => row.workspaceId === event.target.value)
+              void scope.select(next === undefined ? {} : { workspaceId: next.workspaceId, layer: 'local' })
+            }}>
+            <option value="">{scope.copy.global}</option>
+            {projects.map(row => <option key={row.workspaceId} value={row.workspaceId} title={row.path}>{row.title}</option>)}
+          </select>
+          {project !== undefined && <select data-hydra-control="field" aria-label={scope.copy.layer} value={target.layer ?? 'local'}
+            onChange={(event) => { void scope.select({ workspaceId: project.workspaceId, layer: event.target.value === 'shared' ? 'shared' : 'local' }) }}>
+            <option value="local">{scope.copy.local}</option>
+            <option value="shared">{scope.copy.shared}</option>
+          </select>}
+        </div>}
         <div className={css.navList}>
           {visibleRows.map(row => (
             <button
@@ -119,9 +151,20 @@ function SettingsPanel({ rows, generalItems, searchCopy, renderSlot, activeId, o
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
           </button>
         </div>
-        <div className={css.options} ref={content}>
-          {active !== undefined ? renderSlot('settings.section', { close: onClose, openSection, query }, { only: active })
-            : <p role="status">{searchCopy.empty}</p>}
+        <div className={css.options} ref={content} key={documentKey}>
+          {scoped && scope !== undefined && (selection.loading || project === undefined) ? <p role="status">{scope.copy.loading}</p>
+            : scoped && scope !== undefined && selection.error !== null ? <p role="alert">{scope.copy.unavailable}</p>
+              : <>
+                {project !== undefined && scope !== undefined && <div className={css.trustStatus}>
+                  {selection.trusted !== true && <span>{scope.copy.untrusted}</span>}
+                  <Button variant="outline" size="sm" disabled={trustSaving} onClick={() => { onTrust(project) }}>
+                    {selection.trusted === true ? scope.copy.revoke : scope.copy.trust}
+                  </Button>
+                  {trustError !== undefined && <span role="alert">{trustError}</span>}
+                </div>}
+                {active !== undefined ? renderSlot('settings.section', { close: onClose, openSection, query, workspace: scoped }, { only: active })
+                  : <p role="status">{searchCopy.empty}</p>}
+              </>}
         </div>
       </div>
     </Modal>
@@ -138,6 +181,10 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   const generalItems = useGeneralItems(value => value)
   const currentSession = useSessions(value => value.current)
   const workspaces = props.useWorkspaces(value => value.items)
+  const projects = workspaces.filter(row => row.kind !== 'task')
+  const selection = props.useSettingsSelection(value => value)
+  const selectDocument = props.scope?.select
+  const selectedWorkspace = selection.target.workspaceId
   const workspace = workspaces.find(row => currentSession !== undefined && row.sessionIds.includes(currentSession))
   const prompted = useRef(new Set<string>())
   const [trustPrompt, setTrustPrompt] = useState<typeof workspace>()
@@ -146,6 +193,15 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   const [open, setOpen] = useState(false)
   const [activeId, setActiveId] = useState<string | undefined>(undefined)
   const [completedOnboarding, setCompletedOnboarding] = useState<ReadonlySet<string>>(() => new Set())
+  const navigation = props.useSettingsNavigation(value => value)
+  useEffect(() => {
+    if (navigation === null) return
+    setActiveId(navigation.section)
+    setOpen(true)
+  }, [navigation])
+  useEffect(() => {
+    if (selectedWorkspace !== undefined && !workspaces.some(row => row.workspaceId === selectedWorkspace)) void selectDocument?.({})
+  }, [workspaces, selectedWorkspace, selectDocument])
   useEffect(() => {
     if (workspace === undefined || prompted.current.has(workspace.path)) return undefined
     let active = true
@@ -167,7 +223,8 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   const close = useCallback(() => {
     setOpen(false)
     setActiveId(undefined)
-  }, [])
+    if (selectedWorkspace !== undefined) void selectDocument?.({})
+  }, [selectDocument, selectedWorkspace])
   const openSection = useCallback((id: string) => {
     setActiveId(selected => selected ?? id)
     setOpen(true)
@@ -205,6 +262,10 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
 
   return (
     <>
+      {renderSlot('settings.launcher.notifications', {
+        settingsOpen: open,
+        openAccounts: () => { setActiveId('accounts'); setOpen(true); if (selectedWorkspace !== undefined) void selectDocument?.({}) },
+      })}
       <button
         type="button"
         className={clsx(css.trigger, !wide && css.rail)}
@@ -216,11 +277,22 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
       </button>
       {open && (
         <SettingsPanel
+          navigationId={navigation?.id}
           generalItems={generalItems}
           searchCopy={props.searchCopy}
           rows={rows}
           renderSlot={renderSlot}
           activeId={activeId}
+          scope={props.scope}
+          selection={selection}
+          projects={projects}
+          trustSaving={trustSaving}
+          trustError={trustPrompt === undefined ? trustError : undefined}
+          onTrust={(project) => {
+            setTrustError(undefined)
+            if (selection.trusted === true) answerTrust(project.workspaceId, false)
+            else setTrustPrompt(project)
+          }}
           onSelect={setActiveId}
           onClose={close}
         />

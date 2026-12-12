@@ -16,4 +16,5 @@ None.
 
 ## Known Limitations and Deferred Work
 
+- The browser fixture has no file staging service. It rejects prompts containing file receipts before accepting text or images in the same batch. Use the native Host to exercise staged files.
 - **Local-only plugin management** — remote clients cannot manage marketplace sources or imported bundles until an authenticated authority model exists.

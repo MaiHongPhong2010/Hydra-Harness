@@ -10,6 +10,12 @@ export type {
   FileUploadProgress,
   FileUploadRequest,
   FileUploadResponse,
+  FileUploadReceiptId,
+  FileUploadResult,
+  FileUploadValue,
+  ImageUploadResult,
+  ImageUploadValue,
+  UploadResult,
   FileUploadService,
 } from './contract.ts'
 
@@ -23,10 +29,17 @@ declare module '@hydraharness/cordis' {
 /** This transport service has no Cordis dependencies. */
 export const inject: string[] = []
 
+/** Browser upload scheduling configurable from the file-upload plugin entry. */
+export interface Config {
+  /** Positive safe integer; defaults to the pinned two-upload scheduling limit. */
+  maxConcurrentUploads?: number
+}
+
 /**
  * Provide the browser background-upload service.
  * @param ctx - Client plugin context.
+ * @param config - upload scheduling settings validated before service registration.
  */
-export function apply(ctx: Context): void {
-  ctx.plugin(FileUploadRuntime)
+export function apply(ctx: Context, config: Config = {}): void {
+  ctx.plugin(FileUploadRuntime, config)
 }

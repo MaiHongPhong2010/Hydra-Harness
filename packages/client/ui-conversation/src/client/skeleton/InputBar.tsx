@@ -10,13 +10,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ChangeEvent, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import {
-  IconPlusOutline16, IconWarningOutline16, Toast, Tooltip,
+  IconPaperclipOutline16, IconPlusOutline16, IconWarningOutline16, Toast, Tooltip,
 } from '@hydraharness/harness-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
 import type {} from '@hydraharness/harness-plan-mode/client'
 // Type-only: the `goal` projection key merge (hint disambiguation).
 import type {} from '@hydraharness/harness-goal/client'
+import type {} from '@hydraharness/harness-client-file-upload/client'
 // The `imageLimits` projection key merge (intake pre-check) arrives with the
 // wire types: apiproxy's sessions contract declares it, and client-runtime's
 // api-remotes import already places it in every client program.
@@ -78,6 +79,8 @@ export type InputBarProps = ComposerBarProps
 
 export function InputBar({
   useSession, useInput, inputActions, keyboard, addImages, removeImage, draftImages,
+  addFiles, removeFile, draftFiles, retryFileUpload, useFileUploads,
+  retryImageUpload, useImageUploads,
   draftBrowserAnnotations, removeBrowserAnnotation, updateBrowserAnnotationComment,
   resolveSubmitMode, toggleCommandMenu, stop, command, t,
   renderSlot, useNotices, useLexicon, useMenuLauncher, useComposerPreferences,
@@ -86,6 +89,10 @@ export function InputBar({
   placeholder, accessory, overlay, leftItems, rightItems, footer,
 }: InputBarProps) {
   const input = useInput(s => s)
+  const fileUploads = useFileUploads(state => state)
+  const imageUploads = useImageUploads(state => state)
+  const imageUploadsEnabled = useProjection('imageUploads') === true
+  const fileUploadsEnabled = useProjection('fileUploads') === true
   const preferences = useComposerPreferences(state => state)
   const notice = useNotices(s => s)
   const lexicon = useLexicon(s => s)
@@ -114,7 +121,12 @@ export function InputBar({
     [draftBrowserAnnotations, input?.browserAnnotationIds],
   )
   const browserAnnotationCount = input?.browserAnnotationIds?.length ?? browserAnnotations.length
-  const empty = draft.trim() === '' && attachments.length === 0 && browserAnnotationCount === 0
+  const files = useMemo(() => draftFiles?.(input?.fileIds ?? []) ?? [], [draftFiles, input?.fileIds])
+  const fileCount = input?.fileIds?.length ?? files.length
+  const filesPending = fileCount > 0 && (!fileUploadsEnabled || files.length !== fileCount || files.some(file => fileUploads[file.id]?.status !== 'ready'))
+  const imagesPending = input?.phase !== 'claimed'
+    && attachments.some(image => imageUploads[image.id] !== undefined && imageUploads[image.id]?.status !== 'ready')
+  const empty = draft.trim() === '' && attachments.length === 0 && browserAnnotationCount === 0 && fileCount === 0
   // Transient error banner (machine notices, image-intake rejections, and
   // prompt failures): the seq keys the Toast so an identical repeated message
   // restarts the hold-then-fade cycle instead of reusing the faded one.
@@ -145,6 +157,7 @@ export function InputBar({
     if (notice?.level === 'error') showToast(notice.text)
   }, [notice, showToast])
   const inputRef = useRef<HTMLTextAreaElement | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const cardRef = useRef<HTMLDivElement | null>(null)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const mirrorRef = useRef<HTMLDivElement | null>(null)
@@ -197,6 +210,11 @@ export function InputBar({
       inputActions.pruneImages(attachments.map(attachment => attachment.id))
     }
   }, [attachments, input?.imageIds, inputActions])
+  useEffect(() => {
+    if (draftFiles !== undefined && input?.fileIds !== undefined && files.length !== input.fileIds.length) {
+      inputActions?.pruneFiles?.(files.map(file => file.id))
+    }
+  }, [files, input?.fileIds, inputActions, draftFiles])
   useEffect(() => {
     if (input === undefined || inputActions === undefined || draftBrowserAnnotations === undefined) return
     const available = browserAnnotations.map(annotation => annotation.id)
@@ -436,7 +454,7 @@ export function InputBar({
     }
     e.preventDefault()
     if (e.repeat) return // held-down Enter must not machine-gun sends
-    if (locked || machineBusy) return
+    if (locked || machineBusy || filesPending || imagesPending) return
     // Empty-draft accelerated Enter acts on the queue instead of the (empty)
     // draft: the machine rejects empty drafts, so the gesture steers every
     // still-pending queued message into the running turn (the dock's per-row
@@ -501,7 +519,7 @@ export function InputBar({
       .filter(item => item.kind === 'file')
       .map(item => item.getAsFile())
       .filter((file): file is File => file !== null)
-    if (files.length > 0) intakeImages(files)
+    if (files.length > 0) intakeAttachments(files)
     const text = e.clipboardData.getData('text/plain')
     if (text === '') {
       if (files.length > 0) e.preventDefault()
@@ -547,12 +565,31 @@ export function InputBar({
           return t('image.totalTooLarge', { size: imageSizeText(imageLimits.maxMessageImageBytes) })
         }
       }
-      return addImages(files)
+      return imageUploadsEnabled ? addImages(files, true) : addImages(files)
     })()
     if (rejected !== null) showToast(rejected)
-  }, [addImages, attachments, imageLimits, showToast, t])
+  }, [addImages, attachments, imageLimits, imageUploadsEnabled, showToast, t])
 
-  const canAcceptDrop = !locked && !machineBusy && addImages !== undefined
+  const intakeAttachments = useCallback((selected: readonly File[]): void => {
+    if (selected.some(file => Boolean(file.webkitRelativePath))) {
+      showToast(t('file.directoryUnsupported'))
+      return
+    }
+    if (!fileUploadsEnabled || addFiles === undefined) {
+      intakeImages(selected)
+      return
+    }
+    const media = imageLimits?.mediaTypes ?? ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
+    const images = selected.filter(file => (media as readonly string[]).includes(file.type))
+    const ordinary = selected.filter(file => !(media as readonly string[]).includes(file.type))
+    if (images.length > 0) intakeImages(images)
+    if (ordinary.length > 0) {
+      const error = addFiles(ordinary)
+      if (error !== null) showToast(error)
+    }
+  }, [fileUploadsEnabled, addFiles, imageLimits, intakeImages, showToast, t])
+
+  const canAcceptDrop = !locked && !machineBusy && (addImages !== undefined || (fileUploadsEnabled && addFiles !== undefined))
 
   const onSelect = (e: React.SyntheticEvent<HTMLTextAreaElement>): void => {
     // Any caret/selection gesture ends a live paste attempt (the machine
@@ -586,7 +623,7 @@ export function InputBar({
     }
     if (inputActions === undefined) return // absent machine: the button is disabled
     /* v8 ignore next -- defensive: the primary button is disabled while empty||disabled, so a click cannot reach the false arm. */
-    if (!empty && !disabled && !machineBusy) keyboard.submit(resolveSubmitMode(running, 'send', subagent === null))
+    if (!empty && !disabled && !machineBusy && !filesPending && !imagesPending) keyboard.submit(resolveSubmitMode(running, 'send', subagent === null))
   }
 
   // The Access seat: the projection-fed permission chip (renders nothing
@@ -726,9 +763,17 @@ export function InputBar({
         {accessory !== undefined && <div className={css.accessory}>{accessory}</div>}
         {renderSlot('conversation.input.attachments', {
           attachments,
+          imageUploads,
+          onRetryImageUpload: machineBusy ? undefined : (id) => { retryImageUpload?.(id) },
+          files,
+          fileUploads,
+          canAcceptFiles: fileUploadsEnabled,
+          onRemoveFile: machineBusy ? undefined : (id) => { removeFile?.(id) },
+          onRetryFileUpload: machineBusy ? undefined : (id) => { retryFileUpload?.(id) },
+          onRejectDirectory: () => { showToast(t('file.directoryUnsupported')) },
           browserAnnotations,
           canAcceptDrop,
-          onAddImages: intakeImages,
+          onAddImages: intakeAttachments,
           onRemoveImage: (id) => { removeImage?.(id) },
           onRemoveBrowserAnnotation: (id) => { removeBrowserAnnotation?.(id) },
           onUpdateBrowserAnnotationComment: (id, comment) => {
@@ -756,7 +801,7 @@ export function InputBar({
             >
               {backdrop}
             </div>
-            <textarea data-hydra-control="editor"
+            <textarea data-hydra-control="editor" data-quote-composer={sessionId}
               ref={inputRef}
               className={css.input}
               value={draft}
@@ -791,6 +836,20 @@ export function InputBar({
         </div>
         <div className={css.row}>
           <div className={css.tools}>
+            {fileUploadsEnabled && addFiles !== undefined && <>
+              <input ref={fileInputRef} type="file" multiple hidden aria-label={t('file.choose')}
+                disabled={locked || machineBusy} onChange={(event) => {
+                  intakeAttachments(Array.from(event.currentTarget.files ?? []))
+                  event.currentTarget.value = ''
+                }} />
+              <Tooltip label={t('file.add')} side="top" delayMs={500}>
+                <button data-hydra-control="action" type="button" className={css.add}
+                  aria-label={t('file.add')} disabled={locked || machineBusy}
+                  onMouseDown={keepFocus} onClick={() => { fileInputRef.current?.click() }}>
+                  <IconPaperclipOutline16 size={14} />
+                </button>
+              </Tooltip>
+            </>}
             <Tooltip label={t('input.commands')} side="top" delayMs={500}>
               <button data-hydra-control="action"
                 type="button"
@@ -836,7 +895,7 @@ export function InputBar({
                 type="button"
                 className={css.primary}
                 aria-label={primaryLabel}
-                disabled={primaryStops ? stop === undefined : empty || disabled || machineBusy}
+                disabled={primaryStops ? stop === undefined : empty || disabled || machineBusy || filesPending || imagesPending}
                 onMouseDown={keepFocus}
                 onClick={onPrimary}
               >

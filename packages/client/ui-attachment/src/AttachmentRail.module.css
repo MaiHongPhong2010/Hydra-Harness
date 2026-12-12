@@ -43,6 +43,51 @@
   cursor: zoom-in;
 }
 
+.item[data-upload-status] {
+  height: auto;
+}
+
+.upload {
+  display: grid;
+  gap: 2px;
+  padding-top: 4px;
+  font-size: 11px;
+  line-height: 14px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.uploadLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.item[data-upload-status='error'] .uploadLabel {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.progress {
+  width: 64px;
+  height: 6px;
+}
+
+.retry {
+  border: none;
+  padding: 0;
+  background: transparent;
+  color: var(--dsw-alias-brand-primary);
+  font: inherit;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.retry:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: 2px;
+}
+
 .thumbnail img {
   display: block;
   width: 100%;

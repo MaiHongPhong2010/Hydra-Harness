@@ -1,0 +1,7 @@
+package hydra:tool@1.0.0;
+
+/// A stateless tool component. The host supplies no imports.
+world tool {
+  /// Invoke a declared tool. Input is a JSON object encoded as UTF-8.
+  export invoke: func(tool: string, input: string) -> result<string, string>;
+}

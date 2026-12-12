@@ -159,9 +159,11 @@ describe('web e2e: the composer model switch is the default for later sessions',
       await other.waitForSelector('[class*="frame"]', { timeout: 30_000 })
       const mirror = await open(other)
       const main = await open(page)
-      const labels = await main.dialog.getByRole('combobox').evaluateAll(elements => elements.slice(0, 4).map(element => element.getAttribute('aria-label')))
-      expect(labels).toEqual(['Default model', 'Image model', 'Video model', 'Decision model'])
-      expect(await main.dialog.getByRole('combobox', { name: 'Decision model', exact: true }).isDisabled()).toBe(true)
+      const defaults = main.dialog.getByRole('region', { name: 'Model defaults', exact: true })
+      const labels = await defaults.getByRole('combobox').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
+      expect(labels).toEqual(['Default model', 'Image model', 'Video model'])
+      const decision = main.dialog.getByRole('region', { name: 'Decision model', exact: true })
+      expect(await decision.getByRole('combobox', { name: 'Decision model', exact: true }).isDisabled()).toBe(true)
       let captured!: () => void
       let release!: () => void
       const intercepted = new Promise<void>((resolve) => { captured = resolve })

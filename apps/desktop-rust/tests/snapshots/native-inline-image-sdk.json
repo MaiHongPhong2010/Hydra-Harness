@@ -1,0 +1,72 @@
+{
+  "finalResponse": "Native SDK delivery OK",
+  "durableContent": [
+    {
+      "type": "text",
+      "text": "SDK inline image before."
+    },
+    {
+      "type": "image",
+      "attachment": {
+        "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+        "mediaType": "image/webp",
+        "bytes": 44,
+        "width": 1,
+        "height": 1,
+        "name": "sdk-inline.png"
+      }
+    },
+    {
+      "type": "text",
+      "text": "SDK inline image after."
+    }
+  ],
+  "eventOrder": [
+    "agent/inbox/spliced",
+    "turn/start",
+    "memory/policy",
+    "agent/inbox/spliced",
+    "step/start",
+    "user/message",
+    "session/title",
+    "user/message",
+    "request/header",
+    "request/context",
+    "llm/call-start",
+    "llm/call-first-output",
+    "assistant/chunk",
+    "assistant/chunk",
+    "llm/call-end",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/message",
+    "step/end",
+    "turn/end"
+  ],
+  "notificationOrder": [
+    "session.event:agent/inbox/spliced",
+    "session.status:running",
+    "session.event:turn/start",
+    "session.event:memory/policy",
+    "session.event:agent/inbox/spliced",
+    "session.event:step/start",
+    "session.event:user/message",
+    "session.event:session/title",
+    "session.event:user/message",
+    "session.event:request/header",
+    "session.event:request/context",
+    "session.event:llm/call-start",
+    "session.event:llm/call-first-output",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:llm/call-end",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/message",
+    "session.event:step/end",
+    "session.event:turn/end",
+    "session.status:idle"
+  ],
+  "sameDurableEvent": true,
+  "normalizedImageRetainedAfterRestart": true
+}

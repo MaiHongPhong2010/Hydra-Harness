@@ -1,0 +1,19 @@
+{
+  "markdown": "# Hello Trần",
+  "names": [
+    "permission",
+    "describe",
+    "greet",
+    "compact",
+    "memories",
+    "goal",
+    "plan",
+    "export",
+    "feedback"
+  ],
+  "prompt": "TOML:x|y||x  y|x  y|$1x",
+  "result": {
+    "kind": "success"
+  },
+  "source": "codex-plugin:fixture-bundle@0123456789abcdef"
+}

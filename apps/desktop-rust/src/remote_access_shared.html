@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="referrer" content="no-referrer">
+<title>Shared conversation · Hydra</title>
+<style>
+:root{font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#252924;background:#f5f6f2;color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:clamp(24px,6vw,64px) 20px}main{width:100%;max-width:720px;margin:auto}.panel{padding:28px;border:1px solid #dde2d6;border-radius:16px;background:#fff;box-shadow:0 6px 30px #273c1b06}.panel+.panel{margin-top:20px}h1{font-size:clamp(27px,6vw,34px);line-height:1.2;letter-spacing:-.035em;margin:0 0 14px;font-weight:650}h2{font-size:23px;line-height:1.3;letter-spacing:-.02em;margin:0 0 12px;overflow-wrap:anywhere}p{margin:0 0 20px}.muted{color:#61695f}.notice{padding:14px 16px;background:#eef2e9;border-radius:10px;color:#4f5d49}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}button{max-width:100%;font:inherit;line-height:1.3;padding:11px 17px;border:1px solid #d1d9c9;border-radius:9px;background:#fff;color:#303d28;cursor:pointer;overflow-wrap:anywhere}button.primary{color:#fff;background:#3d5633;border-color:#3d5633}button:hover:enabled{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #91ab79;outline-offset:3px}#status{margin:18px 0 0;min-height:1.55em}#error{color:#9b382d;margin:16px 0 0}#conversations{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:22px}#conversations button[aria-current=true]{font-weight:650;border-color:#3d5633}#updates{margin:0;min-height:1.55em}.message{padding:20px 0;border-top:1px solid #e4e8df}.message:first-child{margin-top:24px}.message h3{font-size:13px;line-height:1.5;margin:0 0 8px}.message p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}#empty{margin:24px 0 0}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{color:#e5e9e0;background:#141813}.panel{background:#1d231b;border-color:#394333;box-shadow:none}.muted{color:#a9b2a2}.notice{background:#2a3524;color:#c0d0b4}button{background:#222b1e;color:#dce8d3;border-color:#4a5841}button.primary{background:#aec697;border-color:#aec697;color:#192414}#conversations button[aria-current=true]{border-color:#aec697}.message{border-color:#394333}#error{color:#ffaaa0}}
+</style>
+</head>
+<body>
+<main>
+<section class="panel" aria-labelledby="heading">
+<h1 id="heading">Shared conversation</h1>
+<p class="muted">Read the conversations the Host owner has shared with you.</p>
+<p class="notice">This page lets you view shared messages. You cannot send messages or change the Host.</p>
+<button id="open" class="primary" type="button" disabled>Open shared conversation</button>
+<p id="status" role="status" aria-live="polite">Checking shared link…</p>
+<p id="error" role="alert" hidden></p>
+</section>
+<section id="viewer" class="panel" aria-labelledby="conversation-title" hidden>
+<nav id="conversations" aria-label="Shared conversations" hidden></nav>
+<h2 id="conversation-title"></h2>
+<p id="updates" class="muted" role="status" aria-live="polite"></p>
+<div class="actions"><button id="refresh" type="button">Refresh conversation</button><button id="older" type="button" hidden>Load older messages</button></div>
+<div id="messages" role="region" aria-label="Conversation messages"></div>
+<p id="empty" class="muted" hidden>No messages yet.</p>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  let proof = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname);
+  const open = document.getElementById('open');
+  const status = document.getElementById('status');
+  const error = document.getElementById('error');
+  const viewer = document.getElementById('viewer');
+  const conversations = document.getElementById('conversations');
+  const title = document.getElementById('conversation-title');
+  const updates = document.getElementById('updates');
+  const refresh = document.getElementById('refresh');
+  const older = document.getElementById('older');
+  const messages = document.getElementById('messages');
+  const empty = document.getElementById('empty');
+  const lifetime = new AbortController();
+  let authorized = false;
+  let disposed = false;
+  let unavailable = false;
+  let opening = false;
+  let accessEpoch = 0;
+  let listing;
+  let selected;
+  let items = [];
+  let socket;
+  let socketTimer;
+  let reconnectTimer;
+  let reconnectAttempts = 0;
+  let historyTimer;
+  const showError = text => { error.textContent = text; error.hidden = !text; };
+  const canonical = value => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+    try {
+      const bytes = atob(value.replace(/-/g, '+').replace(/_/g, '/') + '=');
+      return bytes.length === 32 && btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === value;
+    } catch { return false; }
+  };
+  const clearTranscript = () => { messages.replaceChildren(); empty.hidden = true; };
+  const closeSocket = () => {
+    clearTimeout(socketTimer);
+    clearTimeout(reconnectTimer);
+    const current = socket;
+    socket = undefined;
+    if (current) current.close();
+  };
+  const clearView = () => {
+    clearTimeout(historyTimer);
+    selected?.controller.abort();
+    selected = undefined;
+    items = [];
+    title.textContent = '';
+    updates.textContent = '';
+    conversations.replaceChildren();
+    conversations.hidden = true;
+    clearTranscript();
+    viewer.hidden = true;
+    older.hidden = true;
+  };
+  const expired = () => {
+    proof = '';
+    unavailable = true;
+    authorized = false;
+    accessEpoch += 1;
+    closeSocket();
+    clearView();
+    open.hidden = false;
+    open.disabled = true;
+    status.textContent = 'Shared access expired or was revoked.';
+    showError('Ask the Host owner for a new shared link.');
+  };
+  const request = async (path, options, signal, readJson = true) => {
+    if (signal.aborted || disposed) throw new Error('Request interrupted');
+    const controller = new AbortController();
+    let timeout;
+    let interrupt;
+    const interrupted = new Promise((resolve, reject) => {
+      interrupt = () => { clearTimeout(timeout); controller.abort(); reject(new Error('Request interrupted')); };
+      signal.addEventListener('abort', interrupt, { once: true });
+      timeout = setTimeout(interrupt, 10000);
+    });
+    try {
+      return await Promise.race([
+        (async () => {
+          const response = await fetch(path, { ...options, signal: controller.signal, credentials: 'same-origin',
+            mode: 'same-origin', redirect: 'error', cache: 'no-store' });
+          const value = readJson && response.ok ? await response.json() : undefined;
+          return { response, value };
+        })(), interrupted,
+      ]);
+    } finally { clearTimeout(timeout); signal.removeEventListener('abort', interrupt); }
+  };
+  const jsonPost = (path, body, signal) => request(path, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+  }, signal);
+  const currentView = view => selected === view && authorized && !disposed && !view.controller.signal.aborted;
+  const validHistory = value => value && Number.isSafeInteger(value.lastSeq) && value.lastSeq >= -1
+    && (value.versionId === undefined || typeof value.versionId === 'string' && value.versionId.length > 0)
+    && typeof value.hasMore === 'boolean' && (value.beforeSeq === null || Number.isSafeInteger(value.beforeSeq) && value.beforeSeq >= 0)
+    && (!value.hasMore || value.beforeSeq !== null) && Array.isArray(value.messages)
+    && value.messages.every(item => item && Number.isSafeInteger(item.seq) && item.seq >= 0
+      && ['user', 'assistant'].includes(item.role) && typeof item.text === 'string')
+    && new Set(value.messages.map(item => item.seq)).size === value.messages.length;
+  const renderMessages = view => {
+    const fragment = document.createDocumentFragment();
+    for (const item of [...view.messages.values()].sort((a, b) => a.seq - b.seq)) {
+      const article = document.createElement('article');
+      article.className = 'message';
+      const heading = document.createElement('h3');
+      heading.textContent = item.role === 'user' ? 'User' : 'Hydra';
+      const text = document.createElement('p');
+      text.textContent = item.text;
+      article.append(heading, text);
+      fragment.append(article);
+    }
+    messages.replaceChildren(fragment);
+    empty.hidden = view.messages.size !== 0;
+    older.hidden = !view.hasMore;
+    older.disabled = view.olderReading;
+  };
+  const readHistory = async view => {
+    if (!currentView(view) || document.hidden) return;
+    if (view.reading) { view.dirty = true; return; }
+    view.reading = true;
+    view.dirty = false;
+    refresh.disabled = true;
+    try {
+      const { response, value } = await jsonPost('/remote-access/shared/history', { sessionId: view.id }, view.controller.signal);
+      if (!currentView(view)) return;
+      if (response.status === 401) { expired(); return; }
+      if (response.status === 403) {
+        clearView();
+        closeSocket();
+        status.textContent = 'This conversation is no longer shared with this browser.';
+        showError('Refresh shared access to check the conversations available to you.');
+        open.hidden = false;
+        open.disabled = false;
+        open.textContent = 'Refresh shared access';
+        return;
+      }
+      if (!response.ok || !validHistory(value)) throw new Error('History unavailable');
+      const versionId = value.versionId ?? 'original';
+      if (view.versionId !== versionId) {
+        view.olderController?.abort();
+        view.messages.clear();
+        view.initialized = false;
+        view.lastSeq = -1;
+        view.versionId = versionId;
+      }
+      if (value.lastSeq < view.lastSeq) return;
+      view.lastSeq = value.lastSeq;
+      if (!view.initialized) {
+        view.beforeSeq = value.beforeSeq;
+        view.hasMore = value.hasMore;
+        view.initialized = true;
+      }
+      for (const item of value.messages) view.messages.set(item.seq, item);
+      renderMessages(view);
+      showError('');
+      status.textContent = 'Viewing a shared conversation.';
+      if (!socket || socket.readyState !== WebSocket.OPEN) updates.textContent = 'Use Refresh conversation to check for updates.';
+    } catch {
+      if (currentView(view)) {
+        updates.textContent = 'Messages could not be refreshed.';
+        showError('Could not refresh the conversation. Retry to check for new messages.');
+      }
+    } finally {
+      view.reading = false;
+      if (currentView(view)) {
+        refresh.disabled = false;
+        if (view.dirty) queueHistory(view);
+      }
+    }
+  };
+  const queueHistory = view => {
+    if (!currentView(view) || document.hidden) return;
+    view.dirty = true;
+    if (view.reading || historyTimer !== undefined) return;
+    historyTimer = setTimeout(() => { historyTimer = undefined; void readHistory(view); }, 200);
+  };
+  const readOlder = async view => {
+    if (!currentView(view) || view.olderReading || !view.hasMore || view.beforeSeq === null || document.hidden) return;
+    const cursor = view.beforeSeq;
+    const versionId = view.versionId;
+    const controller = new AbortController();
+    const interrupt = () => controller.abort();
+    view.controller.signal.addEventListener('abort', interrupt, { once: true });
+    view.olderController = controller;
+    view.olderReading = true;
+    older.disabled = true;
+    older.textContent = 'Loading older messages…';
+    try {
+      const { response, value } = await jsonPost('/remote-access/shared/history', { sessionId: view.id, beforeSeq: cursor }, controller.signal);
+      if (!currentView(view)) return;
+      if (response.status === 401) { expired(); return; }
+      if (response.status === 403) {
+        clearView();
+        closeSocket();
+        status.textContent = 'This conversation is no longer shared with this browser.';
+        open.hidden = false;
+        open.disabled = false;
+        open.textContent = 'Refresh shared access';
+        return;
+      }
+      if (!response.ok || !validHistory(value)) throw new Error('Older messages unavailable');
+      if ((value.versionId ?? 'original') !== versionId || view.versionId !== versionId) { queueHistory(view); return; }
+      if (value.hasMore && value.beforeSeq >= cursor || value.messages.some(item => item.seq >= cursor)) throw new Error('Older messages unavailable');
+      for (const item of value.messages) if (!view.messages.has(item.seq)) view.messages.set(item.seq, item);
+      view.beforeSeq = value.beforeSeq;
+      view.hasMore = value.hasMore;
+      view.lastSeq = Math.max(view.lastSeq, value.lastSeq);
+      renderMessages(view);
+      showError('');
+    } catch {
+      if (currentView(view) && !controller.signal.aborted) showError('Could not load older messages. Retry.');
+    } finally {
+      view.controller.signal.removeEventListener('abort', interrupt);
+      if (view.olderController === controller) view.olderController = undefined;
+      view.olderReading = false;
+      if (currentView(view)) {
+        older.disabled = false;
+        older.textContent = 'Load older messages';
+      }
+    }
+  };
+  const choose = item => {
+    clearTimeout(historyTimer);
+    historyTimer = undefined;
+    selected?.controller.abort();
+    const view = { id: item.sessionId, controller: new AbortController(), reading: false, dirty: false, lastSeq: -1,
+      messages: new Map(), initialized: false, beforeSeq: null, hasMore: false, olderReading: false };
+    selected = view;
+    clearTranscript();
+    title.textContent = item.title || 'Shared conversation';
+    updates.textContent = 'Loading messages…';
+    viewer.hidden = false;
+    older.hidden = true;
+    older.textContent = 'Load older messages';
+    for (const button of conversations.children) button.setAttribute('aria-current', String(button.dataset.sessionId === view.id));
+    void readHistory(view);
+  };
+  const readList = () => {
+    if (disposed) return Promise.resolve(false);
+    if (listing) return listing;
+    const epoch = accessEpoch;
+    const operation = (async () => {
+      try {
+        const { response, value } = await jsonPost('/remote-access/shared/list', {}, lifetime.signal);
+        if (disposed || epoch !== accessEpoch) return false;
+        if (response.status === 401 || response.status === 403) { expired(); return false; }
+        if (!response.ok || !value || !Array.isArray(value.items)) throw new Error('List unavailable');
+        const ids = new Set();
+        for (const item of value.items) {
+          if (!item || typeof item.sessionId !== 'string' || !item.sessionId || ids.has(item.sessionId)
+            || typeof item.title !== 'string') throw new Error('Invalid shared conversation');
+          ids.add(item.sessionId);
+        }
+        authorized = true;
+        items = value.items;
+        conversations.replaceChildren();
+        for (const item of items) {
+          const button = document.createElement('button');
+          button.type = 'button';
+          button.textContent = item.title || 'Shared conversation';
+          button.dataset.sessionId = item.sessionId;
+          button.addEventListener('click', () => { if (authorized && !disposed) choose(item); });
+          conversations.append(button);
+        }
+        conversations.hidden = items.length < 2;
+        showError('');
+        if (items.length === 0) {
+          clearView();
+          closeSocket();
+          status.textContent = 'No conversations are currently shared with this browser.';
+          open.hidden = false;
+          open.disabled = false;
+          open.textContent = 'Refresh shared access';
+          return false;
+        }
+        open.hidden = true;
+        const item = items.find(item => item.sessionId === selected?.id) ?? items[0];
+        choose(item);
+        return true;
+      } catch {
+        if (!disposed && epoch === accessEpoch) {
+          status.textContent = 'Shared access could not be checked.';
+          showError('Check your connection and retry. If the link expired, ask the Host owner for a new link.');
+          open.hidden = false;
+          open.disabled = false;
+          open.textContent = 'Retry shared access';
+        }
+        return false;
+      }
+    })();
+    listing = operation;
+    void operation.finally(() => { if (listing === operation) listing = undefined; });
+    return operation;
+  };
+  const connect = () => {
+    if (!authorized || disposed || document.hidden || !selected || socket || location.protocol !== 'https:') return;
+    const url = new URL('/remote-access/shared/stream', location.href);
+    url.protocol = 'wss:';
+    let current;
+    try { current = new WebSocket(url.href); } catch { updates.textContent = 'Live updates unavailable. Refresh the conversation to check for changes.'; return; }
+    socket = current;
+    let baselineSeen = false;
+    socketTimer = setTimeout(() => { if (socket === current && current.readyState !== WebSocket.OPEN) current.close(); }, 10000);
+    current.addEventListener('open', () => {
+      if (socket !== current || disposed || !authorized) return;
+      clearTimeout(socketTimer);
+      try {
+        current.send(JSON.stringify({ type: 'open', streamId: 'events', endpoint: 'session/events', payload: { args: {} } }));
+        current.send(JSON.stringify({ type: 'open', streamId: 'access', endpoint: 'remoteAccess/follow', payload: { args: {} } }));
+      }
+      catch { current.close(); return; }
+      updates.textContent = 'Live updates connected.';
+    });
+    current.addEventListener('message', event => {
+      if (socket !== current || !authorized || disposed || typeof event.data !== 'string') return;
+      let frame;
+      try { frame = JSON.parse(event.data); } catch { return; }
+      if (frame?.streamId === 'access') {
+        if (frame.type === 'error' || frame.type === 'end') { current.close(); return; }
+        if (frame.type === 'item' && frame.value?.type === 'baseline' && !baselineSeen) {
+          baselineSeen = true;
+          if (selected) queueHistory(selected);
+        }
+        return;
+      }
+      if (frame?.streamId !== 'events') return;
+      if (frame.type === 'error' || frame.type === 'end') { current.close(); return; }
+      const value = frame.value;
+      if (frame.type === 'item' && value?.type === 'session/changed' && value.sessionId === selected?.id
+        && Number.isSafeInteger(value.lastSeq) && value.lastSeq > selected.lastSeq) queueHistory(selected);
+    });
+    current.addEventListener('close', () => {
+      if (socket !== current || disposed || !authorized) return;
+      socket = undefined;
+      clearTimeout(socketTimer);
+      selected?.controller.abort();
+      clearTranscript();
+      updates.textContent = 'Live updates disconnected. Checking shared access…';
+      void (async () => {
+        if (document.hidden || !await readList() || disposed || !authorized || document.hidden) return;
+        if (reconnectAttempts < 3) {
+          const delay = 1000 * 2 ** reconnectAttempts++;
+          reconnectTimer = setTimeout(connect, delay);
+        } else updates.textContent = 'Live updates paused. Refresh the conversation to check for changes.';
+      })();
+    });
+    current.addEventListener('error', () => { if (socket === current) current.close(); });
+  };
+  open.addEventListener('click', async () => {
+    if (opening || disposed || open.disabled) return;
+    opening = true;
+    open.disabled = true;
+    showError('');
+    status.textContent = 'Opening shared conversation…';
+    try {
+      if (proof) {
+        const credential = proof;
+        proof = '';
+        const { response } = await request('/remote-access/shared', {
+          method: 'POST', headers: { 'content-type': 'text/plain' }, body: credential,
+        }, lifetime.signal, false);
+        if (disposed) return;
+        if ([400, 401, 403, 404, 409, 410].includes(response.status)) { expired(); return; }
+        if (response.status !== 204) throw new Error('Shared access unavailable');
+      }
+      reconnectAttempts = 0;
+      if (await readList()) connect();
+    } catch {
+      if (!disposed) {
+        status.textContent = 'Shared access could not be confirmed.';
+        showError('Retry to check this browser’s access, or reopen the shared link from the Host owner.');
+        open.textContent = 'Retry shared access';
+      }
+    } finally { opening = false; if (!disposed && !unavailable) open.disabled = false; }
+  });
+  refresh.addEventListener('click', () => {
+    if (!selected || !authorized || disposed) return;
+    reconnectAttempts = 0;
+    if (selected.controller.signal.aborted) void readList().then(available => { if (available) connect(); });
+    else { void readHistory(selected); connect(); }
+  });
+  older.addEventListener('click', () => { if (selected) void readOlder(selected); });
+  document.addEventListener('visibilitychange', () => {
+    if (disposed || !authorized) return;
+    if (document.hidden) { closeSocket(); selected?.controller.abort(); clearTranscript(); }
+    else void readList().then(available => { if (available) connect(); });
+  });
+  if (proof && !canonical(proof)) expired();
+  else {
+    status.textContent = proof ? 'Ready to open the shared conversation.' : 'Open a shared link from the Host owner, or continue with this browser’s existing access.';
+    open.disabled = false;
+  }
+  window.addEventListener('pagehide', () => {
+    proof = '';
+    disposed = true;
+    authorized = false;
+    accessEpoch += 1;
+    lifetime.abort();
+    closeSocket();
+    clearView();
+    open.disabled = true;
+    refresh.disabled = true;
+    status.textContent = 'This shared conversation was closed.';
+    showError('');
+  }, { once: true });
+})();
+</script>
+</body>
+</html>

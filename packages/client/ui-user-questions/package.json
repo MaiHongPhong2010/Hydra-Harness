@@ -55,7 +55,10 @@
     "@hydraharness/harness-client-locale": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-client-runtime": "workspace:^",
-    "@hydraharness/harness-client-ui-conversation": "workspace:^"
+    "@hydraharness/harness-client-ui-conversation": "workspace:^",
+    "@hydraharness/harness-client-ui-tool": "workspace:^",
+    "@hydraharness/harness-client-connection": "workspace:^",
+    "@hydraharness/harness-user-questions": "workspace:^"
   },
   "devDependencies": {
     "@hydraharness/cordis": "workspace:^",
@@ -72,7 +75,8 @@
     "react": "^18.2.0",
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
-    "@hydraharness/harness-client-connection": "workspace:^"
+    "@hydraharness/harness-client-connection": "workspace:^",
+    "@hydraharness/harness-client-ui-tool": "workspace:^"
   },
   "files": [
     "lib/index.js",

@@ -1,0 +1,32 @@
+[
+  {
+    "path": "/anthropic/v1/messages",
+    "assistantReplay": [
+      {"type":"thinking","thinking":"Unsigned thought."},
+      {"type":"thinking","thinking":"Signed thought.","signature":"sig-fixture"},
+      {"type":"text","text":"Checking."},
+      {"type":"tool_use","id":"messages-todo","name":"todo_write","input":{"todos":[]}}
+    ],
+    "toolResults": 1,
+    "restartExact": true,
+    "finalText": "Replayed exactly.",
+    "sessionLogShared": false,
+    "deliveryEvents": 0,
+    "localHistoryRetained": true
+  },
+  {
+    "path": "/custom/messages",
+    "assistantReplay": [
+      {"type":"thinking","thinking":"Unsigned thought."},
+      {"type":"thinking","thinking":"Signed thought.","signature":"sig-fixture"},
+      {"type":"text","text":"Checking."},
+      {"type":"tool_use","id":"messages-todo","name":"todo_write","input":{"todos":[]}}
+    ],
+    "toolResults": 1,
+    "restartExact": true,
+    "finalText": "Replayed exactly.",
+    "sessionLogShared": false,
+    "deliveryEvents": 0,
+    "localHistoryRetained": true
+  }
+]

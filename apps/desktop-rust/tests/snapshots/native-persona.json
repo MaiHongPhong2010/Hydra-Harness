@@ -1,0 +1,35 @@
+{
+  "variables": {
+    "turns": [
+      {
+        "prefix": "Persona rust-chat-completions / fixture-text in <cwd>.",
+        "suffix": "Final policy for fixture-text.",
+        "loggedExactly": true
+      },
+      {
+        "prefix": "Persona rust-chat-completions / fixture-text in <cwd>.",
+        "suffix": "Final policy for fixture-text.",
+        "loggedExactly": true
+      }
+    ],
+    "resumedSystemUnchanged": true,
+    "modelRequests": 3
+  },
+  "diagnostics": {
+    "completeSystem": "Exact fixture-text.",
+    "failures": [
+      {
+        "diagnostic": "unknown prompt variable",
+        "section": "deployment:persona-prefix",
+        "modelRequests": 0,
+        "requestHeaders": 0
+      },
+      {
+        "diagnostic": "malformed prompt variable reference",
+        "section": "deployment:persona-suffix",
+        "modelRequests": 0,
+        "requestHeaders": 0
+      }
+    ]
+  }
+}

@@ -4,8 +4,8 @@ import { Context, FiberState } from '@hydraharness/cordis'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
-import { SlotRegistry, type SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
-import { resolveSlotLabel } from '@hydraharness/harness-client-ui-slots'
+import { SlotRegistry, type SessionId, type SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
+import { resolveSlotLabel, type GlobalStandardProps, type PropsLocale, type SessionStandardProps } from '@hydraharness/harness-client-ui-slots'
 import { apply as settingsApply, inject as settingsInject } from '@hydraharness/harness-client-ui-settings/client'
 import { apply, inject } from '../src/client/index.ts'
 import { Suggestions, SuggestedPreferenceRow, type SuggestedPreferenceInjected, type SuggestionsInjected } from '../src/client/Suggestions.tsx'
@@ -15,8 +15,11 @@ afterEach(cleanup)
 const preference = (enabled = true): SettingsScopeSnapshot<{ enabled: boolean }> => ({
   status: 'ready', value: { enabled }, base: undefined, user: undefined, revision: 0, writable: true, mode: 'host',
 })
-const kit = { useSessions: (() => { throw new Error('unused') }) as never,
-  useWorkspaces: (() => { throw new Error('unused') }) as never, t: ((key: string) => key) as never }
+const unused = (): never => { throw new Error('unused') }
+const kit: GlobalStandardProps & Omit<SessionStandardProps, 'inputActions'> & PropsLocale<'suggestions'> = {
+  useResource: unused, useSessions: unused, useWorkspaces: unused, useSession: unused,
+  sessionId: 'suggestions' as SessionId, useProjection: unused, useInput: unused, t: key => key,
+}
 
 it('fills a draft from a suggestion and refreshes only on explicit request', async () => {
   const load = vi.fn<SuggestionsInjected['load']>()

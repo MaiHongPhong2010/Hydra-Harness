@@ -1064,7 +1064,7 @@ describe('hand-declared providers', () => {
     await mountSection({ providers: { openai: { apiKeyEnv: 'OPENAI_API_KEY' } } })
     openEditor('openai')
     fireEvent.click(screen.getByText(en.customized))
-    expect(fields()).toEqual([en.imageModel, en.videoModel, en.decisionModel, en.keyInput, en.baseUrl, en.proxy])
+    expect(fields()).toEqual([en.imageModel, en.videoModel, en.providerSearch, en.keyInput, en.baseUrl, en.proxy, en.decisionModel])
     cleanup()
 
     // A hand-declared route named its own protocol at creation, so editing it
@@ -1075,7 +1075,8 @@ describe('hand-declared providers', () => {
     })
     openEditor('acme-gateway')
     expect(fields()).toEqual([
-      en.imageModel, en.videoModel, en.decisionModel, en.keyInput, en.customDisplayName, en.baseUrl, en.proxy, en.customApi,
+      en.imageModel, en.videoModel, en.providerSearch, en.keyInput, en.customDisplayName,
+      en.baseUrl, en.proxy, en.customApi, en.decisionModel,
     ])
   })
 

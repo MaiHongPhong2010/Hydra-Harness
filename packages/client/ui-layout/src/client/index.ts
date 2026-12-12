@@ -100,7 +100,7 @@ declare module '@hydraharness/harness-client-ui-slots' {
 
   interface SlotMap {
     // The 'root' entry itself is the runtime's built-in slot (declared
-    // there); these five are the frame's children, declared by the same
+    // there); the frame's child slots are declared by the same
     // register() call that contributes AppFrame. Session owners never pass
     // sessionId: the framework injects it as a standard prop.
     /**
@@ -139,8 +139,8 @@ declare module '@hydraharness/harness-client-ui-slots' {
     'details': { kind: 'single'; scope: 'session'; owner: DetailsOwnerProps }
     /**
      * The desktop right panel's Review tab body. That panel mounts the seat
-     * only while a Review tab is open, and the browser-only frame never
-     * mounts the panel at all, so an unrendered seat is the ordinary state;
+     * only while a Review tab is open. The browser-only frame offers only
+     * conversation tabs, so this seat remains unrendered there;
      * absent an occupant the tab body renders nothing.
      *
      * No owner props: the framework injects the session id and hooks for the
@@ -148,6 +148,8 @@ declare module '@hydraharness/harness-client-ui-slots' {
      * than a side-chat session opened in a neighbouring tab.
      */
     'review': { kind: 'single'; scope: 'session' }
+    /** Optional actions below the right-panel guide, or beside its tools while a tab is open. */
+    'layout.rightTools.actions': { kind: 'single'; scope: 'root' }
     /**
      * Frame-wide floating layer, above every column and outside their scroll
      * containers. Deliberately generic and unowned by any feature: a badge, a
@@ -383,6 +385,7 @@ export function apply(ctx: ClientContext): void {
   }
 
   const layout = new LayoutController()
+  ctx.on('subagentchat/open', (address) => { layout.openResourceChat(address) })
   ctx.effect(() => {
     const disposeService = ctx.reflect.provide('layout', layout)
     const disposeRegistration = ctx.slots.register({
@@ -392,6 +395,7 @@ export function apply(ctx: ClientContext): void {
         'conversation': { kind: 'single', scope: 'session-maybe' },
         'details': { kind: 'single', scope: 'session' },
         'review': { kind: 'single', scope: 'session' },
+        'layout.rightTools.actions': { kind: 'single', scope: 'root' },
         'shell.overlay': { kind: 'list', scope: 'root' },
       },
       // Exclusive store: the factory itself — the framework instantiates per
@@ -402,7 +406,8 @@ export function apply(ctx: ClientContext): void {
       inject: (actions: PanelActions) => {
         layout.attachPanels(actions)
         return {
-          hooks: { desktopPreferences: desktopScope },
+          hooks: { desktopPreferences: desktopScope, resourceChatRequest: layout.resourceChatRequest },
+          consumeResourceChatRequest: (sequence: number) => { layout.consumeResourceChatRequest(sequence) },
           startSession: () => { ctx.workspaces.startSession() },
           openFolder: async () => {
             const path = await ctx.workspaces.pickDirectory()

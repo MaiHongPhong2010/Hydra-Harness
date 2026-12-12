@@ -106,7 +106,8 @@ describe('PluginInventorySettingsTab', () => {
       value: undefined, base: undefined, user: undefined, revision: 0, writable: false, mode: 'host' })
     const save = vi.fn(async () => {})
     const unused = (() => { throw new Error('unused') }) as never
-    render(<OptionalPluginsRow useSessions={unused} useWorkspaces={unused} usePolicy={bindSnapshotSelector(store)} save={save} t={t} />)
+    render(<OptionalPluginsRow useSessions={unused} useWorkspaces={unused} useResource={unused}
+      usePolicy={bindSnapshotSelector(store)} save={save} t={t} />)
     expect(screen.queryByRole('switch')).toBeNull()
     act(() => { store.update((state) => { state.status = 'ready'; state.value = { enabled: true } }) })
     const control = screen.getByRole<HTMLButtonElement>('switch', { name: en['optional.title'] })
@@ -132,7 +133,7 @@ describe('PluginInventorySettingsTab', () => {
     })
     const native = { ...nativeControls(), list: async () => snapshot, reset, overridden: () => true }
     render(<PluginInventorySettingsTab {...({ active: true, t, nativePlugins: native, query: '' } as PluginInventorySettingsTabProps)} />)
-    fireEvent.click((await screen.findByText('browser-electron')).closest('[role="button"]')!)
+    fireEvent.click((await screen.findByText('browser-runtime')).closest('[role="button"]')!)
     fireEvent.click(screen.getByRole('button', { name: en.resetInherited }))
     await waitFor(() => { expect(reset).toHaveBeenCalledExactlyOnceWith('browser') })
     if (reject) expect((await screen.findByRole('alert')).textContent).toBe(en.toggleError)
@@ -166,7 +167,7 @@ describe('PluginInventorySettingsTab', () => {
     await screen.findByText(en.importedPluginLoadError)
     fireEvent.click(screen.getByRole('button', { name: en.retry }))
     fireEvent.click(screen.getByRole('button', { name: en.importedPluginRetry }))
-    fireEvent.click(await screen.findByRole('switch', { name: `${en.enablePlugin} browser-electron` }))
+    fireEvent.click(await screen.findByRole('switch', { name: `${en.enablePlugin} browser-runtime` }))
     await screen.findByText(en.toggleError)
     fireEvent.click(await screen.findByRole('switch', { name: `${en.importedPluginEnable} Toolkit` }))
     await screen.findByText(en.importedPluginMutationError)
@@ -208,9 +209,9 @@ describe('PluginInventorySettingsTab', () => {
       { ...NATIVE_SNAPSHOT.entries[1], pluginType: 'core', moduleName: '@hydraharness/harness-settings' },
     ] })
     render(<PluginInventorySettingsTab {...({ active: true, t, nativePlugins: native, query: '' } as PluginInventorySettingsTabProps)} />)
-    await screen.findByText('browser-electron')
+    await screen.findByText('browser-runtime')
     fireEvent.change(screen.getAllByRole('combobox')[0]!, { target: { value: 'core' } })
-    expect(screen.queryByText('browser-electron')).toBeNull()
+    expect(screen.queryByText('browser-runtime')).toBeNull()
     fireEvent.click(screen.getByText('settings').closest('[role="button"]')!)
     const details = await screen.findByRole('dialog', { name: 'settings' })
     expect(details.getAttribute('aria-modal')).toBe('true')
@@ -266,8 +267,8 @@ describe('PluginInventorySettingsTab', () => {
     )
 
     expect(await screen.findByRole('heading', { name: en.catalog })).toBeTruthy()
-    expect(screen.getByText('browser-electron')).toBeTruthy()
-    fireEvent.click(screen.getByRole('switch', { name: `${en.enablePlugin} browser-electron` }))
+    expect(screen.getByText('browser-runtime')).toBeTruthy()
+    fireEvent.click(screen.getByRole('switch', { name: `${en.enablePlugin} browser-runtime` }))
     expect(native.setEnabled).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: en.saveAll }))
     await waitFor(() => { expect(native.setEnabled).toHaveBeenCalledWith('browser', true) })

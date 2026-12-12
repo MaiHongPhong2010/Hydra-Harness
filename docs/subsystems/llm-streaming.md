@@ -213,7 +213,7 @@ type StreamChunk =
 
 ## `LlmFailure`
 
-Every thrown or in-band final-adapter failure normalizes to one serializable provider-neutral payload. `providerRetryAfterMs` is a validated positive delay requested by the provider, not a retry decision; `ProviderRequestId` is an opaque branded string for diagnostics.
+Every thrown or in-band final-adapter failure normalizes to one serializable provider-neutral payload. `providerRetryAfterMs` is a validated positive delay requested by the provider, not a retry decision; `ProviderRequestId` is an opaque branded string for diagnostics. `offloadImages` is a positive safe-integer count of oldest image occurrences requested by `IMAGE_OFFLOAD_REQUIRED`; other failure codes do not retain this field.
 
 ```ts type-equiv
 /** Serializable provider or transport failure facts; policy decides whether they are retryable. */
@@ -228,6 +228,8 @@ interface LlmFailure {
   readonly providerRetryAfterMs?: number
   /** Opaque provider-issued request identifier for diagnostics. */
   readonly requestId?: ProviderRequestId
+  /** Positive safe-integer count of oldest image occurrences to offload; only for IMAGE_OFFLOAD_REQUIRED. */
+  readonly offloadImages?: number
 }
 ```
 

@@ -1,0 +1,12 @@
+[
+  ["tool/code-dispatch", {
+    "rootCallId": "wait-code", "parentCallId": "wait-code", "subCallId": "wait-code:code:1",
+    "name": "wait_agent", "arguments": {"timeout_ms": 10000}, "isError": false,
+    "content": [{"type": "text", "text": "{\"timedOut\":false}"}]
+  }],
+  ["tool/code-dispatch", {
+    "rootCallId": "wait-code", "parentCallId": "wait-code", "subCallId": "wait-code:code:2",
+    "name": "wait_agent", "arguments": {"timeout_ms": 10000}, "isError": false,
+    "content": [{"type": "text", "text": "{\"timedOut\":false}"}]
+  }]
+]

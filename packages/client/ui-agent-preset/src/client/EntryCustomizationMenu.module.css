@@ -1,0 +1,8 @@
+.sidebarMenu {
+  width: 100%;
+}
+
+.sidebarMenu > button {
+  width: 100%;
+  justify-content: flex-start;
+}

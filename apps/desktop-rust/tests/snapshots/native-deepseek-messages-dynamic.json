@@ -1,0 +1,165 @@
+[
+  {
+    "mode": "replacement",
+    "initialTimeline": [
+      "user"
+    ],
+    "activeTimeline": [
+      "user",
+      "assistant",
+      "user"
+    ],
+    "inactiveTimeline": [
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+    ],
+    "restartTimeline": [
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user",
+      "assistant",
+      "user"
+    ],
+    "enter": {
+      "kind": "success",
+      "text": "Entering plan mode (applies from the next step). Use /plan off to leave."
+    },
+    "leave": {
+      "kind": "success",
+      "text": "Leaving plan mode (applies from the next step)."
+    },
+    "activePolicy": "The following instructions apply only while plan mode is active.\n\nDYNAMIC_PLAN_POLICY: inspect only and request review before implementation.\n\nPlan mode is active. Follow the plan-mode instructions.",
+    "inactivePolicy": "The following instructions apply only while plan mode is active.\n\nDYNAMIC_PLAN_POLICY: inspect only and request review before implementation.\n\nPlan mode is inactive. The plan-mode instructions no longer apply.",
+    "systemUpdates": [],
+    "exitTool": {
+      "name": "exit_plan_mode",
+      "description": "Use only in plan mode. Present your complete plan for the user's review and leave plan mode only on approval. When the user keeps planning, revise the plan using their feedback and present it again.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "The complete plan as markdown, starting with a # heading that names it."
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "toolReferences": [],
+    "toolChangesBeta": false,
+    "priorWireExact": true,
+    "restartHistoryExact": true
+  },
+  {
+    "mode": "in-history/addition-only",
+    "initialTimeline": [
+      "user"
+    ],
+    "activeTimeline": [
+      "user",
+      "assistant",
+      "user",
+      "system"
+    ],
+    "inactiveTimeline": [
+      "user",
+      "assistant",
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "system"
+    ],
+    "restartTimeline": [
+      "user",
+      "assistant",
+      "user",
+      "system",
+      "assistant",
+      "user",
+      "system",
+      "assistant",
+      "user"
+    ],
+    "enter": {
+      "kind": "success",
+      "text": "Entering plan mode (applies from the next step). Use /plan off to leave."
+    },
+    "leave": {
+      "kind": "success",
+      "text": "Leaving plan mode (applies from the next step)."
+    },
+    "activePolicy": "The following instructions apply only while plan mode is active.\n\nDYNAMIC_PLAN_POLICY: inspect only and request review before implementation.\n\nPlan mode is active. Follow the plan-mode instructions.",
+    "inactivePolicy": "The following instructions apply only while plan mode is active.\n\nDYNAMIC_PLAN_POLICY: inspect only and request review before implementation.\n\nPlan mode is inactive. The plan-mode instructions no longer apply.",
+    "systemUpdates": [
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "The following instructions apply only while plan mode is active.\n\nDYNAMIC_PLAN_POLICY: inspect only and request review before implementation.\n\nPlan mode is active. Follow the plan-mode instructions."
+          }
+        ]
+      },
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "tool_addition",
+            "tool": {
+              "type": "tool_reference",
+              "name": "exit_plan_mode"
+            }
+          }
+        ]
+      },
+      {
+        "role": "system",
+        "content": [
+          {
+            "type": "text",
+            "text": "The following replaces the earlier instructions from plan-mode-status.\n\nPlan mode is inactive. The plan-mode instructions no longer apply."
+          }
+        ]
+      }
+    ],
+    "exitTool": {
+      "name": "exit_plan_mode",
+      "description": "Use only in plan mode. Present your complete plan for the user's review and leave plan mode only on approval. When the user keeps planning, revise the plan using their feedback and present it again.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "plan": {
+            "type": "string",
+            "description": "The complete plan as markdown, starting with a # heading that names it."
+          }
+        },
+        "required": [
+          "plan"
+        ],
+        "additionalProperties": false
+      },
+      "defer_loading": true
+    },
+    "toolReferences": [
+      {
+        "type": "tool_addition",
+        "tool": {
+          "type": "tool_reference",
+          "name": "exit_plan_mode"
+        }
+      }
+    ],
+    "toolChangesBeta": true,
+    "priorWireExact": true,
+    "restartHistoryExact": true
+  }
+]

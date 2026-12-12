@@ -77,6 +77,20 @@ export function WebSearchCard(props: WebSearchCardProps) {
                   onClick={() => { setReplacing(false); props.removeKey() }}>Remove</button>
               </div>
               <small>Stored through Credentials. Save applies replacement or removal.</small>
+              {state.fallbackKeys?.map((row, index) => {
+                const label = `Fallback API key ${index + 1}`
+                return <div className={css.field} key={row.ref}>
+                  <label htmlFor={row.ref}>{label}</label>
+                  <input data-hydra-control="field" id={row.ref} type="password" autoComplete="off"
+                    value={row.value} placeholder={row.stored ? '••••••••••••••••' : ''}
+                    disabled={disabled || state.saving} onChange={(event) => { props.editFallbackKey(row.ref, event.target.value) }} />
+                  <button type="button" aria-label={`Remove ${label}`} disabled={disabled || state.saving}
+                    onClick={() => { props.removeFallbackKey(row.ref) }}>Remove</button>
+                </div>
+              })}
+              {state.fallbackKeys === undefined ? null : <div className={css.actions}>
+                <button type="button" onClick={props.addFallbackKey} disabled={disabled || state.saving}>Add API key</button>
+              </div>}
             </div>
           ) : null}
           {state.controls.filter(field => !field.advanced).map(field => fieldControl(field, true))}

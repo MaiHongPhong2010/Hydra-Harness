@@ -1,0 +1,45 @@
+{
+  "tool": "ask_user_question",
+  "defaultTimeoutSeconds": 1,
+  "claimedWaitOutlivesInitialDeadline": true,
+  "foregroundResult": { "answers": [{ "id": "status", "selected": ["Approved"] }] },
+  "pendingResult": {
+    "pending": true,
+    "callId": "timed-late",
+    "message": "No answer batch arrived before the timeout. This is pending, not a skipped answer. Continue useful independent work. The user can still answer; their reply will be a user message identified as answer_to_pending_question with this callId and the original questions. Do not treat this as permission."
+  },
+  "lateReply": {
+    "kind": "answer_to_pending_question",
+    "tool": "ask_user_question",
+    "callId": "timed-late",
+    "questions": [{
+      "id": "status",
+      "question": "Which status label should appear in the report?",
+      "header": "Status",
+      "options": [{ "label": "Approved" }, { "label": "Draft" }]
+    }],
+    "answers": [{ "id": "status", "selected": ["Approved"] }]
+  },
+  "projection": {
+    "active": [],
+    "settled": [
+      { "callId": "timed-foreground", "answers": [{ "id": "status", "selected": ["Approved"] }] },
+      { "callId": "timed-late", "answers": [{ "id": "status", "selected": ["Approved"] }] }
+    ]
+  },
+  "rejected": {
+    "crossSessionAccepted": false,
+    "badAnswer": "BAD_ANSWER",
+    "queuedDuplicate": "REPLY_QUEUED"
+  },
+  "dismissedError": "ASK_CANCELLED",
+  "lateReplyAdmittedExactlyOnce": true,
+  "permissionAndPlanStateUnchanged": true,
+  "assistantMessages": [
+    "The report status label will be Approved.",
+    "Independent work is complete; the question remains open.",
+    "I can continue with the newly supplied status.",
+    "The late status answer has been applied once.",
+    "I will continue without the dismissed answer."
+  ]
+}

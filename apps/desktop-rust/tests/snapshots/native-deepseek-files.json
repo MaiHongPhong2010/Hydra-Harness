@@ -1,0 +1,13 @@
+{
+  "multipart": "binary image bytes with verified MIME and unchanged pixels",
+  "uploads": 4,
+  "messages": 7,
+  "reusedBeforeRefresh": true,
+  "refreshPerRequest": 1,
+  "restartReusesFileId": true,
+  "secondStaleFailure": "error",
+  "partialOutputFailure": "error",
+  "noRefreshAfterOutput": true,
+  "providerRetries": 0,
+  "attachmentBytesReadable": true
+}

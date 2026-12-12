@@ -45,6 +45,10 @@
  * - `FAKE_STDERR`: write this line to stderr at boot (diagnostics-tail probe).
  * - `FAKE_STDERR_NO_NEWLINE`: write this to stderr WITHOUT a newline (buffer-flush probe).
  * - `FAKE_RECORD_INIT`: append each `initialize` params JSON to this file (handshake probe).
+ * - `FAKE_SESSION_QUERY`: advertise command-aware queries when `1`.
+ * - `FAKE_QUERY_AFTER_ACK`: deliver command completion after its acknowledgment.
+ * - `FAKE_QUERY_ERROR`: reject session/query without admitting input.
+ * - `FAKE_RECORD_METHODS`: append received method names to this file.
  */
 
 import { appendFileSync, existsSync, writeFileSync } from 'node:fs'
@@ -177,6 +181,7 @@ reader.on('line', (line) => {
   if (line.trim().length === 0) return
   const frame = JSON.parse(line) as { id?: string | number; method?: string; params?: Record<string, unknown> }
   if (frame.method === undefined || frame.id === undefined) return
+  if (env.FAKE_RECORD_METHODS !== undefined) appendFileSync(env.FAKE_RECORD_METHODS, `${frame.method}\n`)
   const respond = (result: object): void => { write({ jsonrpc: '2.0', id: frame.id, result }) }
   switch (frame.method) {
     case 'initialize':
@@ -210,10 +215,37 @@ reader.on('line', (line) => {
         respond({ serverInfo: { name: 'hydra-harness-sdk-runtime', version: process.cwd() } })
         return
       }
-      respond({ serverInfo: { name: 'hydra-harness-sdk-runtime', version: '0.0.1' } })
+      respond({ serverInfo: { name: 'hydra-harness-sdk-runtime', version: '0.0.1' },
+        ...env.FAKE_SESSION_QUERY === '1' ? { capabilities: { sessionQuery: true } } : {},
+      })
       return
+    case 'session/query':
     case 'session/prompt': {
       const sessionId = sessionIdOf(frame.params)
+      if (frame.method === 'session/query') {
+        if (env.FAKE_QUERY_ERROR !== undefined) {
+          write({ jsonrpc: '2.0', id: frame.id, error: { code: -32602, message: 'query refused' } })
+          return
+        }
+        const blocks = frame.params?.contentBlocks
+        const text = Array.isArray(blocks) ? (blocks[0] as { text?: unknown } | undefined)?.text : undefined
+        if (typeof text === 'string' && text.startsWith('/')) {
+          const commandId = `fake-command-${seq}`
+          const failed = text === '/error'
+          const result = { kind: failed ? 'error' : 'success', text: failed ? 'command refused' : 'native command answer' }
+          notify('session.query.completed', { sessionId, commandId: 'previous-command', finishReason: 'error', finalResponse: 'unrelated before' })
+          event(sessionId, 'command/run', { commandId, name: text.slice(1), source: { kind: 'user' } })
+          event(sessionId, 'command/done', { commandId, ...result })
+          notify('session.query.completed', { sessionId, commandId: 'other-command', finishReason: 'completed', finalResponse: 'unrelated during' })
+          const complete = (): void => {
+            notify('session.query.completed', { sessionId, commandId, finishReason: failed ? 'error' : 'completed', finalResponse: result.text })
+          }
+          if (env.FAKE_QUERY_AFTER_ACK === undefined) complete()
+          respond({ kind: 'command', execution: { commandId, result } })
+          if (env.FAKE_QUERY_AFTER_ACK !== undefined) setImmediate(complete)
+          return
+        }
+      }
       const messageId = `fake-user-${seq}`
       event(sessionId, 'agent/inbox/spliced', {
         target: 'next-turn',
@@ -238,7 +270,7 @@ reader.on('line', (line) => {
       }
       runTurn(sessionId)
       notify('session.status', { sessionId, status: 'idle' })
-      respond({ messageId })
+      respond(frame.method === 'session/query' ? { kind: 'prompt', messageId } : { messageId })
       return
     }
     case 'shutdown':

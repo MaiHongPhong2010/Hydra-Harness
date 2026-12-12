@@ -38,6 +38,8 @@ The owner payload is `ToolCallOwnerProps`: `callId`, `toolName`, the frozen `blo
 
 This package currently owns the generic fallback and the built-in shell/pwsh, read, write/edit, grep/glob, web, todo, question, and Code Dispatch presentations. `ui-skill` demonstrates a business-owned registration for `skill`.
 
+Question rows read the Host's `userQuestions` projection when available. `ctx.userQuestionPanels.reveal(sessionId, callId, record?)` opens the question plugin's persistent composer panel for an active call or a read-only record for a settled call. It returns whether a panel was available. Settled rows show the accepted-answer count. Without that projection or panel owner, the ordinary input/output disclosure remains available.
+
 Card-specific limits and fallback rules remain in the owning [terminal](../../../.agents/notes/implemented/feature/2026-07-28-web-terminal-card.md), [diff](../../../.agents/notes/implemented/feature/2026-07-30-web-diff-card.md), [read](../../../.agents/notes/implemented/feature/2026-07-30-web-read-card-frontend.md), [search](../../../.agents/notes/implemented/feature/2026-07-30-web-search-card.md), and [web](../../../.agents/notes/implemented/feature/2026-07-30-web-result-card-frontend.md) notes.
 
 ## Model Experience

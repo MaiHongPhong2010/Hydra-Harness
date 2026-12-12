@@ -112,6 +112,26 @@
 }
 .nav input:focus-visible { outline: 2px solid var(--dsw-alias-focus-ring); outline-offset: 2px; }
 
+.scope {
+  display: grid;
+  gap: 6px;
+}
+
+.scope select {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+}
+
+.trustStatus {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 /* Nav cell (figma .Setting-nav-cell 501:29962): 164x40, r12, pad
    (12,9,16,9), gap 8; label 14/400 lh22; selected fill #EBEEF2. */
 .navCell {

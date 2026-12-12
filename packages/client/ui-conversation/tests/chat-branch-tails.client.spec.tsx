@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { makeTranslate } from '@hydraharness/harness-client-test-runtime'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
 import type {
@@ -69,7 +69,21 @@ function MessageItem({ node, t: translate, referenceLabels, editMessage }: Messa
         ? { ...node, referenceLabels }
         : node,
   }
-  const props = { node: viewNode, t: translate, renderMessageImages } as ChatNodeViewProps
+  const props = {
+    node: viewNode, t: translate, renderMessageImages, useProjection: () => undefined, useTurnData: () => undefined,
+    sessionId: 's1' as SessionId,
+    useSession: () => { throw new Error('unexpected session lookup') },
+    useSessions: () => { throw new Error('unexpected session-list lookup') },
+    useWorkspaces: () => { throw new Error('unexpected workspace lookup') },
+    useInput: () => { throw new Error('unexpected input lookup') },
+    useResource: useEmptyResource,
+    inputActions: {
+      setDraft: vi.fn(), insertQuote: () => false as const, addImages: () => true,
+      removeImage: vi.fn(), pruneImages: vi.fn(), submit: vi.fn(),
+    },
+    loadMedia: vi.fn(() => Promise.reject(new Error('unexpected media request'))),
+    openFile: vi.fn(), inspectCall: vi.fn(), forkAt: vi.fn(), fileMentions: () => undefined,
+  } as ChatNodeViewProps
   switch (node.kind) {
     case 'user':
     case 'steering':

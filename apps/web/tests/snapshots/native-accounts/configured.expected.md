@@ -31,71 +31,76 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Models" [level=2]
-  - paragraph: Configure providers, API keys, model catalogs, and default models.
-  - region "Default model":
-    - text: Default model
-    - combobox "Default model":
-      - option "Select a model" [disabled] [selected]
-    - paragraph: Used by new chats. Existing chats keep their selected model.
-  - region "Image and video generation":
-    - heading "Image and video generation" [level=3]
-    - button "Refresh models"
-    - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
-    - text: Image model
-    - combobox "Image model":
-      - option "Automatic fallback" [selected]
-    - text: Video model
-    - combobox "Video model":
-      - option "Automatic fallback" [selected]
+  - banner:
+    - heading "Models" [level=2]
+    - paragraph: Configure providers, API keys, model catalogs, and default models.
+  - region "Model defaults":
+    - heading "Model defaults" [level=3]
+    - region "Default model":
+      - text: Default model
+      - combobox "Default model":
+        - option "Select a model" [disabled] [selected]
+      - paragraph: Used by new chats. Existing chats keep their selected model.
+    - region "Image and video generation":
+      - heading "Image and video generation" [level=3]
+      - button "Refresh models"
+      - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
+      - text: Image model
+      - combobox "Image model":
+        - option "Automatic fallback" [selected]
+      - text: Video model
+      - combobox "Video model":
+        - option "Automatic fallback" [selected]
+  - region "Provider catalogs":
+    - heading "Provider catalogs" [level=3]
+    - searchbox "Search configured providers"
+    - status: Saved Kiro (kiro).
+    - region "API keys":
+      - heading "API keys" [level=4]
+      - paragraph: Configure provider API keys and optional fallback keys.
+      - status: No providers configured in this group.
+      - button "Add provider":
+        - img
+        - text: Add provider
+      - button "Add a custom provider":
+        - img
+        - text: Add a custom provider
+    - region "Account-backed models":
+      - heading "Account-backed models" [level=4]
+      - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
+      - button "Manage accounts"
+      - list:
+        - listitem:
+          - text: Claude claude
+          - img "Account connected"
+          - button "Edit Claude (claude)": Edit
+          - button "Delete Claude (claude)": Delete
+        - listitem:
+          - text: xAI xai-account
+          - img "Account connected"
+          - button "Edit xAI (xai-account)": Edit
+          - button "Delete xAI (xai-account)": Delete
+        - listitem:
+          - text: Kimi Code kimi
+          - img "Account connected"
+          - button "Edit Kimi Code (kimi)": Edit
+          - button "Delete Kimi Code (kimi)": Delete
+        - listitem:
+          - text: Cursor cursor
+          - img "Account connected"
+          - button "Edit Cursor (cursor)": Edit
+          - button "Delete Cursor (cursor)": Delete
+        - listitem:
+          - text: Kiro kiro
+          - img "Account connected"
+          - button "Edit Kiro (kiro)": Edit
+          - button "Delete Kiro (kiro)": Delete
+      - button "Add provider":
+        - img
+        - text: Add provider
   - region "Decision model":
     - heading "Decision model" [level=3]
-    - text: Decision model
+    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - combobox "Decision model" [disabled]:
       - option "Off" [selected]
-    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - button "Manage plugins"
-  - status: Saved Kiro (kiro).
-  - region "API keys":
-    - heading "API keys" [level=3]
-    - paragraph: Configure provider API keys and optional fallback keys.
-    - list
-    - button "Add provider":
-      - img
-      - text: Add provider
-    - button "Add a custom provider":
-      - img
-      - text: Add a custom provider
-  - region "Account-backed models":
-    - heading "Account-backed models" [level=3]
-    - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
-    - button "Manage accounts"
-    - list:
-      - listitem:
-        - text: Claude
-        - img "Account connected"
-        - button "Edit Claude (claude)": Edit
-        - button "Delete Claude (claude)": Delete
-      - listitem:
-        - text: xAI
-        - img "Account connected"
-        - button "Edit xAI (xai-account)": Edit
-        - button "Delete xAI (xai-account)": Delete
-      - listitem:
-        - text: Kimi Code
-        - img "Account connected"
-        - button "Edit Kimi Code (kimi)": Edit
-        - button "Delete Kimi Code (kimi)": Delete
-      - listitem:
-        - text: Cursor
-        - img "Account connected"
-        - button "Edit Cursor (cursor)": Edit
-        - button "Delete Cursor (cursor)": Delete
-      - listitem:
-        - text: Kiro
-        - img "Account connected"
-        - button "Edit Kiro (kiro)": Edit
-        - button "Delete Kiro (kiro)": Delete
-    - button "Add provider":
-      - img
-      - text: Add provider

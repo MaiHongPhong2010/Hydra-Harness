@@ -13,6 +13,7 @@ export type {} from './conversation-nodes/tool.ts'
 export type {} from './conversation-nodes/turn-error.ts'
 export type {} from './conversation-nodes/turn-max-tokens.ts'
 export type {} from './conversation-nodes/turn-tail.ts'
+export type {} from './action-cards/types.ts'
 
 export { apply, inject } from './apply.ts'
 export { ConversationController } from './service.ts'
@@ -30,9 +31,11 @@ export type {
 export type {
   ChatFileMentions, ChatNodeOwnerProps, ChatNodeViewProps,
   ChatStore, ChatViewInjected, ChatViewSlotProps, CommandRowOwnerProps, CommandRowProps, ComposerBarInjected,
-  BrowserAnnotationAttachment, ComposerAttachment, ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
+  BrowserAnnotationAttachment, ComposerAttachment, ComposerFileAttachment, DraftFileUpload, DraftImageUpload,
+  ComposerAttachmentsOwnerProps, ComposerAttachmentsProps,
   ComposerChainProps, ConversationInjected,
-  ConversationHeaderLineageOwnerProps, ConversationSessionHeaderInjected, ConversationSessionInjected,
+  ConversationHeaderLineageOwnerProps, ConversationHeaderViewActionsOwnerProps,
+  ConversationSessionHeaderInjected, ConversationSessionInjected,
   ConversationSlotProps, ConvViewOwnerProps,
   ConvViewProps, DetailsInjected, DetailsSlotProps, DetailsToolOwnerProps, EmptyWorkspaceOwnerProps, HeroBrandMarkOwnerProps,
   MessageImagesOwnerProps, MessageImagesProps, RenderMessageImages, TurnTailOwnerProps, UseChatNodeTurnData,

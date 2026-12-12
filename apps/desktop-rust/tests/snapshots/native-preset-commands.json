@@ -1,0 +1,33 @@
+{
+  "scope": {
+    "roster": [
+      { "preset": "standard", "commands": ["goal", "plan"] },
+      { "preset": "code", "commands": ["goal", "plan"] },
+      { "preset": "cordis", "commands": ["goal", "plan"] },
+      { "preset": "command-authored", "commands": ["goal", "plan"] },
+      { "preset": "minimal", "commands": [] },
+      { "preset": "chat", "commands": [] },
+      { "preset": "command-empty", "commands": [] },
+      { "preset": "command-goal-only", "commands": ["goal"] }
+    ],
+    "goalResult": { "kind": "success", "text": "No goal is currently set.\nUsage: /goal [<objective>|clear|edit <objective>|pause|resume]" },
+    "transcript": [
+      {
+        "type": "command/run",
+        "data": { "commandId": "<command-id>", "name": "goal", "args": "", "source": { "kind": "user" } }
+      },
+      {
+        "type": "command/done",
+        "data": { "commandId": "<command-id>", "kind": "success", "text": "No goal is currently set.\nUsage: /goal [<objective>|clear|edit <objective>|pause|resume]" }
+      }
+    ],
+    "pinnedAfterSourceEdit": ["goal", "plan"],
+    "freshAfterSourceEdit": [],
+    "restoredAfterSourceEdit": [],
+    "modelRequests": 0
+  },
+  "duplicates": [
+    { "method": "session.create", "code": "agent-preset-invalid" },
+    { "method": "agentPreset.select", "code": "agent-preset-invalid" }
+  ]
+}

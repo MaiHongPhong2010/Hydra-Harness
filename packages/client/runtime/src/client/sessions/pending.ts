@@ -19,7 +19,16 @@ export type PendingKind = keyof PendingPayloads
 export type PendingInteractionStatus = 'approval' | 'plan-review' | 'question'
 
 /** Kind-discriminated union of concrete waits: narrowing on `kind` types `payload`. */
-export type PendingInteraction = { [K in PendingKind]: PendingWait<K> }[PendingKind]
+export type HostPendingInteraction = { [K in PendingKind]: PendingWait<K> }[PendingKind]
+
+/** Feature-owned interactions published into the session composer alongside Host waits. */
+export interface PendingInteractionMap {
+  approval: PendingWait<'approval'>
+  question: PendingWait<'question'>
+}
+
+/** Registered interaction currencies; features extend the map with their own carriers. */
+export type PendingInteraction = PendingInteractionMap[keyof PendingInteractionMap]
 
 /** Key prefixes, one per kind (the key doubles as the Session pending-map key). */
 const KEY_PREFIX: Record<PendingKind, string> = { approval: 'a', question: 'q' }

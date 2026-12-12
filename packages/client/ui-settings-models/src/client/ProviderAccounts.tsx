@@ -8,6 +8,7 @@ import { Button, Modal, Tooltip } from '@hydraharness/harness-client-ui-primitiv
 import { messageOf } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
+import { DeepSeekAccountDetails } from './DeepSeekAccountDetails.tsx'
 
 type AuthorizationApi = IApiClient['authorization']
 
@@ -198,6 +199,12 @@ interface ProviderAccountsProps {
   mode?: 'add' | 'manage'
   /** Authorization wire methods; responses exclude stored credentials. */
   api: AuthorizationApi
+  /** Optional Platform reads for the DeepSeek account flow. */
+  deepseekAccount?: Pick<NonNullable<IApiClient['deepseekAccount']>, 'profile' | 'balance'> | undefined
+  /** Accepted authorization inventory generation; changes invalidate owned detail reads. */
+  accountsRevision?: number | undefined
+  /** Current directory-owned account identities, when its authorization join succeeded. */
+  currentAccountIds?: readonly string[] | undefined
   /** Section copy. */
   t: (key: keyof typeof en) => string
   /** Prevent account changes. */
@@ -214,8 +221,10 @@ interface ProviderAccountsProps {
  * @param props - flow identity, wire methods, and account controls.
  * @returns the account controls and status.
  */
-export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, disabled, onBusy }: ProviderAccountsProps): ReactNode {
+export function ProviderAccounts({ flowKey, method, mode = 'manage', api, deepseekAccount, accountsRevision, currentAccountIds, t, disabled, onBusy }: ProviderAccountsProps): ReactNode {
   const geminiWeb = flowKey === 'llm-account-auth/gemini-web'
+  const deepseekPlatform = flowKey === 'deepseek-account-platform/default'
+  const platformDetails = deepseekPlatform && deepseekAccount !== undefined
   const desktop = (globalThis as typeof globalThis & {
     hydraDesktop?: {
       openExternal?: (url: string) => Promise<void>
@@ -264,15 +273,6 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
   useEffect(() => {
     const token = {}
     lifetime.current = token
-    void api.list({}).then((response) => {
-      if (lifetime.current !== token) return
-      if (!response.result.ok) { setFailure(response.result.error.message); return }
-      const next = response.result.value.entries.find(candidate => candidate.key === flowKey)
-      setEntry(next)
-      if (next === undefined) setFailure(t('accountsUnavailable'))
-    }, (error: unknown) => {
-      if (lifetime.current === token) setFailure(messageOf(error))
-    })
     return () => {
       lifetime.current = undefined
       for (const controller of usageControllers.current.values()) controller.abort()
@@ -283,6 +283,22 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
       onBusy(false)
     }
   }, [api, flowKey, onBusy, t])
+
+  useEffect(() => {
+    const token = lifetime.current
+    let active = true
+    if (accountsRevision !== undefined) setEntry(undefined)
+    void api.list({}).then((response) => {
+      if (!active || lifetime.current !== token) return
+      if (!response.result.ok) { setFailure(response.result.error.message); return }
+      const next = response.result.value.entries.find(candidate => candidate.key === flowKey)
+      setEntry(next)
+      if (next === undefined) setFailure(t('accountsUnavailable'))
+    }, (error: unknown) => {
+      if (active && lifetime.current === token) setFailure(messageOf(error))
+    })
+    return () => { active = false }
+  }, [api, flowKey, onBusy, t, accountsRevision])
 
   const nextUsageSequence = useCallback((accountId: string): number => {
     const sequence = (usageSequence.current.get(accountId) ?? 0) + 1
@@ -320,7 +336,8 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
   }, [api, flowKey, nextUsageSequence])
 
   const running = attempt?.status === 'running'
-  const visibleAccounts = mode === 'manage' && !running && entry?.key === flowKey ? entry.accounts : undefined
+  const visibleAccounts = mode === 'manage' && !running && entry?.key === flowKey
+    ? entry.accounts.filter(account => currentAccountIds === undefined || currentAccountIds.includes(account.id)) : undefined
   const showSelection = (visibleAccounts?.length ?? 0) > 1 || selected.length > 0
   const search = query.trim().toLocaleLowerCase()
   const filtered = useMemo(() => (visibleAccounts ?? []).filter(account =>
@@ -333,7 +350,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
   const selectedOnPage = pageAccounts.filter(account => selected.includes(account.id)).length
 
   useEffect(() => {
-    if (visibleUsageId === undefined || visibleUsageId === null) return
+    if (platformDetails || visibleUsageId === undefined || visibleUsageId === null) return
     if (!requestedUsage.current.has(visibleUsageId)) requestUsage(visibleUsageId)
     return () => {
       const controller = usageControllers.current.get(visibleUsageId)
@@ -344,7 +361,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
         requestedUsage.current.delete(visibleUsageId)
       }
     }
-  }, [visibleUsageId, requestUsage, nextUsageSequence])
+  }, [platformDetails, visibleUsageId, requestUsage, nextUsageSequence])
 
   useEffect(() => {
     if (pageSelection.current !== null) pageSelection.current.indeterminate = selectedOnPage > 0 && selectedOnPage < pageAccounts.length
@@ -480,7 +497,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
   const prompt = running ? attempt.prompt : undefined
   const cookieMethod = geminiWeb && (method ?? selectedMethod ?? entry?.methods[0]?.id) === 'cookies'
   const cookiePrompt = cookieMethod && prompt?.kind === 'secret'
-  const notice = attempt?.notice
+  const notice = deepseekPlatform && attempt?.status === 'authorized' ? undefined : attempt?.notice
   const snippet = notice?.snippet
   const safeUrl = notice?.url !== undefined && /^https?:\/\//i.test(notice.url) ? notice.url : undefined
   const openExternal = desktop.hydraDesktop?.openExternal ?? desktop.hydraOpenExternal
@@ -528,7 +545,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
             : <span className={styles['usageStatus']}>{visibleAccounts?.length === 1 ? t('accountsCountOne')
               : t('accountsCount').replace('{count}', String(visibleAccounts?.length ?? 0))}</span>}
         </div>
-        <p className={styles['advancedHint']}>{t(geminiWeb ? 'geminiWebHint' : 'accountsHint')}</p>
+        {deepseekPlatform ? null : <p className={styles['advancedHint']}>{t(geminiWeb ? 'geminiWebHint' : 'accountsHint')}</p>}
         {(visibleAccounts?.length ?? 0) > 1 || query.length > 0 ? <input data-hydra-control="field" type="search"
           className={styles['input']} aria-label={t('accountsSearch')} placeholder={t('accountsSearch')}
           value={query} disabled={busy} onChange={(event) => { setQuery(event.target.value); setPage(0) }} /> : null}
@@ -565,17 +582,18 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
                       setSelected(current => checked ? [...current, account.id] : current.filter(id => id !== account.id))
                     }} /> : null}
                   <div className={styles['accountIdentity']}>
-                    <span>{account.label}</span>
+                    <span className={styles['rowName']}>{account.label}</span>
                     {accountUsage?.planType === undefined ? null
                       : <span className={styles['accountPlan']}>{accountUsage.planType}</span>}
                   </div>
                   <div className={styles['accountControls']}>
                     <Button size="sm" variant="outline" disabled={busy} aria-expanded={open}
                       aria-controls={`${usageId}-${encodeURIComponent(account.id)}`}
-                      aria-label={t(open ? 'accountHideUsage' : 'accountShowUsage').replace('{account}', account.label)}
-                      title={t('accountUsageTitle')}
-                      onClick={() => { setExpanded(open ? null : account.id) }}>{t('accountUsageButton')}</Button>
-                    {open ? <Button size="sm" variant="outline" disabled={disabled || busy || running}
+                      aria-label={t(deepseekPlatform ? (open ? 'deepseekHideDetails' : 'deepseekShowDetails')
+                        : (open ? 'accountHideUsage' : 'accountShowUsage')).replace('{account}', account.label)}
+                      title={t(deepseekPlatform ? 'deepseekAccountDetailsButton' : 'accountUsageTitle')}
+                      onClick={() => { setExpanded(open ? null : account.id) }}>{t(deepseekPlatform ? 'deepseekAccountDetailsButton' : 'accountUsageButton')}</Button>
+                    {open && !platformDetails ? <Button size="sm" variant="outline" disabled={disabled || busy || running}
                       aria-label={t('accountUsageRefresh').replace('{account}', account.label)}
                       onClick={() => { requestUsage(account.id) }}>↻</Button> : null}
                     <Button size="sm" variant="outline" className={styles['deleteConfirm']} disabled={disabled || busy || running}
@@ -586,9 +604,12 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
                   </div>
                 </div>
                 <div hidden={!open} id={`${usageId}-${encodeURIComponent(account.id)}`}>
-                  {!open ? null : accountUsage === undefined
-                    ? <small className={styles['usageStatus']}>{usageFailure[account.id] ? t('accountUsageUnavailable') : t('accountUsageLoading')}</small>
-                    : <UsageReport value={accountUsage} provider={provider} t={t} />}
+                  {!open ? null : platformDetails
+                    ? <DeepSeekAccountDetails key={`${account.id}:${accountsRevision ?? 0}`} accountId={account.id} api={deepseekAccount}
+                      links={entry?.platformLinks} disabled={disabled || busy || running} t={t} />
+                    : accountUsage === undefined
+                      ? <small className={styles['usageStatus']}>{usageFailure[account.id] ? t('accountUsageUnavailable') : t('accountUsageLoading')}</small>
+                      : <UsageReport value={accountUsage} provider={provider} t={t} />}
                 </div>
               </li>
             )
@@ -607,7 +628,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, t, dis
               onClick={() => { setPage(currentPage + 1) }}>{t('accountsNextButton')}</Button>
           </div>}
         </div> : null}
-        {entry?.accounts.length === 0 ? <p className={styles['advancedHint']}>{t('accountsEmpty')}</p> : null}
+        {entry?.accounts.length === 0 ? <p className={styles['emptyState']}>{t('accountsEmpty')}</p> : null}
       </> : null}
       <div role="status" aria-live="polite">
         {notice === undefined ? null : <p className={styles['authInstructions']}>{notice.message}</p>}

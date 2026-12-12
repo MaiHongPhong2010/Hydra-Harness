@@ -1,0 +1,33 @@
+{
+  "history": {
+    "title": "Imported DeepSeek title",
+    "selectedBranch": true,
+    "reasoning": true,
+    "toolCalls": ["web_search", "web_fetch"],
+    "privateAccountIgnored": true,
+    "initialModelRequests": 0,
+    "repeatImportCreatesNewSession": true,
+    "coldHistoryUnchanged": true,
+    "resumeModelRequests": 1,
+    "workspaceAttachment": true,
+    "imageStoredAndReplayed": true,
+    "missingDocumentCard": true
+  },
+  "selection": {
+    "conversations": 3,
+    "imported": 1,
+    "skipped": 1,
+    "omitted": 1,
+    "selectedTitle": "Middle",
+    "fallbackAfterFailure": true,
+    "modelRequests": 0
+  },
+  "rejections": {
+    "missingOrigin": 403,
+    "foreignOrigin": 403,
+    "archiveReasons": ["unreadable-archive", "missing-manifest", "unsupported-version", "missing-index"],
+    "sessions": 0,
+    "workspaceSessions": 0,
+    "modelRequests": 0
+  }
+}

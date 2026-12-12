@@ -340,7 +340,9 @@ export class CardForm<T> {
 
   private async store(field: string, value: unknown): Promise<boolean> {
     await this.scope.set(field, value)
-    return this.userLayer()?.[field] === value
+    const stored = this.userLayer()?.[field]
+    return stored === value || (Array.isArray(stored) && Array.isArray(value)
+      && stored.length === value.length && value.every((item, index) => item === stored[index]))
   }
 
   private stage(field: string, edit: StagedEdit): void {

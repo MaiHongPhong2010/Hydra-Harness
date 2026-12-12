@@ -17,7 +17,8 @@ interface ComposerRailItem extends AttachmentRailItem {
 
 /** Draft-image rail, document drop target, and original-image preview slot entry. */
 export function ComposerAttachments({
-  attachments, browserAnnotations = [], canAcceptDrop, onAddImages, onRemoveImage,
+  attachments, imageUploads = {}, onRetryImageUpload, files = [], fileUploads = {}, canAcceptFiles = false, onRemoveFile, onRetryFileUpload,
+  onRejectDirectory, browserAnnotations = [], canAcceptDrop, onAddImages, onRemoveImage,
   onRemoveBrowserAnnotation, onUpdateBrowserAnnotationComment, dropLimits, t,
 }: ComposerAttachmentsProps) {
   const [preview, setPreview] = useState<ComposerAttachment | null>(null)
@@ -64,6 +65,10 @@ export function ComposerAttachments({
       if (dataTransfer === null) return
       event.preventDefault()
       reset()
+      if (canAcceptDrop && [...dataTransfer.items].some(item => item.webkitGetAsEntry()?.isDirectory === true)) {
+        onRejectDirectory?.()
+        return
+      }
       if (canAcceptDrop) onAddImages([...dataTransfer.files])
     }
     document.addEventListener('dragenter', onDragEnter)
@@ -78,24 +83,73 @@ export function ComposerAttachments({
       document.removeEventListener('drop', onDrop)
       window.removeEventListener('dragend', reset)
     }
-  }, [canAcceptDrop, onAddImages])
+  }, [canAcceptDrop, onAddImages, onRejectDirectory])
 
-  const railItems = useMemo<ComposerRailItem[]>(() => attachments.map(attachment => ({
-    id: attachment.id,
-    previewUrl: attachment.previewUrl,
-    alt: attachment.file.name || t('image.pending'),
-    removeLabel: t('image.remove', { name: attachment.file.name }),
-    attachment,
-  })), [attachments, t])
+  const railItems = useMemo<ComposerRailItem[]>(() => attachments.map((attachment) => {
+    const upload = imageUploads[attachment.id]
+    return {
+      id: attachment.id,
+      previewUrl: attachment.previewUrl,
+      alt: attachment.file.name || t('image.pending'),
+      removeLabel: t('image.remove', { name: attachment.file.name }),
+      attachment,
+      ...upload === undefined ? {} : { upload: {
+        status: upload.status,
+        label: t(upload.status === 'uploading' ? 'image.uploading'
+          : upload.status === 'ready' ? 'image.ready' : 'image.uploadFailed'),
+        ...upload.status === 'uploading' ? {
+          loaded: upload.loaded,
+          total: upload.total ?? attachment.file.size,
+        } : {},
+        ...upload.status === 'error' ? { error: upload.message } : {},
+        retryLabel: t('image.retry', { name: attachment.file.name }),
+        retryText: t('file.retryAction'),
+      } },
+    }
+  }), [attachments, imageUploads, t])
 
   return (
     <>
       {dragActive && (
         <DropOverlay
           disabled={!canAcceptDrop}
-          labels={dropOverlayLabels(t, canAcceptDrop, dropLimits)}
+          labels={canAcceptFiles && canAcceptDrop
+            ? { title: t('file.dropTitle'), desc: t('file.dropDesc') }
+            : dropOverlayLabels(t, canAcceptDrop, dropLimits)}
         />
       )}
+      {files.length > 0 && <div className={css.annotationRail} role="group" aria-label={t('file.pending')}>
+        {files.map((attachment) => {
+          const name = attachment.file.name
+          const upload = fileUploads[attachment.id]
+          const pending = upload === undefined || upload.status === 'uploading'
+          return <div key={attachment.id} className={css.annotationCard} data-file-status={upload?.status ?? 'uploading'}>
+            <span className={css.annotationIcon} aria-hidden="true"><IconPaperclipOutline16 size={16} /></span>
+            <div className={css.annotationMeta}>
+              <span className={css.annotationName} title={name}>{name}</span>
+              <span className={css.fileMeta}>{t('file.size', { bytes: attachment.file.size.toLocaleString() })}</span>
+              {pending && <>
+                <span className={css.fileMeta} role="status">{t('file.uploading', { name })}</span>
+                <progress className={css.fileProgress} aria-label={t('file.uploading', { name })}
+                  value={upload?.status === 'uploading' ? upload.loaded : 0}
+                  max={Math.max(1, upload?.status === 'uploading' ? upload.total ?? attachment.file.size : attachment.file.size)} />
+              </>}
+              {upload?.status === 'ready' && <span className={css.fileMeta}>{t('file.ready')}</span>}
+              {upload?.status === 'error' && <>
+                <span className={css.fileError} role="alert">{upload.message}</span>
+                <button type="button" className={css.fileRetry} aria-label={t('file.retry', { name })}
+                  disabled={onRetryFileUpload === undefined} onClick={() => { onRetryFileUpload?.(attachment.id) }}>
+                  {t('file.retryAction')}
+                </button>
+              </>}
+            </div>
+            <button type="button" className={css.annotationRemove} aria-label={t('file.remove', { name })}
+              disabled={onRemoveFile === undefined} onClick={() => { onRemoveFile?.(attachment.id) }}>
+              <IconCloseOutline16 size={14} />
+            </button>
+          </div>
+        })}
+      </div>}
       {browserAnnotations.length > 0 && (
         <div className={css.annotationRail} role="group" aria-label={t('browserAnnotation.pending')}>
           {browserAnnotations.map((annotation) => {
@@ -140,6 +194,7 @@ export function ComposerAttachments({
             labels={attachmentRailLabels(t)}
             onOpen={(item) => { setPreview(item.attachment) }}
             onRemove={(item) => { onRemoveImage(item.attachment.id) }}
+            onRetry={onRetryImageUpload === undefined ? undefined : (item) => { onRetryImageUpload(item.attachment.id) }}
           />
         </div>
       )}

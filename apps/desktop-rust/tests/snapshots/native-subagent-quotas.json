@@ -1,0 +1,44 @@
+{
+  "admissions": [
+    {
+      "parentId": "quota-root"
+    },
+    {
+      "parentId": "quota-root"
+    },
+    {
+      "parentId": "quota-root"
+    }
+  ],
+  "afterRestart": {
+    "code": "SUBAGENT_BUDGET_EXHAUSTED",
+    "name": "SubagentError"
+  },
+  "coldResumeContention": {
+    "error": {
+      "code": "internal",
+      "details": {
+        "childSessionId": "$SECOND_CHILD",
+        "subagentCode": "SUBAGENT_CAPACITY"
+      },
+      "message": "delegation tree is at its active child limit; wait for a child to settle"
+    },
+    "ok": false
+  },
+  "creationBudget": {
+    "code": "SUBAGENT_BUDGET_EXHAUSTED",
+    "name": "SubagentError"
+  },
+  "nested": {
+    "code": "SUBAGENT_CAPACITY",
+    "name": "SubagentError"
+  },
+  "setupFailure": {
+    "code": "PROVIDER_UNAVAILABLE",
+    "name": "SubagentError"
+  },
+  "sibling": {
+    "code": "SUBAGENT_CAPACITY",
+    "name": "SubagentError"
+  }
+}

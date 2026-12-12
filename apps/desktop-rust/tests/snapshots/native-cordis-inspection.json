@@ -1,0 +1,40 @@
+{
+  "inspectSchema": {
+    "name": "cordis_inspect",
+    "description": "Inspect runtime APIs before writing or configuring plugins. Omit query to discover providers, methods, and input schemas; then query an exact entry from that directory. Read-only: cannot invoke business Service methods or modify the runtime. Client queries require a connected page.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "platform": {"type":"string","enum":["host","client"],"description":"Provider platform."},
+            "provider": {"type":"string","description":"Provider ID from the directory."},
+            "method": {"type":"string","description":"Method name from the directory."},
+            "input": {}
+          },
+          "required": ["platform","provider","method"]
+        }
+      },
+      "required": []
+    }
+  },
+  "directory": [
+    {"platform":"host","id":"Config","methods":["listConfigs"]},
+    {"platform":"host","id":"Runtime","methods":["getVersion"]},
+    {"platform":"host","id":"Tool","methods":["listTools"]},
+    {"platform":"client","id":"Fixture","methods":["read"]}
+  ],
+  "runningVersionMatches": true,
+  "directToolsMatch": true,
+  "configPageBounded": true,
+  "configExactMatchesListing": true,
+  "rejectedResolutions": [false,false,false],
+  "acceptedResolution": true,
+  "replayAccepted": false,
+  "clientRender": "{\n  \"data\": {\n    \"count\": 2,\n    \"root\": \"fixture\"\n  },\n  \"method\": \"read\",\n  \"platform\": \"client\",\n  \"provider\": \"Fixture\"\n}",
+  "toolCalls": 6,
+  "toolResults": 6,
+  "assistant": "Cordis runtime, configuration and Client inspection verified."
+}

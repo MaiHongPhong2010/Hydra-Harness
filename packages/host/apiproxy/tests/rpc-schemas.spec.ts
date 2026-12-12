@@ -90,6 +90,10 @@ describe('rpcErrorSchema', () => {
   it('accepts every code branch with its required details', () => {
     expect(rpcErrorSchema.parse({ code: 'bad-request', message: 'm', details: { issues: [] } }).code).toBe('bad-request')
     expect(rpcErrorSchema.parse({ code: 'cancelled', message: 'm', details: {} }).code).toBe('cancelled')
+    expect(rpcErrorSchema.parse({ code: 'ASK_TIMED_OUT', message: 'm', details: {} }).code).toBe('ASK_TIMED_OUT')
+    for (const code of ['BAD_ANSWER', 'REPLY_QUEUED']) {
+      expect(() => rpcErrorSchema.parse({ code, message: 'm', details: { sessionId: 's' } })).toThrow()
+    }
     expect(rpcErrorSchema.parse({ code: 'session-not-found', message: 'm', details: { sessionId: 's' } }).code).toBe('session-not-found')
     expect(rpcErrorSchema.parse({ code: 'session-conflict', message: 'm', details: { sessionId: 's', requestedCwd: '/a', existingCwd: '/b' } }).code).toBe('session-conflict')
     expect(rpcErrorSchema.parse({ code: 'invalid-time-zone', message: 'm', details: { value: 'CST' } }).code).toBe('invalid-time-zone')
@@ -166,6 +170,35 @@ describe('rpcReceiptSchema', () => {
 })
 
 describe('sessions domain schemas', () => {
+  it('accepts only staged receipts for prompt files and preserves durable files in revision admissions', () => {
+    const prompt = { sessionId: 's1', mode: 'queue', content: [{ type: 'file', receiptId: 'receipt-1' }] }
+    expect(sessionPromptRequestSchema.parse(prompt)).toEqual(prompt)
+    for (const part of [
+      { type: 'file', receiptId: '' },
+      { type: 'file', receiptId: null },
+      { type: 'file', receiptId: 'receipt-1', attachment: { attachmentId: 'forged' } },
+      { type: 'file', data: 'AQID', name: 'note.txt' },
+    ]) {
+      expect(sessionPromptRequestSchema.safeParse({ ...prompt, content: [part] }).success).toBe(false)
+    }
+    const file = { type: 'file', attachment: { attachmentId: 'opaque', name: 'empty.txt', bytes: 0 } }
+    const revision = {
+      sessionId: 's1', conversationId: 's1', previousSessionId: 's1', turn: 1, createdAt: 0,
+      admission: {
+        fingerprint: 'fingerprint', messageId: 'm1',
+        message: { id: 'm1', role: 'user', source: { kind: 'user' }, content: [file] },
+      },
+    }
+    expect(conversationRevisionSchema.parse(revision)).toEqual(revision)
+    for (const patch of [
+      { name: '' }, { name: '../empty.txt' }, { name: 'folder\\empty.txt' }, { name: 'bad\0name' },
+      { attachmentId: '' }, { bytes: -1 }, { bytes: 0.5 }, { bytes: Number.MAX_SAFE_INTEGER + 1 },
+    ]) {
+      const message = { ...revision.admission.message, content: [{ ...file, attachment: { ...file.attachment, ...patch } }] }
+      expect(conversationRevisionSchema.safeParse({ ...revision, admission: { ...revision.admission, message } }).success).toBe(false)
+    }
+  })
+
   it('accepts a fresh projectless session and rejects existing project or session coordinates', () => {
     expect(sessionCreateRequestSchema.parse({ projectless: true })).toEqual({ projectless: true })
     for (const target of [{ workspaceId: 'w1' }, { sessionId: 's1' }, { cwd: '/project' }]) {
@@ -511,6 +544,8 @@ describe('events frame schemas', () => {
       { type: 'approval/resolved', sessionId: 's', approvalId: 'a', outcome: 'allowed-once' },
       { type: 'question/requested', sessionId: 's', questions: [{ id: 'q', question: 'Q?', options: [{ label: 'L' }], multiSelect: true }] },
       { type: 'question/resolved', sessionId: 's', questionRpcId: 'r', outcome: 'answered' },
+      { type: 'question/requested', sessionId: 's', questions: [{ id: 'q', question: 'Q?' }], wait: { callId: 'c', timed: true } },
+      { type: 'question/resolved', sessionId: 's', questionRpcId: 'r', outcome: 'continued' },
       { type: 'session/queue', sessionId: 's', items: [
         {
           id: 'm1',
@@ -546,6 +581,14 @@ describe('events frame schemas', () => {
 
   it('rejects an empty question batch (ask() guarantees at least one, so an empty frame is host breakage)', () => {
     expect(() => muxFrameSchema.parse({ type: 'question/requested', sessionId: 's', questions: [] })).toThrow()
+  })
+
+  it('rejects a native wait without a call id or with a false timed marker', () => {
+    const valid = { type: 'question/requested', sessionId: 's', questions: [{ id: 'q', question: 'Q?' }], wait: { callId: 'c', timed: true } }
+    expect(muxFrameSchema.parse(valid)).toEqual(valid)
+    for (const wait of [{}, { callId: '' }, { callId: 'c', timed: false }]) {
+      expect(() => muxFrameSchema.parse({ type: 'question/requested', sessionId: 's', questions: [{ id: 'q', question: 'Q?' }], wait })).toThrow()
+    }
   })
 
   it('carries a question presentation intent through, and rejects an unknown one', () => {

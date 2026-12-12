@@ -1,0 +1,9 @@
+{
+  "environment": "scrubbed|shell-owner-a",
+  "foreground": "shell stdout\n[stderr]\nshell stderr\n[exit code: 7]",
+  "kill": "requested cancellation of job <job>",
+  "listed": "<job> [shell] running — <background command>",
+  "output": "job-ready\n[status: running]",
+  "started": "started background job <job>",
+  "tool": "shell"
+}

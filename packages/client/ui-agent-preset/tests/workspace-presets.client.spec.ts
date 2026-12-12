@@ -1,6 +1,6 @@
 /** Workspace preset defaults, staged picks, and late acknowledgements. */
 import { expect, it, vi } from 'vitest'
-import type { SettingsNamespaceView, SettingsTarget } from '@hydraharness/harness-api-remotes/client'
+import type { SessionId, SettingsNamespaceView, SettingsTarget } from '@hydraharness/harness-api-remotes/client'
 import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings/src/client/settings-mirror.ts'
 import { AgentPresetSettingsController } from '../src/client/settings-store.ts'
 import { AgentPresetSectionController } from '../src/client/section-store.ts'
@@ -54,7 +54,7 @@ it('keeps a new workspace stage when an earlier selection rejects', async () => 
   let target: SettingsTarget = { workspaceId: 'a' as never }
   const pending = Promise.withResolvers<never>()
   const seat = new AgentPresetSeatController({ agentPresets: { select: () => pending.promise } } as never,
-    () => ({ id: 'sa', blank: true, agentPreset: 'standard' }), undefined, () => target)
+    () => ({ id: 'sa' as SessionId, blank: true, agentPreset: 'standard' }), undefined, () => target)
   const selecting = seat.select('first')
   target = { workspaceId: 'b' as never }
   seat.stage('second')

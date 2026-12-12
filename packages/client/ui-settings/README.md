@@ -6,6 +6,8 @@ The plugin injects `connection` and `remote` and owns the one `settings.describe
 
 `settings.plugins.tab` owners pass `query` and `active` to contributors. Retained tabs use `active` to refresh Host lists on selection while preserving local drafts. The Hooks tab forwards these props through `settings.plugins.hooks.item`.
 
+`ctx.settingsNavigation.availability` publishes `{plugins: boolean}` only when the mounted Settings shell includes both the Plugins section and its main catalog tab. `open({section: 'plugins', tab: 'all', target: {}})` selects global settings and opens that catalog, including from a closed dialog or a different active tab. An omitted target preserves the selected document; a workspace target selects its existing scoped settings document. Navigation returns `false` when the catalog is unavailable or a newer request supersedes it, and never substitutes another tab.
+
 The read/fold face always carries its document target, including `{}` for the global document. `acceptView` ignores a write acknowledgment whose namespace revision is older than the held view, including when a newer invalidation refresh completes before the write response arrives.
 
 The Settings panel addresses the global document. Programmatic callers can request a fixed workspace document; omitted targets remain global. Cached mirrors and revision-checked write queues retain their addressed document. Workspace and trust invalidations refresh matching mirrors; unknown workspace reads report an error without falling back to global settings.
@@ -13,6 +15,8 @@ The Settings panel addresses the global document. Programmatic callers can reque
 The `settings.section` owner supplies `close` and `openSection(id)`. The latter selects a registered page, clears sidebar search hiding it, and focuses the destination heading; unknown ids leave navigation unchanged. Section data and writes remain with each registrant. See [SettingsSectionOwnerProps](../../../docs/subsystems/settings.md#client-section-navigation).
 
 A `settings.onboarding` suggestion supplies the initial page. The settings shell keeps an existing selection made by the user.
+
+The `settings.launcher.notifications` owner supplies `settingsOpen` and `openAccounts()`. The latter selects the global Accounts section through the existing Settings shell; contributors receive no external navigation capability.
 
 ## Model Experience
 

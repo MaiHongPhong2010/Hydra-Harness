@@ -712,3 +712,25 @@ it('records version selections with default and explicit display modes', async (
     ])
   } finally { await runtime.dispose() }
 })
+
+it('retains independently cancellable fixture sessions without selecting them', async () => {
+  const runtime = await SlotTestRuntime.create()
+  try {
+    await runtime.sessions.add({ id: 'primary' })
+    await runtime.sessions.add({ id: 'child' }, { current: false })
+    const signal = new AbortController()
+    const address = { parentSessionId: 'primary' as SessionId, childSessionId: 'child' as SessionId, mode: 'continuable' as const }
+    const first = runtime.sessions.retain(address, { signal: signal.signal })
+    const second = runtime.sessions.retain('child' as SessionId)
+    expect(first.session).toBe(second.session)
+    expect(runtime.sessions.list.getSnapshot().current).toBe('primary')
+    signal.abort()
+    first.release()
+    expect(runtime.sessions.calls.filter(call => call.method === 'release')).toHaveLength(1)
+    second.release()
+    second.release()
+    expect(runtime.sessions.calls.filter(call => call.method === 'release')).toHaveLength(2)
+    expect(() => runtime.sessions.retain(address, { signal: signal.signal })).toThrow()
+    expect(runtime.sessions.list.getSnapshot().current).toBe('primary')
+  } finally { await runtime.dispose() }
+})

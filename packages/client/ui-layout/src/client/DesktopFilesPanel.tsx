@@ -304,6 +304,7 @@ export function DesktopFilesPanel(props: {
   onSavingChange?: ((saving: boolean) => void) | undefined
   destination?: 'editor' | 'terminal' | 'system' | undefined
   onOpenTerminal?: ((cwd: string) => void) | undefined
+  onOpenBrowser?: ((path: string, root: string) => Promise<boolean>) | undefined
 }) {
   const api = window.hydraDesktop?.files ?? window.hydraFiles
   const { workspaceId } = props
@@ -1955,6 +1956,19 @@ export function DesktopFilesPanel(props: {
           role="menu"
           aria-label="File options"
         >
+          {!contextMenu.entry.directory && props.onOpenBrowser !== undefined
+            && /\.(?:html?|pdf|svg|png|jpe?g|gif|webp|avif|ico)$/i.test(contextMenu.entry.path) && (
+            <button
+              type="button"
+              role="menuitem"
+              className={css.contextMenuItem}
+              onClick={() => {
+                setError(undefined)
+                void props.onOpenBrowser?.(contextMenu.entry.path, rootPath)
+                  .catch((reason: unknown) => { setError(String(reason)) })
+              }}
+            >Open in Browser</button>
+          )}
           {contextMenu.entry.directory && (
             <>
               <button

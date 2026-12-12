@@ -1,0 +1,46 @@
+{
+  "files": [
+    {
+      "attachmentId": "sha256:385a318b155736180352d9cea6485ad6c8385ac15323d7c06f2f12b45d8ee35d",
+      "name": "first.bin",
+      "bytes": 29
+    },
+    {
+      "attachmentId": "sha256:385a318b155736180352d9cea6485ad6c8385ac15323d7c06f2f12b45d8ee35d",
+      "name": "second.bin",
+      "bytes": 29
+    },
+    {
+      "attachmentId": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "name": "empty.txt",
+      "bytes": 0
+    },
+    {
+      "attachmentId": "sha256:155a4a68487630bd2b3cc66de2e1117c836362b3c6c47c683f2ef1b93df33864",
+      "name": "notes.txt",
+      "bytes": 48
+    }
+  ],
+  "mappedHandles": [
+    "[File \"first.bin\" (29 bytes, sha256:385a318b): verbatim read-only copy saved at \"{{savedFile}}\". Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]",
+    "[File \"second.bin\" (29 bytes, sha256:385a318b): verbatim read-only copy saved at \"{{savedFile}}\". Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]",
+    "[File \"empty.txt\" (0 bytes, sha256:e3b0c442): verbatim read-only copy saved at \"{{savedFile}}\". Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]",
+    "[File \"notes.txt\" (48 bytes, sha256:155a4a68): verbatim read-only copy saved at \"{{savedFile}}\". Read that path with your file tools when its contents are needed; copy it to a writable location before modifying it. When delegating file work, include this saved path in the delegation prompt; only subagents sharing this execution environment can read it.]"
+  ],
+  "unmappedHandle": "[File \"notes.txt\" (48 bytes, sha256:155a4a68) was uploaded, but the current execution environment cannot access a readable path. Report that limitation if its contents are needed; do not claim to have read it.]",
+  "binaryAndEmptyPreserved": true,
+  "sameDigestDistinctNames": true,
+  "wrongSessionRejected": true,
+  "queuedReceiptBound": true,
+  "consumedReceiptRejected": true,
+  "unboundReceiptExpires": true,
+  "readSavedAlias": true,
+  "durableReferencesOnly": true,
+  "sourceBytesInExport": true,
+  "restartUnchanged": true,
+  "transport": {
+    "crossOrigin": 403,
+    "wrongContentType": 415,
+    "wrongMethod": 405
+  }
+}

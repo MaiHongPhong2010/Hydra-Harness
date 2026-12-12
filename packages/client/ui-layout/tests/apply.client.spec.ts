@@ -54,6 +54,7 @@ describe('ui-layout client apply', () => {
     expect(slots.spec('conversation')).toEqual({ kind: 'single', scope: 'session-maybe' })
     expect(slots.spec('details')).toEqual({ kind: 'single', scope: 'session' })
     expect(slots.spec('review')).toEqual({ kind: 'single', scope: 'session' })
+    expect(slots.spec('layout.rightTools.actions')).toEqual({ kind: 'single', scope: 'root' })
     expect(slots.spec('shell.overlay')).toEqual({ kind: 'list', scope: 'root' })
   })
 
@@ -98,6 +99,21 @@ describe('ui-layout client apply', () => {
     expect(document.body.hasAttribute('data-ds-dark-theme')).toBe(false)
   })
 
+  it('opens addressed conversations through the scoped event listener', async () => {
+    const { ctx } = await bench()
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const layout = ctx.get('layout') as LayoutController
+    const address = 'dsh-resource://subagentchat/session/child?parent=parent&mode=one-shot'
+    ctx.emit('subagentchat/open', address)
+    const request = layout.resourceChatRequest.getSnapshot()
+    expect(request?.address).toBe(address)
+    layout.consumeResourceChatRequest(request!.sequence)
+    await fiber.dispose()
+    ctx.emit('subagentchat/open', address)
+    expect(layout.resourceChatRequest.getSnapshot()).toBeUndefined()
+  })
+
   it('teardown unwinds the service, the root registration, and the child declarations', async () => {
     const { ctx, slots } = await bench()
     const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -106,6 +122,7 @@ describe('ui-layout client apply', () => {
     expect(ctx.get('layout')).toBeUndefined()
     expect(slots.entries('root')).toHaveLength(0)
     expect(slots.spec('sidebar')).toBeUndefined()
+    expect(slots.spec('layout.rightTools.actions')).toBeUndefined()
     // The built-in root declaration survives entry teardown (runtime-owned).
     expect(slots.spec('root')).toEqual({ kind: 'single', scope: 'root' })
   })

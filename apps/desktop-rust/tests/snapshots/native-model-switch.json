@@ -1,0 +1,28 @@
+[
+  {"reason": "initial", "config": {"provider": "studio", "model": "alpha", "maxTokens": 128}},
+  {
+    "reason": "change",
+    "config": {
+      "provider": "studio",
+      "model": "beta",
+      "nativePiAiImages": {
+        "version": 1,
+        "maxRequestImageBytes": 20971520,
+        "maxRequestImages": 50,
+        "imageOffloadCountQuantum": 10,
+        "requestImageBudgetCount": 20,
+        "requestImagePixelBudget": 4194304,
+        "maxWidth": null,
+        "maxHeight": null,
+        "maxImageBytes": 786432,
+        "imageTargetBytes": 786432,
+        "preparation": {
+          "requestImageMinShrinkFactor": 1.1,
+          "requestImageByteHeadroom": 0.95,
+          "imageCompressionConcurrency": 2,
+          "transformVersion": "rust-request-image-v1/image-0.25.10"
+        }
+      }
+    }
+  }
+]

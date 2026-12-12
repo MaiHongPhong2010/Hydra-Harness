@@ -1,0 +1,14 @@
+{
+  "members": [
+    { "name": "$CHECKER", "status": "inactive", "description": "Deep checker" },
+    { "name": "$REVIEWER", "status": "unsupported" },
+    { "name": "$SIBLING", "status": "corrupt" },
+    { "name": "lead", "status": "running", "description": "root agent" }
+  ],
+  "messageCode": "PERSISTENCE_UNAVAILABLE",
+  "historyCode": "subagent-catalog-diagnostic",
+  "historyReason": "unsupported",
+  "unsupportedDescendantsTraversed": true,
+  "unsupportedDescriptorNotAdmitted": true,
+  "sourceTranscriptsUnchanged": true
+}

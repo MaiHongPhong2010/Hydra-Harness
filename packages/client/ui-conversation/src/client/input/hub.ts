@@ -14,6 +14,7 @@ import type { TranslateNS } from '@hydraharness/harness-client-locale/client'
 import { queueReadFaceOf } from '../queue/store.ts'
 import type { ComposerKeyboard, DraftAttachmentId, SessionInputResolver, SessionInput } from './contract.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
+import type { ComposerBlocks } from './blocks.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
 
@@ -24,6 +25,7 @@ interface CommandFace {
 
 /** Attachment-send face resolved lazily to keep hub/service construction acyclic. */
 interface ConversationAttachmentFace {
+  readonly blocks: ComposerBlocks
   sendSession(
     session: SessionFace,
     text: string,
@@ -31,9 +33,11 @@ interface ConversationAttachmentFace {
     mode: InputSubmitMode,
     signal?: AbortSignal,
     browserAnnotationIds?: readonly DraftAttachmentId[],
+    fileIds?: readonly DraftAttachmentId[],
   ): Promise<SubmitOutcome>
   serializeDraftImages(imageIds: readonly DraftAttachmentId[]): Promise<readonly SubmitImageAttachment[]>
   releaseDraftImage(id: DraftAttachmentId): void
+  releaseDraftFile(id: DraftAttachmentId): void
   releaseDraftBrowserAnnotation(id: DraftAttachmentId): void
   updateDraftBrowserAnnotationComment(id: DraftAttachmentId, comment: string): void
 }
@@ -77,11 +81,17 @@ export class InputHub implements SessionInputResolver {
     const { sessionId: id, session, ctx: actx } = binding
     const shell = new SessionInputShell({
       actx,
+      acceptsQuote: () => {
+        const snapshot = session.getSnapshot()
+        return !snapshot.removed && (snapshot.subagent === null
+          || (snapshot.subagent.address.mode === 'continuable' && snapshot.subagent.parentAvailable))
+          && this.conversation().blocks.storeFor(id).getSnapshot() === undefined
+      },
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
       queue: queueReadFaceOf(session),
-      defaultSink: (text, imageIds, mode, signal, browserAnnotationIds) =>
-        this.sink(session, text, imageIds, mode, signal, browserAnnotationIds),
+      defaultSink: (text, imageIds, mode, signal, browserAnnotationIds, fileIds) =>
+        this.sink(session, text, imageIds, mode, signal, browserAnnotationIds, fileIds),
       steerQueue: () => { void this.steerQueue(session, shell) },
       commandImages: {
         serialize: ids => this.conversation().serializeDraftImages(ids),
@@ -100,7 +110,7 @@ export class InputHub implements SessionInputResolver {
       commandAttachments: {
         unsupportedNotice: token => `${this.t('command.imagesUnsupported', {
           command: token.trim().replace(/^\//u, ''),
-        })} Browser text attachments require a regular message.`,
+        })} File attachments require a regular message.`,
       },
       browserAnnotations: {
         updateComment: (id, comment) => {
@@ -127,11 +137,13 @@ export class InputHub implements SessionInputResolver {
         for (const off of offs) off()
         const drafts = shell.snapshot.imageIds
         const annotations = shell.snapshot.browserAnnotationIds ?? []
+        const files = shell.snapshot.fileIds ?? []
         shell.dispose()
         this.shells.delete(id)
         const conversation = this.rootCtx.get('conversation') as ConversationAttachmentFace | undefined
         for (const imageId of drafts) conversation?.releaseDraftImage(imageId)
         for (const id of annotations) conversation?.releaseDraftBrowserAnnotation(id)
+        for (const id of files) conversation?.releaseDraftFile(id)
       }
     }, 'conversation.input: session shell')
     return shell
@@ -186,10 +198,12 @@ export class InputHub implements SessionInputResolver {
     mode: InputSubmitMode,
     signal: AbortSignal,
     browserAnnotationIds: readonly DraftAttachmentId[] = [],
+    fileIds: readonly DraftAttachmentId[] = [],
   ): Promise<SubmitOutcome> {
-    if (text === '' && imageIds.length === 0 && browserAnnotationIds.length === 0) {
+    if (text === '' && imageIds.length === 0 && browserAnnotationIds.length === 0 && fileIds.length === 0) {
       return Promise.resolve({ kind: 'success' })
     }
+    if (fileIds.length > 0) return this.conversation().sendSession(session, text, imageIds, mode, signal, browserAnnotationIds, fileIds)
     return browserAnnotationIds.length === 0
       ? this.conversation().sendSession(session, text, imageIds, mode, signal)
       : this.conversation().sendSession(session, text, imageIds, mode, signal, browserAnnotationIds)

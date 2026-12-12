@@ -21,6 +21,7 @@ import { ActivityGroup, activityKindForTools, type ActivityKind } from './Activi
 import { PendingSteeringBubble } from './MessageItem.tsx'
 import { ChatNodeSeat } from './ChatNodeSeat.tsx'
 import { formatRunDuration } from './message-chrome.ts'
+import { QuoteSelection } from './QuoteSelection.tsx'
 import css from './ChatView.module.css'
 
 const FOLLOW_THRESHOLD = 24
@@ -426,9 +427,12 @@ function TurnStatus({ startTime, t }: {
  * ordered business Node crosses the keyed renderer seat.
  */
 export function ChatView({
-  useSession, useSessions, useStore, renderSlot, sessionId, openFile, loadOlder, loadMedia, inspectCall, chatScroll, forkAt,
+  useSession, useSessions, useStore, renderSlot, sessionId, inputActions, openFile, loadOlder, loadMedia, inspectCall, chatScroll, forkAt,
   fileMentions, t,
 }: ChatViewSlotProps) {
+  const insertQuote = useCallback((text: string, at?: number) => inputActions.insertQuote(text, at), [inputActions])
+  const quoteWritable = useSession(s => !s.removed && (s.subagent === null
+    || (s.subagent.address.mode === 'continuable' && s.subagent.parentAvailable)))
   const order = useSession(s => s.chat.order)
   const nodeStore = useSession(s => s.chat.nodes)
   // The node store is stable while individual tool nodes are filled in-place.
@@ -768,6 +772,8 @@ export function ChatView({
           </div>
         )}
       </div>
+      <QuoteSelection root={columnRef} sessionId={sessionId} writable={quoteWritable}
+        insertQuote={insertQuote} label={t('quote.add')} />
       {fileOpenError !== null && (
         <FileOpenErrorDialog
           path={fileOpenError.path}

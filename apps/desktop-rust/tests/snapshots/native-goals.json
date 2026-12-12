@@ -1,0 +1,145 @@
+[
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 1
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 7,
+      "objective": "Verify a native goal",
+      "phase": "active",
+      "revision": 1
+    },
+    "operation": "create",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 2
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 9,
+      "objective": "Edited objective",
+      "phase": "active",
+      "revision": 2
+    },
+    "operation": "edit",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 3
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 9,
+      "objective": "Edited objective",
+      "phase": "paused",
+      "revision": 3
+    },
+    "operation": "pause",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 4
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 9,
+      "objective": "Updated while paused",
+      "phase": "paused",
+      "revision": 4
+    },
+    "operation": "edit",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 5
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 9,
+      "objective": "Updated while paused",
+      "phase": "active",
+      "revision": 5
+    },
+    "operation": "resume",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-1>",
+        "revision": 6
+      }
+    },
+    "goal": {
+      "id": "<goal-1>",
+      "maxGoalRounds": 9,
+      "objective": "Updated while paused",
+      "phase": "complete",
+      "revision": 6
+    },
+    "operation": "complete",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "cleared": true
+    },
+    "goal": null,
+    "operation": "clear"
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-2>",
+        "revision": 1
+      }
+    },
+    "goal": {
+      "id": "<goal-2>",
+      "maxGoalRounds": 256,
+      "objective": "Replacement goal",
+      "phase": "active",
+      "revision": 1
+    },
+    "operation": "create",
+    "roundsStarted": 0
+  },
+  {
+    "ack": {
+      "ref": {
+        "id": "<goal-2>",
+        "revision": 2
+      }
+    },
+    "goal": {
+      "id": "<goal-2>",
+      "maxGoalRounds": 256,
+      "objective": "Replacement goal",
+      "phase": "paused",
+      "revision": 2
+    },
+    "operation": "pause",
+    "roundsStarted": 0
+  }
+]

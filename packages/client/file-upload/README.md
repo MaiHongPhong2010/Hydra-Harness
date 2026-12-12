@@ -32,7 +32,9 @@ Mount the Client plugin before a consumer that injects `fileUpload`, then call `
   name: '@hydraharness/harness-client-file-upload'
 ```
 
-The package has no Cordis configuration fields. A `Blob` uses XMLHttpRequest inside a dedicated Worker so the service can report browser upload progress, including the total when the browser provides it. A `ReadableStream` transfers to that Worker and feeds Fetch incrementally; progress reports consumed bytes without a total. An `AbortSignal` terminates the dedicated Worker or reaches a page-owned carrier.
+`maxConcurrentUploads` is a positive integer and defaults to two. The conversation composer uses this setting to schedule file and image uploads together. A `Blob` uses XMLHttpRequest inside a dedicated Worker so the service can report browser upload progress, including the total when the browser provides it. A `ReadableStream` transfers to that Worker and feeds Fetch incrementally; progress reports consumed bytes without a total. An `AbortSignal` terminates the dedicated Worker or reaches a page-owned carrier.
+
+Call `ctx.fileUpload.upload()` on a Host that advertises `fileUploads`, or `ctx.fileUpload.uploadImage()` with the declared MIME type on a Host that advertises `imageUploads`. Both methods stage a receipt for a prompt in the receiving session. [Native route](../../../apps/desktop-rust/README.md#rust-host-startup-preview)
 
 -----
 

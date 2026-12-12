@@ -1,20 +1,18 @@
 /**
- * Deliverables plugin, browser half: registers the produced-files row into
- * the chat view's turn-tail chain, and provides the `chatFileMentions`
- * service that links inline-code mentions of produced files in the closing
- * prose. All policy lives here — the derivation from the mutation tools'
- * `locations`, the mention matching, the chip cap, and the copy — so
- * composing this plugin out of cordis.yml removes both surfaces entirely;
- * the owning view renders an empty chain and inert prose at zero cost.
+ * Deliverables browser plugin: successful mutation paths and durable final-file
+ * declarations share the turn-tail entry and closing file-mention resolver.
+ * Native declaration actions authorize persisted event coordinates on the Host.
  */
 import type { ConnectionHandle } from '@hydraharness/harness-client-connection/client'
 import type { ClientContext } from '@hydraharness/harness-client-runtime/client'
 import type { ChatFileMentions } from '@hydraharness/harness-client-ui-conversation/client'
 import type {} from '@hydraharness/harness-client-locale/client'
-import { ProducedFiles } from './ProducedFiles.tsx'
+import { Deliverables } from './Deliverables.tsx'
+import { createPresentedOpenController } from './present-open.ts'
+import { readTextPage } from './text-preview.ts'
 import { en, NS, type DeliverablesKey } from './locales.ts'
 import {
-  deliverablesDefinition, producedFileMentions, selectProducedFiles,
+  deliverablesDefinition, producedFileMentions, selectDeliverables,
 } from './turn-deliverables.ts'
 
 declare module '@hydraharness/harness-client-ui-slots' {
@@ -36,29 +34,34 @@ export const inject = ['slots', 'locale', 'conversationEvents', 'connection']
  */
 export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
+  const presented = createPresentedOpenController()
+  ctx.effect(() => () => presented.dispose(), 'ui-deliverables: native actions')
+  ctx.on('connection/reset', () => { presented.reset() })
   ctx.conversationEvents.register(deliverablesDefinition)
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-deliverables: dictionaries')
   ctx.slots.inject(
     'conversation.chat.turnTail',
     () => ctx.slots.register({
       name: 'conversation.chat.turnTail',
-      select: selectProducedFiles,
+      select: selectDeliverables,
       locale: NS,
       inject: () => ({
         isLoopback: connection.isLoopback,
-        hooks: { hostDescription: connection.hostDescription },
+        hooks: { hostDescription: connection.hostDescription, presented: presented.state },
+        loadPresentedHost: presented.loadHost,
+        openPresented: presented.open,
+        readTextPage,
       }),
-    }, ProducedFiles),
+    }, Deliverables),
   )
   // The prose side of the same vocabulary: the chat view reaches this face
   // via ctx.get, so its absence — this plugin composed out — is the off state.
   const t = ctx.locale.bind(NS)
   const mentions: ChatFileMentions = {
     forClosing(owner) {
-      // Same claim test the turn-tail chain entry runs: no produced files,
-      // no vocabulary — the two surfaces agree by construction.
-      const paths = selectProducedFiles(owner)
-      if (paths === null) return undefined
+      const matched = selectDeliverables(owner)
+      if (matched === null) return undefined
+      const paths = [...new Set([...matched.produced, ...matched.presented.map(file => file.path)])]
       return producedFileMentions(paths, owner.openFile, path => t('produced.open', { name: path }))
     },
   }

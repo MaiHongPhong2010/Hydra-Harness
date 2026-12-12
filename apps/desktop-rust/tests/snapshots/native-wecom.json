@@ -1,0 +1,9 @@
+{
+  "account": "wecom",
+  "packageName": "@deepseek-ai/dsh-wecom",
+  "plugin": "hydra-native:cli-accounts",
+  "sections": ["wecom:cli"],
+  "registeredAccounts": 1,
+  "modelRequests": 1,
+  "privateVendorOutputVisible": false
+}

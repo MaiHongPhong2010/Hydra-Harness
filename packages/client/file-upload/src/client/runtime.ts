@@ -1,6 +1,7 @@
 /** Background browser upload implementation for Blob and byte-stream bodies. */
 
 import { Service, type Context } from '@hydraharness/cordis'
+import type { ImageMediaType } from '@hydraharness/harness-attachment'
 import type {
   ClientFileUploadHooks,
   FileUploadBody,
@@ -135,11 +136,20 @@ interface FileUploadTransport {
 /** Cordis service that owns one background carrier per upload operation. */
 export class FileUploadRuntime extends Service implements FileUploadService {
   readonly available: boolean
+  readonly maxConcurrentUploads: number
   private readonly transport: FileUploadTransport
 
-  /** @param ctx - providing Client context. */
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - providing Client context.
+   * @param config - upload scheduling settings; invalid limits fail before requests start.
+   */
+  constructor(ctx: Context, config: import('./index.ts').Config = {}) {
     super(ctx, 'fileUpload')
+    const concurrency = config.maxConcurrentUploads ?? 2
+    if (!Number.isSafeInteger(concurrency) || concurrency < 1) {
+      throw new Error('file-upload.maxConcurrentUploads must be a positive safe integer.')
+    }
+    this.maxConcurrentUploads = concurrency
     const hook = (globalThis as ClientFileUploadGlobal).__HYDRA_FILE_UPLOAD__
     this.available = hook !== undefined || !isFixturePage()
     this.transport = hook === undefined ? workerTransport() : customTransport(hook.fetch)
@@ -154,6 +164,118 @@ export class FileUploadRuntime extends Service implements FileUploadService {
     if (!this.available) return Promise.reject(new Error('background upload is unavailable in fixture mode'))
     return this.transport.post(request)
   }
+
+  /**
+   * Stage exact file bytes in one Session and validate the Host's receipt.
+   * @param sessionId - receiving Session identity.
+   * @param body - raw file body.
+   * @param name - optional display filename.
+   * @param signal - upload cancellation.
+   * @param onProgress - consumed-byte observer.
+   * @returns a staged receipt or business failure; transport and malformed responses reject.
+   */
+  async upload(sessionId: string, body: FileUploadBody, name?: string, signal?: AbortSignal,
+    onProgress?: FileUploadRequest['onProgress']): Promise<import('./contract.ts').FileUploadResult> {
+    const query = new URLSearchParams({ sessionId })
+    if (name !== undefined) query.set('name', name)
+    return this.stage(query, body, fileUploadValue, signal, onProgress)
+  }
+
+  /**
+   * Stage an image without encoding its bytes on the page thread.
+   * @param sessionId - receiving Session identity.
+   * @param body - browser image bytes.
+   * @param mediaType - declared image MIME type.
+   * @param name - optional display filename.
+   * @param signal - upload cancellation.
+   * @param onProgress - consumed-byte observer.
+   * @returns the validated image receipt or Host refusal.
+   */
+  uploadImage(sessionId: string, body: Blob, mediaType: ImageMediaType, name?: string, signal?: AbortSignal,
+    onProgress?: FileUploadRequest['onProgress']): Promise<import('./contract.ts').ImageUploadResult> {
+    const query = new URLSearchParams({ sessionId, mediaType })
+    if (name !== undefined) query.set('name', name)
+    return this.stage(query, body, imageUploadValue, signal, onProgress)
+  }
+
+  private async stage<Value>(query: URLSearchParams, body: FileUploadBody, parse: (value: unknown) => Value,
+    signal: AbortSignal | undefined, onProgress: FileUploadRequest['onProgress']): Promise<import('./contract.ts').UploadResult<Value>> {
+    const response = await this.post({
+      path: `/api/session/uploadFileBinary?${query}`,
+      body,
+      headers: { 'content-type': 'application/octet-stream' },
+      ...(signal === undefined ? {} : { signal }),
+      ...(onProgress === undefined ? {} : { onProgress }),
+    })
+    if (response.status !== 200) throw new Error(`File upload failed with HTTP ${response.status}.`)
+    let result: unknown
+    try {
+      result = JSON.parse(response.body)
+    } catch {
+      throw new TypeError('Invalid file upload response.')
+    }
+    if (!isRecord(result) || typeof result.ok !== 'boolean') throw new TypeError('Invalid file upload response.')
+    if (!result.ok) {
+      const error = result.error
+      if (!isRecord(error) || typeof error.code !== 'string' || typeof error.message !== 'string' || !isRecord(error.details)) {
+        throw new TypeError('Invalid file upload refusal.')
+      }
+      return { ok: false, error: { code: error.code, message: error.message, details: error.details } }
+    }
+    return { ok: true, value: parse(result.value) }
+  }
+}
+
+function fileUploadValue(value: unknown): import('./contract.ts').FileUploadValue {
+  const file = isRecord(value) ? value.file : undefined
+  if (!isRecord(value) || typeof value.receiptId !== 'string' || value.receiptId === ''
+      || !isRecord(file) || typeof file.attachmentId !== 'string' || file.attachmentId === ''
+      || typeof file.name !== 'string' || typeof file.bytes !== 'number' || !Number.isSafeInteger(file.bytes) || file.bytes < 0) {
+    throw new TypeError('Invalid file upload receipt.')
+  }
+  return {
+    receiptId: value.receiptId as import('./contract.ts').FileUploadReceiptId,
+    file: {
+      attachmentId: file.attachmentId as import('@hydraharness/harness-attachment').FileAttachmentRef['attachmentId'],
+      name: file.name, bytes: file.bytes,
+    },
+  }
+}
+
+function imageUploadValue(value: unknown): import('./contract.ts').ImageUploadValue {
+  const image = isRecord(value) ? value.image : undefined
+  if (!isRecord(value) || typeof value.receiptId !== 'string' || value.receiptId === ''
+    || !isRecord(image) || typeof image.attachmentId !== 'string' || image.attachmentId === ''
+    || !(image.mediaType === 'image/png' || image.mediaType === 'image/jpeg' || image.mediaType === 'image/webp' || image.mediaType === 'image/gif')
+    || !isSafeSize(image.bytes) || !isSafeSize(image.width) || image.width < 1 || !isSafeSize(image.height) || image.height < 1
+    || (image.name !== undefined && typeof image.name !== 'string')
+    || (image.originalDimensions !== undefined && !isDimensions(image.originalDimensions))) {
+    throw new TypeError('Invalid image upload receipt.')
+  }
+  return {
+    receiptId: value.receiptId as import('./contract.ts').FileUploadReceiptId,
+    image: {
+      attachmentId: image.attachmentId as import('@hydraharness/harness-attachment').ImageAttachmentRef['attachmentId'],
+      mediaType: image.mediaType, bytes: image.bytes, width: image.width, height: image.height,
+      ...(image.name === undefined ? {} : { name: image.name }),
+      ...(image.originalDimensions === undefined ? {} : { originalDimensions: {
+        width: image.originalDimensions.width, height: image.originalDimensions.height,
+      } }),
+    },
+  }
+}
+
+function isSafeSize(value: unknown): value is number {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
+}
+
+function isDimensions(value: unknown): value is { width: number; height: number } {
+  return isRecord(value) && isSafeSize(value.width) && value.width > 0
+    && isSafeSize(value.height) && value.height > 0
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function customTransport(customFetch: FileUploadFetch): FileUploadTransport {

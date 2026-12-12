@@ -1,0 +1,34 @@
+agent/inbox/spliced {"inserted":["first"],"start":0,"target":"next-turn"}
+turn/start {"turn":1}
+agent/inbox/spliced {"inserted":[],"removedCount":1,"start":0,"target":"next-turn"}
+step/start {"step":1,"turn":1}
+user/message "first"
+user/message "$WORKING_DIRECTORY_CONTEXT"
+agent/inbox/spliced {"inserted":["edit me"],"start":0,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["remove me"],"start":1,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["promote me"],"start":2,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["leave queued"],"start":3,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["edited"],"outcome":"canceled","removedCount":1,"start":0,"target":"next-turn"}
+agent/inbox/spliced {"inserted":[],"outcome":"canceled","removedCount":1,"start":1,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["direct steering"],"start":0,"target":"next-step"}
+agent/inbox/spliced {"inserted":[],"outcome":"canceled","removedCount":1,"start":1,"target":"next-turn"}
+agent/inbox/spliced {"inserted":["promote me"],"start":1,"target":"next-step"}
+step/end {"step":1,"turn":1}
+agent/inbox/spliced {"inserted":[],"removedCount":2,"start":0,"target":"next-step"}
+step/start {"step":2,"turn":1}
+user/message "direct steering"
+user/message "promote me"
+step/end {"step":2,"turn":1}
+turn/end {"reason":{"kind":"completed"},"turn":1}
+turn/start {"turn":2}
+agent/inbox/spliced {"inserted":[],"removedCount":1,"start":0,"target":"next-turn"}
+step/start {"step":1,"turn":2}
+user/message "edited"
+step/end {"step":1,"turn":2}
+turn/end {"reason":{"kind":"completed"},"turn":2}
+turn/start {"turn":3}
+agent/inbox/spliced {"inserted":[],"removedCount":1,"start":0,"target":"next-turn"}
+step/start {"step":1,"turn":3}
+user/message "leave queued"
+step/end {"step":1,"turn":3}
+turn/end {"reason":{"kind":"completed"},"turn":3}

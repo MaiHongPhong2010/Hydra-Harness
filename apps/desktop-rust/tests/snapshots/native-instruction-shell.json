@@ -1,0 +1,21 @@
+{
+  "content": [
+    {
+      "text": "<system-reminder>\nAdditional instructions from: nested/AGENTS.md\n\nThese instructions apply to work under `nested`. Use them as guidance when relevant; more specific instructions take precedence. They do not override system, developer, or direct user instructions.\n\nNested scope applies only under nested.\nPreserve shell hint evidence.\n</system-reminder>",
+      "type": "text"
+    }
+  ],
+  "shellOutput": "structured shell evidence",
+  "source": {
+    "changes": [
+      {
+        "action": "set",
+        "digest": "a3b936eff36a285ffb624a882e7abcb207fc7a8b",
+        "path": "nested/AGENTS.md",
+        "scope": "nested\u0000AGENTS.md"
+      }
+    ],
+    "form": "instructions",
+    "kind": "agent-instructions"
+  }
+}

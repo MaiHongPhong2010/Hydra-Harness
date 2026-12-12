@@ -48,6 +48,8 @@ const t = ((key: string, params?: Readonly<Record<string, unknown>>): string => 
     const name = params?.name
     return `Remove browser annotation ${typeof name === 'string' ? name : ''}`
   }
+  if (key === 'file.remove' || key === 'file.retry' || key === 'file.uploading' || key === 'image.retry') return `${key}: ${String(params?.name)}`
+  if (key === 'file.size') return `${String(params?.bytes)} bytes`
   return messages[key] ?? key
 }) as ComposerAttachmentsProps['t']
 
@@ -81,6 +83,49 @@ function annotation(id: string, name = 'browser-annotation.html.txt', comment = 
 }
 
 describe('ComposerAttachments', () => {
+  it('adds image upload progress and retry without replacing preview or removal', () => {
+    const image = attachment('staged-image')
+    const onRetryImageUpload = vi.fn()
+    const onRemoveImage = vi.fn()
+    const view = render(<ComposerAttachments {...props({ attachments: [image], onRetryImageUpload, onRemoveImage,
+      imageUploads: { [image.id]: { status: 'uploading', loaded: 1, total: 4 } } })} />)
+    expect(view.getByRole('img', { name: image.file.name })).toBeTruthy()
+    expect(view.getByRole('progressbar', { name: 'image.uploading' })).toHaveProperty('value', 1)
+    view.rerender(<ComposerAttachments {...props({ attachments: [image], onRetryImageUpload, onRemoveImage,
+      imageUploads: { [image.id]: { status: 'error', message: 'Image upload interrupted' } } })} />)
+    expect(view.getByRole('alert', { name: 'Image upload interrupted' })).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: `image.retry: ${image.file.name}` }))
+    expect(onRetryImageUpload).toHaveBeenCalledWith(image.id)
+    fireEvent.click(view.getByRole('button', { name: `Remove image ${image.file.name}` }))
+    expect(onRemoveImage).toHaveBeenCalledWith(image.id)
+  })
+  it('shows upload progress, retained errors, retry and remove for ordinary files', () => {
+    const file = { kind: 'file' as const, id: 'file' as ComposerAttachment['id'], file: new File(['hello'], 'notes.txt') }
+    const onRemoveFile = vi.fn()
+    const onRetryFileUpload = vi.fn()
+    const view = render(<ComposerAttachments {...props({ files: [file], onRemoveFile, onRetryFileUpload,
+      fileUploads: { file: { status: 'uploading', loaded: 2, total: 5 } } })} />)
+    expect(view.getByTitle('notes.txt')).toBeTruthy()
+    expect(view.getByText('5 bytes')).toBeTruthy()
+    expect(view.getByRole('progressbar', { name: 'file.uploading: notes.txt' })).toHaveProperty('value', 2)
+    view.rerender(<ComposerAttachments {...props({ files: [file], onRemoveFile, onRetryFileUpload,
+      fileUploads: { file: { status: 'error', message: 'Upload interrupted' } } })} />)
+    expect(view.getByRole('alert').textContent).toBe('Upload interrupted')
+    fireEvent.click(view.getByRole('button', { name: 'file.retry: notes.txt' }))
+    expect(onRetryFileUpload).toHaveBeenCalledWith(file.id)
+    fireEvent.click(view.getByRole('button', { name: 'file.remove: notes.txt' }))
+    expect(onRemoveFile).toHaveBeenCalledWith(file.id)
+  })
+
+  it('rejects a dropped directory before queueing any attachments', () => {
+    const onAddImages = vi.fn()
+    const onRejectDirectory = vi.fn()
+    render(<ComposerAttachments {...props({ canAcceptFiles: true, onAddImages, onRejectDirectory })} />)
+    fireEvent.drop(document.body, { dataTransfer: { types: ['Files'], files: [],
+      items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }] } })
+    expect(onRejectDirectory).toHaveBeenCalledOnce()
+    expect(onAddImages).not.toHaveBeenCalled()
+  })
   it('accepts file drops anywhere on the document and keeps non-file drags native', () => {
     const onAddImages = vi.fn()
     const view = render(<ComposerAttachments {...props({
@@ -96,7 +141,7 @@ describe('ComposerAttachments', () => {
     expect(view.queryByRole('status')).toBeNull()
 
     const image = attachment('dropped').file
-    const dataTransfer = { types: ['Files'], files: [image], dropEffect: 'none' }
+    const dataTransfer = { types: ['Files'], files: [image], items: [], dropEffect: 'none' }
     expect(fireEvent.dragEnter(document.body, { dataTransfer })).toBe(false)
     expect(view.getByRole('status').textContent).toContain('Drag images here to add them')
     expect(view.getByRole('status').textContent).toContain('Up to 20 images, 5MB each')
@@ -109,7 +154,7 @@ describe('ComposerAttachments', () => {
 
   it('tracks nested file drags and clears an aborted drag', () => {
     const view = render(<ComposerAttachments {...props()} />)
-    const dataTransfer = { types: ['Files'], files: [], dropEffect: 'none' }
+    const dataTransfer = { types: ['Files'], files: [], items: [], dropEffect: 'none' }
     fireEvent.dragLeave(document.body, {
       dataTransfer: { types: ['text/plain'], files: [], dropEffect: 'none' },
     })
@@ -137,7 +182,7 @@ describe('ComposerAttachments', () => {
     const onAddImages = vi.fn()
     const view = render(<ComposerAttachments {...props({ canAcceptDrop: false, onAddImages })} />)
     const image = attachment('blocked').file
-    const dataTransfer = { types: ['Files'], files: [image], dropEffect: 'copy' }
+    const dataTransfer = { types: ['Files'], files: [image], items: [], dropEffect: 'copy' }
     fireEvent.dragEnter(document.body, { dataTransfer })
     expect(view.getByRole('status').textContent).toBe('Images cannot be added right now')
     fireEvent.dragOver(document.body, { dataTransfer })

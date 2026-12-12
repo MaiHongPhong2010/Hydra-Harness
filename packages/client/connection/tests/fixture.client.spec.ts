@@ -849,6 +849,28 @@ describe('createFixtureApi', () => {
     expect(afterRetry.result.value.items.filter(item => item.sessionId === sessionId)).toHaveLength(1)
   })
 
+  it('rejects an unstaged file batch before starting a turn or changing the blank session', async () => {
+    const api = createFixtureApi({ empty: true })
+    const sessionId = sid('fx-file-receipt')
+    await api.sessions.create(req({ sessionId }))
+    for (const mode of ['queue', 'steer'] as const) {
+      const response = await api.sessions.prompt(req({
+        sessionId, mode,
+        content: [
+          { type: 'image' as const, mediaType: 'image/png' as const, data: 'AQ==' },
+          { type: 'file' as const, receiptId: 'unstaged' },
+        ],
+      }))
+      expect(response.result).toMatchObject({
+        ok: false, error: { code: 'attachment-error', details: { reason: 'ATTACHMENT_FILES_UNSUPPORTED' } },
+      })
+    }
+    const history = await api.sessions.history(req({ sessionId, maxMessages: 5 }))
+    expect(history.result).toMatchObject({ ok: true, value: { events: [] } })
+    const listed = await api.sessions.list(req({}))
+    expect(listed.result).toMatchObject({ ok: true, value: { items: [{ sessionId, blank: true }] } })
+  })
+
   it('reconciles a dropped create response and can reject a prompt before acceptance', async () => {
     const sessionId = sid('fx-lost-response')
     const dropped = createFixtureApi({ dropSessionCreateResponse: true })

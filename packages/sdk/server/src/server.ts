@@ -28,6 +28,7 @@ import type {
   SubagentFinishedNotification,
   SubagentStartedNotification,
 } from '@hydraharness/harness-sdk-protocol'
+import { admitPromptContent } from './admission.ts'
 
 interface SessionRecord {
   handle: AgentHandle
@@ -137,13 +138,14 @@ export class HarnessSdkJsonRpcServer {
    */
   async prompt(params: SessionPromptParams): Promise<SessionPromptResult> {
     const rec = await this.getOrCreateSession(params.sessionId)
+    const content = await admitPromptContent(params.contentBlocks, this.ctx.get('attachments'))
     // An agent-loop-only reload disposes the loop's agents while this record
     // survives; a retained agent accepts followup() silently, so validate the
     // record against the live registry before delivery (as the ACP bridge does).
     if (this.ctx.agents.get(rec.handle.agent.id) !== rec.handle.agent) {
       throw new Error(`session agent was disposed outside the server: ${params.sessionId}`)
     }
-    const message = createUserMessage({ content: params.contentBlocks, source: { kind: 'user' } })
+    const message = createUserMessage({ content, source: { kind: 'user' } })
     rec.handle.agent.followup(message)
     return { messageId: message.id }
   }

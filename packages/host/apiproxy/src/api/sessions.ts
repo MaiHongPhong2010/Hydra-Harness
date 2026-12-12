@@ -51,7 +51,7 @@ export interface SessionVersionState {
 export interface RevisionMessage {
   id: MessageId
   role: 'user'
-  content: Array<{ type: 'text'; text: string } | { type: 'image'; attachment: ImageAttachmentRef }>
+  content: Array<Extract<ContentBlock, { type: 'text' | 'image' | 'file' }>>
   source: { kind: 'user' }
 }
 
@@ -149,10 +149,11 @@ export interface SessionProjectionsBlock {
   values: Partial<SessionProjectionMap>
 }
 
-/** Browser-submitted prompt content; the host promotes image bytes to durable references. */
+/** Browser prompt content; the Host admits image bytes and resolves session-owned file receipts. */
 export type PromptContentPart =
   | { type: 'text'; text: string }
   | { type: 'image'; mediaType: ImageMediaType; data: string; name?: string }
+  | { type: 'file'; receiptId: string }
 
 /** Complete model selection for one session. */
 export interface ModelSelection {

@@ -1,0 +1,15 @@
+[
+  ["registry-read", false, {
+    "readDenied": true, "writeDenied": true, "bundleRead": true, "bundleWriteDenied": true,
+    "privateWrite": true, "networkDenied": true, "childDenied": true, "cleanEnv": true,
+    "quotedArgument": true, "outsideDaclDenied": true, "bundleDaclDenied": true,
+    "tempWrite": true, "localDataWrite": true, "systemRegistryRead": true, "privateRegistryDenied": true
+  }],
+  ["registry-revoked", true, "MCP server settings changed. Search for the tool again."],
+  ["registry-none", false, {
+    "readDenied": true, "writeDenied": true, "bundleRead": true, "bundleWriteDenied": true,
+    "privateWrite": true, "networkDenied": true, "childDenied": true, "cleanEnv": true,
+    "quotedArgument": true, "outsideDaclDenied": true, "bundleDaclDenied": true,
+    "tempWrite": true, "localDataWrite": true, "systemRegistryRead": false, "privateRegistryDenied": true
+  }]
+]

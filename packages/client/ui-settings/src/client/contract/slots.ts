@@ -21,6 +21,9 @@ declare module '@hydraharness/harness-client-ui-slots' {
      * the shipped composition always registers the seat).
      */
     'settings.trigger': { kind: 'single'; scope: 'root'; owner: SettingsTriggerOwnerProps }
+    /** Account-owned cards anchored to the existing Settings launcher. */
+    'settings.launcher.notifications': { kind: 'list'; scope: 'root'; owner: SettingsLauncherNotificationsOwnerProps }
+
     /**
      * The panel title text seat. Content renders inside the nav heading row;
      * the dialog's accessible name points at that node via aria-labelledby.
@@ -115,6 +118,8 @@ declare module '@hydraharness/harness-client-ui-slots' {
     'settings.general.notifications.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
     /** Optional visual effects. */
     'settings.general.toys.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
+    /** Import, export and stored conversation management. */
+    'settings.general.data.item': { kind: 'list'; scope: 'root'; owner: SettingsGeneralItemOwnerProps }
   }
 }
 
@@ -136,6 +141,8 @@ export interface SettingsPluginsTabOwnerProps {
   active: boolean
   /** Current text of the section-level search box; empty string matches everything. */
   query: string
+  /** Workspace tabs hide global provider and imported bundle controls. */
+  workspace?: boolean
 }
 
 /** Owner share of the trigger content seat: the sidebar column state. */
@@ -158,6 +165,8 @@ export interface SettingsHeaderOwnerProps {
 export interface SettingsSectionOwnerProps {
   /** Settings navigation search; General filters its registered row labels. */
   query?: string
+  /** The shell is displaying a shared or personal project document. */
+  workspace?: boolean
   /** Close the settings panel (the shell owns the open state). */
   close: () => void
   /** Open a registered section, clear navigation search, and focus its heading. */
@@ -172,4 +181,12 @@ export interface SettingsOnboardingOwnerProps {
   complete: () => void
   /** Open Settings, using this section when the user has yet to choose one. */
   openSection: (id: string) => void
+}
+
+/** Settings launcher facts and internal account navigation. */
+export interface SettingsLauncherNotificationsOwnerProps {
+  /** Whether the Settings panel is open. */
+  settingsOpen: boolean
+  /** Open the existing Accounts section in global Settings. */
+  openAccounts: () => void
 }

@@ -23,7 +23,10 @@ import {
 import type { createLayoutStore } from './stores.ts'
 import { DesktopBrowserPanel, DesktopPanelControls } from './DesktopBrowserPanel.tsx'
 import { DesktopTitleBar } from './DesktopTitleBar.tsx'
+import { NativeWindowTitleBar } from './NativeWindowTitleBar.tsx'
 import type { DesktopTitleBarAction } from './DesktopTitleBar.tsx'
+import type { ResourceChatRequest } from './service.ts'
+import { ResourceChat } from './ResourceChat.tsx'
 import css from './AppFrame.module.css'
 
 /** Dragging (or stepping) the right panel narrower than this closes it instead. */
@@ -37,9 +40,13 @@ function clamp(value: number, min: number, max: number) {
 /** Full composed props: runtime share + child-slot render share + store share. */
 export type AppFrameProps =
   & PropsRuntime<'root'>
-  & PropsRenderSlots<'sidebar' | 'conversation' | 'details' | 'review' | 'shell.overlay'>
+  & PropsRenderSlots<'sidebar' | 'conversation' | 'details' | 'review' | 'shell.overlay' | 'layout.rightTools.actions'>
   & PropsStore<ReturnType<typeof createLayoutStore>>
-  & InjectFace<{ hooks: { desktopPreferences: HostObservable<SettingsScopeSnapshot<DesktopPreferences>> } }>
+  & InjectFace<{ hooks: {
+    desktopPreferences: HostObservable<SettingsScopeSnapshot<DesktopPreferences>>
+    resourceChatRequest: HostObservable<ResourceChatRequest | undefined>
+  } }>
+  & { consumeResourceChatRequest: (sequence: number) => void }
   & { createSideSession: () => Promise<SessionId>; startSession?: () => void; openFolder?: () => Promise<void> }
 
 /** Center column grid item (session-body building block). */
@@ -140,6 +147,9 @@ export function AppFrame({
   useSessions,
   useWorkspaces,
   useDesktopPreferences,
+  useResourceChatRequest,
+  useResource,
+  consumeResourceChatRequest,
   actions,
   renderSlot,
   SessionProvider,
@@ -149,6 +159,8 @@ export function AppFrame({
 }: AppFrameProps) {
   const panels = useStore(s => s)
   const preferences = useDesktopPreferences(s => s.value)
+  const resourceChatRequest = useResourceChatRequest(request => request)
+  const [resourceChatsOpen, setResourceChatsOpen] = useState(false)
   const currentSessionId = useSessions(s => s.current)
   useEffect(() => {
     void window.hydraBrowser?.bindSession?.(currentSessionId ?? null)
@@ -177,7 +189,7 @@ export function AppFrame({
   const terminalMax = Math.max(DESKTOP_TERMINAL_MIN, Math.floor(desktopViewport.height / 2))
   const [browserOpen, setBrowserOpen] = useState(false)
   const rustDesktop = window.hydraDesktop === undefined && window.hydraTerminal !== undefined
-  const desktopControlsAvailable = window.hydraDesktop !== undefined || rustDesktop
+  const desktopControlsAvailable = window.hydraWindowChrome !== undefined || window.hydraDesktop !== undefined || rustDesktop
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [terminalRequest, setTerminalRequest] = useState<{ sequence: number; cwd?: string | undefined }>({ sequence: 0 })
   const openBottomTerminal = useCallback((cwd?: string) => {
@@ -191,7 +203,7 @@ export function AppFrame({
     fullSessions.current.set(currentSessionId, preferences.fullView)
   }
   const fullView = (desktopControlsAvailable || window.hydraNativeSettings !== undefined)
-    && currentSessionId !== undefined && fullSessions.current.get(currentSessionId) === true
+    && currentSessionId !== undefined && fullSessions.current.get(currentSessionId) === true && !resourceChatsOpen
   const [browserWidth, setBrowserWidth] = useState(() => Math.round(window.innerWidth * 0.42))
   const [terminalHeight, setTerminalHeight] = useState(() =>
     clamp(Math.round(window.innerHeight * 0.36), DESKTOP_TERMINAL_MIN, terminalMax))
@@ -213,7 +225,6 @@ export function AppFrame({
   }, [selectedProjectId])
 
   useEffect(() => {
-    if (window.hydraDesktop === undefined && window.hydraTerminal === undefined) return
     const onResize = () => {
       setDesktopViewport({ height: window.innerHeight, width: window.innerWidth })
     }
@@ -299,6 +310,7 @@ export function AppFrame({
   const frame = (
     <div
       ref={frameRef}
+      data-layout-frame
       className={css.frame}
       style={{ gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
@@ -413,8 +425,6 @@ export function AppFrame({
     return () => { window.removeEventListener('hydra:desktop-action', onDesktopAction) }
   }, [rustDesktop, onTitleBarAction])
 
-  if (!desktopControlsAvailable && !fullView) return frame
-
   const desktopControls = (
     <DesktopPanelControls
       browserOpen={browserOpen}
@@ -440,12 +450,21 @@ export function AppFrame({
       data-terminal-open={terminalOpen || undefined}
       data-browser-expanded={browserExpanded || undefined}
     >
-      {window.hydraDesktop !== undefined ? <DesktopTitleBar onAction={onTitleBarAction}>
+      {window.hydraWindowChrome !== undefined ? <NativeWindowTitleBar bridge={window.hydraWindowChrome}>
+        {desktopControls}
+      </NativeWindowTitleBar> : window.hydraDesktop !== undefined ? <DesktopTitleBar onAction={onTitleBarAction}>
         {desktopControls}
       </DesktopTitleBar> : rustDesktop && <div className={css.nativePanelControls} data-desktop-panel-controls>{desktopControls}</div>}
       <div className={css.desktopApp} data-desktop-shell>{frame}</div>
       <DesktopBrowserPanel
         open={browserOpen || fullView}
+        chatOnly={!desktopControlsAvailable}
+        resourceChatRequest={resourceChatRequest}
+        onResourceChatRequestConsumed={consumeResourceChatRequest}
+        onResourceChatsChange={setResourceChatsOpen}
+        onEmpty={desktopControlsAvailable ? undefined : () => { setBrowserOpen(false) }}
+        renderResourceChat={address => <ResourceChat address={address} useResource={useResource} SessionProvider={SessionProvider}
+          renderChat={() => renderSlot('conversation', { secondary: true })} />}
         fullView={fullView}
         mainSessionId={fullView ? currentSessionId : undefined}
         annotationSessionId={currentSessionId}
@@ -462,6 +481,7 @@ export function AppFrame({
           </SessionProvider>
         )}
         renderReview={() => renderSlot('review', {})}
+        {...desktopControlsAvailable ? { renderSlot } : {}}
         onOpen={() => { setBrowserOpen(true) }}
       />
       {terminalWorkspaces.map((owner, index) => (

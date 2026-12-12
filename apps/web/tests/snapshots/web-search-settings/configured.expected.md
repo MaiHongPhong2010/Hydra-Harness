@@ -7,13 +7,17 @@
     - option "Select provider…"
     - option "DeepSeek"
     - option "Serper.dev"
+    - option "Firecrawl"
+    - option "TinyFish"
     - option "Other" [selected]
   - text: API Key / Header Value Configured
   - textbox "API Key / Header Value" [disabled]:
     - /placeholder: ••••••••••••••••
   - button "Replace"
   - button "Remove"
-  - text: Stored through Credentials. Save applies replacement or removal. Provider Name
+  - text: Stored through Credentials. Save applies replacement or removal.
+  - button "Add API key"
+  - text: Provider Name
   - textbox "Provider Name": My Search Provider
   - text: Endpoint
   - textbox "Endpoint": http://127.0.0.1:SEARCH_PORT/search

@@ -44,6 +44,8 @@ declare module '@hydraharness/harness-client-ui-slots' {
      * package's 'sidebar' entry; each action receives only the column state.
      */
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
+    /** Standalone menu below the footer actions and above the Settings seat. */
+    'sidebar.entry.actions': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
   }
 }
 
@@ -114,5 +116,6 @@ export type SidebarRootComponentProps =
     | 'sidebar.workspaces'
     | 'sidebar.settings'
     | 'sidebar.footer.action'
+    | 'sidebar.entry.actions'
   >
   & SidebarRootInjected & PropsLocale<'sidebar'>

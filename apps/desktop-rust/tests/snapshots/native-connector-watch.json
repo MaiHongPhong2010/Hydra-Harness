@@ -1,0 +1,115 @@
+{
+  "initial": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": null,
+        "lastOutcome": null
+      }
+    ]
+  },
+  "added": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": null,
+        "lastOutcome": null
+      },
+      {
+        "id": "mcp:watch-extra",
+        "title": "watch-extra",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": null,
+        "lastOutcome": null
+      }
+    ]
+  },
+  "removed": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": null,
+        "lastOutcome": null
+      }
+    ]
+  },
+  "authorizationOffered": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": "connect",
+        "activePhase": "running",
+        "lastOperation": null,
+        "lastOutcome": null
+      }
+    ]
+  },
+  "cancelled": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": "connect",
+        "lastOutcome": "cancelled"
+      }
+    ]
+  },
+  "operationAfterSubscriberDisconnect": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": "connect",
+        "activePhase": "running",
+        "lastOperation": null,
+        "lastOutcome": null
+      }
+    ]
+  },
+  "connected": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "connected",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": "connect",
+        "lastOutcome": "succeeded"
+      }
+    ]
+  },
+  "signedOut": {
+    "accounts": [
+      {
+        "id": "mcp:linear",
+        "title": "Linear account",
+        "state": "signed-out",
+        "activeOperation": null,
+        "activePhase": null,
+        "lastOperation": "sign-out",
+        "lastOutcome": "succeeded"
+      }
+    ]
+  }
+}

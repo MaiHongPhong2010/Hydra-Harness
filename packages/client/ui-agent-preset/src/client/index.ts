@@ -34,6 +34,9 @@ import type { SeatSessionSummary } from './seat-store.ts'
 import { AgentPresetSectionController } from './section-store.ts'
 import { en } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
+import {
+  ConversationEntryMenu, type EntryMenuInjected, RightToolsEntryMenu, SidebarEntryMenu,
+} from './EntryCustomizationMenu.tsx'
 
 export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPresetLabel.tsx'
 export type { AgentPresetRowInjected, AgentPresetRowProps } from './AgentPresetRow.tsx'
@@ -48,6 +51,29 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 
 /** Required services (cordis fiber inject). */
 export const inject = ['slots', 'locale', 'connection', 'remote', 'settingsScope']
+
+function registerEntryMenus(scope: ClientContext): void {
+  const unavailable = createSnapshotStore({ plugins: false })
+  const inject = (): EntryMenuInjected => {
+    const navigation = scope.get('settingsNavigation')
+    return {
+      hooks: { entryNavigation: navigation?.availability ?? unavailable },
+      openPlugins: () => navigation?.open({ section: 'plugins', tab: 'all', target: {} }) ?? Promise.resolve(false),
+      prepareDraft: prompt => scope.workspaces.prepareSessionDraft(prompt),
+    }
+  }
+  const locale = 'settings.agentPreset'
+  const id = 'entry-customization'
+  scope.slots.inject('sidebar.entry.actions', () => scope.slots.register({
+    name: 'sidebar.entry.actions', locale, inject,
+  }, SidebarEntryMenu))
+  scope.slots.inject('conversation.session.header.views.actions', () => scope.slots.register({
+    name: 'conversation.session.header.views.actions', id, locale, inject,
+  }, ConversationEntryMenu))
+  scope.slots.inject('layout.rightTools.actions', () => scope.slots.register({
+    name: 'layout.rightTools.actions', locale, inject,
+  }, RightToolsEntryMenu))
+}
 
 /**
  * Mount the General-settings row.
@@ -142,6 +168,7 @@ export function apply(ctx: ClientContext): void {
   // The new-session chip and the header label: one controller, because the
   // staged choice belongs to the flow rather than to any one session.
   ctx.inject(['slots', 'conversation', 'sessions', 'workspaces'], (scope: ClientContext) => {
+    registerEntryMenus(scope)
     const api = (scope.get('connection') as ConnectionHandle).api
     const workspaceTarget = (sessionId?: SessionId) => {
       const state = scope.workspaces.list.getSnapshot()

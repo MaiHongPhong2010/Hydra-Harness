@@ -1,7 +1,7 @@
 //! Validate web destinations and hand them to the system browser.
 use std::{io, net::IpAddr};
-#[cfg(not(windows))]
-use std::process::{Command, Stdio};
+#[cfg(windows)]
+pub(crate) use hydra_desktop_rust::system_open::{open_system_target, with_windows_shell};
 use tauri::{Manager, Url};
 
 pub(crate) fn external_destination_allowed(url: &Url, host: &Url) -> bool {
@@ -89,88 +89,8 @@ pub fn maybe_open(url: Url) {
     });
 }
 
-#[cfg(not(windows))]
 pub(crate) fn open_system_url(url: &Url) -> io::Result<()> {
-    let program = if cfg!(target_os = "linux") {
-        "xdg-open"
-    } else if cfg!(target_os = "macos") {
-        "/usr/bin/open"
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::Unsupported,
-            "system URL opening is unavailable on this platform",
-        ));
-    };
-    let status = Command::new(program)
-        .arg(url.as_str())
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err(io::Error::other(format!(
-            "system URL opener exited with {status}"
-        )))
-    }
-}
-
-#[cfg(windows)]
-pub(crate) fn open_system_url(url: &Url) -> io::Result<()> {
-    open_system_target(std::ffi::OsStr::new(url.as_str()))
-}
-
-#[cfg(windows)]
-pub(crate) fn with_windows_shell<T>(operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
-    use std::ptr::null;
-    use windows_sys::Win32::System::Com::{
-        CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE,
-    };
-    let status = unsafe {
-        CoInitializeEx(
-            null(),
-            (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as u32,
-        )
-    };
-    if status < 0 {
-        return Err(io::Error::other(format!(
-            "Windows shell could not initialize COM ({status:#x})"
-        )));
-    }
-    let result = operation();
-    unsafe { CoUninitialize() };
-    result
-}
-
-#[cfg(windows)]
-pub(crate) fn open_system_target(target: &std::ffi::OsStr) -> io::Result<()> {
-    use std::{
-        os::windows::ffi::OsStrExt,
-        ptr::{null, null_mut},
-    };
-    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-
-    let address: Vec<u16> = target.encode_wide().chain([0]).collect();
-    with_windows_shell(|| {
-        let result = unsafe {
-            ShellExecuteW(
-                null_mut(),
-                null(),
-                address.as_ptr(),
-                null(),
-                null(),
-                SW_SHOWNORMAL,
-            )
-        } as isize;
-        if result > 32 {
-            Ok(())
-        } else {
-            Err(io::Error::other(format!(
-                "Windows shell opener failed with code {result}"
-            )))
-        }
-    })
+    hydra_desktop_rust::system_open::open_url(url.as_str())
 }
 
 #[cfg(test)]

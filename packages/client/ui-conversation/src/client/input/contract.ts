@@ -65,12 +65,26 @@ export interface SessionInputResolver {
 export interface InputActions {
   /** Single public draft write path (full next draft; occurrence math via diff scan). */
   setDraft(text: string): void
+  /**
+   * Insert a plain Markdown quote without replacing existing draft characters.
+   * @param text - selected transcript text.
+   * @param at - retained composer selection end; omitted means draft end.
+   * @returns the caret after the quote, or false when the current draft cannot accept it.
+   */
+  insertQuote(text: string, at?: number): number | false
+
   /** Append ordered browser-owned image ids; busy admission phases refuse. */
   addImages(ids: readonly DraftAttachmentId[]): boolean
   /** Remove one browser-owned image id; busy admission phases refuse. */
   removeImage(id: DraftAttachmentId): void
   /** Drop ids whose browser-owned objects no longer exist. */
   pruneImages(ids: readonly DraftAttachmentId[]): void
+  /** Append ordinary-file draft ids; busy admission phases refuse. */
+  addFiles?(ids: readonly DraftAttachmentId[]): boolean
+  /** Remove one ordinary-file draft id. */
+  removeFile?(id: DraftAttachmentId): void
+  /** Drop ordinary-file ids whose runtime-owned objects no longer exist. */
+  pruneFiles?(ids: readonly DraftAttachmentId[]): void
   /** Append browser-selected text attachments without changing the draft. */
   addBrowserAnnotations?(ids: readonly DraftAttachmentId[]): boolean
   /** Remove one browser-selected text attachment. */
@@ -214,6 +228,8 @@ export interface InputState {
   readonly draft: string
   /** Ordered runtime-only image ids; bytes and URLs stay in ConversationController. */
   readonly imageIds: readonly DraftAttachmentId[]
+  /** Ordered runtime-only ordinary-file ids; receipts and bytes stay in the service. */
+  readonly fileIds?: readonly DraftAttachmentId[]
   /** Ordered runtime-only browser text-file ids; bytes stay in ConversationController. */
   readonly browserAnnotationIds?: readonly DraftAttachmentId[]
   /** Runtime-only comments keyed by browser annotation id. */
@@ -253,6 +269,8 @@ export interface SubmitAttempt {
  * injected clock reading; only single-char typing coalescing reads it.
  */
 export type InputEvent =
+  /** Persisted text establishes the undo baseline before any new draft insertion. */
+  | { readonly type: 'draft-hydrated'; readonly draft: string }
   /** Full next draft from the textarea; editRange narrows the occurrence math (absent → diff scan). */
   | { readonly type: 'draft-changed'; readonly draft: string; readonly editRange?: EditRange }
   | { readonly type: 'begin-command'; readonly claim: CommandClaim; readonly span: TokenSpan }

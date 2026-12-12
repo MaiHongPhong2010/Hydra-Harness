@@ -7,6 +7,7 @@
 
 import type { ContentBlock } from '@hydraharness/harness-llm'
 import type { SessionEvent } from '@hydraharness/harness-session'
+import type { SdkUserQuestionRequest, SdkUserQuestionResult } from '@hydraharness/harness-sdk-protocol'
 
 /** One server-to-client notification as received off the wire. */
 export interface HarnessNotification {
@@ -21,6 +22,8 @@ export type NotificationFilter = (notification: HarnessNotification) => boolean
 
 /** Launch and timeout options for {@link HarnessClient}. */
 export interface HarnessClientOptions {
+  /** Answer or dismiss runtime questions; observe the signal to release work on cancellation. */
+  onUserQuestion?: (request: SdkUserQuestionRequest, context: { signal: AbortSignal }) => Promise<SdkUserQuestionResult>
   /** The runtime executable (the `hydra-jsonrpc-agent` bin, a packaged exe, or `node`). */
   command: string
   /** Arguments passed to {@link command}. */
@@ -46,6 +49,8 @@ export interface HarnessClientOptions {
 
 /** Options for the high-level {@link HydraHarness} wrapper. */
 export interface HydraHarnessOptions {
+  /** Question callback forwarded to the runtime client, overriding the launch callback when supplied. */
+  onUserQuestion?: HarnessClientOptions['onUserQuestion']
   /** Launch spec for the runtime subprocess (command, args, cwd, env, timeouts). */
   launch: HarnessClientOptions
   /** Workspace cwd recorded on every SDK-created session (default: the launch cwd, else `process.cwd()`). */
@@ -58,12 +63,14 @@ export interface HydraHarnessOptions {
   maxTokens?: number
 }
 
-/** One owned session activity interval, from enqueue receipt through idle. */
+/** One owned prompt interval or native command completion. */
 export interface RunResult {
   /** The session the activity ran on. */
   sessionId: string
-  /** Concatenated text of the interval's last assistant message (empty when none). */
+  /** Native command response or concatenated text of the interval's last assistant message. */
   finalResponse: string
+  /** Native command outcome or last ordinary turn reason; null when the runtime omits it. */
+  finishReason?: string | null
   /** Every `session.event` payload for the root session, in wire order. */
   events: SessionEvent[]
   /** Every notification for the root session and discovered descendants, in wire order. */
@@ -72,3 +79,5 @@ export interface RunResult {
 
 /** Re-exported content-block alias so SDK callers need no extra import. */
 export type { ContentBlock }
+export type { SdkEncodedImageBlock, SdkPromptContentBlock, CommandExecution, SessionQueryResult } from '@hydraharness/harness-sdk-protocol'
+export type { SdkUserQuestionRequest, SdkUserQuestionAnswer, SdkUserQuestionResult, SdkUserQuestionCancelled } from '@hydraharness/harness-sdk-protocol'

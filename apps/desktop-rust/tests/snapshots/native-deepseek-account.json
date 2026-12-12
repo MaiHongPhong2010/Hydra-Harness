@@ -1,0 +1,48 @@
+{
+  "authorization": {
+    "method": "browser",
+    "pkce": "S256",
+    "locale": "zh_CN",
+    "loginSource": "web",
+    "invalidCallbackStatuses": [400, 400],
+    "completionStatus": 302,
+    "persistedGrantAfterRestart": true
+  },
+  "catalog": {
+    "provider": "deepseek-account",
+    "models": [
+      {
+        "id": "deepseek-v4-flash",
+        "name": "Fixture Account Flash",
+        "inputModalities": ["text"],
+        "contextWindow": 128000,
+        "maxTokens": 4096
+      }
+    ],
+    "header": "x-dsh-auth-token"
+  },
+  "inference": {
+    "path": "/anthropic/v1/messages",
+    "protocol": "anthropic-messages",
+    "replayedAssistant": "Account inference OK.",
+    "foreignOriginFailure": "ACCOUNT_SIGN_IN_REQUIRED",
+    "signedOutFailure": "ACCOUNT_SIGN_IN_REQUIRED"
+  },
+  "apiKeyRoute": {
+    "provider": "deepseek-official",
+    "header": "authorization",
+    "completedAfterAccountSignout": true
+  },
+  "privateValuesAbsentFromPublicAndDurableData": true,
+  "deviceIdentityRetainedAfterSignout": true,
+  "accountConversation": [
+    { "role": "user", "content": [{ "type": "text", "text": "account-first-turn" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "Account inference OK." }] },
+    { "role": "user", "content": [{ "type": "text", "text": "account-restarted-turn" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "Account inference OK." }] }
+  ],
+  "apiKeyConversation": [
+    { "role": "user", "content": [{ "type": "text", "text": "api-key-after-account-signout" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "API key remains independent." }] }
+  ]
+}

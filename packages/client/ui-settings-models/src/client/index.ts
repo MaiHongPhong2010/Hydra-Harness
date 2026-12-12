@@ -15,6 +15,9 @@ import type {} from '@hydraharness/harness-client-locale/client'
 // Type-only: pulls the ctx.remote merge and the forwarded-event key face
 // (settings/credentials invalidations ride the allowlist) into this program.
 import type {} from '@hydraharness/harness-api-remotes/client'
+import { AccountNotices } from './account-notices/AccountNotices.tsx'
+import { installAccountNotices } from './account-notices/install.ts'
+import { en as noticeEn } from './account-notices/locales.ts'
 import { ModelsSection } from './ModelsSection.tsx'
 import { AccountsSection } from './AccountsSection.tsx'
 import type { ModelsSectionInjected } from './ModelsSection.tsx'
@@ -151,6 +154,13 @@ export function apply(ctx: ClientContext): void {
       for (const dispose of disposers) dispose()
     }
   }, 'ui-settings-models: pushed invalidations')
+
+  ctx.effect(() => ctx.locale.register('account.notifications', { en: noticeEn }), 'ui-settings-models: account notification copy')
+  const notices = installAccountNotices(ctx, connection, controller)
+  ctx.effect(() => () => { notices.dispose() }, 'ui-settings-models: account notifications')
+  ctx.slots.inject('settings.launcher.notifications', () => ctx.slots.register({
+    name: 'settings.launcher.notifications', id: 'deepseek-account', locale: 'account.notifications', inject: () => notices.injected,
+  }, AccountNotices))
 
   ctx.slots.inject('settings.section', () => ctx.slots.register({
     name: 'settings.section',

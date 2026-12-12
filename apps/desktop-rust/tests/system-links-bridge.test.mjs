@@ -15,14 +15,19 @@ class Element {
 }
 
 class HTMLAnchorElement extends Element {
-  constructor(href, download = false) {
+  constructor(href, download = false, inChat = false) {
     super()
     this.anchor = this
     this.download = download
+    this.inChat = inChat
     const url = new URL(href)
     this.href = url.href
     this.origin = url.origin
     this.protocol = url.protocol
+  }
+  closest(selector) {
+    if (selector === '[data-conversation-scroll], [data-chat-anchor-key]') return this.inChat ? this : null
+    return super.closest(selector)
   }
 }
 
@@ -70,6 +75,18 @@ test('Windows and macOS route primary and middle clicks on external web links to
   assert.equal(click(new HTMLAnchorElement('https://example.test/report', true)), false)
   assert.equal(click(new HTMLAnchorElement('file:///fixture')), false)
   assert.deepEqual(calls, [web.href, 'http://localhost:8080/'])
+})
+
+test('leaves Agent links to the embedded Browser and preserves explicit system sign-in', async () => {
+  const { window, click, calls } = install(true)
+  const link = new HTMLAnchorElement('https://example.test/guide?q=1#details', false, true)
+  assert.equal(click(link), true)
+  window.hydraBrowser = { openLink() {} }
+  assert.equal(click(new Element(link)), false)
+  assert.equal(click(link, { type: 'auxclick', button: 1 }), false)
+  assert.equal(click(new HTMLAnchorElement('https://example.test/notes')), true)
+  await window.hydraOpenExternal('https://auth.openai.com/codex/device')
+  assert.deepEqual(calls, [link.href, 'https://example.test/notes', 'https://auth.openai.com/codex/device'])
 })
 
 test('an opener failure is visible without disclosing the link', async () => {

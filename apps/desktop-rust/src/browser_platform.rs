@@ -2,11 +2,12 @@
 use crate::{session_windows, sign_in::external_destination_allowed};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
     env, io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::atomic::{AtomicU32, Ordering},
 };
@@ -23,6 +24,9 @@ pub(crate) mod control;
 #[cfg(windows)]
 #[path = "browser_platform_agent.rs"]
 mod agent;
+#[cfg(all(windows, feature = "rust-host"))]
+#[path = "browser_file_preview.rs"]
+mod file_preview;
 
 static NEXT_TAB: AtomicU32 = AtomicU32::new(1);
 static NEXT_DOCUMENT: AtomicU32 = AtomicU32::new(1);
@@ -34,22 +38,27 @@ pub struct Browser {
     host: Url,
     fixture: Option<Url>,
     profile: PathBuf,
+    #[cfg(all(windows, feature = "rust-host"))]
+    recovery: bool,
 }
 
 pub(crate) fn fixture_url() -> Result<Url, Box<dyn std::error::Error>> {
     Ok(Url::parse(&env::var("HYDRA_DESKTOP_BROWSER_FIXTURE")?)?)
 }
 
-pub(crate) fn fixture_home() -> io::Result<PathBuf> {
-    env::var_os("HYDRA_HOME")
-        .map(PathBuf::from)
+pub(crate) fn fixture_home(native_home: Option<&Path>) -> io::Result<PathBuf> {
+    let home = native_home.map(Path::to_path_buf)
+        .or_else(|| env::var_os("HYDRA_HOME").map(PathBuf::from))
         .filter(|path| path.is_absolute())
         .ok_or_else(|| {
             io::Error::other("Native Browser smoke needs an absolute fixture HYDRA_HOME")
-        })
+        })?;
+    #[cfg(windows)]
+    let home = dunce::simplified(&home).to_path_buf();
+    Ok(home)
 }
 
-pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool, native_home: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
     let (fixture, profile) = if smoke {
         let fixture = fixture_url()?;
         if fixture.scheme() != "http"
@@ -61,9 +70,9 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         {
             return Err(io::Error::other("Expected a separate IPv4 loopback Browser fixture").into());
         }
-        (Some(fixture), fixture_home()?.join("browser-fixture"))
+        (Some(fixture), fixture_home(native_home)?.join("browser-fixture"))
     } else {
-        (None, browser_profile()?)
+        (None, browser_profile(native_home)?)
     };
     app.add_capability(
         json!({
@@ -79,18 +88,26 @@ pub(crate) fn initialize(app: &AppHandle, host: &Url, smoke: bool) -> Result<(),
         host: host.clone(),
         fixture,
         profile,
+        #[cfg(all(windows, feature = "rust-host"))]
+        recovery: native_home.is_some(),
     });
     Ok(())
 }
 
 #[cfg(windows)]
-fn browser_profile() -> io::Result<PathBuf> {
-    crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir)
-        .map(|home| home.join("desktop-rust").join("browser"))
+fn browser_profile(native_home: Option<&Path>) -> io::Result<PathBuf> {
+    native_home.map(Path::to_path_buf).map_or_else(
+        || crate::environment::hydra_home(env::var_os("HYDRA_HOME").as_deref(), env::home_dir),
+        Ok,
+    )
+        .map(|home| {
+            let directory = home.join("desktop-rust").join("browser");
+            dunce::simplified(&directory).to_path_buf()
+        })
 }
 
 #[cfg(target_os = "macos")]
-fn browser_profile() -> io::Result<PathBuf> {
+fn browser_profile(_native_home: Option<&Path>) -> io::Result<PathBuf> {
     Err(io::Error::other("Native Browser is only available in the macOS smoke"))
 }
 
@@ -98,9 +115,14 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
     if app.try_state::<Browser>().is_none() {
         return String::new();
     }
+    #[cfg(all(windows, feature = "rust-host"))]
+    let recovery = app.state::<Browser>().recovery;
+    #[cfg(not(all(windows, feature = "rust-host")))]
+    let recovery = false;
     format!(
-        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; {} }}",
+        "if (window.top === window && location.origin === {origin:?}) {{ const browserManagement = false; const browserSession = {}; const browserRecovery = {recovery}; const browserFilePreview = {}; {} }}",
         cfg!(windows),
+        cfg!(all(windows, feature = "rust-host")) && recovery,
         include_str!("browser_bridge.js"),
     )
 }
@@ -161,6 +183,8 @@ pub enum Request {
     State,
     New,
     OpenLink { url: String },
+    #[cfg(all(windows, feature = "rust-host"))]
+    OpenFile { path: PathBuf, root: PathBuf },
     Navigate { tab: u32, url: String },
     Select { tab: u32 },
     Close { tab: u32 },
@@ -175,6 +199,10 @@ pub enum Request {
     BindSession { session: Option<String> },
     #[cfg(windows)]
     AgentPaused { tab: u32, paused: bool },
+    #[cfg(all(windows, feature = "rust-host"))]
+    AgentProfiles,
+    #[cfg(all(windows, feature = "rust-host"))]
+    SelectAgentProfile { profile: Option<String> },
 }
 
 #[derive(Default)]
@@ -187,7 +215,6 @@ struct Tabs {
     session: Option<String>,
     #[cfg(windows)]
     agent_tabs: HashMap<String, u32>,
-    agent_profiles: HashMap<String, PathBuf>,
 }
 
 #[derive(Default)]
@@ -207,6 +234,15 @@ struct Page {
     signals: Rc<Signals>,
     agent_session: Option<String>,
     _agent_context: Option<WebContext>,
+    #[cfg(all(windows, feature = "rust-host"))]
+    preview: Option<file_preview::Preview>,
+}
+
+enum PageMode<'a> {
+    Web,
+    Agent(&'a str),
+    #[cfg(all(windows, feature = "rust-host"))]
+    Preview(file_preview::Preview),
 }
 
 fn host_destination(url: &Url, host: &Url) -> bool {
@@ -215,13 +251,17 @@ fn host_destination(url: &Url, host: &Url) -> bool {
 }
 
 fn allowed(url: &Url, host: &Url, fixture: Option<&Url>) -> bool {
+    #[cfg(all(windows, feature = "rust-host"))]
+    if file_preview::preview_origin(url) {
+        return false;
+    }
     !host_destination(url, host)
         && external_destination_allowed(url, host)
         && fixture.is_none_or(|fixture| url.origin() == fixture.origin())
 }
 
 #[cfg(windows)]
-fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> windows::core::Result<()> {
+fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>, preview: Option<Url>) -> windows::core::Result<()> {
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
@@ -245,7 +285,15 @@ fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>) -> win
                 let Some(args) = args else { return Ok(()); };
                 let mut address = PWSTR::null();
                 args.Request()?.Uri(&mut address)?;
-                if Url::parse(&take_pwstr(address)).is_ok_and(|url| host_destination(&url, &host)) {
+                let address = take_pwstr(address);
+                let blocked = Url::parse(&address).is_ok_and(|url| {
+                    if let Some(preview) = &preview {
+                        return url.scheme() == "file" || (matches!(url.scheme(), "http" | "https")
+                            && url.origin() != preview.origin());
+                    }
+                    host_destination(&url, &host)
+                });
+                if blocked {
                     let response = environment.CreateWebResourceResponse(
                         None, 403, w!("Forbidden"), w!("Cache-Control: no-store"),
                     )?;
@@ -281,13 +329,32 @@ impl Tabs {
         window: &WebviewWindow,
         browser: &Browser,
         url: Option<Url>,
-        session: Option<&str>,
+        mode: PageMode<'_>,
     ) -> Result<u32, String> {
-        let mut agent_context = session.map(|session| {
-            let profile = self.agent_profiles.entry(session.into()).or_insert_with(||
-                browser.profile.join("agent").join(uuid::Uuid::new_v4().simple().to_string()));
-            WebContext::new(Some(profile.clone()))
-        });
+        let session = match &mode { PageMode::Agent(session) => Some(*session), _ => None };
+        #[cfg(all(windows, feature = "rust-host"))]
+        let preview = match mode { PageMode::Preview(preview) => Some(preview), _ => None };
+        #[cfg(all(windows, feature = "rust-host"))]
+        let preview_url = preview.as_ref().map(|preview| preview.url.clone());
+        #[cfg(not(all(windows, feature = "rust-host")))]
+        let preview_url: Option<Url> = None;
+        let navigation_preview = preview_url.clone();
+        let mut agent_context = session.map(|session| -> Result<WebContext, String> {
+            // Windows can treat distinct session IDs as the same path component.
+            let directory = Sha256::digest(session.as_bytes())
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            let directory = browser.profile.join("agent").join(directory);
+            #[cfg(all(windows, feature = "rust-host"))]
+            let directory = if browser.recovery {
+                hydra_desktop_rust::browser_profiles::Profiles::new(browser.profile.clone())
+                    .resolve(session).map_err(|_| "The saved Agent login could not be opened".to_owned())?
+            } else { directory };
+            #[cfg(windows)]
+            let directory = dunce::simplified(&directory).to_path_buf();
+            Ok(WebContext::new(Some(directory)))
+        }).transpose()?;
         let context = agent_context.as_mut().unwrap_or_else(|| self.context
             .get_or_insert_with(|| WebContext::new(Some(browser.profile.clone()))));
         let signals = Rc::new(Signals::default());
@@ -302,8 +369,8 @@ impl Tabs {
         let fixture = browser.fixture.clone();
         let agent = session.is_some();
         // Build directly through Wry so website pages inherit no Tauri initialization scripts.
-        let view = WebViewBuilder::new_with_web_context(context)
-            .with_incognito(agent || browser.fixture.is_some())
+        let builder = WebViewBuilder::new_with_web_context(context)
+            .with_incognito(!agent && (browser.fixture.is_some() || preview_url.is_some()))
             .with_visible(false)
             .with_focused(false)
             .with_devtools(false)
@@ -312,6 +379,9 @@ impl Tabs {
                 let Ok(url) = Url::parse(&destination) else {
                     return false;
                 };
+                if let Some(preview) = &navigation_preview {
+                    return url.origin() == preview.origin();
+                }
                 if host_destination(&url, &host) {
                     blocked.blocked_host.set(true);
                 }
@@ -327,19 +397,25 @@ impl Tabs {
                 if matches!(event, PageLoadEvent::Started) {
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
                 }
-            })
-            .build_as_child(window)
+            });
+        #[cfg(all(windows, feature = "rust-host"))]
+        let builder = if let Some(preview) = &preview { preview.install(builder) } else { builder };
+        let view = builder.build_as_child(window)
             .map_err(|error| error.to_string())?;
         #[cfg(windows)]
-        protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals))
+        protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals), preview_url)
             .map_err(|error| error.to_string())?;
         if let Some(url) = url {
+            signals.loading.set(true);
             view.load_url(url.as_str())
                 .map_err(|error| error.to_string())?;
         }
         let id = NEXT_TAB.fetch_add(1, Ordering::Relaxed);
         self.pages.push(Page { id, view, signals, agent_session: session.map(str::to_owned),
-            _agent_context: agent_context });
+            _agent_context: agent_context,
+            #[cfg(all(windows, feature = "rust-host"))]
+            preview,
+        });
         self.active = Some(id);
         Ok(id)
     }
@@ -412,17 +488,23 @@ impl Tabs {
     ) -> Result<Value, Box<dyn std::error::Error>> {
         match request {
             Request::State => return self.snapshot(window),
+            #[cfg(all(windows, feature = "rust-host"))]
+            Request::OpenFile { .. } => return Err("Open files must be checked before Browser navigation".into()),
+            #[cfg(all(windows, feature = "rust-host"))]
+            Request::AgentProfiles | Request::SelectAgentProfile { .. } => {
+                return Err("Agent login recovery must run outside a Browser tab operation".into());
+            }
             Request::Bounds { bounds } => {
                 self.bounds = bounds;
                 self.sync_visibility(window)?;
                 return Ok(Value::Null);
             }
-            Request::New => { self.add(window, browser, None, None)?; }
+            Request::New => { self.add(window, browser, None, PageMode::Web)?; }
             Request::OpenLink { url } => {
                 let Ok(url) = browser.address(&url) else {
                     return Ok(Value::Null);
                 };
-                self.add(window, browser, Some(url), None)?;
+                self.add(window, browser, Some(url), PageMode::Web)?;
             }
             Request::Navigate { tab, url } => {
                 self.require_manual(tab)?;
@@ -444,8 +526,15 @@ impl Tabs {
                 }
             }
             Request::Duplicate { tab } => {
+                #[cfg(all(windows, feature = "rust-host"))]
+                if let Some(preview) = self.pages[self.index(tab)?].preview.clone() {
+                    let url = self.view(tab)?.url()?.parse::<Url>()?;
+                    self.add(window, browser, Some(url), PageMode::Preview(preview))?;
+                    self.sync_visibility(window)?;
+                    return self.snapshot(window);
+                }
                 let url = browser.address(&self.view(tab)?.url()?).ok();
-                self.add(window, browser, url, None)?;
+                self.add(window, browser, url, PageMode::Web)?;
             }
             Request::CloseOthers { tab } => {
                 self.index(tab)?;
@@ -520,6 +609,28 @@ pub async fn native_browser(
     if !session_windows::trusted(&window, &browser.host) {
         return Err("Browser controls are unavailable to this window".into());
     }
+    #[cfg(all(windows, feature = "rust-host"))]
+    if let Request::OpenFile { path, root } = request {
+        if !browser.recovery || !file_preview::document(&path) {
+            return Ok(Value::Null);
+        }
+        let preview = tauri::async_runtime::spawn_blocking(move || file_preview::Preview::open(root, &path))
+            .await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
+        if !session_windows::trusted(&window, &browser.host) {
+            return Err("Browser controls are unavailable to this window".into());
+        }
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let owner = window.clone();
+        window.run_on_main_thread(move || {
+            let result = with_tabs(&owner, |tabs, browser| {
+                tabs.add(&owner, browser, Some(preview.url.clone()), PageMode::Preview(preview))?;
+                tabs.sync_visibility(&owner).map_err(|error| error.to_string())?;
+                tabs.snapshot(&owner).map_err(|error| error.to_string())
+            });
+            let _ = send.send(result);
+        }).map_err(|error| error.to_string())?;
+        return receive.await.map_err(|_| "Browser window has closed".to_owned())?;
+    }
     let (send, receive) = tokio::sync::oneshot::channel();
     let owner = window.clone();
     window
@@ -534,7 +645,35 @@ pub async fn native_browser(
 }
 
 fn dispatch(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
+    #[cfg(all(windows, feature = "rust-host"))]
+    if matches!(&request, Request::AgentProfiles | Request::SelectAgentProfile { .. }) {
+        return recovery(owner, request);
+    }
     with_tabs(owner, |tabs, browser| tabs.dispatch(owner, browser, request).map_err(|error| error.to_string()))
+}
+
+#[cfg(all(windows, feature = "rust-host"))]
+fn recovery(owner: &WebviewWindow, request: Request) -> Result<Value, String> {
+    let session = with_tabs(owner, |tabs, browser| {
+        if !browser.recovery { return Err("Agent login recovery is unavailable".into()); }
+        tabs.session.clone().ok_or_else(|| "Open a conversation before restoring an Agent login".into())
+    })?;
+    let browser = owner.state::<Browser>();
+    let profiles = hydra_desktop_rust::browser_profiles::Profiles::new(browser.profile.clone());
+    let result = match request {
+        Request::AgentProfiles => profiles.list(&session),
+        Request::SelectAgentProfile { profile } => {
+            // A page operation can pump UI messages while its WebView is borrowed.
+            // Refuse recovery until every window has returned its tabs to the registry.
+            if WINDOWS.with_borrow(|windows| windows.values().any(Option::is_none)) {
+                return Err("The Browser is busy. Try restoring the login again when it is idle.".into());
+            }
+            control::reset_session(owner.app_handle(), &session)?;
+            profiles.select(&session, profile.as_deref())
+        }
+        _ => unreachable!(),
+    }.map_err(|_| "The saved Agent login could not be selected. It may already belong to another chat.".to_owned())?;
+    serde_json::to_value(result).map_err(|error| error.to_string())
 }
 
 fn with_tabs<T>(owner: &WebviewWindow, run: impl FnOnce(&mut Tabs, &Browser) -> Result<T, String>) -> Result<T, String> {

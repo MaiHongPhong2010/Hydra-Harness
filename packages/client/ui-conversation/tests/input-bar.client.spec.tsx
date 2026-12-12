@@ -6,7 +6,7 @@
 
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   createSnapshotStore, EMPTY_CHAT_SNAPSHOT, EMPTY_CONVERSATION_VIEWS,
 } from '@hydraharness/harness-client-runtime/client'
@@ -16,7 +16,7 @@ import type { ClientContext, ConversationSnapshot, SessionId } from '@hydraharne
 import type { SubmitOutcome } from '@hydraharness/harness-client-ui-input-trigger/client'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import type {
-  ComposerAttachment, ComposerAttachmentsOwnerProps,
+  ComposerAttachment, ComposerFileAttachment, ComposerAttachmentsOwnerProps, DraftFileUpload, DraftImageUpload,
 } from '../src/client/contract/slots.ts'
 import type { DraftAttachmentId } from '../src/client/input/contract.ts'
 import { InputBar } from '../src/client/skeleton/InputBar.tsx'
@@ -24,6 +24,83 @@ import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
 import { en } from '../src/client/locales.ts'
 
 afterEach(cleanup)
+
+it('offers the ordinary file picker only when the session admits uploads', () => {
+  const unavailable = bench()
+  expect(unavailable.view.queryByRole('button', { name: 'Add files' })).toBeNull()
+  unavailable.view.unmount()
+  const addFiles = vi.fn(() => null)
+  const active = bench({ fileUploadsEnabled: true, addFiles })
+  expect(active.view.getByRole('button', { name: 'Add files' })).toBeTruthy()
+  const picker = active.view.getByLabelText('Choose files') as HTMLInputElement
+  expect(picker.multiple).toBe(true)
+  expect(picker.accept).toBe('')
+  const file = new File(['hello'], 'notes.txt', { type: 'text/plain' })
+  fireEvent.change(picker, { target: { files: [file] } })
+  expect(addFiles).toHaveBeenCalledWith([file])
+})
+
+it('keeps file-only drafts unsent until every upload is ready', async () => {
+  const file: ComposerFileAttachment = { kind: 'file', id: 'draft-file' as DraftAttachmentId,
+    file: new File(['hello'], 'notes.txt', { type: 'text/plain' }) }
+  const pending = bench({ files: [file], fileUploadsEnabled: true,
+    fileUploads: { [file.id]: { status: 'uploading', loaded: 2, total: 5 } } })
+  expect(pending.button.disabled).toBe(true)
+  fireEvent.keyDown(pending.textarea, { key: 'Enter' })
+  expect(pending.sink).not.toHaveBeenCalled()
+  pending.view.unmount()
+  const ready = bench({ files: [file], fileUploadsEnabled: true,
+    fileUploads: { [file.id]: { status: 'ready', receiptId: 'receipt',
+      file: { attachmentId: 'sha256:file' as never, name: 'notes.txt', bytes: 5 } } } })
+  expect(ready.button.disabled).toBe(false)
+  fireEvent.click(ready.button)
+  await act(async () => { await Promise.resolve() })
+  expect(ready.sink).toHaveBeenCalledOnce()
+})
+
+it('requests early image staging only from capable sessions', () => {
+  const file = new File(['image'], 'pixel.png', { type: 'image/png' })
+  const addImages = vi.fn(() => null)
+  const legacy = bench({ addImages })
+  attachmentOwner(legacy.slotCalls).onAddImages([file])
+  expect(addImages).toHaveBeenLastCalledWith([file])
+  legacy.view.unmount()
+  const capable = bench({ addImages, imageUploadsEnabled: true })
+  attachmentOwner(capable.slotCalls).onAddImages([file])
+  expect(addImages).toHaveBeenLastCalledWith([file], true)
+})
+
+it('blocks unfinished staged images for ordinary prompts while claimed commands keep inline submission', async () => {
+  const image: ComposerAttachment = { kind: 'image', id: 'staged-image' as DraftAttachmentId,
+    file: new File(['image'], 'pixel.png', { type: 'image/png' }), previewUrl: 'blob:image' }
+  const state: Record<string, DraftImageUpload> = { [image.id]: { status: 'error', message: 'Upload interrupted' } }
+  const active = bench({ draft: '/not-a-command', attachments: [image], imageUploadsEnabled: true, imageUploads: state })
+  expect(active.button.disabled).toBe(true)
+  fireEvent.keyDown(active.textarea, { key: 'Enter' })
+  expect(active.sink).not.toHaveBeenCalled()
+  const submit = vi.fn(() => Promise.resolve({ kind: 'success' as const }))
+  act(() => {
+    active.shell.setDraft('/goal image')
+    active.shell.beginCommand({ token: '/goal ', images: true, submit },
+      { start: 0, end: 6, draftRev: active.shell.snapshot.draftRev })
+  })
+  expect(active.shell.snapshot.phase).toBe('claimed')
+  expect(active.button.disabled).toBe(false)
+  fireEvent.click(active.button)
+  await act(async () => { await Promise.resolve() })
+  expect(submit).toHaveBeenCalledOnce()
+  expect(active.sink).not.toHaveBeenCalled()
+})
+
+it('keeps an existing staged image pending while the target capability projection refreshes', () => {
+  const image: ComposerAttachment = { kind: 'image', id: 'migrating-image' as DraftAttachmentId,
+    file: new File(['image'], 'pixel.png', { type: 'image/png' }), previewUrl: 'blob:image' }
+  const active = bench({ draft: 'Existing draft', attachments: [image],
+    imageUploads: { [image.id]: { status: 'uploading', loaded: 0 } } })
+  expect(active.button.disabled).toBe(true)
+  fireEvent.keyDown(active.textarea, { key: 'Enter' })
+  expect(active.sink).not.toHaveBeenCalled()
+})
 
 // jsdom implements no Range geometry at all — `Range.prototype.getBoundingClientRect`
 // is absent — and the composer measures the caret with one when it restores the
@@ -89,6 +166,12 @@ interface BenchOptions {
   leftItems?: React.ReactNode
   rightItems?: React.ReactNode
   attachments?: readonly ComposerAttachment[]
+  files?: readonly ComposerFileAttachment[]
+  fileUploadsEnabled?: boolean
+  imageUploadsEnabled?: boolean
+  imageUploads?: Record<string, DraftImageUpload>
+  fileUploads?: Record<string, DraftFileUpload>
+  addFiles?: (files: readonly File[]) => string | null
   addImages?: (files: readonly File[]) => string | null
   commandMenuOpen?: boolean
   busyEnter?: 'queue' | 'steer'
@@ -144,6 +227,7 @@ function bench(over?: BenchOptions) {
   })
   if (over?.draft !== undefined && over.draft !== '') shell.setDraft(over.draft)
   if (over?.attachments !== undefined) shell.addImages(over.attachments.map(attachment => attachment.id))
+  if (over?.files !== undefined) shell.addFiles(over.files.map(attachment => attachment.id))
   const stop = vi.fn()
   const removeImage = vi.fn((id: DraftAttachmentId) => { shell.removeImage(id) })
   const menuLauncher = createSnapshotStore<string | null>(over?.commandMenuOpen === true ? 'command' : null)
@@ -155,6 +239,7 @@ function bench(over?: BenchOptions) {
     return null
   }) as InputBarProps['renderSlot']
   const props: InputBarProps = {
+    useResource: useEmptyResource,
     sessionId: SID,
     SessionProvider: ({ children }) => children(SID),
     useSession: bindSnapshotSelector(session),
@@ -169,11 +254,13 @@ function bench(over?: BenchOptions) {
     useProjection: ((key: string, selector?: (v: unknown) => unknown) =>
       (selector ?? (v => v))(key === 'permissions'
         ? over?.permissions
-        : key === 'plan' ? over?.plan : key === 'imageLimits' ? over?.imageLimits : undefined)),
+        : key === 'plan' ? over?.plan : key === 'imageLimits' ? over?.imageLimits : key === 'fileUploads' ? over?.fileUploadsEnabled : key === 'imageUploads' ? over?.imageUploadsEnabled : undefined)),
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
     keyboard: shell,
     addImages: over?.addImages ?? (() => null),
+    addFiles: over?.addFiles,
+    draftFiles: ids => ids.flatMap(id => over?.files?.find(file => file.id === id) ?? []),
     removeImage,
     draftImages: ids => ids.flatMap((id) => {
       const attachment = over?.attachments?.find(candidate => candidate.id === id)
@@ -187,6 +274,8 @@ function bench(over?: BenchOptions) {
     },
     toggleCommandMenu: over?.toggleCommandMenu ?? vi.fn(),
     useNotices: bindSnapshotSelector(shell.notices),
+    useFileUploads: bindSnapshotSelector(createSnapshotStore(over?.fileUploads ?? {})),
+    useImageUploads: bindSnapshotSelector(createSnapshotStore(over?.imageUploads ?? {})),
     useComposerPreferences: select => select({ busyEnter: over?.busyEnter ?? 'queue', plainText: over?.plainText ?? false,
       showContextUsage: over?.showContextUsage ?? true, sendShortcut: over?.sendShortcut ?? 'enter' }),
     useLexicon: bindSnapshotSelector(shell.lexicon),

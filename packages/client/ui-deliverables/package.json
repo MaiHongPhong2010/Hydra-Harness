@@ -54,6 +54,7 @@
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-system-prompt": "workspace:^",
     "@hydraharness/cordis": "workspace:^"
   },
@@ -65,6 +66,7 @@
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
     "@hydraharness/harness-client-ui-slots": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-system-prompt": "workspace:^",
     "@types/react": "~18.3.1",
     "@hydraharness/cordis": "workspace:^",

@@ -1,0 +1,4 @@
+[
+  {"id": "alpha", "name": "Live Alpha", "contextWindow": 8192, "endpoints": ["chat/completions"]},
+  {"id": "beta", "name": "Live Beta", "maxTokens": 256}
+]

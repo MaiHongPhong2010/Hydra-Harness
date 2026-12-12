@@ -8,7 +8,7 @@ use hyper::{
 };
 use hyper_util::rt::TokioIo;
 use serde_json::{json, Value};
-use std::{sync::Arc, time::Duration};
+use std::{future::Future, sync::Arc, time::Duration};
 use tokio::{sync::broadcast, time::timeout};
 use tokio_tungstenite::{
     tungstenite::{
@@ -19,26 +19,17 @@ use tokio_tungstenite::{
     WebSocketStream,
 };
 
-use super::chat::Chat;
+use super::{chat::Chat, web_auth::Peer};
+
+pub(super) type Socket = WebSocketStream<TokioIo<upgrade::Upgraded>>;
 
 pub(super) fn upgrade_socket(
-    mut request: Request<Incoming>,
+    request: Request<Incoming>,
     host: bool,
     chat: Arc<Chat>,
+    owner: Option<Peer>,
 ) -> Result<Response<Full<Bytes>>, hyper::StatusCode> {
-    let reply = server::create_response_with_body(&request, Full::default)
-        .map_err(|_| hyper::StatusCode::BAD_REQUEST)?;
-    let upgrade = upgrade::on(&mut request);
-    tokio::spawn(async move {
-        let Ok(Ok(transport)) = timeout(Duration::from_secs(5), upgrade).await else {
-            return;
-        };
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(4096))
-            .max_frame_size(Some(4096));
-        let mut socket =
-            WebSocketStream::from_raw_socket(TokioIo::new(transport), Role::Server, Some(config))
-                .await;
+    upgrade_with(request, owner, move |mut socket| async move {
         let (baseline, mut events) = chat.subscribe(host);
         drop(chat);
         for event in baseline {
@@ -48,17 +39,9 @@ pub(super) fn upgrade_socket(
         }
         loop {
             tokio::select! {
-                message = socket.next() => match message {
-                    Some(Ok(Message::Text(_) | Message::Binary(_))) => {
-                        let _ = timeout(Duration::from_secs(1), socket.close(Some(CloseFrame { code:CloseCode::Policy, reason:"downlink only".into() }))).await;
-                        break;
-                    }
-                    Some(Ok(Message::Ping(_))) => {
-                        if !matches!(timeout(Duration::from_secs(5), socket.flush()).await, Ok(Ok(()))) { break }
-                    }
-                    Some(Ok(Message::Pong(_))) => {}
-                    _ => break,
-                },
+                message = socket.next() => {
+                    if !continue_receiving(&mut socket, message).await { break; }
+                }
                 event = events.recv() => match event {
                     Ok(event) => if send(&mut socket, event).await.is_err() { break },
                     Err(broadcast::error::RecvError::Lagged(_)) => {
@@ -69,18 +52,88 @@ pub(super) fn upgrade_socket(
                 },
             }
         }
+    })
+}
+
+/// Refuse invalid handshakes before reserving an API peer's only socket.
+pub(super) fn valid_upgrade(request: &Request<Incoming>) -> bool {
+    server::create_response_with_body(request, Full::<Bytes>::default).is_ok()
+}
+
+/// Upgrade an admitted downlink and hand its bounded socket to the stream owner.
+pub(super) fn upgrade_with<F>(
+    mut request: Request<Incoming>,
+    owner: Option<Peer>,
+    serve: impl FnOnce(Socket) -> F + Send + 'static,
+) -> Result<Response<Full<Bytes>>, hyper::StatusCode>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    let reply = server::create_response_with_body(&request, Full::default)
+        .map_err(|_| hyper::StatusCode::BAD_REQUEST)?;
+    let upgrade = upgrade::on(&mut request);
+    tokio::spawn(async move {
+        let Ok(Ok(transport)) = timeout(Duration::from_secs(5), upgrade).await else {
+            return;
+        };
+        let config = WebSocketConfig::default()
+            .max_message_size(Some(4096))
+            .max_frame_size(Some(4096));
+        let socket =
+            WebSocketStream::from_raw_socket(TokioIo::new(transport), Role::Server, Some(config))
+                .await;
+        match owner {
+            Some(owner) => tokio::select! {
+                biased;
+                _ = owner.ended() => {},
+                _ = serve(socket) => {},
+            },
+            None => serve(socket).await,
+        }
     });
     Ok(reply)
 }
 
-async fn send(
-    socket: &mut WebSocketStream<TokioIo<upgrade::Upgraded>>,
-    event: Value,
-) -> Result<(), ()> {
-    let envelope = json!({"type":"server-request","rpcId":uuid::Uuid::new_v4().to_string(),"method":event["type"],"payload":event});
+/// Accept WebSocket control frames and stop if the peer sends data to a downlink.
+pub(super) async fn continue_receiving(
+    socket: &mut Socket,
+    message: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+) -> bool {
+    match message {
+        Some(Ok(Message::Text(_) | Message::Binary(_))) => {
+            let _ = timeout(
+                Duration::from_secs(1),
+                socket.close(Some(CloseFrame {
+                    code: CloseCode::Policy,
+                    reason: "downlink only".into(),
+                })),
+            )
+            .await;
+            false
+        }
+        Some(Ok(Message::Ping(_))) => matches!(
+            timeout(Duration::from_secs(5), socket.flush()).await,
+            Ok(Ok(()))
+        ),
+        Some(Ok(Message::Pong(_))) => true,
+        _ => false,
+    }
+}
+
+async fn send(socket: &mut Socket, mut event: Value) -> Result<(), ()> {
+    let rpc_id = event
+        .as_object_mut()
+        .and_then(|event| event.remove("rpcId"))
+        .unwrap_or_else(|| json!(uuid::Uuid::new_v4().to_string()));
+    let envelope =
+        json!({"type":"server-request","rpcId":rpc_id,"method":event["type"],"payload":event});
+    send_text(socket, envelope.to_string()).await
+}
+
+pub(super) async fn send_text(socket: &mut Socket, text: String) -> Result<(), ()> {
     timeout(
         Duration::from_secs(5),
-        socket.send(Message::Text(envelope.to_string().into())),
+        socket.send(Message::Text(text.into())),
     )
     .await
     .map_err(|_| ())?

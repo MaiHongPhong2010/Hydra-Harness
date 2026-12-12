@@ -1,0 +1,34 @@
+{
+  "transport": {
+    "scheme": "https",
+    "publicHost": "localhost",
+    "anonymousRoot": 401,
+    "fixtureCaTrusted": true,
+    "untrustedCaRejected": true,
+    "wrongHostnameRejected": true,
+    "browserLogin": 303,
+    "browserCookieSecure": true,
+    "browserCookieHttpOnly": true,
+    "browserCookieSameSite": "Strict",
+    "sameOriginRpcAndHistory": true,
+    "crossSchemeRpc": 403,
+    "apiConnect": 302,
+    "apiCookieSecure": true,
+    "wssAccountStream": {
+      "type": "item",
+      "accounts": []
+    },
+    "apiAfterWssClose": 401,
+    "crossSchemeLogout": 403,
+    "logout": 204,
+    "browserWssClosed": true,
+    "browserAfterLogout": 401
+  },
+  "configuration": {
+    "certificateWithoutKey": "rejected",
+    "keyWithoutCertificate": "rejected",
+    "secretPublished": false,
+    "certificatesGeneratedAtRuntime": true,
+    "externalCertificateToolsRequired": false
+  }
+}

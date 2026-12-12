@@ -1,0 +1,24 @@
+{
+  "programValue": {
+    "text": "canonical text",
+    "count": 42,
+    "imageBytes": 92,
+    "imageType": "image",
+    "imageMimeType": "image/png",
+    "imagePath": "{{sourceCAS}}",
+    "imageAttachment": {
+      "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+      "mediaType": "image/webp",
+      "bytes": 44,
+      "width": 1,
+      "height": 1
+    }
+  },
+  "dispatchedContent": [
+    { "type": "text", "text": "canonical text" },
+    { "type": "image", "mediaType": "image/webp", "bytes": 44 }
+  ],
+  "approvalCount": 1,
+  "modelPreviewSuffix": "; request preview 1x1px. Normalized copy (read-only; may be resized or re-encoded): \"{{sourceCAS}}\" (1x1px, image/webp). Source dimensions, format, and byte size may differ. Copy to a writable path ending in .webp before editing.",
+  "requestImage": {"mediaType": "image/webp", "width": 1, "height": 1}
+}

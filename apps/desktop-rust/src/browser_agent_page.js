@@ -24,8 +24,15 @@
     return { content, text: (document.body?.innerText || '').slice(0, 5000), capturedAt: new Date().toISOString() }
   }
   if (command.method === 'scroll') {
-    window.scrollBy(0, (command.down === false ? -1 : 1) * Math.min(8000,
-      command.pixels ?? innerHeight * (command.numPages ?? 1)))
+    const element = command.index === undefined ? undefined : observed(command.index)
+    if (command.index !== undefined && (!element?.isConnected || !visible(element))) {
+      return fail('Observe the page again and select a visible element.')
+    }
+    const height = element?.clientHeight ?? innerHeight
+    const distance = (command.down === false ? -1 : 1) * Math.min(8000,
+      command.pixels ?? height * (command.numPages ?? 1))
+    if (element) element.scrollBy(0, distance)
+    else window.scrollBy(0, distance)
     return ok('Scrolled')
   }
   const target = args => {

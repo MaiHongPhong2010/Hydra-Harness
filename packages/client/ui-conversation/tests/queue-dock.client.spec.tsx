@@ -13,7 +13,7 @@ import type {
   ConversationSnapshot, QueuedMessage, SessionId, SessionListState,
 } from '@hydraharness/harness-client-runtime/client'
 import type { SnapshotSelectorHook } from '@hydraharness/harness-client-ui-slots'
-import { makeTranslate } from '@hydraharness/harness-client-test-runtime'
+import { makeTranslate, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
 import type { QueueItemId } from '../src/client/contract/queue.ts'
 import type { InputState } from '../src/client/input/contract.ts'
@@ -71,6 +71,7 @@ const t: QueueDockProps['t'] = makeTranslate(en, commonEn)
 
 function kitFor(snapshot: ConversationSnapshot, injected: Partial<QueueDockInjected> = {}) {
   return {
+    useResource: useEmptyResource,
     sessionId: SID,
     t,
     useSessions: (() => { throw new Error('unused') }) as unknown as SnapshotSelectorHook<SessionListState>,

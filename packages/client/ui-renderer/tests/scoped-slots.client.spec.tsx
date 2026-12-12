@@ -16,6 +16,7 @@ import {
   type ActionsDecl, type SlotEntryDef, type SlotSpec, type StoreHandle, type StoredEntry,
 } from '@hydraharness/harness-client-ui-slots'
 import type { SessionMaybeProvideInfo } from '@hydraharness/harness-client-ui-slots'
+import type { ResourceSnapshot, UseResource } from '@hydraharness/harness-client-ui-slots'
 import type {
   RenderOpts, SessionProvideInfo, SlotRendererHost, StoreInstanceLike,
 } from '@hydraharness/harness-client-ui-renderer/client'
@@ -210,6 +211,26 @@ function makeHost() {
 }
 
 type Fake = ReturnType<typeof makeHost>
+
+describe('useResource without a registry owner', () => {
+  it('keeps the global hook and none snapshot stable for existing direct renderer hosts', () => {
+    const h = makeHost()
+    const hooks: UseResource[] = []
+    const reads: ResourceSnapshot<unknown>[] = []
+    h.add('root', { component: ({ useResource }: { useResource: UseResource }) => {
+      hooks.push(useResource)
+      reads.push(useResource('sidebar://guide'))
+      return null
+    } })
+    const renderer = createSlotRenderer()
+    const view = render(<>{renderer.renderRoot(h.host, {})}</>)
+    view.rerender(<>{renderer.renderRoot(h.host, {})}</>)
+    expect(hooks.length).toBeGreaterThanOrEqual(2)
+    expect(new Set(hooks).size).toBe(1)
+    expect(new Set(reads).size).toBe(1)
+    expect(reads[0]).toEqual({ status: 'none', value: undefined, failure: undefined })
+  })
+})
 
 /** Mount a root entry whose component renders `body` with its kit renderSlot. */
 function mountRoot(h: Fake, children: Record<string, DeclaredSpec>, body: (renderSlot: RenderSlotFn) => ReactNode) {

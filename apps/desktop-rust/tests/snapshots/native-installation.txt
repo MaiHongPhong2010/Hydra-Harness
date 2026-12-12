@@ -1,0 +1,4 @@
+[explicit profile]
+hydra desktop rust: native Host HTTP 200 and clean shutdown
+[default profile]
+hydra desktop rust: native Host HTTP 200 and clean shutdown

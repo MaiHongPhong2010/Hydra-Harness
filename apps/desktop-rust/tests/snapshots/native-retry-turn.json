@@ -1,0 +1,14 @@
+[
+  ["step/start",1],
+  ["retry",1,1,"normal",2,2.0,"SERVER"],
+  ["started",1,1],
+  ["assistant",1,[{"type":"tool-call","id":"saved-tool","name":"write","arguments":"{\"content\":\"exactly once\",\"file_path\":\"note.txt\"}"}]],
+  ["tool","saved-tool","write"],
+  ["step/end",1],
+  ["step/start",2],
+  ["retry",2,1,"normal",2,2.0,"EMPTY_RESPONSE"],
+  ["started",2,1],
+  ["assistant",2,[{"type":"text","text":"Recovered."}]],
+  ["step/end",2],
+  ["turn/end","completed"]
+]

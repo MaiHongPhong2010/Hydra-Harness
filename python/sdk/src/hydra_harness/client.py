@@ -12,13 +12,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, TypeAlias, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from .errors import JsonRpcError, TransportClosedError
-from .models import IncomingRequest, InitializeResponse, JsonObject, JsonValue, Notification
+from .errors import JsonRpcError, SdkProtocolError, TransportClosedError
+from .models import IncomingRequest, InitializeResponse, JsonObject, JsonValue, Notification, SessionQueryResponse, UserQuestionAnswer, UserQuestionRequest
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 NotificationFilter: TypeAlias = Callable[[Notification], bool]
+UserQuestionHandler: TypeAlias = Callable[[UserQuestionRequest, threading.Event], UserQuestionAnswer | JsonObject]
 
 
 @dataclass(slots=True)
@@ -32,6 +33,7 @@ class HarnessConfig:
     env: dict[str, str] | None = None
     request_timeout_seconds: float | None = None
     shutdown_timeout_seconds: float | None = 1.0
+    on_user_question: UserQuestionHandler | None = None
 
 
 class HarnessClient:
@@ -52,6 +54,9 @@ class HarnessClient:
         self._stderr_lines: deque[str] = deque(maxlen=400)
         self._reader_thread: threading.Thread | None = None
         self._stderr_thread: threading.Thread | None = None
+        self._question_tasks: dict[str, tuple[str, threading.Event, threading.Thread]] = {}
+        self._user_question_handler: UserQuestionHandler | None = None
+        self._closing = False
 
     def __enter__(self) -> "HarnessClient":
         self.start()
@@ -61,10 +66,14 @@ class HarnessClient:
         self.close()
 
     def start(self) -> None:
+        """Start the stdio runtime with its Windows console hidden."""
         if self._proc is not None:
             return
         with self._lock:
             self._session_parents.clear()
+            self._question_tasks.clear()
+            self._user_question_handler = self.config.on_user_question
+            self._closing = False
         args = list(self.config.launch_args_override or self._default_launch_args())
         env = os.environ.copy()
         if self.config.env:
@@ -79,12 +88,18 @@ class HarnessClient:
             encoding="utf-8",
             cwd=None if self.config.cwd is None else str(Path(self.config.cwd).resolve()),
             env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
             bufsize=1,
         )
         self._start_reader_thread()
         self._start_stderr_thread()
 
     def close(self) -> None:
+        with self._lock:
+            self._closing = True
+            question_tasks = list(self._question_tasks.values())
+            for _session, cancelled, _thread in question_tasks:
+                cancelled.set()
         proc = self._proc
         if proc is None:
             return
@@ -112,10 +127,14 @@ class HarnessClient:
                 proc.wait()
         self._proc = None
         self._fail_waiters(self._runtime_closed_error("Hydra harness runtime closed"))
-        if self._reader_thread and self._reader_thread.is_alive():
+        if self._reader_thread and self._reader_thread is not threading.current_thread() and self._reader_thread.is_alive():
             self._reader_thread.join(timeout=0.5)
-        if self._stderr_thread and self._stderr_thread.is_alive():
+        if self._stderr_thread and self._stderr_thread is not threading.current_thread() and self._stderr_thread.is_alive():
             self._stderr_thread.join(timeout=0.5)
+        deadline = time.monotonic() + 0.5
+        for _session, _cancelled, thread in question_tasks:
+            if thread is not threading.current_thread():
+                thread.join(timeout=max(0, deadline - time.monotonic()))
 
     def initialize(
         self,
@@ -124,7 +143,9 @@ class HarnessClient:
         provider: str | None = None,
         model: str | None = None,
         max_tokens: int | None = None,
+        capabilities: JsonObject | None = None,
     ) -> InitializeResponse:
+        """Initialize with optional capability opt-in; omission preserves the original wire request."""
         payload: JsonObject = {
             "cwd": str(Path(cwd).resolve()),
         }
@@ -134,6 +155,10 @@ class HarnessClient:
             payload["model"] = model
         if max_tokens is not None:
             payload["maxTokens"] = max_tokens
+        if capabilities is not None:
+            payload["capabilities"] = dict(capabilities)
+        if self._user_question_handler is not None:
+            payload["capabilities"] = {**(capabilities or {}), "userQuestions": True}
         try:
             return self.request("initialize", payload, response_model=InitializeResponse)
         except BaseException:
@@ -147,8 +172,15 @@ class HarnessClient:
         *,
         on_notification: Callable[[Notification], None] | None = None,
         notification_subscription: "NotificationSubscription | None" = None,
+        time_zone: str | None = None,
     ) -> str:
+        """Queue a prompt with an optional UTC or IANA user time zone.
+
+        When omitted, the native runtime samples its process time zone.
+        """
         payload: JsonObject = {"sessionId": session_id, "contentBlocks": content_blocks}
+        if time_zone is not None:
+            payload["timeZone"] = time_zone
         response = self.request(
             "session/prompt",
             payload,
@@ -158,6 +190,30 @@ class HarnessClient:
             notification_subscription=notification_subscription,
         )
         return response.messageId
+
+    def session_query(
+        self,
+        session_id: str,
+        content_blocks: list[JsonObject],
+        *,
+        on_notification: Callable[[Notification], None] | None = None,
+        notification_subscription: "NotificationSubscription | None" = None,
+        time_zone: str | None = None,
+    ) -> SessionQueryResponse:
+        """Submit a negotiated query once; callers own its later command or prompt interval."""
+        payload: JsonObject = {"sessionId": session_id, "contentBlocks": content_blocks}
+        if time_zone is not None:
+            payload["timeZone"] = time_zone
+        result = self._request_raw(
+            "session/query", payload,
+            on_notification=on_notification,
+            notification_filter=self._notification_belongs_to_session_tree(session_id),
+            notification_subscription=notification_subscription,
+        )
+        try:
+            return SessionQueryResponse.model_validate(result)
+        except ValidationError as exc:
+            raise SdkProtocolError("session/query returned an invalid prompt or command result") from exc
 
     def request(
         self,
@@ -352,7 +408,11 @@ class HarnessClient:
         method = message.get("method")
         if isinstance(msg_id, (str, int)) and isinstance(method, str):
             params = message.get("params")
-            self._requests.put(IncomingRequest(id=msg_id, method=method, payload=params if isinstance(params, dict) else {}))
+            request = IncomingRequest(id=msg_id, method=method, payload=params if isinstance(params, dict) else {})
+            if method == "user-question/ask" and self._user_question_handler is not None:
+                self._start_user_question(request)
+            else:
+                self._requests.put(request)
             return
         if isinstance(msg_id, (str, int)):
             with self._lock:
@@ -369,6 +429,11 @@ class HarnessClient:
             params = message.get("params")
             notification = Notification(method=method, payload=params if isinstance(params, dict) else {})
             with self._lock:
+                if method == "user-question.cancelled":
+                    request_id = notification.payload.get("requestId")
+                    task = self._question_tasks.get(request_id) if isinstance(request_id, str) else None
+                    if task is not None and notification.payload.get("sessionId") == task[0]:
+                        task[1].set()
                 self._record_session_relationship_locked(notification)
                 subscribers = list(self._notification_subscribers.items())
             delivered = False
@@ -390,6 +455,8 @@ class HarnessClient:
 
     def _fail_waiters(self, exc: BaseException) -> None:
         with self._lock:
+            for _session, cancelled, _thread in self._question_tasks.values():
+                cancelled.set()
             waiters = list(self._responses.values())
             self._responses.clear()
             subscribers = list(self._notification_subscribers.values())
@@ -400,6 +467,56 @@ class HarnessClient:
             subscriber.put(exc)
         self._notifications.put(exc)
         self._requests.put(exc)
+
+    def _start_user_question(self, incoming: IncomingRequest) -> None:
+        """Run callbacks outside the reader so cancellation and reentrant RPC can progress."""
+        handler = self._user_question_handler
+        proc = self._proc
+        try:
+            request = UserQuestionRequest.model_validate(incoming.payload)
+        except ValidationError:
+            with self._lock:
+                if not self._closing and self._proc is proc:
+                    self.respond_error(incoming.id, code=-32602, message="invalid user-question/ask parameters")
+            return
+        cancelled = threading.Event()
+
+        def answer() -> None:
+            try:
+                if cancelled.is_set() or handler is None:
+                    return
+                result = handler(request, cancelled)
+                wire = result.model_dump(exclude_none=True) if isinstance(result, UserQuestionAnswer) else result
+                with self._lock:
+                    if not self._closing and not cancelled.is_set() and self._proc is proc:
+                        self.respond(incoming.id, wire)
+            except Exception as exc:
+                with self._lock:
+                    if not self._closing and not cancelled.is_set() and self._proc is proc:
+                        try:
+                            self.respond_error(incoming.id, code=-32603, message=str(exc))
+                        except TransportClosedError:
+                            cancelled.set()
+            finally:
+                with self._lock:
+                    current = self._question_tasks.get(request.request_id)
+                    if current is not None and current[1] is cancelled:
+                        self._question_tasks.pop(request.request_id, None)
+
+        thread = threading.Thread(target=answer, name="hydra-user-question", daemon=True)
+        with self._lock:
+            if self._closing:
+                return
+            if request.request_id in self._question_tasks:
+                self.respond_error(incoming.id, code=-32602, message="duplicate user-question requestId")
+                return
+            self._question_tasks[request.request_id] = (request.session_id, cancelled, thread)
+            try:
+                thread.start()
+            except BaseException:
+                self._question_tasks.pop(request.request_id, None)
+                cancelled.set()
+                raise
 
     def _runtime_closed_error(self, reason: str) -> TransportClosedError:
         diagnostics = self._runtime_diagnostics()

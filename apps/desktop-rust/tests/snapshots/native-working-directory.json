@@ -1,0 +1,30 @@
+{
+  "presets": {
+    "presets": [
+      { "preset": "standard", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true },
+      { "preset": "chat", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true },
+      { "preset": "code", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true },
+      { "preset": "minimal", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true },
+      { "preset": "cordis", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true },
+      { "preset": "directory-authored", "contextEvents": 1, "systemContainsDirectory": false, "requiredWhenOptionalContextOff": true }
+    ],
+    "sameRegistry": true,
+    "replayKeepsBytes": true,
+    "modelRequests": 12
+  },
+  "selection": {
+    "relativeReadUsesSelection": true,
+    "rejectedChangesKeepSelection": 3,
+    "coldSelectionPreserved": true,
+    "automaticRecovery": true,
+    "changeEvents": 2,
+    "contextEvents": 2,
+    "recoveryNotices": 1,
+    "modelRequests": 3
+  },
+  "unavailable": {
+    "error": "WORKING_DIRECTORY_UNAVAILABLE",
+    "modelRequests": 0,
+    "directorySnapshots": 0
+  }
+}

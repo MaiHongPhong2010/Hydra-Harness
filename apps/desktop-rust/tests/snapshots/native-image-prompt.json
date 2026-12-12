@@ -1,0 +1,14 @@
+[
+  {"type": "text", "text": "describe it"},
+  {
+    "type": "image",
+    "attachment": {
+      "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+      "mediaType": "image/webp",
+      "bytes": 44,
+      "width": 1,
+      "height": 1,
+      "name": "pixel.png"
+    }
+  }
+]

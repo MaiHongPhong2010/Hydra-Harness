@@ -31,35 +31,41 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT"
-    - option "Google" [selected]
-    - option "Claude"
-    - option "xAI"
-    - option "Kimi Code"
-    - option "Cursor"
-    - option "Kiro"
-    - option "Gemini Web"
-  - button "Fetch Google Antigravity models"
-  - button "Fetch Google Gemini API OAuth models"
-  - paragraph: Antigravity and Gemini API share Google accounts. Choose a sign-in method below. Gemini API requires a Cloud project with the Generative Language API enabled and uses its quota and billing; shared account usage is Antigravity usage.
-  - text: Sign-in method
-  - combobox "Sign-in method":
-    - option "Sign in with Google for Antigravity"
-    - option "Connect Gemini API with a Cloud project" [selected]
-  - button "Add account"
-  - text: Accounts 1 account
-  - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
-  - list "Accounts":
-    - listitem:
-      - text: google@example.test · fixture-project
-      - button "Hide usage for google@example.test · fixture-project" [expanded]: Usage
-      - button "Refresh usage for google@example.test · fixture-project": ↻
-      - button "Sign out google@example.test · fixture-project": Sign out
-      - text: Usage unavailable from provider
-  - text: 1–1 of 1
-  - status
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT"
+      - option "Google" [selected]
+      - option "Claude"
+      - option "xAI"
+      - option "Kimi Code"
+      - option "Cursor"
+      - option "Kiro"
+      - option "Gemini Web"
+    - paragraph: Antigravity and Gemini API share Google accounts. Choose a sign-in method below. Gemini API requires a Cloud project with the Generative Language API enabled and uses its quota and billing; shared account usage is Antigravity usage.
+    - text: Sign-in method
+    - combobox "Sign-in method":
+      - option "Sign in with Google for Antigravity"
+      - option "Connect Gemini API with a Cloud project" [selected]
+    - button "Add account"
+    - text: Accounts 1 account
+    - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
+    - list "Accounts":
+      - listitem:
+        - text: google@example.test · fixture-project
+        - button "Hide usage for google@example.test · fixture-project" [expanded]: Usage
+        - button "Refresh usage for google@example.test · fixture-project": ↻
+        - button "Sign out google@example.test · fixture-project": Sign out
+        - text: Usage unavailable from provider
+    - text: 1–1 of 1
+    - status
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch Google Antigravity models"
+    - button "Fetch Google Gemini API OAuth models"

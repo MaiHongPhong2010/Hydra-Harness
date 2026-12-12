@@ -1,0 +1,28 @@
+.dialog { width: min(960px, calc(100vw - 32px)); max-width: 960px; }
+.toolbar, .actions, .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.filters input { flex: 1; min-width: 120px; }
+.columns { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr); gap: 20px; min-height: 180px; }
+.columns:has(> :only-child) { grid-template-columns: 1fr; }
+.list { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.row { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; padding: 10px; border: 1px solid transparent; border-radius: var(--dsw-radius-control); background: transparent; color: var(--dsw-alias-label-primary); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.row:hover, .row[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); border-color: var(--dsw-alias-border-l2); }
+.row:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
+.row span, .hint { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; }
+.editor { min-width: 0; }
+.fields { display: grid; gap: 12px; margin: 0 0 12px; padding: 0; border: 0; min-width: 0; }
+.fields > label { display: grid; gap: 5px; font-size: 13px; }
+.fields input, .fields textarea, .fields select { width: 100%; }
+.fields textarea { min-height: 100px; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 8px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-control); }
+.weekdays label { display: inline-flex; align-items: center; gap: 3px; font-size: 12px; }
+.weekdays input { width: auto; }
+.error { color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
+.warning { padding: 10px; margin-bottom: 12px; border: 1px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-control); }
+.record { padding: 10px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); }
+.record time { font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.instruction { white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .columns { grid-template-columns: minmax(0, 1fr); }
+  .list { max-height: 180px; overflow-y: auto; }
+  .dialog { width: calc(100vw - 24px); }
+}

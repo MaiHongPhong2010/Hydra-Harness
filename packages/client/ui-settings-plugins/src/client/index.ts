@@ -58,7 +58,7 @@ export type { HooksSettingsFace, HooksSettingsTabProps } from './HooksSettingsTa
 const NS = 'settings.plugins'
 
 /** Required services (cordis fiber inject). */
-export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.pluginInventory', 'settingsScope']
+export const inject = ['slots', 'locale', 'connection', 'remote', 'remote.pluginInventory', 'settingsScope', 'settingsNavigation']
 
 /**
  * Mount the plugin configuration section and the cards this package ships.
@@ -182,6 +182,7 @@ export function apply(ctx: ClientContext): void {
   let tabs: readonly PluginsSettingsTabEntry[] = []
   const sectionInjected = (): PluginsSettingsSectionInjected => ({
     hooks: {
+      navigation: ctx.settingsNavigation.requests,
       selection: ctx.settingsScope.selection(),
       tabs: {
         getSnapshot: () => {
@@ -245,9 +246,8 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: () => ({
       ...mcp.inject(),
-      workspace: selectedTarget().workspaceId !== undefined,
-      ...(importedMcp === undefined || selectedTarget().workspaceId !== undefined ? {} : { importedMcp }),
-      ...(nativeMcp === undefined || selectedTarget().workspaceId !== undefined ? {} : { nativeMcp }),
+      ...(importedMcp === undefined ? {} : { importedMcp }),
+      ...(nativeMcp === undefined ? {} : { nativeMcp }),
       ...(userMcp === undefined ? {} : { userMcp }),
     }),
   }, McpSettingsTab))
@@ -261,7 +261,7 @@ export function apply(ctx: ClientContext): void {
     order: 25,
     label: () => t('hooksTab'),
     locale: NS,
-    inject: () => ({ workspace: selectedTarget().workspaceId !== undefined, ...(userHooks === undefined ? {} : { userHooks }) }),
+    inject: () => ({ ...(userHooks === undefined ? {} : { userHooks }) }),
     children: { 'settings.plugins.hooks.item': { kind: 'list', scope: 'root' } },
   }, HooksSettingsTab))
 

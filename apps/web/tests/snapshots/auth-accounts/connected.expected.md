@@ -31,43 +31,49 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT" [selected]
-    - option "Google"
-  - button "Fetch models"
-  - button "Add account"
-  - link "Open sign-in page":
-    - /url: https://auth.example.test/chatgpt
-  - text: Accounts 2 accounts
-  - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
-  - searchbox "Search accounts"
-  - checkbox "Select this page"
-  - text: Select this page
-  - list "Accounts":
-    - listitem:
-      - checkbox "Select alice@example.test"
-      - text: alice@example.test
-      - button "Show usage for alice@example.test": Usage
-      - button "Sign out alice@example.test": Sign out
-    - listitem:
-      - checkbox "Select bob@example.test"
-      - text: bob@example.test Codex Pro
-      - button "Hide usage for bob@example.test" [expanded]: Usage
-      - button "Refresh usage for bob@example.test": ↻
-      - button "Sign out bob@example.test": Sign out
-      - region "Provider quota":
-        - progressbar "5 hour usage limit":
-          - strong: 25% left
-          - text: 5h
-        - progressbar "Weekly usage limit":
-          - strong: 88% left
-          - text: Weekly
-      - text: "Banked resets: 0"
-  - text: 1–2 of 2
-  - status:
-    - paragraph: Continue signing in to ChatGPT in your browser.
-    - paragraph: Account connected. Configure or enable this provider in Models.
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT" [selected]
+      - option "Google"
+    - button "Add account"
+    - link "Open sign-in page":
+      - /url: https://auth.example.test/chatgpt
+    - text: Accounts 2 accounts
+    - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
+    - searchbox "Search accounts"
+    - checkbox "Select this page"
+    - text: Select this page
+    - list "Accounts":
+      - listitem:
+        - checkbox "Select alice@example.test"
+        - text: alice@example.test
+        - button "Show usage for alice@example.test": Usage
+        - button "Sign out alice@example.test": Sign out
+      - listitem:
+        - checkbox "Select bob@example.test"
+        - text: bob@example.test Codex Pro
+        - button "Hide usage for bob@example.test" [expanded]: Usage
+        - button "Refresh usage for bob@example.test": ↻
+        - button "Sign out bob@example.test": Sign out
+        - region "Provider quota":
+          - progressbar "5 hour usage limit":
+            - strong: 25% left
+            - text: 5h
+          - progressbar "Weekly usage limit":
+            - strong: 88% left
+            - text: Weekly
+        - text: "Banked resets: 0"
+    - text: 1–2 of 2
+    - status:
+      - paragraph: Continue signing in to ChatGPT in your browser.
+      - paragraph: Account connected. Configure or enable this provider in Models.
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models"

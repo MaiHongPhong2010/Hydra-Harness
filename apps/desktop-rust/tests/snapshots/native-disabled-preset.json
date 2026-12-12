@@ -1,0 +1,11 @@
+{
+  "afterRestart": ["session_version_list"],
+  "beforeRestart": [
+    "todo_write",
+    "session_version_list",
+    "obsidian_knowledge_read",
+    "obsidian_knowledge_recall",
+    "obsidian_knowledge_save_approved"
+  ],
+  "disabledCall": "Unknown tool"
+}

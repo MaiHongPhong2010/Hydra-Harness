@@ -1,0 +1,9 @@
+{
+  "target": "same-root",
+  "firstStatus": "active",
+  "secondStatus": "active",
+  "overlapCode": "schedule_execution_pending",
+  "scheduledAtUnchanged": true,
+  "distinctDurableMessages": true,
+  "deliveries": 2
+}

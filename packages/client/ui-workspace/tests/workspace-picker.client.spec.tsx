@@ -7,7 +7,7 @@ import type {
 import { makeTranslate } from '@hydraharness/harness-client-test-runtime'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
 import type { DirectoryFlowOwnerProps, WorkspacePickerProps } from '../src/client/contract/slots.ts'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { WorkspacePicker } from '../src/client/WorkspacePicker.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -90,6 +90,7 @@ function mount(
     <WorkspacePicker
       open
       anchorRef={anchorRef}
+      useResource={useEmptyResource}
       useSessions={hook(sessions)}
       useWorkspaces={hook(workspaceState(nextItems))}
       onPick={onPick}
@@ -223,7 +224,7 @@ describe('WorkspacePicker', () => {
     const { renderSlot } = flowProbe()
     render(
       <WorkspacePicker
-        open useSessions={hook(sessions)} useWorkspaces={hook(workspaceState([workspace('alpha', 'Alpha')]))}
+        open useResource={useEmptyResource} useSessions={hook(sessions)} useWorkspaces={hook(workspaceState([workspace('alpha', 'Alpha')]))}
         onPick={vi.fn()} onClose={vi.fn()} createWorkspace={vi.fn()}
         useDirectoryFlow={occupancySource().useDirectoryFlow} renderSlot={renderSlot} t={t}
       />,
@@ -238,7 +239,7 @@ describe('WorkspacePicker', () => {
     const { renderSlot } = flowProbe()
     render(
       <WorkspacePicker
-        open anchorRef={anchor()} useSessions={hook(sessions)} useWorkspaces={hook(state)}
+        open anchorRef={anchor()} useResource={useEmptyResource} useSessions={hook(sessions)} useWorkspaces={hook(state)}
         onPick={vi.fn()} onClose={vi.fn()} createWorkspace={vi.fn()}
         useDirectoryFlow={occupancySource().useDirectoryFlow} renderSlot={renderSlot} t={t}
       />,

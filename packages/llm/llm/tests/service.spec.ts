@@ -510,6 +510,22 @@ describe('LlmRuntime', () => {
     })
   })
 
+  it('preserves image-offload facts in the terminal failure and rejects invalid options', async () => {
+    const error = new LlmError('image budget exceeded', 'IMAGE_OFFLOAD_REQUIRED', { offloadImages: 1 })
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['test'], new ThrowingAdapter(error))
+    const chunks = await collect(ctx.llm.stream({ provider: 'test', model: 'test', messages: [] }))
+    expect(chunks.at(-1)).toEqual({ type: 'finish', reason: { kind: 'error', failure: {
+      message: 'image budget exceeded', code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 1,
+    } } })
+    for (const offloadImages of [0, -1, 1.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(() => new LlmError('image budget exceeded', 'IMAGE_OFFLOAD_REQUIRED', { offloadImages }))
+        .toThrow(/offloadImages/)
+    }
+    expect(() => new LlmError('denied', 'AUTH', { offloadImages: 1 })).toThrow(/IMAGE_OFFLOAD_REQUIRED/)
+  })
+
   it('normalizes arbitrary adapter rejections without throwing them downstream', async () => {
     const adapter = new class extends LlmAdapter {
       stream(_options: GenerateOptions): AsyncIterable<StreamChunk> {

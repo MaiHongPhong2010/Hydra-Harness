@@ -29,6 +29,29 @@ import { settingsSchema } from './settings-schema.client.ts'
 
 afterEach(cleanup)
 
+it('groups DeepSeek Account login without offering an unsupported editable models setting', async () => {
+  const scripted = scriptedFace({})
+  scripted.face.llm.providers.mockResolvedValue(ok({ providers: [{
+    provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account', settingsPath: [], active: true,
+  }] }))
+  scripted.face.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: true, namespaces: [{
+    ns: 'llm-deepseek-account', schema: Schema.object({ modelOverrides: Schema.dict(Schema.object({ name: Schema.string() })) }).toJSON(),
+    value: {}, base: {}, user: {}, revision: 0, applies: 'live', secrets: [],
+  }] }) as never)
+  Object.assign(scripted.face.authorization, { list: async () => ok({ entries: [{
+    key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [{ id: 'browser', label: 'DeepSeek' }],
+    inFlight: false, accounts: [],
+  }] }) })
+  await mountFace(scripted)
+  const group = screen.getByRole('region', { name: en.accountLogin })
+  expect(within(group).getByText('DeepSeek Account')).toBeTruthy()
+  expect(within(group).getByText(en.accountMissing)).toBeTruthy()
+  expect(within(group).queryByRole('button', { name: providerCopy(en.editProvider, {
+    provider: 'deepseek-account', displayName: 'DeepSeek Account',
+  }) })).toBeNull()
+  expect(scripted.face.settings.mutate).not.toHaveBeenCalled()
+})
+
 const t: ModelsSectionInjected['t'] = key => en[key]
 const OPENAI_TARGET = { provider: 'openai', displayName: 'openai' }
 const openaiCopy = (template: string): string => providerCopy(template, OPENAI_TARGET)

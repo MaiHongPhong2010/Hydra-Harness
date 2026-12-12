@@ -202,6 +202,7 @@ export function SidebarRoot({
         <div className={css.footerActions}>
           {renderSlot('sidebar.footer.action', { wide })}
         </div>
+        {renderSlot('sidebar.entry.actions', { wide }, { fallback: null })}
         <div className={css.settingsArea}>
           {renderSlot('sidebar.settings', { wide })}
         </div>

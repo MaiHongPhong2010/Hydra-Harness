@@ -1,0 +1,53 @@
+{
+  "requests": [
+    {
+      "config": {
+        "provider": "deepseek-official",
+        "model": "fixture-text",
+        "maxTokens": 256000,
+        "reasoningEffort": "high",
+        "nativeReasoning": {
+          "version": 1,
+          "api": "openai-completions",
+          "parameters": {
+            "reasoning_effort": "high"
+          }
+        },
+        "nativeDeepSeek": {
+          "version": 1,
+          "streamIdleTimeoutMs": 300000.0,
+          "maxRequestImageBytes": 20971520
+        }
+      },
+      "adapterDefaults": {
+        "reasoningEffort": true,
+        "maxTokens": true
+      }
+    }
+  ],
+  "assistant": [
+    [
+      {
+        "type": "reasoning",
+        "text": "Keep this thought."
+      },
+      {
+        "type": "tool-call",
+        "id": "deep-todo",
+        "name": "todo_write",
+        "arguments": "{\"todos\":[]}"
+      }
+    ],
+    [
+      {
+        "type": "reasoning",
+        "text": "Checked."
+      },
+      {
+        "type": "text",
+        "text": "Checklist saved."
+      }
+    ]
+  ],
+  "toolResults": 1
+}

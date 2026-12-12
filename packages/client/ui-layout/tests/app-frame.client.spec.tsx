@@ -13,10 +13,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
+import { bindSnapshotSelector, SlotTestRuntime, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { AppFrame } from '@hydraharness/harness-client-ui-layout/src/client/AppFrame.tsx'
 import type { AppFrameProps } from '@hydraharness/harness-client-ui-layout/src/client/AppFrame.tsx'
 import { SIDEBAR_COLLAPSED } from '@hydraharness/harness-client-ui-layout/src/client/columns.ts'
 import { createLayoutStore } from '@hydraharness/harness-client-ui-layout/src/client/stores.ts'
+import { LayoutController } from '../src/client/service.ts'
 import type {
   SessionId, SessionListState, WorkspaceId, WorkspaceListState,
 } from '@hydraharness/harness-client-runtime/client'
@@ -65,9 +67,11 @@ function hookOf<T>(inst: { subscribe: (fn: () => void) => () => void; getSnapsho
   return function useSelector<S>(sel: (s: T) => S): S { return sel(useSyncExternalStore(inst.subscribe, inst.getSnapshot)) }
 }
 
-function mountFrame(workspaceOverrides: Partial<WorkspaceListState> = {}, preferenceOverrides: { terminalLocation?: 'bottom' | 'right'; fullView?: boolean; bottomPanelControl?: boolean } = {}) {
+function mountFrame(workspaceOverrides: Partial<WorkspaceListState> = {}, preferenceOverrides: { terminalLocation?: 'bottom' | 'right'; fullView?: boolean; bottomPanelControl?: boolean } = {},
+  overrides: Partial<Pick<AppFrameProps, 'useResource' | 'renderSlot'>> = {}) {
   window.innerWidth = frameWidth // first-render viewport source before the observer fires
   const instance = createLayoutStore().create()
+  const layout = new LayoutController()
   const createSideSession = vi.fn(async () => 's-side' as SessionId)
   const slotCalls: { key: string; props: unknown }[] = []
   const renderSlot = ((key: string, owner: object) => {
@@ -100,7 +104,10 @@ function mountFrame(workspaceOverrides: Partial<WorkspaceListState> = {}, prefer
     <AppFrame
       useStore={hookOf(instance)}
       actions={instance.actions}
-      renderSlot={renderSlot}
+      renderSlot={overrides.renderSlot ?? renderSlot}
+      useResource={overrides.useResource ?? useEmptyResource}
+      useResourceChatRequest={bindSnapshotSelector(layout.resourceChatRequest)}
+      consumeResourceChatRequest={(sequence) => { layout.consumeResourceChatRequest(sequence) }}
       useSessions={useSessions}
       useDesktopPreferences={((sel: (s: object) => unknown) => sel({ value: { bottomPanelControl: true, terminalLocation: 'bottom', fullView: false, ...preferenceOverrides } })) as never}
       useWorkspaces={((sel: (s: WorkspaceListState) => unknown) => sel(workspaceState)) as never}
@@ -109,8 +116,8 @@ function mountFrame(workspaceOverrides: Partial<WorkspaceListState> = {}, prefer
     />
   )
   const utils = render(element())
-  const frame = utils.container.firstElementChild as HTMLElement
-  return { instance, frame, slotCalls, createSideSession, rerenderFrame: () => { utils.rerender(element()) }, ...utils }
+  const frame = utils.container.querySelector('[data-layout-frame]') as HTMLElement
+  return { instance, frame, layout, slotCalls, createSideSession, rerenderFrame: () => { utils.rerender(element()) }, ...utils }
 }
 
 function tracks(frame: HTMLElement): number[] {
@@ -165,11 +172,100 @@ afterEach(() => {
   delete window.hydraDesktop
   delete window.hydraTerminal
   delete window.hydraNativeSettings
+  delete window.hydraWindowChrome
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
 describe('AppFrame', () => {
+  it('opens an addressed Web conversation beside the same primary draft and closes its tab without changing selection', async () => {
+    const runtime = await SlotTestRuntime.create()
+    await runtime.sessions.add({ id: 'child' }, { current: false })
+    const reference = runtime.sessions.retain('child' as SessionId)
+    const snapshot = { status: 'live' as const, value: reference, failure: undefined }
+    const renderSlot: AppFrameProps['renderSlot'] = (key, owner) => key !== 'conversation' ? null
+      : 'secondary' in owner && owner.secondary === true
+        ? <p>Secondary conversation</p> : <textarea aria-label="Primary draft" defaultValue="Keep this draft" />
+    const view = mountFrame({}, {}, { useResource: (() => snapshot) as AppFrameProps['useResource'], renderSlot })
+    const primary = view.getByRole('textbox', { name: 'Primary draft' })
+    const address = 'dsh-resource://subagentchat/session/child?parent=parent&mode=continuable'
+    expect(view.queryByRole('button', { name: 'Toggle right panel' })).toBeNull()
+    act(() => { view.layout.openResourceChat(address) })
+    expect(view.getByText('Secondary conversation')).toBeTruthy()
+    expect(providedSessions).toContain('child')
+    expect(view.layout.resourceChatRequest.getSnapshot()).toBeUndefined()
+    expect(view.getByRole('textbox', { name: 'Primary draft' })).toBe(primary)
+    expect((primary as HTMLTextAreaElement).value).toBe('Keep this draft')
+    expect(selectedSession.current).toBe('s-test')
+    expect(view.getByRole('separator', { name: 'Resize right panel' })).toBeTruthy()
+    act(() => { view.layout.openResourceChat(address) })
+    expect(view.getAllByRole('tab', { name: 'Agent conversation' })).toHaveLength(1)
+    fireEvent.click(view.getByRole('button', { name: 'Close Agent conversation' }))
+    expect(view.queryByText('Secondary conversation')).toBeNull()
+    expect(view.getByLabelText('Right panel').hasAttribute('hidden')).toBe(true)
+    expect(view.getByRole('textbox', { name: 'Primary draft' })).toBe(primary)
+    expect(view.instance.getSnapshot()).not.toHaveProperty('resourceChatRequest')
+    reference.release()
+    view.unmount()
+    await runtime.dispose()
+  })
+
+  it('temporarily suspends Desktop Full view while a resource tab is open and restores it on close', async () => {
+    window.hydraDesktop = { browser: { setBounds: vi.fn() } }
+    const view = mountFrame({}, { fullView: true })
+    const shell = view.container.firstElementChild!
+    expect(shell.hasAttribute('data-full-view')).toBe(true)
+    act(() => { view.layout.openResourceChat('dsh-resource://subagentchat/session/child') })
+    expect(shell.hasAttribute('data-full-view')).toBe(false)
+    expect(within(view.frame).getByTestId('center-content')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: 'Close Agent conversation' }))
+    expect(shell.hasAttribute('data-full-view')).toBe(true)
+  })
+  it('delegates the root right-tools action slot only to the desktop side panel', () => {
+    const browser = mountFrame()
+    expect(browser.slotCalls.some(call => call.key === 'layout.rightTools.actions')).toBe(false)
+    browser.unmount()
+    window.hydraDesktop = { browser: { setBounds: vi.fn() } }
+    const desktop = mountFrame()
+    expect(desktop.slotCalls.find(call => call.key === 'layout.rightTools.actions')?.props).toEqual({})
+  })
+
+  it('uses native titlebar only when its bridge is present and preserves panel controls', async () => {
+    const ready = vi.fn(async () => {})
+    window.hydraWindowChrome = { ready, action: vi.fn(async () => {}), menu: vi.fn(async () => {}) }
+    const view = mountFrame()
+    const header = within(view.getByTestId('native-window-titlebar'))
+    expect(header.getByRole('button', { name: 'File' })).toBeTruthy()
+    expect(header.getByRole('button', { name: 'Toggle right panel' })).toBeTruthy()
+    expect(header.getByRole('button', { name: 'Toggle bottom terminal' })).toBeTruthy()
+    expect(header.getByRole('button', { name: 'Expand right panel' })).toBeTruthy()
+    expect(ready).toHaveBeenCalledOnce()
+    await act(async () => {})
+    delete window.hydraWindowChrome
+    view.rerenderFrame()
+    expect(view.queryByTestId('native-window-titlebar')).toBeNull()
+    expect(view.getByTestId('center-content')).toBeTruthy()
+  })
+
+  it('keeps Electron titlebar menus when the native chrome bridge is absent', () => {
+    window.hydraDesktop = { browser: { setBounds: vi.fn() } }
+    const view = mountFrame()
+    expect(view.queryByTestId('native-window-titlebar')).toBeNull()
+    expect(view.getByRole('button', { name: 'Help' })).toBeTruthy()
+    expect(view.getByRole('button', { name: 'Toggle right panel' })).toBeTruthy()
+  })
+
+  it('keeps the existing Rust panel row without native chrome', () => {
+    window.hydraTerminal = {
+      start: vi.fn(async () => ({ running: true })), stop: vi.fn(async () => {}),
+      write: vi.fn(), resize: vi.fn(), onEvent: () => () => {},
+    }
+    const view = mountFrame()
+    expect(view.queryByTestId('native-window-titlebar')).toBeNull()
+    expect(view.getByRole('button', { name: 'Toggle right panel' }).closest('[data-desktop-panel-controls]')).toBeTruthy()
+    expect(view.queryByRole('button', { name: 'File' })).toBeNull()
+  })
+
   it('shows the conversation when a browser inherits a desktop Full view preference', () => {
     const view = mountFrame({}, { fullView: true })
     expect(view.getByTestId('center-content')).toBeTruthy()

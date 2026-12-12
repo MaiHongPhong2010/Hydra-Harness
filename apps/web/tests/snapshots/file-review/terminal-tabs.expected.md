@@ -5,6 +5,8 @@
     - button "Browser"
     - button "Terminal" [pressed]
     - button "Review"
+  - button "More tools":
+    - img
   - tablist "Right panel tabs":
     - tab "Browser":
       - img

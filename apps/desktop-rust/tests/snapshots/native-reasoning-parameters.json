@@ -1,0 +1,9 @@
+[
+  ["mapped", "openai-completions", "high", {"reasoning_effort":"mapped-high"}, true],
+  ["mapped", "openai-responses", "max", {"reasoning":{"effort":"ultra"}}, false],
+  ["adaptive", "anthropic-messages", "high", {"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}}, true],
+  ["budget", "anthropic-messages", "low", {"thinking":{"type":"enabled","budget_tokens":1500}}, true],
+  ["off", "openai-completions", "off", {}, false],
+  ["off-wire", "openai-responses", "off", {"reasoning":{"effort":"none"}}, false],
+  ["provider-default", "openai-responses", null, {}, false]
+]

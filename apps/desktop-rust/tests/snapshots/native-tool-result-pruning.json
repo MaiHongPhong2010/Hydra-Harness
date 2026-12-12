@@ -1,0 +1,7 @@
+{
+  "pruneCount": 1,
+  "originalRetained": true,
+  "replacementText": "<path>bulk.txt</\n\n[... tool result middle pruned ...]\n\notal lines: 121.",
+  "summaryCount": 0,
+  "finalText": "Pruned."
+}

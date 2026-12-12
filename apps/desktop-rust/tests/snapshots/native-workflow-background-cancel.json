@@ -1,0 +1,12 @@
+{
+  "phase": { "kind": "workflow", "label": "background-lifetime", "status": "running", "detail": "Review" },
+  "records": [
+    { "type": "tool-workflow/run-start", "data": { "runId": "$RUN", "name": "background-lifetime" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 1, "label": "gate", "phase": "Seed", "childId": "$CHILD_1" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 1, "outcome": "completed" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 2, "label": "late", "phase": "Review", "childId": "$CHILD_2" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 2, "outcome": "cancelled" } },
+    { "type": "tool-workflow/run-end", "data": { "runId": "$RUN", "stopReason": "cancelled" } }
+  ],
+  "childStreamClosed": true
+}

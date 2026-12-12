@@ -6,7 +6,7 @@ The current-session surface remains a popupSelect DECORATION hung on the host `/
 
 The `/client` exports are the plugin body (`apply`/`inject`).
 
-The General row edits the global permission default. Project files can override `defaultPreset` for their workspace; cold and archived sessions retain their own permission state.
+The Permissions row writes `defaultPreset` to the selected global, shared, or personal document. A workspace default applies to new chats in that trusted project. Cold and archived sessions retain their recorded permission state.
 
 ## Model Experience
 

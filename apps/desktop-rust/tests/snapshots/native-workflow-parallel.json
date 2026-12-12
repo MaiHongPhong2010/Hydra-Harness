@@ -1,0 +1,16 @@
+{
+  "whilePending": [
+    { "type": "tool-workflow/run-start", "data": { "runId": "$RUN", "name": "parallel-review" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 1, "label": "alpha", "phase": "Review", "childId": "$CHILD_1" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 2, "label": "beta", "phase": "Review", "childId": "$CHILD_2" } }
+  ],
+  "records": [
+    { "type": "tool-workflow/run-start", "data": { "runId": "$RUN", "name": "parallel-review" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 1, "label": "alpha", "phase": "Review", "childId": "$CHILD_1" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 2, "label": "beta", "phase": "Review", "childId": "$CHILD_2" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 2, "outcome": "completed" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 1, "outcome": "completed" } },
+    { "type": "tool-workflow/run-end", "data": { "runId": "$RUN", "stopReason": "completed" } }
+  ],
+  "result": "workflow \"parallel-review\" completed (2 agents).\nReturn value:\n{\n  \"reviews\": [\n    \"First review\",\n    \"Second review\"\n  ]\n}"
+}

@@ -32,7 +32,9 @@ kind: "package-reference"
   name: '@hydraharness/harness-client-file-upload'
 ```
 
-本包没有 Cordis 配置字段。`Blob` 在专用 Worker 内通过 XMLHttpRequest 发送，因此服务可以报告浏览器上传进度，并在浏览器提供总量时一并报告。`ReadableStream` 会转移给该 Worker，再增量传入 Fetch；进度只报告已消费字节，不包含总量。`AbortSignal` 会终止专用 Worker，或传递给页面自己提供的载体。
+`maxConcurrentUploads` 是正整数，默认值为 2。会话输入区使用同一个限制来调度文件和图片上传。`Blob` 在专用 Worker 内通过 XMLHttpRequest 发送，因此服务可以报告浏览器上传进度，并在浏览器提供总量时一并报告。`ReadableStream` 会转移给该 Worker，再增量传入 Fetch；进度只报告已消费字节，不包含总量。`AbortSignal` 会终止专用 Worker，或传递给页面自己提供的载体。
+
+Host 通过会话投影提供 `fileUploads` 后，调用 `ctx.fileUpload.upload()` 暂存普通文件。提供 `imageUploads` 后，可用 `ctx.fileUpload.uploadImage()` 按声明的 MIME 类型暂存图片。两种方法均返回可在接收会话中提交的凭据。[原生上传路由](../../../apps/desktop-rust/README.md#rust-host-startup-preview)
 
 -----
 

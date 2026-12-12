@@ -2,6 +2,9 @@
   - navigation:
     - text: Settings
     - searchbox "Search settings"
+    - combobox "Settings scope":
+      - option "Global settings" [selected]
+      - option "auth-accounts-e2e"
     - button "General":
       - img
       - text: General
@@ -31,42 +34,48 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT"
-    - option "Google" [selected]
-  - button "Fetch models"
-  - paragraph: Antigravity and Gemini API share Google accounts. Choose a sign-in method below. Gemini API requires a Cloud project with the Generative Language API enabled and uses its quota and billing; shared account usage is Antigravity usage.
-  - button "Add account"
-  - text: Accounts 1 account
-  - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
-  - list "Accounts":
-    - listitem:
-      - text: google@example.test Google AI Pro
-      - button "Hide usage for google@example.test" [expanded]: Usage
-      - button "Refresh usage for google@example.test": ↻
-      - button "Sign out google@example.test": Sign out
-      - region "Gemini models":
-        - heading "Gemini models" [level=4]
-        - progressbar "Weekly usage limit":
-          - strong: 82% left
-          - text: Weekly
-        - progressbar "5 hour usage limit":
-          - strong: 68% left
-          - text: 5h
-      - region "Claude and GPT models":
-        - heading "Claude and GPT models" [level=4]
-        - progressbar "Weekly usage limit":
-          - strong: 60% left
-          - text: Weekly
-        - progressbar "5 hour usage limit":
-          - strong: 88% left
-          - text: 5h
-      - region "Model credits":
-        - heading "Model credits" [level=4]
-        - text: "GOOGLE_ONE_AI: 1,200 credits"
-  - text: 1–1 of 1
-  - status
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT"
+      - option "Google" [selected]
+    - paragraph: Antigravity and Gemini API share Google accounts. Choose a sign-in method below. Gemini API requires a Cloud project with the Generative Language API enabled and uses its quota and billing; shared account usage is Antigravity usage.
+    - button "Add account"
+    - text: Accounts 1 account
+    - paragraph: Requests rotate between accounts. Another account is tried when a request fails or reaches its quota.
+    - list "Accounts":
+      - listitem:
+        - text: google@example.test Google AI Pro
+        - button "Hide usage for google@example.test" [expanded]: Usage
+        - button "Refresh usage for google@example.test": ↻
+        - button "Sign out google@example.test": Sign out
+        - region "Gemini models":
+          - heading "Gemini models" [level=4]
+          - progressbar "Weekly usage limit":
+            - strong: 82% left
+            - text: Weekly
+          - progressbar "5 hour usage limit":
+            - strong: 68% left
+            - text: 5h
+        - region "Claude and GPT models":
+          - heading "Claude and GPT models" [level=4]
+          - progressbar "Weekly usage limit":
+            - strong: 60% left
+            - text: Weekly
+          - progressbar "5 hour usage limit":
+            - strong: 88% left
+            - text: 5h
+        - region "Model credits":
+          - heading "Model credits" [level=4]
+          - text: "GOOGLE_ONE_AI: 1,200 credits"
+    - text: 1–1 of 1
+    - status
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models"

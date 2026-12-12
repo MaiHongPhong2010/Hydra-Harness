@@ -1,0 +1,6 @@
+{
+  "beforeTrust": "workspace-write",
+  "local": "danger-full-access",
+  "afterReset": "read-only",
+  "newAgent": "standard"
+}

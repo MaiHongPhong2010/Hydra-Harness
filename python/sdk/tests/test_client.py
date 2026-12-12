@@ -146,6 +146,7 @@ for line in sys.stdin:
         "provider": "deepseek-official",
         "model": "deepseek-v4-flash",
         "maxTokens": 4096,
+        "capabilities": {"sessionQuery": True},
     }
 
 
@@ -171,7 +172,7 @@ for line in sys.stdin:
         env={"INIT_DUMP": str(init_dump)},
     ):
         pass
-    assert json.loads(init_dump.read_text()) == {"cwd": str(tmp_path)}
+    assert json.loads(init_dump.read_text()) == {"cwd": str(tmp_path), "capabilities": {"sessionQuery": True}}
 
 
 def test_session_run_invokes_notification_callback_before_returning(tmp_path: Path) -> None:

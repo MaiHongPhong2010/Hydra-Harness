@@ -27,6 +27,7 @@ export type {
 // The user's own MCP and hook records: the inventory gateway publishes their
 // Remotes, and each registry package owns the payload vocabulary.
 export type {
+  McpOAuthOptions,
   McpServerDefinitionRequest,
   McpServerEnablementRequest,
   McpServerSnapshot,
@@ -76,6 +77,10 @@ export type { ReviewMode, WorkspaceReview, WorkspaceReviewFile } from '@hydrahar
 export type {
   ClientResponse, ConfigurableProviderView, ConnectionHandle, ConnectionSinks, ContentBlock,
   CredentialView, DirectoryListing, DiscoveredModelView, HistoryEntry, HostFrame, IApiClient,
+  DeepSeekAccountBalanceValue, DeepSeekAccountClient, DeepSeekAccountClientMetadata,
+  DeepSeekAccountNotification, DeepSeekAccountNotificationAction, DeepSeekAccountNotificationBatch,
+  DeepSeekAccountNotificationEvent, DeepSeekAccountNotificationId, DeepSeekAccountProfile,
+  DeepSeekAccountProfileValue, DeepSeekAccountRequest, DeepSeekAccountUserId, DeepSeekAccountWallet,
   AuthorizationAccountView, AuthorizationApi, AuthorizationAttemptView, AuthorizationEntryView,
   AuthorizationNoticeView, AuthorizationPromptView,
   AuthorizationUsageView,

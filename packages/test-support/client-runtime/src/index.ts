@@ -28,7 +28,7 @@ import {
 import { bindSnapshotSelector as bindRendererSnapshotSelector } from '@hydraharness/harness-client-ui-renderer/src/client/bind.ts'
 import { createSlotRenderer as createRenderer } from '@hydraharness/harness-client-ui-renderer/src/client/scoped-slots.tsx'
 import type {
-  ChildrenDecl, ComposedProps, HostObservable, OwnerOf, SlotComponent, SlotMap, SlotRenderer,
+  ChildrenDecl, ComposedProps, HostObservable, OwnerOf, ResourceSnapshot, SlotComponent, SlotMap, SlotRenderer,
   SlotRendererHost, SnapshotSelectorHook, StoreInstanceLike,
 } from '@hydraharness/harness-client-ui-slots'
 import { registerDomSnapshotSerializer } from './snapshot.ts'
@@ -47,6 +47,16 @@ export { conversationSnapshot, workspaceListState } from './fixtures.ts'
 export type { SessionBehaviorOverrides, SessionFixture, Stabilizer } from './fixtures.ts'
 export { makeTranslate } from './translate.ts'
 export { usePinnedBrowserLanguages } from './locale-env.ts'
+
+const emptyResource: ResourceSnapshot<never> = { status: 'none', value: undefined, failure: undefined }
+
+/**
+ * Represent an unsupported resource in direct component fixtures.
+ * @returns the same empty snapshot on every read.
+ */
+export function useEmptyResource(): ResourceSnapshot<never> {
+  return emptyResource
+}
 
 /**
  * Bind an observable source to the production renderer's selector hook.

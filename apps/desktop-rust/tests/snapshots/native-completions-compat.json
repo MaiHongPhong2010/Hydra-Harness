@@ -1,0 +1,4 @@
+[
+  {"asText":false,"store":false,"cap":2048,"usage":{"include_usage":true},"reasoningParameter":null,"roles":["developer","user","user","assistant","tool","assistant","user"],"thinkingText":null,"reasoningContent":"Inspect the note.","toolName":"read","insertedAssistant":"Done."},
+  {"asText":true,"store":null,"cap":2048,"usage":{"include_usage":true},"reasoningParameter":null,"roles":["system","user","user","assistant","tool","assistant","user"],"thinkingText":"Inspect the note.","reasoningContent":"","toolName":"read","insertedAssistant":"Done."}
+]

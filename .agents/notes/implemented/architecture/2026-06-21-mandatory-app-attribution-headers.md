@@ -26,13 +26,15 @@ Provider-neutral app attribution is mandatory at the LLM adapter boundary, using
 
 OpenRouter app attribution is deliberately not implemented. `HTTP-Referer`, `X-OpenRouter-Title`, `X-Title`, and `X-OpenRouter-Categories` are OpenRouter-specific product-surface headers, not provider-neutral model-request attribution. They can be proposed later by an OpenRouter adapter or explicit OpenRouter mode, with its own privacy/product decision, tests, and docs. Until then, even requests pointed at OpenRouter send only the shared `User-Agent` attribution from this decision.
 
-The provider-neutral identity is owned by `@hydraharness/harness-llm` (`packages/llm/llm/src/attribution.ts`), not by individual adapters. `AppIdentity` contains only public product facts needed to build `User-Agent`, and the default `APP_IDENTITY` values:
+In the Cordis runtime, the provider-neutral identity is owned by `@hydraharness/harness-llm` (`packages/llm/llm/src/attribution.ts`), not by individual adapters. `AppIdentity` contains only public product facts needed to build `User-Agent`, and the default `APP_IDENTITY` values:
 
 - product token for `User-Agent`: `hydra-harness`
 - version: read from the owning package's manifest via `createRequire`, never a hand-copied constant
 - app URL: `https://github.com/MaiHongPhong1902/Hydra-Harness`
 
 The default is mandatory and non-empty. White-label deployments pass their own `AppIdentity` to `attributionHeaders(identity)` - the override hook is the function parameter, with no deployment config plumbing until a consumer needs it - and omission falls back to the harness default rather than suppressing attribution. There is no per-request API for the model, user prompt, session id, cwd, user email, API key owner, or local machine identity to influence these fields.
+
+The [native Rust model client](../../../../apps/desktop-rust/src/rust_host_model.rs) sets the same product token and repository URL with its owning Cargo package's version. Its model and discovery requests share that client, and the [protocol fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-anthropic.rs) assert attribution on the wire. The native realization does not change the Cordis identity API or add provider-specific attribution headers.
 
 Wire mapping (`attributionHeaders`; header names lowercase in code - HTTP field names are case-insensitive on the wire):
 

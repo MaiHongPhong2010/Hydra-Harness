@@ -137,4 +137,16 @@ describe('apply', () => {
     // disabled input still carries the primary Stop; stopped, it takes back over.
     expect(select(owner({ address, parentAvailable: false }, true))).toBeNull()
   })
+
+  it('opens an exact child resource beside the main chat without selecting it', async () => {
+    const { ctx, face } = await fullBench(FAMILY)
+    const opened: string[] = []
+    ctx.on('subagentchat/open', (address) => { opened.push(address) })
+    const entry = ctx.slots.entries('conversation.session.header.lineage')
+      .find(candidate => candidate.component === SubagentHeaderLineage)!
+    const actions = (entry.inject as unknown as (id: SessionId) => SubagentCatalogInjected)(sid('parent'))
+    actions.openChildAside?.({ parentSessionId: sid('parent'), childSessionId: sid('c1'), mode: 'continuable' })
+    expect(opened).toEqual(['dsh-resource://subagentchat/session/c1?parent=parent&mode=continuable'])
+    expect(face.actionCalls).toEqual([])
+  })
 })

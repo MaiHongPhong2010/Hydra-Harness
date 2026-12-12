@@ -426,6 +426,8 @@ it('requires a connected account for an active account-backed provider', () => {
   expect(providerAccountKey('llm-account-auth', 'antigravity')).toBe('llm-account-auth/antigravity')
   expect(providerAccountKey('llm-account-auth', 'gemini-api')).toBe('llm-account-auth/antigravity')
   expect(providerAccountKey('llm-pi-ai', 'openai')).toBeUndefined()
+  expect(providerAccountKey('llm-deepseek-account', 'deepseek-account')).toBe('deepseek-account-platform/default')
+  expect(providerAccountKey('llm-deepseek', 'deepseek-official')).toBeUndefined()
   const row = { entry: { active: true }, accountCount: 0 } as Parameters<typeof providerUsable>[0]
   expect(providerUsable(row)).toBe(false)
   expect(providerUsable({ ...row, accountCount: 2 })).toBe(true)

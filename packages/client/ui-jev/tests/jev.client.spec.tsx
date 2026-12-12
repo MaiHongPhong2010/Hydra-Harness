@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /** Decision preference acknowledgements and isolated credential drafts. */
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import type { ComponentProps } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Context, FiberState } from '@hydraharness/cordis'
 import { JevProviderOption } from '../src/client/JevProviderOption.tsx'
@@ -8,7 +9,14 @@ import { apply } from '../src/client/index.ts'
 import * as Host from '../src/index.ts'
 import { en } from '../../ui-settings-models/src/client/locales.ts'
 
-afterEach(cleanup)
+const controls = vi.hoisted(() => ({ dispatchDisabled: false }))
+vi.mock('@hydraharness/harness-client-ui-primitives', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@hydraharness/harness-client-ui-primitives')>()
+  return { ...actual, Button: (props: ComponentProps<typeof actual.Button>) =>
+    <actual.Button {...props} disabled={props.disabled && !controls.dispatchDisabled} /> }
+})
+
+afterEach(() => { controls.dispatchDisabled = false; cleanup() })
 function owner() {
   const snapshot = { status: 'ready', error: null, view: { namespaces: [
     { ns: 'jev', value: { apiKeyEnv: 'CUSTOM_JEV_KEY', model: 'jev-test' }, revision: 1 },
@@ -17,6 +25,7 @@ function owner() {
   return { snapshot, props: { readOnly: false, credentials: {}, openSection: vi.fn(),
     useSessions: (() => { throw new Error('unused') }) as never,
     useWorkspaces: (() => { throw new Error('unused') }) as never,
+    useResource: (() => { throw new Error('unused') }) as never,
     useSettings: ((select: (value: typeof snapshot) => unknown) => select(snapshot)) as never,
     t: ((key: keyof typeof en) => en[key]) as never,
     saveKey: vi.fn(async () => true),
@@ -55,7 +64,7 @@ it('discards a refused decision draft and retains the accepted setting', async (
   const p = owner()
   p.snapshot.view.namespaces.unshift({ ...p.snapshot.view.namespaces[0]!, ns: 'unrelated' })
   p.props.saveEnabled.mockRejectedValueOnce('Disconnected')
-  const view = render(<JevProviderOption {...p.props} credentials={{ CUSTOM_JEV_KEY: { configured: true } }} />)
+  const view = render(<JevProviderOption {...p.props} credentials={{ CUSTOM_JEV_KEY: { configured: true, writable: true } }} />)
   expect(screen.getByText(en.credentialConfigured)).toBeTruthy()
   fireEvent.change(screen.getByLabelText(en.decisionModel), { target: { value: 'off' } })
   expect((await screen.findByRole('alert')).textContent).toBe('Disconnected')
@@ -121,6 +130,35 @@ it('blocks credential submission while read-only or awaiting its acknowledgement
   pending.resolve(true)
   await screen.findByText(en.decisionKeySaved)
 })
+it('guards an open credential editor when settings disappear or submission is unavailable', async () => {
+  const p = owner()
+  const namespaces = p.snapshot.view.namespaces
+  const pending = Promise.withResolvers<boolean>()
+  p.props.saveKey.mockReturnValueOnce(pending.promise)
+  const view = render(<JevProviderOption {...p.props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.configureDecision }))
+  fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'retained-draft' } })
+  controls.dispatchDisabled = true
+  for (const present of ['browser-decisions', 'jev']) {
+    p.snapshot.view.namespaces = namespaces.filter(row => row.ns === present)
+    view.rerender(<JevProviderOption {...p.props} />)
+    expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: en.apply }))
+    expect(p.props.saveKey).not.toHaveBeenCalled()
+    expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).value).toBe('retained-draft')
+  }
+  p.snapshot.view.namespaces = namespaces
+  view.rerender(<JevProviderOption {...p.props} readOnly />)
+  fireEvent.click(screen.getByRole('button', { name: en.apply }))
+  expect(p.props.saveKey).not.toHaveBeenCalled()
+  view.rerender(<JevProviderOption {...p.props} />)
+  fireEvent.click(screen.getByRole('button', { name: en.apply }))
+  fireEvent.click(screen.getByRole('button', { name: en.saving }))
+  expect(p.props.saveKey).toHaveBeenCalledExactlyOnceWith('CUSTOM_JEV_KEY', 'retained-draft')
+  pending.resolve(true)
+  await screen.findByText(en.decisionKeySaved)
+})
+
 it('shows unavailable settings and keeps read-only controls disabled', () => {
   const p = owner()
   const view = render(<JevProviderOption {...p.props} readOnly />)

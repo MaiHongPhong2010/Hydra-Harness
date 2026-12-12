@@ -1,0 +1,30 @@
+{
+  "explicitEmptyManifestAccepted": {
+    "ok": true,
+    "value": null
+  },
+  "finalInventory": {
+    "ok": true,
+    "value": []
+  },
+  "initialInventory": {
+    "ok": true,
+    "value": []
+  },
+  "invalidManifestCodes": [
+    "internal",
+    "internal",
+    "internal",
+    "internal",
+    "internal"
+  ],
+  "manifestAccepted": {
+    "ok": true,
+    "value": null
+  },
+  "nativeInventoryRemainsSeparate": true,
+  "replacementAccepted": {
+    "ok": true,
+    "value": null
+  }
+}

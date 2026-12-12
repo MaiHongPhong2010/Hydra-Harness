@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createSnapshotStore, type SessionListState, type WorkspaceListState } from '@hydraharness/harness-client-runtime/client'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { LanguageRow } from '../src/client/LanguageRow.tsx'
 import type { LanguageRowComponentProps } from '../src/client/LanguageRow.tsx'
 import { createLanguageRowStore } from '../src/client/settings-store.ts'
@@ -33,6 +33,7 @@ function mount(active = 'en') {
   store.actions.sync(active, OPTIONS, 0)
   const setLocale = vi.fn(async () => {})
   const props: LanguageRowComponentProps = {
+    useResource: useEmptyResource,
     useSessions: emptySessions(),
     useWorkspaces: emptyWorkspaces(),
     useStore: bindSnapshotSelector(store),

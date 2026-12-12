@@ -1,7 +1,7 @@
 /**
  * client-hmr, browser half: hot-reload driver for client plugin entries.
  *
- * Listens on the host's system SSE channel (`GET /plugins/events`); on a
+ * Follows the Host's plugin event channel; on a
  * `rebuilt` frame it reloads the entry's bundle and swaps the cordis
  * fiber in place. Every graph entry is a plugin bundle
  * — `immediately` rows differ only in stage-one prefetch (a boot
@@ -26,6 +26,8 @@
  * removed after the old fiber's disposers drained (SlotCore one-owner
  * unregister) and before materialization re-injects tags under the same
  * stable tag ids.
+ * Removed native Creator entries drain their fiber before discarding their
+ * factory, materialized exports, and owned styles; Restore imports them afresh.
  *
  * Failure window: if prefetch rejects after invalidate, the module is left
  * unregistered while the OLD fiber keeps running untouched (teardown never
@@ -53,7 +55,7 @@
  *
  * Self-reload: this plugin is itself a graph entry, so a rebuilt frame may
  * name it. The in-flight reload keeps running in the old bundle's closure
- * (its EventSource closes with the old fiber's effects); the new bundle's
+ * (its event channel closes with the old fiber's effects); the new bundle's
  * apply opens a fresh channel. Frames arriving during the gap are lost —
  * acceptable for the dev channel, the next rebuild renotifies.
  *
@@ -75,6 +77,8 @@ export const name = 'client-hmr'
 /** Required services: the vendored Loader (entry governance) and the client module system (boot provide, service name `modules`). */
 export const inject = ['loader', 'modules']
 
+const BOOTSTRAP_MODULE = '@hydraharness/harness-client-modules'
+
 /** Find the loader entry whose module specifier is `id` (entry tree ids are random; the package name lives in `options.name`). */
 function findEntry(loader: Loader, id: string): Entry | undefined {
   for (const entry of loader.entries()) {
@@ -90,8 +94,59 @@ function removeOwnedStyles(id: string): void {
   }
 }
 
+/** Own the native channel and its reconnect timer until the plugin unloads. */
+function followNative(receive: (data: string) => void): () => void {
+  const endpoint = new URL(EVENTS_ENDPOINT, location.href)
+  endpoint.protocol = endpoint.protocol === 'https:' ? 'wss:' : 'ws:'
+  let stopped = false
+  let socket: WebSocket | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let retryMs = 500
+
+  const reconnect = (): void => {
+    if (stopped) return
+    timer = setTimeout(connect, retryMs)
+    retryMs = Math.min(retryMs * 2, 5000)
+  }
+  const connect = (): void => {
+    timer = undefined
+    if (stopped) return
+    let active: WebSocket
+    try {
+      active = new WebSocket(endpoint)
+    } catch {
+      reconnect()
+      return
+    }
+    socket = active
+    active.onmessage = (event: MessageEvent<unknown>) => {
+      if (stopped || socket !== active || typeof event.data !== 'string') return
+      retryMs = 500
+      receive(event.data)
+    }
+    active.onclose = () => {
+      if (stopped || socket !== active) return
+      active.onmessage = null
+      active.onclose = null
+      socket = undefined
+      reconnect()
+    }
+  }
+  connect()
+  return () => {
+    stopped = true
+    clearTimeout(timer)
+    if (socket !== undefined) {
+      socket.onmessage = null
+      socket.onclose = null
+      socket.close()
+      socket = undefined
+    }
+  }
+}
+
 /**
- * Mount the HMR driver: subscribe to the system SSE channel and hot-swap
+ * Mount the HMR driver: follow the selected Host channel and hot-swap
  * rebuilt entries.
  * @param ctx - plugin context with `loader` and `modules` available.
  */
@@ -100,6 +155,10 @@ export function apply(ctx: Context): void {
   // client module loader package, `loader` from the vendored Loader).
   const modLoader = ctx.modules
   const loader: Loader = ctx.loader
+  const boot = (globalThis as { __HYDRA_BOOT__?: unknown }).__HYDRA_BOOT__
+  const native = boot !== null && typeof boot === 'object' && 'pluginEventsTransport' in boot
+    && boot.pluginEventsTransport === 'websocket'
+  const loadedVersions = new Map(modLoader.manifest.modules.map(row => [row.id, { rev: row.rev, url: row.url }]))
 
   async function reconcile(graph: unknown): Promise<void> {
     const previous = [...modLoader.manifest.plugins]
@@ -108,14 +167,33 @@ export function apply(ctx: Context): void {
     for (const row of previous.toReversed()) {
       if (wanted.has(row.id)) continue
       await findEntry(loader, row.id)?.update({ disabled: true })
+      if (native && row.id.startsWith('@dsh-local/')) {
+        modLoader.invalidate(row.id)
+        removeOwnedStyles(row.id)
+        loadedVersions.delete(row.id)
+      }
     }
     const present = new Set(previous.map(row => row.id))
     for (const row of next.plugins) {
-      if (present.has(row.id)) continue
+      const module = next.modules.find(module => module.id === row.id)
+      if (module === undefined) throw new Error('client-hmr: plugin ' + row.id + ' has no module entry')
+      const loaded = loadedVersions.get(row.id)
+      const changed = native && loaded !== undefined && (loaded.rev !== module.rev || loaded.url !== module.url)
+      if (present.has(row.id)) {
+        // Its parser-loaded factory owns this module table and requires a new page to replace it.
+        if (native && row.id === BOOTSTRAP_MODULE) continue
+        if (changed) {
+          await reload(row.id)
+          loadedVersions.set(row.id, { rev: module.rev, url: module.url })
+        }
+        if (!native || loaded !== undefined) continue
+      }
+      if (changed) modLoader.invalidate(row.id)
       await modLoader.prefetch(row.id)
       const entry = findEntry(loader, row.id)
       if (entry === undefined) await loader.create({ name: row.id })
       else await entry.update({ disabled: null })
+      loadedVersions.set(row.id, { rev: module.rev, url: module.url })
     }
   }
 
@@ -163,7 +241,16 @@ export function apply(ctx: Context): void {
   const handle = (frame: PluginsEventFrame): void => {
     switch (frame.type) {
       case 'rebuilt':
-        queue = queue.then(() => reload(frame.id)).catch((error: unknown) => {
+        queue = queue.then(async () => {
+          if (!native) return reload(frame.id)
+          if (frame.id === BOOTSTRAP_MODULE) return
+          const module = modLoader.manifest.modules.find(row => row.id === frame.id)
+          if (module === undefined || module.rev !== frame.rev) return
+          const loaded = loadedVersions.get(frame.id)
+          if (loaded?.rev === module.rev && loaded.url === module.url) return
+          await reload(frame.id)
+          loadedVersions.set(frame.id, { rev: module.rev, url: module.url })
+        }).catch((error: unknown) => {
           ctx.logger.error(`client-hmr: reload of "${frame.id}" failed`)
           ctx.logger.error(error)
         })
@@ -181,18 +268,23 @@ export function apply(ctx: Context): void {
   }
 
   ctx.effect(() => {
-    const source = new EventSource(EVENTS_ENDPOINT)
-    source.addEventListener('message', (event: MessageEvent<string>) => {
+    const receive = (data: string): void => {
       let frame: PluginsEventFrame
       try {
-        frame = JSON.parse(event.data) as PluginsEventFrame
+        const parsed: unknown = JSON.parse(data)
+        if (parsed === null || typeof parsed !== 'object' || !('type' in parsed)) throw new Error('Invalid frame')
+        if (parsed.type === 'rebuilt' && (!('id' in parsed) || typeof parsed.id !== 'string'
+          || !('rev' in parsed) || typeof parsed.rev !== 'string')) throw new Error('Invalid rebuilt frame')
+        frame = parsed as PluginsEventFrame
       } catch {
-        // Wire boundary: a malformed dev-channel frame is dropped loudly.
-        ctx.logger.warn(`client-hmr: unparseable event frame: ${event.data}`)
+        ctx.logger.warn('client-hmr: invalid plugin event frame')
         return
       }
       handle(frame)
-    })
+    }
+    if (native) return followNative(receive)
+    const source = new EventSource(EVENTS_ENDPOINT)
+    source.addEventListener('message', (event: MessageEvent<string>) => { receive(event.data) })
     return () => { source.close() }
-  }, 'client-hmr: event source')
+  }, 'client-hmr: plugin event channel')
 }

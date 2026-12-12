@@ -1,0 +1,7 @@
+{
+  "conversation": [
+    {"purpose":"conversation","turn":1,"step":1,"messageCount":3,"maxTokens":128,"firstKind":"reasoning","hasFirstText":false,"outcome":"tool-calls","toolCalls":[{"callId":"call-write","name":"write"}],"usage":{"inputTokens":100,"outputTokens":7}},
+    {"purpose":"conversation","turn":1,"step":2,"messageCount":5,"maxTokens":128,"firstKind":"text","hasFirstText":true,"outcome":"stop","toolCalls":[],"usage":{"inputTokens":123,"outputTokens":4}}
+  ],
+  "compaction": {"purpose":"compaction","turn":null,"step":null,"messageCount":4,"maxTokens":64,"firstKind":"reasoning","hasFirstText":true,"outcome":"tool-calls","toolCalls":[{"callId":"summary-tool","name":"write"}],"usage":{"inputTokens":222,"outputTokens":23}}
+}

@@ -1,0 +1,34 @@
+{
+  "capabilityRefusal": {
+    "code": "directory-picker-unavailable",
+    "details": {
+      "capability": "browse"
+    }
+  },
+  "createdThroughDirectoryLink": true,
+  "errors": {
+    "absentOpen": "internal",
+    "emptyOpen": "bad-request",
+    "exists": "directory-exists",
+    "missing": "directory-unreadable",
+    "missingParent": "directory-create-failed",
+    "relative": "directory-unreadable"
+  },
+  "listing": {
+    "entries": [
+      {
+        "hidden": true,
+        "name": ".hidden-dir"
+      },
+      {
+        "hidden": false,
+        "name": "linked"
+      },
+      {
+        "hidden": false,
+        "name": "projects"
+      }
+    ],
+    "truncated": false
+  }
+}

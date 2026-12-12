@@ -84,6 +84,8 @@ export interface LlmErrorOptions extends ErrorOptions {
   providerRetryAfterMs?: number
   /** Non-empty opaque provider request id. */
   requestId?: ProviderRequestId
+  /** Positive safe-integer count of oldest image occurrences to offload; only for IMAGE_OFFLOAD_REQUIRED. */
+  offloadImages?: number
 }
 
 /**
@@ -114,6 +116,10 @@ export class LlmError extends HarnessError {
       && (typeof options.requestId !== 'string' || options.requestId.length === 0)) {
       throw new Error('LlmError requestId must be a non-empty string')
     }
+    if (options?.offloadImages !== undefined
+      && (code !== 'IMAGE_OFFLOAD_REQUIRED' || !Number.isSafeInteger(options.offloadImages) || options.offloadImages <= 0)) {
+      throw new Error('LlmError offloadImages requires IMAGE_OFFLOAD_REQUIRED and a positive safe integer')
+    }
     super(message, code, options)
     this.name = 'LlmError'
     this.failure = Object.freeze({
@@ -122,6 +128,7 @@ export class LlmError extends HarnessError {
       ...options?.status === undefined ? {} : { status: options.status },
       ...options?.providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs: options.providerRetryAfterMs },
       ...options?.requestId === undefined ? {} : { requestId: options.requestId },
+      ...options?.offloadImages === undefined ? {} : { offloadImages: options.offloadImages },
     })
   }
 }

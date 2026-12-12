@@ -379,6 +379,8 @@ The [client Settings plugin](../../packages/client/ui-settings/README.md) declar
 interface SettingsSectionOwnerProps {
   /** Settings navigation search; General filters its registered row labels. */
   query?: string
+  /** The shell is displaying a shared or personal project document. */
+  workspace?: boolean
   /** Close the settings panel (the shell owns the open state). */
   close: () => void
   /** Open a registered section, clear navigation search, and focus its heading. */

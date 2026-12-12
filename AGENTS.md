@@ -6,46 +6,24 @@ Hydra harness is a plugin-based agent harness on vendored Cordis: **everything i
 
 **Remove this section at the first tagged release.** With no external consumers, prefer the correct foundation over compatibility shims: rename or repackage freely and update every reference together. Backends reject old on-disk formats. SQLite uses monotonic `SCHEMA_VERSION`; `@hydraharness/harness-session` keeps `SESSION_FORMAT_VERSION` at `0` with no compatibility promise.
 
+## Hydra providers and presets
+
+- **Keep Hydra [provider-neutral](.agents/notes/implemented/architecture/2026-12-12-native-provider-neutral-models.md).** Use DeepSeek Harness and legacy Hydra Node as references when porting plugins. Never hard-code a preferred vendor in shared code. Implement shared features once for all supported providers. Derive defaults from the selected model's capabilities and token limits. Honor explicit settings. Keep vendor-specific authentication, request formats and response handling in adapters.
+- **Isolate providers.** Match provider, protocol, endpoint and model ID before reusing discovery metadata. Never forward saved credentials to a different draft endpoint. Keep other providers usable during account refresh. Preserve visible history across switches and isolate private replay state.
+- **Share plugins across [all Rust presets](.agents/notes/implemented/architecture/2026-12-10-native-agent-preset-authoring.md).** Register each Host plugin once. Presets select and configure its consumers. Reject duplicate registrations within the same scope and keep session state separate.
+- **Keep [diagnostics local](.agents/notes/implemented/architecture/2026-12-12-native-retire-outbound-collectors.md).** Preserve Trajectory and local feedback. Do not add automatic uploads of session logs, plugin inventories, analytics or feedback.
+- **Verify affected protocols and presets.** Test provider switches with identical model IDs and small context windows. Check for duplicate plugins across preset switches. Report catalog coverage, loopback tests and live provider results separately.
+
 ## Repository layout
 
 ```
 vendor/      Vendored Cordis source — manifest + sync procedure in vendor/README.md
 packages/    @hydraharness/harness-<pkg> workspaces at packages/<group>/<pkg>/
-  core/        product API spine: session, system-prompt, tools, agent, agent-loop
-  api/         Remote BFF assembly and Typert RPC gateway
-  typert/      type graph generator, loader, and runtime registry
-  llm/         LLM capability: Service Definition/Consumer + DeepSeek providers
-  e2b/         E2B POC: sandbox + FS/subprocess adapters
-  shell/        bash capability: Service Definition + local/pwsh providers + shell Consumers
-  subprocess/  subprocess capability + local process-tree provider
-  terminal/         persistent sessions
-  fs/          filesystem capability + policy
-  lsp/         language-server capability
-  skill/       skill provider registry + local impl + catalog/loader tool
-  web/         web capability: Service Definition + search/fetch providers + tool Consumer
-  compaction/     compaction capability + basic provider
-  context/     request-context plugins
-  subagent/    subagent capability: Service Definition + providers + delegation Consumers
-  bundle/      installable hydra --profile patch-layer bundles
-  workflow/    workflow capability + worker-thread provider + tool Consumer
-  todo/        todo_write tool
-  plan/        plan mode as logged state
-  preset/      per-session agent composition from preset cordis.yml files
-  guard/       loop-hygiene + tool-timeout plugins
-  self-modification/  the agent inspects/mounts its own plugins
-  hooks/       Claude Code/Codex hook bridges + wire-protocol library
-  session/     durable session data: persistence, projection, titles, telemetry
-  identity/    anonymous identity
-  settings/    user-settings capability + file provider
-  credentials/ credential/authorization capabilities + env/.env provider
-  acp/         automation-only Agent Client Protocol server
-  interaction/ approval/interaction capabilities, permission, commands, ask-user
-  boot/        shared app-bin glue
-  sdk/         JSON-RPC protocol, server, and TypeScript client
-  examples/    demo bundles (agent-spine + CLI/ACP/JSON-RPC bins)
+  core/        session, system-prompt, tools, agent, agent-loop
+  llm/         model services and provider adapters
+  preset/      per-session agent composition
   experimental/ private prototypes excluded from official releases
-  support/     dev/test infrastructure
-  util/        zero-dependency utilities
+apps/desktop-rust/  native Desktop and Rust Host
 python/      Python SDK and bundled runtime (see python/README.md)
 native/      @hydraharness/node-addon-landlock-run source of record (see native/README.md)
 examples/    Runnable cordis.yml leaves over packages/examples bundles (see examples/AGENTS.md)
@@ -89,6 +67,7 @@ When required `gh`, `pnpm`, build, test, or generator commands fail because the 
 Run checks before pushes via [hydra-pre-push-checks](.agents/skills/hydra-pre-push-checks/SKILL.md); report only commands run. After `gh stack sync`, validate immediately; do not merge before checks pass.
 
 - Match evidence to the surface: focused tests for behavior, snapshots for model or user output, `doc-sync` for docs, build/hygiene and built smokes for published paths, and local HTTP integration tests for provider behavior.
+- **Rust builds.** Follow the [cache policy](docs/development.md#rust-build-and-cache-policy) before compiling. Reuse compatible Cargo targets and require authorization for destructive cleanup.
 - Never default to the full suite or repeat a passing check for commit or push. CI owns exhaustive coverage and the platform matrix; rehearse all locally only by explicit request, for CI diagnosis, or for an irreducibly repository-wide change.
 - `test:coverage`, not `test`, is the CI coverage gate ([why](docs/testing.md)).
 

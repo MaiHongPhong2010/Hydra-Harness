@@ -1,0 +1,10 @@
+{
+  "localFeedbackEvents": 2,
+  "replayExact": true,
+  "collectorContacted": false,
+  "absentRoutes": [
+    "productAnalytics/enabled",
+    "productAnalytics/report",
+    "productAnalytics/watchPolicy"
+  ]
+}

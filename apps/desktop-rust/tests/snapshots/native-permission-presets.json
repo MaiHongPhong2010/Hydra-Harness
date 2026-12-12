@@ -1,0 +1,14 @@
+{
+  "existingBlank": "workspace-write",
+  "newBlank": "danger-full-access",
+  "recordedSelections": [
+    {"preset": "workspace-write", "origin": "default"},
+    {"preset": "danger-full-access", "origin": "selection"}
+  ],
+  "modelToolResults": [
+    "Session approval policy rejected the tool call",
+    "Session approval policy rejected the tool call"
+  ],
+  "restored": "danger-full-access",
+  "coldSwitch": "read-only"
+}

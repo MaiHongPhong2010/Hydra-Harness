@@ -1,6 +1,6 @@
 import { Context } from '@hydraharness/cordis'
 import { describe, expect, it, vi } from 'vitest'
-import type { SettingsNamespaceView } from '@hydraharness/harness-api-remotes/client'
+import type { SettingsNamespaceView, SettingsTarget } from '@hydraharness/harness-api-remotes/client'
 import { SettingsSchemaService } from '@hydraharness/harness-client-ui-settings/src/client/schema.ts'
 import { SettingsDescribeMirror } from '@hydraharness/harness-client-ui-settings/src/client/settings-mirror.ts'
 import {
@@ -40,9 +40,9 @@ function ok<T>(value: T) {
 }
 
 /** The permission controller over a real mirror and one fake wire. */
-function permissionController(api: object) {
+function permissionController(api: object, target?: SettingsTarget) {
   const wire = { settings: api } as never
-  const mirror = new SettingsDescribeMirror(wire)
+  const mirror = new SettingsDescribeMirror(wire, 'host', target)
   return { mirror, controller: new PermissionPresetSettingsController(mirror, wire, schema) }
 }
 
@@ -153,6 +153,22 @@ describe('permission settings store', () => {
     })
     // The write answer folded into the mirror; no re-read followed.
     expect(describe).toHaveBeenCalledTimes(1)
+  })
+
+  it('writes to the selected project layer without broadcasting to open chats', async () => {
+    const target = { workspaceId: 'alpha' as never, layer: 'shared' } as const
+    const mutate = vi.fn(() => Promise.resolve(ok({ ...target, ...view('workspace-write', 5) })))
+    const { controller } = permissionController({
+      describe: async () => ok({ ...target, writable: true, hasDocument: false, namespaces: [{ ...target, ...view('read-only', 4) }] }),
+      mutate,
+    }, target)
+    await controller.load()
+    await controller.select('workspace-write')
+    expect(mutate).toHaveBeenCalledExactlyOnceWith({
+      ...target, ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }], expectedRevision: 4,
+    })
+    expect(controller.store.getSnapshot().currentValue).toBe('workspace-write')
+    controller.dispose()
   })
 
   it('hides the row when the namespace is absent and contains write failures', async () => {

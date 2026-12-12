@@ -309,6 +309,7 @@ export class McpServerRegistry extends Service {
    */
   define(request: McpServerDefinitionRequest, settings: SettingsProvider = this.owner.settings): Promise<McpServerSnapshot> {
     return this.enqueue(async () => {
+      if (request.oauth != null) throw new Error('mcpServers.define: managed OAuth requires the Rust Host')
       const { revision, servers } = this.writeSource(settings)
       const index = servers.findIndex(candidate => candidate.name === request.name.trim())
       if (request.mode === 'create' && index !== -1) throw new Error(`mcpServers.define: server ${request.name} already exists`)

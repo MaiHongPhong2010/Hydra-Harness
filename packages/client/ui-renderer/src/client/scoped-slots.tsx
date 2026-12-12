@@ -2,12 +2,13 @@
  * React renderer for declarative slots. Per-entry bindings enforce child
  * authorization, and entry boundaries contain registrant failures.
  */
-import { Component, useMemo, useState, useSyncExternalStore, type FC, type ReactNode } from 'react'
+import { Component, createContext, useContext, useMemo, useState, useSyncExternalStore, type FC, type ReactNode } from 'react'
 import {
   SlotOwnershipError, StaleAuthorizationError,
   type ChainRenderOpts, type HostObservable, type LocaleFace, type RenderOpts,
   type SessionMaybeProvideInfo, type SessionProvideInfo, type SlotRenderer, type SlotRendererHost,
   type SlotScope, type StoredEntry, type Translate,
+  type ClientResources, type ResourceProtocol, type ResourceProtocolMap, type ResourceSnapshot, type UseResource,
 } from '@hydraharness/harness-client-ui-slots'
 import {
   HostContext, SessionMaybeProvider, SessionProvider, SlotAssemblyError, maybeObservableHook,
@@ -15,6 +16,27 @@ import {
 } from './session-provider.tsx'
 
 type InjectedProps = Record<string, unknown>
+
+const noResourceSnapshot: ResourceSnapshot<never> = { status: 'none', value: undefined, failure: undefined }
+const noResourceSource: HostObservable<ResourceSnapshot<never>> = {
+  getSnapshot: () => noResourceSnapshot,
+  subscribe: () => () => {},
+}
+
+function useUnavailableResource(): ResourceSnapshot<never> {
+  const useValue = observableHook(noResourceSource)
+  return useValue(value => value)
+}
+
+const ResourceHookContext = createContext<UseResource>(useUnavailableResource)
+
+function resourceHook(resources: ClientResources | undefined): UseResource {
+  if (resources === undefined) return useUnavailableResource
+  return function useResource<P extends ResourceProtocol>(address: string): ResourceSnapshot<ResourceProtocolMap[P]> {
+    const useValue = observableHook(resources.source(address))
+    return useValue(value => value) as ResourceSnapshot<ResourceProtocolMap[P]>
+  }
+}
 
 type SlotHookFactory = (standard: InjectedProps, hookContext: unknown) => unknown
 type SlotHookFactories = Readonly<Record<string, SlotHookFactory>>
@@ -333,6 +355,7 @@ class SlotErrorBoundary extends Component<
 }
 
 interface StandardPropsCache {
+  readonly useResource: UseResource
   readonly root: InjectedProps
   readonly session: WeakMap<SessionMaybeProvideInfo, InjectedProps>
   readonly sessionMaybe: WeakMap<SessionMaybeProvideInfo, InjectedProps>
@@ -345,11 +368,14 @@ function standardProps(
   host: SlotRendererHost,
   scope: SlotScope,
   info: SessionMaybeProvideInfo | undefined,
+  useResource: UseResource,
 ): InjectedProps {
   let cache = standardPropsCache.get(host)
-  if (cache === undefined) {
+  if (cache === undefined || cache.useResource !== useResource) {
     cache = {
+      useResource,
       root: {
+        useResource,
         useSessions: observableHook(host.sessions.list),
         useWorkspaces: observableHook(host.workspaces.list),
       },
@@ -397,12 +423,13 @@ function standardKit(
   entry: StoredEntry,
   scope: SlotScope,
   info: SessionMaybeProvideInfo | undefined,
+  useResource: UseResource,
 ): {
   kit: InjectedProps
   standard: InjectedProps
   actions: object | undefined
 } {
-  const standard = standardProps(host, scope, info)
+  const standard = standardProps(host, scope, info, useResource)
   const kit: InjectedProps = { ...standard }
   if (entry.locale !== undefined) {
     const face = host.locale
@@ -510,7 +537,7 @@ function SessionEntry({ entry, ownerProps, info, slotKey, slotInjected, hookCont
 }) {
   const host = useHost()
   const Comp = entry.component as FC<InjectedProps>
-  const { kit, standard, actions } = standardKit(host, entry, 'session', info)
+  const { kit, standard, actions } = standardKit(host, entry, 'session', info, useContext(ResourceHookContext))
   const injected = cachedSessionInject(entry, info, actions)
   return renderEntry(slotKey, Comp, kit, standard, injected, slotInjected, ownerProps, hookContext, hasHookContext)
 }
@@ -526,7 +553,7 @@ function SessionMaybeEntryBody({ entry, ownerProps, info, slotKey, slotInjected,
 }) {
   const host = useHost()
   const Comp = entry.component as FC<InjectedProps>
-  const { kit, standard, actions } = standardKit(host, entry, 'session-maybe', info)
+  const { kit, standard, actions } = standardKit(host, entry, 'session-maybe', info, useContext(ResourceHookContext))
   const injected = cachedSessionMaybeInject(entry, info, actions)
   return renderEntry(slotKey, Comp, kit, standard, injected, slotInjected, ownerProps, hookContext, hasHookContext)
 }
@@ -610,7 +637,7 @@ function RootEntry({ entry, ownerProps, slotKey, slotInjected, hookContext, hasH
 }) {
   const host = useHost()
   const Comp = entry.component as FC<InjectedProps>
-  const { kit, standard, actions } = standardKit(host, entry, 'root', undefined)
+  const { kit, standard, actions } = standardKit(host, entry, 'root', undefined, useContext(ResourceHookContext))
   const injected = cachedRootInject(entry, actions)
   return renderEntry(slotKey, Comp, kit, standard, injected, slotInjected, ownerProps, hookContext, hasHookContext)
 }
@@ -892,16 +919,20 @@ function RootOutlet({ ownerProps }: { ownerProps: object }) {
  * Build the renderer the shell installs into the runtime SlotRegistry
  * (ctx.slots.install(createSlotRenderer()) at boot; the service owns the
  * install/renderSlot contract and the double-install/not-installed throws).
+ * @param resources - shared registry supplied by the renderer plugin; direct renderer benches may omit it.
  * @returns the renderer.
  */
-export function createSlotRenderer(): SlotRenderer {
+export function createSlotRenderer(resources?: ClientResources): SlotRenderer {
+  const useResource = resourceHook(resources)
   return {
     renderRoot(host, ownerProps) {
       return (
         <HostContext.Provider value={host}>
-          <SessionMaybeProvider>
-            <RootOutlet ownerProps={ownerProps} />
-          </SessionMaybeProvider>
+          <ResourceHookContext.Provider value={useResource}>
+            <SessionMaybeProvider>
+              <RootOutlet ownerProps={ownerProps} />
+            </SessionMaybeProvider>
+          </ResourceHookContext.Provider>
         </HostContext.Provider>
       )
     },

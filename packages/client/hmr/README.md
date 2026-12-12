@@ -6,6 +6,12 @@ The browser half subscribes to the system SSE channel (`GET /plugins/events`) an
 
 Graph frames reconcile live Host contribution changes through the same queue. Removed entries unload before added entries arrive and activate; required product rows remain mounted. Enabling optional plugins after a disabled startup loads their bundles from the accepted graph without restarting the page.
 
+A native Host selects WebSocket delivery by adding `pluginEventsTransport: websocket` to the boot manifest. The browser opens the same-origin `/plugins/events` socket and reconnects after interruption with delays from 500 milliseconds through five seconds. Each new socket receives the current graph. Plugin disposal closes the socket and clears pending reconnects. Using a socket allows several local windows to receive graph changes alongside the existing HTTP account and device streams.
+
+Native graph snapshots also carry the current revision and URL for retained plugins. A changed plugin reloads once through the same serialized queue, including when a reconnect catches a missed revision. A following rebuild hint for the accepted revision reuses that reload result. A withdrawn packaged plugin retains its cached version and invalidates it if it returns with newer bytes. A withdrawn Creator plugin releases its factory and owned styles after unloading. Restoring the same revision materializes its factory again. A failed reload keeps its version pending so a later current snapshot can retry it.
+
+The parser-loaded `@hydraharness/harness-client-modules` factory owns the browser module table. Its revised graph row applies to newly opened or reloaded pages. Other retained client plugins can reload within the current page.
+
 ## Model Experience
 
 None, as the reload driver is browser-side machinery; nothing here reaches a model request.

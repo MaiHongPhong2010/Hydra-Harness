@@ -25,6 +25,8 @@ Two adjacent gaps compounded this. pi-ai decides the reasoning *wire dialect* (`
 
 ## Consequences
 
+The [native reasoning resolver](../architecture/2026-12-09-native-reasoning-defaults.md) consumes the declaration format for explicitly configured Rust routes and owns its protocol conversions and durable default markers. The Cordis catalog, model overrides and compatibility behavior described here remain separate implementations.
+
 - The composer's effort pane works for hand-declared models with zero UI change — `resolveModelInfo` reports declared levels through the same seam catalog metadata uses (pinned by the `declared-reasoning` web scenario).
 - #1860's deferred gap — a route-level effort a model cannot take failing its requests — now has an operator remedy: align the model's `reasoningEfforts` or drop the route default.
 - There is deliberately no spelling for returning one map key or compat field to "whatever the catalog said": the declaration is the whole offer, so keeping a catalog value means restating it. The README documents this.

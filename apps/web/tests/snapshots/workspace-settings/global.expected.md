@@ -2,6 +2,10 @@
   - navigation:
     - text: Settings
     - searchbox "Search settings"
+    - combobox "Settings scope":
+      - option "Global settings" [selected]
+      - option "beta-settings"
+      - option "alpha-settings"
     - button "General":
       - img
       - text: General

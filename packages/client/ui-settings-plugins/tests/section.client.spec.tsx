@@ -9,7 +9,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
-import type { SettingsSelectionSnapshot } from '@hydraharness/harness-client-ui-settings/client'
+import type { SettingsSelectionSnapshot, SettingsNavigationRequest } from '@hydraharness/harness-client-ui-settings/client'
 import { AgentLoopCard } from '../src/client/AgentLoopCard.tsx'
 import type { AgentLoopCardProps } from '../src/client/AgentLoopCard.tsx'
 import { BashCard } from '../src/client/BashCard.tsx'
@@ -52,16 +52,18 @@ function cardActions() {
 
 function renderSection(rows: readonly PluginsSettingsTabEntry[]) {
   const selection = createSnapshotStore<SettingsSelectionSnapshot>({ target: {}, loading: false, error: null })
+  const navigation = createSnapshotStore<SettingsNavigationRequest | null>(null)
   const props = {
     t,
     useTabs: (selector: (value: readonly PluginsSettingsTabEntry[]) => unknown) => selector(rows),
     useSelection: bindSnapshotSelector(selection),
+    useNavigation: bindSnapshotSelector(navigation),
     renderSlot: (_name: string, _owner: unknown, options: { only?: string }) => (
       <span>{options.only}</span>
     ),
   } as unknown as PluginsSettingsSectionProps
   render(<PluginsSettingsSection {...props} />)
-  return { selection }
+  return { selection, navigation }
 }
 
 /**
@@ -116,6 +118,21 @@ function renderPageMemory(state: Partial<PageMemoryCardState> = {}) {
 }
 
 describe('PluginsSettingsSection', () => {
+  it('opens the main catalog and clears an existing tab search for each navigation gesture', () => {
+    const { navigation } = renderSection([
+      { id: 'configurable', order: 0, label: en.configurableTab },
+      { id: 'all', order: 10, label: 'Plugin list' },
+    ])
+    act(() => { navigation.set({ id: 1, section: 'plugins', tab: 'all' }) })
+    expect(screen.getByRole('tab', { name: 'Plugin list' }).getAttribute('aria-selected')).toBe('true')
+    fireEvent.click(screen.getByRole('tab', { name: en.configurableTab }))
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: 'filter' } })
+    act(() => { navigation.set({ id: 2, section: 'plugins', tab: 'all' }) })
+    expect(screen.getByRole('tab', { name: 'Plugin list' }).getAttribute('aria-selected')).toBe('true')
+    expect(search).toHaveProperty('value', '')
+  })
+
   it('shows only project-capable tabs while a workspace document is selected', () => {
     const { selection } = renderSection([
       { id: 'all', order: 0, label: 'All plugins' }, { id: 'mcp', order: 1, label: 'MCP' },
@@ -170,6 +187,7 @@ describe('PluginsSettingsSection', () => {
     const selection = createSnapshotStore<SettingsSelectionSnapshot>({ target: {}, loading: false, error: null })
     const props = {
       t,
+      useNavigation: (selector: (request: SettingsNavigationRequest | null) => unknown) => selector(null),
       useTabs: (selector: (value: readonly PluginsSettingsTabEntry[]) => unknown) => selector(rows),
       useSelection: bindSnapshotSelector(selection),
       renderSlot: (_name: string, owner: { query: string }, options: { only?: string }) => {

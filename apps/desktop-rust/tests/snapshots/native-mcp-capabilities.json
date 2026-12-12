@@ -1,0 +1,17 @@
+[
+  ["offered", false],
+  ["search", false, {"tools":[{"name":"mcp__fixture__lookup","description":"Find weather forecasts"}],"unavailableServers":0}],
+  ["early-load", true, "Search for the tool in a previous step before loading it"],
+  ["load", false, {"loadedNextStep":["mcp__fixture__lookup"]}],
+  ["early-call", true, "Unknown tool"],
+  ["offered", true],
+  ["unload", false, {"unloadedNextStep":["mcp__fixture__lookup"]}],
+  ["status-before", false, {"loaded":["mcp__fixture__lookup"],"limit":12}],
+  ["offered", false],
+  ["unloaded-call", true, "Unknown tool"],
+  ["status-after", false, {"loaded":[],"limit":12}],
+  ["reload", false, {"loadedNextStep":["mcp__fixture__lookup"]}],
+  ["offered", true],
+  ["offered", false],
+  ["expired-load", true, "Search for the tool in a previous step before loading it"]
+]

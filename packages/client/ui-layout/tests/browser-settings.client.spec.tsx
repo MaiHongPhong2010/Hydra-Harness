@@ -19,7 +19,7 @@ import type {
 import { en } from '../src/client/browser-locales.ts'
 
 const unusedHook = (() => { throw new Error('unused by BrowserSection') }) as never
-const kit = { useSessions: unusedHook, useWorkspaces: unusedHook, close: vi.fn(), openSection: vi.fn() }
+const kit = { useResource: unusedHook, useSessions: unusedHook, useWorkspaces: unusedHook, close: vi.fn(), openSection: vi.fn() }
 
 const SETTINGS: BrowserSettings = {
   controlEnabled: true,

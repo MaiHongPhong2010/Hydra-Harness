@@ -197,6 +197,26 @@
   padding-left: 8px;
 }
 
+.viewTabs {
+  display: flex;
+  gap: 36px;
+  min-width: 0;
+}
+
+.viewActions {
+  display: flex;
+  flex: none;
+  align-items: flex-start;
+}
+
+.tabLabel {
+  display: block;
+  max-width: 88px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* figma .Tab 34:11442: 13/16 text (figma wt510, rendered 500), gap 8 to the 2px bar. */
 .tab {
   position: relative;

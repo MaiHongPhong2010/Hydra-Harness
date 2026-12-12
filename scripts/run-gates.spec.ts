@@ -82,6 +82,7 @@ describe('gate graph validation', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('doc-sync').map(subject => subject.id))
 
     expect(ids).toContain('public-repository-links')
+    expect(ids).toContain('native-model-catalog')
   })
 
   it.each(['doc-sync', 'ci-primary', 'check-all'] as const)('enforces native control roles in %s', (mode) => {

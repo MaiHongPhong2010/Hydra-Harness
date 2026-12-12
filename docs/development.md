@@ -124,9 +124,34 @@ The keyless [CI workflow](../.github/workflows/ci.yml) groups independent gates 
 
 The root [contributor instructions](../AGENTS.md#commands) summarize common commands, while [`package.json`](../package.json) and [scripts/run-gates.ts](../scripts/run-gates.ts) own the current script and gate inventories. Select the smallest checks that cover the changed surface. Documentation changes use `pnpm run doc-sync`; package-public behavior changes also update the owning README or JSDoc, and built-artifact checks require `pnpm run build` first.
 
-Reuse the active checkout and its dependency install across iterations. Run source tests first, then build once for the built-artifact checks that need it. Reuse Cargo target directories for sequential builds of the same crate and platform, and record the commit and command in the test result. Create archives and extracted copies for packaging verification or delivery. Retain the test result and any evidence needed to reproduce a failure, then remove disposable staging and profiles after their processes exit.
+Reuse the active checkout and its dependency install across iterations. Run source tests first, then build once for the built-artifact checks that need it. Record the commit and command in the test result. Create archives and extracted copies for packaging verification or delivery. Retain the test result and any evidence needed to reproduce a failure, then remove disposable staging and profiles after their processes exit.
 
-Review the checkout before removing a Git worktree. `pnpm run clean` resets generated checkout output and removes the entire `.hydra-build` directory; review it for profiles and nested checkouts before running the command. See the [CEF preview packer](../packages/experimental/browser-lab/README.md#windows-preview-archive) for building and packaging against external Cargo target directories.
+Review the checkout before removing a Git worktree.
+
+### Rust build and cache policy
+
+Before compiling, identify the Cargo workspace that owns the changed files and use `cargo metadata` to identify affected crates and their dependents. Find the existing target directories and artifacts. Inspect the applicable `.cargo/config.toml` and environment variables, including `CARGO_TARGET_DIR` and any compiler wrapper. Check the active toolchain, target triple, profile, dependency resolution, features, compiler flags, and build script inputs. Preserve these settings unless the build requires a change.
+
+Reuse the compatible target directory for that workspace, including an existing `CARGO_TARGET_DIR`, and reuse the Cargo registry, Git dependency cache, and configured `sccache` when available. Keep generated outputs outside tracked source paths. Create a separate target directory only for a genuine compatibility, isolation, security, or concurrency requirement. Reuse the checkout and installed dependencies and toolchain for compilation. Let Cargo validate fingerprints and rebuild stale artifacts before using its outputs. Global cache configuration changes require authorization.
+
+Check for active builds before launching Cargo. Use a shared build queue or lock when available and respect Cargo's native locks. Reuse completed results for equivalent builds while the relevant source and build inputs still match. Wait on an active equivalent build and keep its artifacts intact. Stopping another agent's build requires authorization.
+
+Use the cheapest validation that covers the changed crates and the required outcome. Escalate as the dependency graph, acceptance criteria, or CI require.
+
+| Level | Operation | Purpose |
+| --- | --- | --- |
+| L0 | Static inspection | Understand the change |
+| L1 | `cargo fmt --all -- --check` | Validate formatting |
+| L2 | `cargo check -p PACKAGE` | Check compilation |
+| L3 | `cargo clippy -p PACKAGE` | Run Rust lints |
+| L4 | Targeted `cargo test` | Verify affected behavior |
+| L5 | `cargo build -p PACKAGE` | Produce a required binary or library |
+| L6 | Workspace-wide validation | Verify integration that targeted checks cannot cover |
+| L7 | `cargo build --release` | Produce required production artifacts |
+
+Before expensive builds, check current cache usage and available disk space. Suggested starting budgets are 30 GB for Cargo targets, 20 GB for `sccache`, and 60 GB for all build-related storage. Use 80% of the configured budget as a warning and 95% as critical. Set budgets for the host's available storage.
+
+As usage approaches a limit, identify the largest consumers and review obsolete profiles, toolchains, and workspace caches. Prioritize regenerable, inactive artifacts and preserve frequently reused outputs. Verify that active builds use none of the selected files and obtain authorization for destructive cleanup under the repository's cleanup rules. Reserve `cargo clean` for authorized cleanup and exclude whole target directories from automatic deletion. `pnpm run clean` removes all of `.hydra-build`, which can contain Cargo targets, profiles, and nested checkouts. Inspect it before running the command. The [CEF preview packer](../packages/experimental/browser-lab/README.md#windows-preview-archive) accepts external Cargo target directories.
 
 ### Demos
 

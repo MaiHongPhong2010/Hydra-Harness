@@ -15,6 +15,19 @@ const INSTANCE: &str = "0123456789abcdef0123456789abcdef";
 
 #[path = "fixtures/rust-host-chat.rs"]
 mod chat;
+#[path = "fixtures/rust-host-cli.rs"]
+mod cli;
+#[path = "fixtures/rust-host-migration.rs"]
+mod migration;
+#[cfg(feature = "desktop")]
+#[path = "fixtures/rust-native-installation.rs"]
+mod native_installation;
+#[path = "fixtures/rust-host-profile-format.rs"]
+mod profile_format;
+#[path = "fixtures/rust-host-profile-inspect.rs"]
+mod profile_inspect;
+#[path = "fixtures/rust-host-video-attachments.rs"]
+mod video_attachments;
 
 #[test]
 fn desktop_supervises_rust_host_without_a_node_entrypoint() {
@@ -41,6 +54,40 @@ fn desktop_supervises_rust_host_without_a_node_entrypoint() {
     );
     assert!(String::from_utf8_lossy(&output.stdout)
         .contains("Rust Host served the Web entry and stopped cleanly"));
+}
+
+#[cfg(feature = "desktop")]
+#[tokio::test]
+async fn native_desktop_refuses_an_existing_profile_without_a_writer_marker() {
+    let profile = tempfile::tempdir().unwrap();
+    let frontend = tempfile::tempdir().unwrap();
+    let existing = profile.path().join("existing-data");
+    fs::write(&existing, b"existing profile").unwrap();
+    fs::write(
+        frontend.path().join("index.html"),
+        "<title>Hydra fixture</title>",
+    )
+    .unwrap();
+    let mut command = tokio::process::Command::new(env!("CARGO_BIN_EXE_hydra-desktop-rust"));
+    command
+        .args(["--rust-host", env!("CARGO_BIN_EXE_hydra-host-rust")])
+        .arg(frontend.path())
+        .env("HYDRA_HOME", profile.path())
+        .env("HYDRA_DESKTOP_NODE", profile.path().join("missing-node"))
+        .env_remove("HYDRA_RUST_CHAT_ENDPOINT")
+        .env_remove("HYDRA_RUST_CHAT_MODEL")
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let result = tokio::time::timeout(Duration::from_secs(10), command.output())
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("dedicated profile"));
+    assert_eq!(fs::read(&existing).unwrap(), b"existing profile");
+    assert!(!profile.path().join(".hydra-rust-chat").exists());
+    assert!(!profile.path().join("desktop-rust").exists());
 }
 
 struct HostProcess(Child);
@@ -182,7 +229,7 @@ fn serves_the_frontend_and_exits_when_its_launcher_pipe_closes() {
     assert_eq!(description["rpcId"], "fixture-rpc");
     assert_eq!(description["result"]["ok"], true);
     assert_eq!(description["result"]["value"]["attachedSessions"], 0);
-    assert_eq!(description["result"]["value"]["canOpenPath"], false);
+    assert!(description["result"]["value"]["canOpenPath"].is_boolean());
     assert!(
         post_describe(describe, "application/json", "http://fixture.invalid")
             .starts_with("HTTP/1.1 403")
@@ -269,9 +316,9 @@ fn check_session_reads(address: SocketAddrV4, root: &Path) {
     append_frame(
         &mut bytes,
         concat!(
-            r#"{"type":"session/title","seq":0,"time":10,"data":{"title":"Saved fixture"}}"#,
+            r#"{"type":"session/title","seq":0,"time":10,"data":{"title":"Saved fixture","messageSeqs":[],"source":{"kind":"user"}}}"#,
             "\n",
-            r#"{"type":"turn/start","seq":1,"time":40,"data":{}}"#,
+            r#"{"type":"turn/start","seq":1,"time":40,"data":{"turn":0}}"#,
             "\n",
             r#"{"type":"user/message","seq":2,"time":40,"surfaceOp":"append","data":{"source":{"kind":"user"}}}"#,
             "\n",
@@ -283,7 +330,7 @@ fn check_session_reads(address: SocketAddrV4, root: &Path) {
             "\n",
             r#"{"type":"assistant/message","seq":12,"time":50,"surfaceOp":"append","sourceEventSeqs":[3,6,9],"data":{}}"#,
             "\n",
-            r#"{"type":"turn/end","seq":13,"time":50,"data":{}}"#,
+            r#"{"type":"turn/end","seq":13,"time":50,"data":{"turn":0}}"#,
             "\n",
         ),
     );
@@ -321,7 +368,7 @@ fn check_session_reads(address: SocketAddrV4, root: &Path) {
     assert_eq!(items[0]["updatedAt"], 40);
     assert_eq!(items[0]["projections"]["values"]["title"], "Saved fixture");
     assert_eq!(items[1]["blank"], true);
-    assert!(items[1].get("projections").is_none());
+    assert_eq!(items[1]["projections"]["values"]["title"], json!(null));
 
     let tail = rpc(
         address,
@@ -377,4 +424,59 @@ fn check_session_reads(address: SocketAddrV4, root: &Path) {
         "internal"
     );
     assert_eq!(fs::read(path).unwrap(), bytes);
+
+    let raw_path = root.join("sessions/--repo--/session-raw/session.jsonl");
+    let raw_history = |event: &str| {
+        fs::write(&raw_path, format!("{header}\n{event}\n")).unwrap();
+        rpc(
+            address,
+            "session.history",
+            json!({"sessionId":"session-raw"}),
+        )
+    };
+    assert_eq!(
+        raw_history(r#"{"type":"fixture/new-event","seq":0,"time":50,"data":{}}"#)["error"]["code"],
+        "internal"
+    );
+    let optional =
+        raw_history(r#"{"type":"fixture/new-event","seq":0,"time":50,"data":{},"ignorable":true}"#);
+    assert_eq!(optional["value"]["events"][0]["event"]["ignorable"], true);
+
+    let video = include_bytes!("../../web/tests/snapshots/gemini-web/fixture.mp4");
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(video)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let dir = root
+        .join("attachments/v1/files")
+        .join(&hash[..2])
+        .join(&hash);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("fixture.mp4"), video).unwrap();
+    let reference = json!({"attachmentId":format!("sha256:{hash}"),"mediaType":"video/mp4","bytes":video.len(),"name":"fixture.mp4"});
+    let fetch = || {
+        rpc(
+            address,
+            "session.attachment",
+            json!({"sessionId":"session-raw","attachmentId":reference["attachmentId"]}),
+        )
+    };
+    assert_eq!(
+        fetch()["error"]["details"]["reason"],
+        "ATTACHMENT_NOT_REFERENCED"
+    );
+    let mut event = json!({"type":"tool/result","seq":0,"time":50,"data":{"meta":{"kind":"tool-videos","videos":[reference]}}});
+    assert_eq!(raw_history(&event.to_string())["ok"], true);
+    assert_eq!(
+        fetch()["value"],
+        json!({"attachment":reference,"data":STANDARD.encode(video)})
+    );
+    event["data"]["meta"]["videos"][0]["name"] = json!("../fixture.mp4");
+    assert_eq!(raw_history(&event.to_string())["ok"], true);
+    assert_eq!(
+        fetch()["error"]["details"]["reason"],
+        "INVALID_ATTACHMENT_REF"
+    );
 }

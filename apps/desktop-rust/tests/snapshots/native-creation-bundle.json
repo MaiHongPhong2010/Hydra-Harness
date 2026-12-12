@@ -1,0 +1,19 @@
+{
+  "name": "@dsh-local/creation-cli-fixture",
+  "version": "1.2.3",
+  "entries": [
+    {"kind": "runtime", "rowId": "@dsh-local/creation-cli-fixture:main", "specifier": "@dsh-local/creation-cli-fixture", "target": "./dist/runtime.js"},
+    {"kind": "runtime", "rowId": "@dsh-local/creation-cli-fixture:feature", "specifier": "@dsh-local/creation-cli-fixture/feature", "target": "./dist/feature.mjs"},
+    {"kind": "client", "specifier": "@dsh-local/creation-cli-fixture/client", "target": "./dist/client.js"}
+  ],
+  "reviewDigestCharacters": 64,
+  "stagedBuiltBytesMatch": true,
+  "deduplicated": true,
+  "staleReviewRejected": true,
+  "acceptedOriginalUnchanged": true,
+  "missingBuiltEntryRejected": true,
+  "foreignPatchRejected": true,
+  "stagedCandidates": 1,
+  "activePlugins": 0,
+  "javascriptExecuted": false
+}

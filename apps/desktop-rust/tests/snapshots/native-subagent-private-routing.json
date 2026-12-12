@@ -1,0 +1,8 @@
+{
+  "members": [
+    { "name": "executor", "status": "running", "description": "Public executor" },
+    { "name": "lead", "status": "running", "description": "root agent" }
+  ],
+  "privateMessageCode": "AGENT_NOT_FOUND",
+  "privateInboxUnchanged": true
+}

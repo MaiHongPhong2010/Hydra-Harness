@@ -1,6 +1,6 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { useEffect, useSyncExternalStore } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import clsx from 'clsx'
 import type { SessionId, SessionListState, SessionSummary } from '@hydraharness/harness-client-runtime/client'
 import { conversationVersions } from '@hydraharness/harness-client-runtime/client'
@@ -88,6 +88,36 @@ export function ConversationSessionHeader({
   const composerPhase = useSession(s => s.composerPhase)
   const blank = useSession(s => s.blank)
   const hideChrome = blank && composerPhase === 'blank'
+  const hasViewActions = views.hasActions?.() ?? false
+  const tabRow = useRef<HTMLDivElement>(null)
+  const viewActions = useRef<HTMLDivElement>(null)
+  const [rowWidth, setRowWidth] = useState<number>()
+  const [actionWidth, setActionWidth] = useState(0)
+  useEffect(() => {
+    const row = tabRow.current
+    const controls = viewActions.current
+    if (!hasViewActions || row === null || controls === null || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const width = entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width
+        if (entry.target === row) setRowWidth(width)
+        if (entry.target === controls) setActionWidth(width)
+      }
+    })
+    observer.observe(row, { box: 'border-box' })
+    observer.observe(controls, { box: 'border-box' })
+    return () => { observer.disconnect() }
+  }, [hasViewActions, hideChrome])
+  // Labels occupy at most 88px; 36px spacing and the rendered action width bound the visible cells.
+  const visibleLimit = hasViewActions && actionWidth > 0 && rowWidth !== undefined
+    ? Math.max(1, Math.floor((rowWidth - actionWidth - 8) / 124))
+    : tabs.length
+  const preferredTabs = visibleLimit < tabs.length
+    ? [...tabs.filter(tab => tab.id === DEFAULT_VIEW_ID), ...tabs.filter(tab => tab.id !== DEFAULT_VIEW_ID)]
+    : tabs
+  const visibleTabs = preferredTabs.slice(0, visibleLimit)
+  const visibleIds = new Set(visibleTabs.map(tab => tab.id))
+  const foldedViews = tabs.filter(tab => !visibleIds.has(tab.id))
 
   return (
     <header
@@ -176,20 +206,29 @@ export function ConversationSessionHeader({
               {navigation.error !== null && <span role="alert">{navigation.error}</span>}
             </nav>
           )}
-          {tabs.length > 1 && (
-            <div className={css.tabs} role="tablist">
-              {tabs.map(viewTab => (
-                <button
-                  key={viewTab.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={viewTab.id === active?.id}
-                  className={clsx(css.tab, viewTab.id === active?.id && css.tabActive)}
-                  onClick={() => { actions.setView(viewTab.id) }}
-                >
-                  {viewTab.label}
-                </button>
-              ))}
+          {(tabs.length > 1 || hasViewActions) && (
+            <div ref={tabRow} className={css.tabs}>
+              <div className={css.viewTabs} role="tablist">
+                {visibleTabs.map(viewTab => (
+                  <button
+                    key={viewTab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={viewTab.id === active?.id}
+                    className={clsx(css.tab, viewTab.id === active?.id && css.tabActive)}
+                    onClick={() => { actions.setView(viewTab.id) }}
+                  >
+                    <span className={css.tabLabel} title={viewTab.label}>{viewTab.label}</span>
+                  </button>
+                ))}
+              </div>
+              <div ref={viewActions} className={css.viewActions}>
+                {renderSlot('conversation.session.header.views.actions', {
+                  foldedViews,
+                  activeViewId: active?.id ?? null,
+                  selectView: actions.setView,
+                })}
+              </div>
             </div>
           )}
         </>
@@ -205,7 +244,7 @@ export function ConversationSessionHeader({
  * @returns the active view area, or null while the Session remains blank.
  */
 export function ConversationSession({
-  sessionId, useSession, useInput, inputActions, useStore, actions,
+  sessionId, useSession, inputActions, useStore, actions,
   renderSlot, views, bindDraftMirror, releaseSessionImages,
 }: ConversationSessionProps) {
   useSyncExternalStore(views.subscribe, views.version)
@@ -214,14 +253,12 @@ export function ConversationSession({
   const active = resolveActiveView(tabs, selectedId)
   const composerPhase = useSession(s => s.composerPhase)
   const blank = useSession(s => s.blank)
-  const inputState = useInput(s => s)
   const storedDraft = useStore(s => s.draft)
   // `?? null`: persisted snapshots from before the inspect field rehydrate without it.
   const inspect = useStore(s => s.inspect ?? null)
 
   useEffect(() => {
-    if (inputState.draft === '' && storedDraft !== '') inputActions.setDraft(storedDraft)
-    const unmirror = bindDraftMirror(actions.setDraft)
+    const unmirror = bindDraftMirror(actions.setDraft, storedDraft)
     return () => { unmirror() }
     // Mount-only (deps pinned to inputActions): later store writes come from
     // the machine mirror, not this seed effect.

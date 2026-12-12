@@ -43,6 +43,90 @@ function controls(overrides: Partial<UserMcpControls> = {}): UserMcpControls {
 }
 
 describe('McpServerCatalog', () => {
+  it('creates an OAuth server and announces the committed account change', async () => {
+    const snapshot = { ...EMPTY, oauthSupported: true }
+    const face = controls({ list: vi.fn(async () => snapshot), define: vi.fn(async () => snapshot) })
+    const changed = vi.fn()
+    window.addEventListener('hydra:connector-accounts-changed', changed)
+    try {
+      render(<McpServerCatalog controls={face} query="" t={t} />)
+      await screen.findByText(en.userMcpEmpty)
+      fireEvent.click(screen.getByRole('button', { name: en.userMcpAdd }))
+      fireEvent.change(screen.getByLabelText(en.userMcpName), { target: { value: 'notes_service' } })
+      fireEvent.change(screen.getByLabelText(en.userMcpTransport), { target: { value: 'streamable-http' } })
+      fireEvent.change(screen.getByLabelText(en.userMcpUrl), { target: { value: 'https://notes.test/mcp' } })
+      fireEvent.change(screen.getByLabelText(en.userMcpAuthentication), { target: { value: 'oauth' } })
+      expect(screen.getByLabelText(en.userMcpOAuthKey)).toHaveProperty('placeholder', 'mcp-client/notes-service')
+      expect(screen.getByLabelText(en.userMcpHeaders)).toHaveProperty('placeholder', 'X-Client=Hydra')
+      expect(screen.getByText(en.userMcpOAuthAccountsHint)).toBeDefined()
+      fireEvent.change(screen.getByLabelText(en.userMcpOAuthClient), { target: { value: ' registered-client ' } })
+      fireEvent.change(screen.getByLabelText(en.userMcpOAuthScope), { target: { value: ' read write ' } })
+      expect(changed).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+      await waitFor(() => { expect(face.define).toHaveBeenCalledWith({ mode: 'create', name: 'notes_service',
+        transport: 'streamable-http', url: 'https://notes.test/mcp', oauth: {
+          credentialKey: 'mcp-client/notes-service', clientId: 'registered-client', scope: 'read write',
+        } }) })
+      await waitFor(() => { expect(changed).toHaveBeenCalledOnce() })
+    } finally {
+      window.removeEventListener('hydra:connector-accounts-changed', changed)
+    }
+  })
+
+  it('preserves unchanged OAuth options and explicitly clears OAuth on request', async () => {
+    const server = { ...STORED.servers[0]!, transport: 'streamable-http' as const, url: 'https://notes.test/mcp',
+      oauth: { credentialKey: 'mcp-client/notes', scope: 'read', requestTimeoutMs: 1234, authorizationTimeoutMs: 5678 } }
+    const snapshot = { servers: [server], oauthSupported: true }
+    const face = controls({ list: vi.fn(async () => snapshot), define: vi.fn(async () => snapshot) })
+    render(<McpServerCatalog controls={face} query="" t={t} />)
+    await screen.findByText('notes')
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpEdit }))
+    expect(screen.getByLabelText(en.userMcpAuthentication)).toHaveProperty('value', 'oauth')
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    await waitFor(() => { expect(face.define).toHaveBeenLastCalledWith({ mode: 'replace', name: 'notes', transport: 'streamable-http' }) })
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpEdit }))
+    fireEvent.change(screen.getByLabelText(en.userMcpOAuthScope), { target: { value: 'read write' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    await waitFor(() => { expect(face.define).toHaveBeenLastCalledWith({ mode: 'replace', name: 'notes', transport: 'streamable-http',
+      oauth: { ...server.oauth, scope: 'read write' } }) })
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpEdit }))
+    fireEvent.change(screen.getByLabelText(en.userMcpAuthentication), { target: { value: 'headers' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    await waitFor(() => { expect(face.define).toHaveBeenLastCalledWith({ mode: 'replace', name: 'notes', transport: 'streamable-http', oauth: null }) })
+  })
+
+  it('reports invalid OAuth keys and conflicting Authorization headers before saving', async () => {
+    const snapshot = { oauthSupported: true, servers: [{ ...STORED.servers[0]!, transport: 'streamable-http' as const,
+      url: 'https://notes.test/mcp', headerNames: ['aUtHoRiZaTiOn'] }] }
+    const face = controls({ list: vi.fn(async () => snapshot) })
+    render(<McpServerCatalog controls={face} query="" t={t} />)
+    await screen.findByText('notes')
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpEdit }))
+    fireEvent.change(screen.getByLabelText(en.userMcpAuthentication), { target: { value: 'oauth' } })
+    expect(screen.getByText(en.userMcpOAuthReplacesHeader)).toBeDefined()
+    fireEvent.change(screen.getByLabelText(en.userMcpOAuthKey), { target: { value: 'mcp-client/Bad-Key' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    expect(screen.getByRole('alert').textContent).toBe(en.userMcpOAuthInvalid)
+    fireEvent.change(screen.getByLabelText(en.userMcpOAuthKey), { target: { value: 'mcp-client/notes' } })
+    fireEvent.change(screen.getByLabelText(en.userMcpHeaders), { target: { value: 'authorization=Bearer private' } })
+    fireEvent.click(screen.getByRole('button', { name: en.userMcpSave }))
+    expect(screen.getByRole('alert').textContent).toBe(en.userMcpOAuthHeadersInvalid)
+    expect(face.define).not.toHaveBeenCalled()
+  })
+
+  it.each([{ workspace: false, oauthSupported: false }, { workspace: true, oauthSupported: true }])(
+    'offers OAuth only in supported profile settings (%j)', async ({ workspace, oauthSupported }) => {
+      const face = controls({ list: vi.fn(async () => ({ ...EMPTY, oauthSupported })) })
+      render(<McpServerCatalog controls={face} query="" t={t} workspace={workspace} />)
+      await screen.findByText(en.userMcpEmpty)
+      fireEvent.click(screen.getByRole('button', { name: en.userMcpAdd }))
+      fireEvent.change(screen.getByLabelText(en.userMcpTransport), { target: { value: 'streamable-http' } })
+      expect(screen.queryByLabelText(en.userMcpAuthentication)).toBeNull()
+    },
+  )
+
   it('explains the workspace-relative process directory when adding a project server', async () => {
     render(<McpServerCatalog controls={controls()} query="" t={t} workspace />)
     await screen.findByText(en.userMcpEmpty)

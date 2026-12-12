@@ -36,5 +36,5 @@ Independent of this package's own operations, and consequential through them: mo
 
 ## Known Limitations and Deferred Work
 
-- **No OAuth or bearer-token acquisition** — a remote record authenticates only through the static `headers` it stores, so a server requiring an interactive authorization flow cannot be declared here.
+- The Node registry authenticates remote records through their saved static `headers`. The Rust Host exposes interactive OAuth when the profile snapshot advertises `oauthSupported`. [Managed MCP connections](../../../apps/desktop-rust/README.md#managed-mcp-connections)
 - **No per-record tool approval** — `defaultToolsApprovalMode` and per-tool overrides exist for imported plugin bundles (`@hydraharness/harness-plugin-runtime`) but not for these records; a mounted server's tools follow the process-wide approval policy.

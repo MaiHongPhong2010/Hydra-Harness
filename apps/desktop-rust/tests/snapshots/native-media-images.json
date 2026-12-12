@@ -1,0 +1,289 @@
+{
+  "mediaViews": [
+    {
+      "for": "call",
+      "view": {
+        "card": "media",
+        "kind": "image",
+        "prompt": "  Exactly “Xin chào” — keep every space.  ",
+        "title": "Generate image"
+      }
+    },
+    {
+      "for": "result",
+      "view": {
+        "card": "media",
+        "content": [
+          {
+            "attachment": {
+              "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+              "bytes": 44,
+              "height": 1,
+              "mediaType": "image/webp",
+              "name": "generated-1.png",
+              "width": 1
+            },
+            "type": "image"
+          }
+        ],
+        "kind": "image",
+        "model": "second-image",
+        "title": "Generated image"
+      }
+    },
+    {
+      "for": "call",
+      "view": {
+        "card": "media",
+        "kind": "image",
+        "prompt": "One final image, no thought image.",
+        "title": "Generate image"
+      }
+    },
+    {
+      "for": "result",
+      "view": {
+        "card": "media",
+        "content": [
+          {
+            "attachment": {
+              "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+              "bytes": 44,
+              "height": 1,
+              "mediaType": "image/webp",
+              "name": "generated-1.png",
+              "width": 1
+            },
+            "type": "image"
+          }
+        ],
+        "kind": "image",
+        "model": "gemini-fixture-image",
+        "title": "Generated image"
+      }
+    }
+  ],
+  "metadata": [
+    {
+      "images": [
+        {
+          "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+          "bytes": 44,
+          "height": 1,
+          "mediaType": "image/webp",
+          "name": "generated-1.png",
+          "width": 1
+        }
+      ],
+      "kind": "tool-images",
+      "model": "second-image"
+    },
+    {
+      "images": [
+        {
+          "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+          "bytes": 44,
+          "height": 1,
+          "mediaType": "image/webp",
+          "name": "generated-1.png",
+          "width": 1
+        }
+      ],
+      "kind": "tool-images",
+      "model": "gemini-fixture-image"
+    }
+  ],
+  "modelResults": [
+    "Generated 1 image(s) with OpenAI (second-image).\nImage attachments: [{\"attachmentId\":\"sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d\",\"mediaType\":\"image/webp\",\"width\":1,\"height\":1}]",
+    "Generated 1 image(s) with Google (gemini-fixture-image).\nImage attachments: [{\"attachmentId\":\"sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d\",\"mediaType\":\"image/webp\",\"width\":1,\"height\":1}]"
+  ],
+  "providerRequests": [
+    {
+      "background": "auto",
+      "model": "first-image",
+      "n": 1,
+      "output_format": "png",
+      "prompt": "  Exactly “Xin chào” — keep every space.  ",
+      "quality": "high",
+      "size": "auto"
+    },
+    {
+      "background": "auto",
+      "model": "second-image",
+      "n": 1,
+      "output_format": "png",
+      "prompt": "  Exactly “Xin chào” — keep every space.  ",
+      "quality": "high",
+      "size": "auto"
+    },
+    {
+      "contents": [
+        {
+          "parts": [
+            {
+              "text": "One final image, no thought image."
+            }
+          ],
+          "role": "user"
+        }
+      ],
+      "generationConfig": {
+        "responseModalities": [
+          "IMAGE"
+        ]
+      }
+    }
+  ],
+  "schemas": [
+    {
+      "function": {
+        "description": "Retrieve an existing Gemini Web image or video using the jobId from an earlier error. Displays saved media in chat and never sends a new generation prompt. Reconnect Gemini Web first if the account session expired.",
+        "name": "gemini_web_retrieve",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "jobId": {
+              "description": "Local jobId returned by the Gemini Web provider.",
+              "type": "string"
+            },
+            "kind": {
+              "description": "Media kind of the original task.",
+              "enum": [
+                "image",
+                "video"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "jobId",
+            "kind"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Generate images with the configured image model and display them in chat. Uses the connected provider's quota or API billing. Do not retry a timeout automatically.",
+        "name": "image_generate",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "background": {
+              "enum": [
+                "auto",
+                "opaque",
+                "transparent"
+              ],
+              "type": "string"
+            },
+            "count": {
+              "description": "Number of images; defaults to 1.",
+              "maximum": 4,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "format": {
+              "enum": [
+                "png",
+                "jpeg",
+                "webp"
+              ],
+              "type": "string"
+            },
+            "prompt": {
+              "description": "Refine the user request into an image prompt using your current conversation context before calling this tool. Use precise terminology for composition, framing, lighting, materials, and style where the request supports it. Preserve the subject, intent, exact quoted text and its language, counts, and all constraints or exclusions. Do not invent requirements or add conflicting details. If the user requests an exact prompt or no rewriting, pass that prompt verbatim. Send the final generation prompt only, without commentary.",
+              "type": "string"
+            },
+            "quality": {
+              "enum": [
+                "auto",
+                "low",
+                "medium",
+                "high"
+              ],
+              "type": "string"
+            },
+            "size": {
+              "enum": [
+                "auto",
+                "1024x1024",
+                "1536x1024",
+                "1024x1536"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Generate images with Google Gemini and display them in chat. Uses the connected provider's quota or API billing. Do not retry a timeout automatically.",
+        "name": "image_generate_google",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "description": "Refine the user request into an image prompt using your current conversation context before calling this tool. Use precise terminology for composition, framing, lighting, materials, and style where the request supports it. Preserve the subject, intent, exact quoted text and its language, counts, and all constraints or exclusions. Do not invent requirements or add conflicting details. If the user requests an exact prompt or no rewriting, pass that prompt verbatim. Send the final generation prompt only, without commentary.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    },
+    {
+      "function": {
+        "description": "Generate a video with the configured video model and display it in chat. Uses the connected provider's quota or API billing. Do not retry a timeout automatically.",
+        "name": "video_generate",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "prompt": {
+              "description": "Refine the user request into a video prompt using your current conversation context before calling this tool. Use precise terminology for shot framing, camera movement, subject motion, timing, lighting, and style where the request supports it. Preserve the subject, intent, exact quoted text and its language, counts, duration, aspect ratio, and all constraints or exclusions. Keep the prompt consistent with seconds and size when supplied. Do not invent requirements or add conflicting details. If the user requests an exact prompt or no rewriting, pass that prompt verbatim. Send the final generation prompt only, without commentary.",
+              "type": "string"
+            },
+            "reference_image_ids": {
+              "description": "Image attachmentIds from earlier user uploads or image-generation results in this conversation. Required when animating an existing image. Use \"latest\" for the last image when an older result did not include its id. Currently supported by Gemini Web.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "seconds": {
+              "description": "Duration in seconds; omit unless the user requests it. Gemini Web uses its fixed default duration.",
+              "maximum": 15,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "size": {
+              "description": "Landscape or portrait video; omitted uses the provider default.",
+              "enum": [
+                "1280x720",
+                "720x1280"
+              ],
+              "type": "string"
+            }
+          },
+          "required": [
+            "prompt"
+          ],
+          "type": "object"
+        }
+      },
+      "type": "function"
+    }
+  ]
+}

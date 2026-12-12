@@ -5,6 +5,98 @@ import { fileUploadWorker, FileUploadRuntime } from '../src/client/runtime.ts'
 import type { ClientFileUploadHooks, FileUploadBody } from '../src/client/contract.ts'
 import * as Host from '../src/index.ts'
 
+describe('staged ordinary-file uploads', () => {
+  it('streams image bytes through the same route with MIME and normalized-image receipt validation', async () => {
+    const image = { attachmentId: 'image-1', mediaType: 'image/png', bytes: 3, width: 1, height: 2, name: 'image.png' }
+    const fetch = vi.fn(async () => Response.json({ ok: true, value: { receiptId: 'r-image', image } }))
+    ;(globalThis as UploadGlobal).__HYDRA_FILE_UPLOAD__ = { fetch }
+    vi.stubGlobal('location', { origin: 'https://harness.test' })
+    const ctx = new Context()
+    const fiber = ctx.plugin(FileUploadRuntime)
+    await fiber
+    const body = new Blob([new Uint8Array([1, 2, 3])])
+    expect(await ctx.fileUpload.uploadImage('s', body, 'image/png', 'image.png')).toEqual({
+      ok: true, value: { receiptId: 'r-image', image },
+    })
+    expect(fetch).toHaveBeenCalledWith(new URL('https://harness.test/api/session/uploadFileBinary?sessionId=s&mediaType=image%2Fpng&name=image.png'), {
+      method: 'POST', body, headers: { 'content-type': 'application/octet-stream' },
+    })
+    const originalDimensions = { width: 2000, height: 4000 }
+    fetch.mockImplementationOnce(async () => Response.json({ ok: true, value: {
+      receiptId: 'r-resized', image: { ...image, originalDimensions },
+    } }))
+    expect(await ctx.fileUpload.uploadImage('s', body, 'image/png')).toEqual({ ok: true, value: {
+      receiptId: 'r-resized', image: { ...image, originalDimensions },
+    } })
+    for (const invalid of [null, { ...image, mediaType: 'image/svg+xml' }, { ...image, width: 0 },
+      { ...image, height: 1.5 }, { ...image, bytes: -1 }, { ...image, attachmentId: '' }, { ...image, name: 3 }]) {
+      fetch.mockImplementationOnce(async () => Response.json({ ok: true, value: { receiptId: 'r-image', image: invalid } }))
+      await expect(ctx.fileUpload.uploadImage('s', body, 'image/png')).rejects.toThrow('Invalid image upload receipt.')
+    }
+    for (const invalid of [null, [], {}, { width: 2 }, { width: 0, height: 1 }, { width: -1, height: 1 },
+      { width: 1.5, height: 2 }, { width: 1, height: 0 }, { width: 1, height: 2.5 }, { width: '1', height: 2 },
+      { width: 1, height: true }, { width: Number.MAX_SAFE_INTEGER + 1, height: 1 },
+      { width: 1, height: Number.MAX_SAFE_INTEGER + 1 }]) {
+      fetch.mockImplementationOnce(async () => Response.json({ ok: true, value: {
+        receiptId: 'r-image', image: { ...image, originalDimensions: invalid },
+      } }))
+      await expect(ctx.fileUpload.uploadImage('s', body, 'image/png')).rejects.toThrow('Invalid image upload receipt.')
+    }
+    await fiber.dispose()
+  })
+  it('posts raw bytes with the receiving session and validates the scoped receipt', async () => {
+    const fetch = vi.fn(async () => Response.json({ ok: true, value: {
+      receiptId: 'receipt-1', file: { attachmentId: 'attachment-1', name: 'report.bin', bytes: 3 },
+    } }))
+    ;(globalThis as UploadGlobal).__HYDRA_FILE_UPLOAD__ = { fetch }
+    vi.stubGlobal('location', { origin: 'https://harness.test' })
+    const ctx = new Context()
+    const fiber = ctx.plugin(FileUploadRuntime, { maxConcurrentUploads: 3 })
+    await fiber
+    const body = new Blob([new Uint8Array([0, 255, 2])])
+    const controller = new AbortController()
+    expect(await ctx.fileUpload.upload('session with space', body, 'report.bin', controller.signal)).toEqual({
+      ok: true, value: { receiptId: 'receipt-1', file: { attachmentId: 'attachment-1', name: 'report.bin', bytes: 3 } },
+    })
+    expect(ctx.fileUpload.maxConcurrentUploads).toBe(3)
+    expect(fetch).toHaveBeenCalledWith(new URL('https://harness.test/api/session/uploadFileBinary?sessionId=session+with+space&name=report.bin'), {
+      method: 'POST', body, headers: { 'content-type': 'application/octet-stream' }, signal: controller.signal,
+    })
+    await fiber.dispose()
+  })
+
+  it('retains business refusal reasons and rejects malformed or unsuccessful responses', async () => {
+    const fetch = vi.fn(async () => Response.json({ ok: false, error: {
+      code: 'attachment-error', message: 'Rejected', details: { reason: 'FILE_TOO_LARGE' },
+    } }))
+    ;(globalThis as UploadGlobal).__HYDRA_FILE_UPLOAD__ = { fetch }
+    const ctx = new Context()
+    const fiber = ctx.plugin(FileUploadRuntime)
+    await fiber
+    expect(await ctx.fileUpload.upload('s', new Blob())).toEqual({ ok: false, error: {
+      code: 'attachment-error', message: 'Rejected', details: { reason: 'FILE_TOO_LARGE' },
+    } })
+    for (const invalid of [null, { ok: 1 }, { ok: false, error: {} }, { ok: true, value: {
+      receiptId: 'r', file: { attachmentId: 'a', name: 'x', bytes: -1 },
+    } }, { ok: true, value: { receiptId: '', file: { attachmentId: 'a', name: 'x', bytes: 0 } } }]) {
+      fetch.mockImplementationOnce(async () => Response.json(invalid))
+      await expect(ctx.fileUpload.upload('s', new Blob())).rejects.toThrow('Invalid file upload')
+    }
+    fetch.mockImplementationOnce(async () => new Response('private error', { status: 500 }))
+    await expect(ctx.fileUpload.upload('s', new Blob())).rejects.toThrow('File upload failed with HTTP 500.')
+    fetch.mockImplementationOnce(async () => new Response('private invalid JSON'))
+    await expect(ctx.fileUpload.upload('s', new Blob())).rejects.toThrow('Invalid file upload response.')
+    await fiber.dispose()
+  })
+
+  it('fails loading when configured upload concurrency is invalid', async () => {
+    for (const maxConcurrentUploads of [0, -1, 1.5, Number.POSITIVE_INFINITY]) {
+      const ctx = new Context()
+      await expect(ctx.plugin(FileUploadRuntime, { maxConcurrentUploads }).await()).rejects.toThrow('positive safe integer')
+    }
+  })
+})
+
 interface UploadGlobal {
   __HYDRA_FILE_UPLOAD__?: ClientFileUploadHooks
 }

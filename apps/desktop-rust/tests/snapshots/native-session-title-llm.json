@@ -1,0 +1,15 @@
+{
+  "title": {
+    "title": "Durable project index",
+    "sourceMessageCount": 1,
+    "source": {
+      "kind": "provider",
+      "provider": "session-title-first-prompt-llm",
+      "model": {"provider": "rust-chat-completions", "model": "fixture-text"}
+    }
+  },
+  "titleAfterTurn": true,
+  "mainUsage": {"uncachedInputTokens": 100, "outputTokens": 7, "cacheReadTokens": 0, "cacheWriteTokens": 0},
+  "auxiliaryTools": 0,
+  "titleInMainInput": false
+}

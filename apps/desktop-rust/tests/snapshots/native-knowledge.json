@@ -1,0 +1,16 @@
+{
+  "decisions": [
+    "rejected",
+    "allowed-once"
+  ],
+  "knowledgeTools": [
+    "obsidian_knowledge_read",
+    "obsidian_knowledge_recall",
+    "obsidian_knowledge_save_approved"
+  ],
+  "read": "Obsidian knowledge notes via obsidian-mcp:\n\nObsidian knowledge note: Hydra Website Knowledge/Supporting Notes/Source\n\n# Source\nApproved browser evidence.\n\n\n---\n\nObsidian knowledge note: Hydra Website Knowledge/Test Cases/Login\n\ntype: uat-test-case\n# Login\nContext: signed-out user. Action: sign in. Expected: dashboard.\n",
+  "recall": "Obsidian knowledge recall via obsidian-mcp for Login:\n\nMatches:\n- Hydra Website Knowledge/Test Cases/Login: type: uat-test-case # Login Context: signed-out user. Action: sign in. Expected: dashboard.\n- Hydra Website Knowledge/Features/Login: type: uat-feature # Login Login provides the sign-in page. [[Test Cases/Login|Case]] [[Supporting Notes/Source|Source]]\n\nRelated exact paths:\n- Hydra Website Knowledge/Supporting Notes/Source (from Hydra Website Knowledge/Features/Login)",
+  "saved": "Saved approved Obsidian knowledge: Hydra Website Knowledge/Approved Knowledge/approved-8bebf2a724543da9",
+  "verifiedOperations": 4,
+  "writes": 1
+}

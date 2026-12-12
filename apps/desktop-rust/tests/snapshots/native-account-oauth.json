@@ -1,0 +1,10 @@
+{
+  "status": "authorized",
+  "code": "ABCD-EFGH",
+  "accounts": [
+    {"id": "workspace:alice", "label": "alice-new@fixture.invalid"},
+    {"id": "workspace:bob", "label": "bob@fixture.invalid"}
+  ],
+  "remaining": [{"id": "workspace:bob", "label": "bob@fixture.invalid"}],
+  "events": ["credentials/record-updated", "authorization/settled"]
+}

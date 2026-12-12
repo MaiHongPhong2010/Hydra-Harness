@@ -1,0 +1,7 @@
+[
+  {"preset":"standard","tool":"read","explicitOptOut":false,"prunes":1,"headChars":4096,"tailChars":1024},
+  {"preset":"code","tool":"run_code","explicitOptOut":false,"prunes":1,"headChars":4096,"tailChars":1024},
+  {"preset":"cordis","tool":"read","explicitOptOut":false,"prunes":1,"headChars":4096,"tailChars":1024},
+  {"preset":"standard","tool":"read","explicitOptOut":true,"prunes":0,"headChars":0,"tailChars":0},
+  {"preset":"pruner-scoped","tool":"read","explicitOptOut":false,"prunes":1,"headChars":16,"tailChars":16}
+]

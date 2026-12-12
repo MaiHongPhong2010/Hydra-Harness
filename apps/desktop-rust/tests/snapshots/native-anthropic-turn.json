@@ -1,0 +1,7 @@
+[
+  ["assistant", [{"type":"reasoning","text":"Checking the workspace."},{"type":"text","text":"Writing the note."},{"type":"tool-call","id":"toolu_note","name":"write"},{"type":"tool-call","id":"toolu_outside","name":"write"}], "rust-anthropic"],
+  ["result", "toolu_note", false],
+  ["result", "toolu_outside", true],
+  ["assistant", [{"type":"text","text":"Đã lưu."}], "rust-anthropic"],
+  ["end", "completed"]
+]

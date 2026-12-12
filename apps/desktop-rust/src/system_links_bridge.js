@@ -8,6 +8,7 @@
     const link = event.target instanceof Element && event.target.closest('a[href]:not([download])')
     if (!(link instanceof HTMLAnchorElement) || link.origin === location.origin
       || (link.protocol !== 'http:' && link.protocol !== 'https:')) return
+    if (typeof window.hydraBrowser?.openLink === 'function' && link.closest('[data-conversation-scroll], [data-chat-anchor-key]')) return
     event.preventDefault()
     void openExternal(link.href).catch(() => window.alert('Could not open the system browser.'))
   }

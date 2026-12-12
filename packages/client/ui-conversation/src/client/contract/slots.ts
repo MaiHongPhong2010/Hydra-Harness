@@ -1,6 +1,6 @@
 /** Conversation slot declarations and their composed component props. */
 import type { ReactNode, RefObject } from 'react'
-import type { ImageAttachmentRef, VideoAttachmentRef } from '@hydraharness/harness-attachment'
+import type { FileAttachmentRef, ImageAttachmentRef, VideoAttachmentRef } from '@hydraharness/harness-attachment'
 import type {
   InjectFace, MaybeSnapshotSelectorHook, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
   SlotHookFactory, SnapshotSelectorHook,
@@ -30,6 +30,25 @@ export interface ComposerAttachment {
   previewUrl: string
 }
 
+/** Browser-owned ordinary file awaiting session admission. */
+export interface ComposerFileAttachment {
+  kind: 'file'
+  id: DraftAttachmentId
+  file: File
+}
+
+/** Session upload progress and the receipt consumed by a successful send. */
+export type DraftFileUpload =
+  | { status: 'uploading'; loaded: number; total?: number }
+  | { status: 'ready'; receiptId: string; file: FileAttachmentRef }
+  | { status: 'error'; message: string; reason?: string }
+
+/** Early image staging remains independent of slash-command inline serialization. */
+export type DraftImageUpload =
+  | { status: 'uploading'; loaded: number; total?: number }
+  | { status: 'ready'; receiptId: string; image: ImageAttachmentRef }
+  | { status: 'error'; message: string; reason?: string }
+
 /** Browser-selected text context that is queued beside the composer draft. */
 export interface BrowserAnnotationAttachment {
   kind: 'browser-annotation'
@@ -44,6 +63,16 @@ export interface BrowserAnnotationAttachment {
 export interface ComposerAttachmentsOwnerProps {
   /** Browser-owned draft images in input order. */
   attachments: readonly ComposerAttachment[]
+  imageUploads?: Readonly<Record<string, DraftImageUpload>>
+  onRetryImageUpload?: ((id: DraftAttachmentId) => void) | undefined
+  /** Ordinary files in draft order, with their current upload state. */
+  files?: readonly ComposerFileAttachment[]
+  fileUploads?: Readonly<Record<string, DraftFileUpload>>
+  /** Whether this session admits ordinary file uploads. */
+  canAcceptFiles?: boolean
+  onRemoveFile?: ((id: DraftAttachmentId) => void) | undefined
+  onRetryFileUpload?: ((id: DraftAttachmentId) => void) | undefined
+  onRejectDirectory?: () => void
   /** Browser-selected text files waiting beside the composer draft. */
   browserAnnotations?: readonly BrowserAnnotationAttachment[]
   /** Whether a document-level file drop may add images now. */
@@ -121,6 +150,8 @@ declare module '@hydraharness/harness-client-ui-slots' {
      * group, so an optional utility cannot reorder session context or lineage.
      */
     'conversation.session.header.utilities': { kind: 'list'; scope: 'session'; owner: ConversationHeaderActionOwnerProps }
+    /** Controls after the visible View tabs; folded Views precede the contributor's own menu actions. */
+    'conversation.session.header.views.actions': { kind: 'list'; scope: 'session'; owner: ConversationHeaderViewActionsOwnerProps }
     /**
      * The conversation view ring: one list entry per view tab (chat here;
      * trajectory/waterfall from ui-trajectory), rendered one-at-a-time by
@@ -335,6 +366,13 @@ export interface ConversationSessionOwnerProps {
 /** Header actions derive their state from the standard session/global kit. */
 export interface ConversationHeaderActionOwnerProps {}
 
+/** Available folded Views and the same selection callback used by the visible tab row. */
+export interface ConversationHeaderViewActionsOwnerProps {
+  foldedViews: readonly ViewTab[]
+  activeViewId: string | null
+  selectView: (id: string) => void
+}
+
 /** Plain breadcrumb data handed to the optional lineage renderer. */
 export interface ConversationHeaderLineageOwnerProps {
   /** Session represented by this breadcrumb title. */
@@ -517,7 +555,7 @@ export interface ConversationSessionInjected {
   /** Release historical image URLs when this rendered session scope unmounts. */
   releaseSessionImages: (sessionId: SessionId) => void
   /** Bind the input machine's draft persistence mirror to the session store. */
-  bindDraftMirror: (write: (text: string) => void) => () => void
+  bindDraftMirror: (write: (text: string) => void, storedDraft?: string) => () => void
 }
 
 /** Business callbacks injected into the strict session header seat. */
@@ -527,6 +565,8 @@ export interface ConversationSessionHeaderInjected {
     list: () => readonly ViewTab[]
     subscribe: (fn: () => void) => () => void
     version: () => number
+    /** Folding is enabled only while a contributor can render the folded Views. */
+    hasActions?: () => boolean
   }
   /** Select a real Session through the runtime navigation owner. */
   open: (sessionId: SessionId) => void
@@ -580,11 +620,17 @@ export interface ComposerBarInjected {
   /** The InputBar-exclusive keyboard/DOM command face (private plane); absent with the session. */
   keyboard: ComposerKeyboard | undefined
   /** Create previews and append image ids to the session input. */
-  addImages: ((files: readonly File[]) => string | null) | undefined
+  addImages: ((files: readonly File[], stage?: boolean) => string | null) | undefined
+  retryImageUpload?: ((id: DraftAttachmentId) => void) | undefined
   /** Release one preview and remove its id from session input. */
   removeImage: ((id: DraftAttachmentId) => void) | undefined
   /** Resolve ordered input ids to browser-owned draft images. */
   draftImages: ((ids: readonly DraftAttachmentId[]) => readonly ComposerAttachment[]) | undefined
+  /** Upload ordinary files and append their ids to this session's draft. */
+  addFiles?: ((files: readonly File[]) => string | null) | undefined
+  removeFile?: ((id: DraftAttachmentId) => void) | undefined
+  draftFiles?: ((ids: readonly DraftAttachmentId[]) => readonly ComposerFileAttachment[]) | undefined
+  retryFileUpload?: ((id: DraftAttachmentId) => void) | undefined
   /** Resolve ordered input ids to browser-selected text-file attachments. */
   draftBrowserAnnotations?: ((ids: readonly DraftAttachmentId[]) => readonly BrowserAnnotationAttachment[]) | undefined
   /** Release one browser-selected text-file attachment. */
@@ -614,6 +660,10 @@ export interface ComposerBarInjected {
    * order stays constant).
    */
   hooks: {
+    /** Upload progress for browser-owned ordinary-file drafts. */
+    fileUploads: ObservableSnapshot<Record<string, DraftFileUpload>>
+    /** Upload progress for capability-enabled image drafts. */
+    imageUploads: ObservableSnapshot<Record<string, DraftImageUpload>>
     /** Latest surfaced notice (null after none; seq keys re-render of repeats). */
     notices: ObservableSnapshot<InputNotice | null>
     /** Accepted composer display and keyboard preferences. */
@@ -699,6 +749,7 @@ export type ConversationSessionHeaderSlotProps =
     'conversation.session.header.lineage'
     | 'conversation.session.header.actions'
     | 'conversation.session.header.utilities'
+    | 'conversation.session.header.views.actions'
   >
   & PropsStore<ChatStore>
   & ConversationSessionHeaderInjected

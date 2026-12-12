@@ -18,8 +18,7 @@ use tauri::{Manager, State, WebviewWindow, Wry};
 pub struct FilesIpc(Arc<Runtime>);
 
 struct Runtime {
-    node: PathBuf,
-    formatter: PathBuf,
+    formatter: Option<(PathBuf, PathBuf)>,
     mutations: Mutex<()>,
 }
 
@@ -116,8 +115,7 @@ fn wsl_files_translate_paths_without_changing_file_content() {
 pub fn initialize(
     app: &impl Manager<Wry>,
     origin: &str,
-    node: PathBuf,
-    cli: PathBuf,
+    node_cli: Option<(PathBuf, PathBuf)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     app.add_capability(json!({
         "identifier": "hydra-files",
@@ -126,11 +124,13 @@ pub fn initialize(
         "webviews": ["main", "session-popout-*"],
         "permissions": ["allow-files-operation"],
     }).to_string())?;
-    let cli = cli.canonicalize()?;
-    let lib = cli.parent().ok_or_else(|| io::Error::other("CLI entry has no parent directory"))?;
+    let formatter = node_cli.map(|(node, cli)| -> io::Result<_> {
+        let cli = cli.canonicalize()?;
+        let lib = cli.parent().ok_or_else(|| io::Error::other("CLI entry has no parent directory"))?;
+        Ok((node, lib.join("../config/desktop-format.mjs")))
+    }).transpose()?;
     app.manage(FilesIpc(Arc::new(Runtime {
-        node,
-        formatter: lib.join("../config/desktop-format.mjs"),
+        formatter,
         mutations: Mutex::new(()),
     })));
     Ok(())
@@ -229,8 +229,11 @@ impl Runtime {
     }
 
     fn format(&self, path: &Path, content: &str) -> io::Result<String> {
-        let mut child = Command::new(&self.node)
-            .arg(&self.formatter)
+        let (node, formatter) = self.formatter.as_ref().ok_or_else(|| {
+            io::Error::new(io::ErrorKind::Unsupported, "File formatting is unavailable on this Host")
+        })?;
+        let mut child = Command::new(node)
+            .arg(formatter)
             .arg(path)
             .env_remove("NODE_OPTIONS")
             .stdin(Stdio::piped())

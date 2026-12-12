@@ -25,18 +25,22 @@ describe('Web Search provider settings', () => {
   const requestBodies: unknown[] = []
   let receivedKey: string | undefined
   let responseStatus = 200
+  const rejectedKeys = new Set<string>()
+  const receivedKeys: string[] = []
   const secret = 'search-settings-fixture-credential'
   beforeAll(async () => {
     server = createServer((request, response) => {
       requests++
       receivedKey = String(request.headers['x-api-key'] ?? '')
+      receivedKeys.push(receivedKey)
+      const status = rejectedKeys.has(receivedKey) ? 429 : responseStatus
       let body = ''
       request.setEncoding('utf8')
       request.on('data', (chunk: string) => { body += chunk })
       request.on('end', () => {
         requestBodies.push(JSON.parse(body) as unknown)
-        response.writeHead(responseStatus, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify(responseStatus === 200 ? { data: { items: [
+        response.writeHead(status, { 'Content-Type': 'application/json' })
+        response.end(JSON.stringify(status === 200 ? { data: { items: [
           { name: 'Hydra docs', href: 'https://example.com/docs?utm_source=search#heading', description: 'Search provider reference.' },
           { name: 'Same docs', href: 'https://example.com/docs', description: 'Duplicate result.' },
           { name: 'Provider API', href: 'https://example.com/api', description: 'API documentation.' },
@@ -71,7 +75,7 @@ describe('Web Search provider settings', () => {
     const select = section.getByRole('combobox', { name: 'Search Provider' })
     await select.waitFor()
     expect(await select.inputValue()).toBe('')
-    expect(await select.locator('option').allTextContents()).toEqual(['Select provider…', 'DeepSeek', 'Serper.dev', 'Other'])
+    expect(await select.locator('option').allTextContents()).toEqual(['Select provider…', 'DeepSeek', 'Serper.dev', 'Firecrawl', 'TinyFish', 'Other'])
     await compareOrRefreshGolden(join(snapshotDir, 'fresh.expected.md'), await captureStableAria(page, 'section[aria-label="Web Search"]', scaffold.workspaceCwd), webSnapshotMode())
     const missing = await scaffold.ctx.tools.execute({ agent: handle.agent, callId: CallId('search-unconfigured'), name: 'web_search', arguments: { queries: ['docs'] }, signal: new AbortController().signal })
     expect(JSON.stringify(missing)).toContain('no search provider has been configured')
@@ -156,5 +160,62 @@ describe('Web Search provider settings', () => {
     await section.getByRole('button', { name: 'Save', exact: true }).click()
     await expect.poll(() => scaffold.ctx.settings.get(settingsNamespace('web-search'))).toMatchObject({ enabled: false })
     expect(await select.isDisabled()).toBe(true)
+  }, 60000)
+
+  it.each(['firecrawl', 'tinyfish'])('saves %s with its own credential reference', async (provider) => {
+    await scaffold.ctx.settings.update(settingsNamespace('web-search'), { enabled: true })
+    const section = page.getByRole('region', { name: 'Web Search', exact: true })
+    const select = section.getByRole('combobox', { name: 'Search Provider' })
+    await select.selectOption(provider)
+    const key = `fixture-${provider}-credential`
+    await section.getByLabel('API Key / Header Value').fill(key)
+    await section.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => scaffold.ctx.web.searchPreferences()?.provider).toBe(provider)
+    expect(await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8')).toContain(`${provider.toUpperCase()}_API_KEY`)
+    expect(await page.content()).not.toContain(key)
+    expect(await section.getByRole('button', { name: 'Test Connection' }).isEnabled()).toBe(true)
+  }, 60000)
+
+  it('tries saved backup keys within one web_search call', async () => {
+    const section = page.getByRole('region', { name: 'Web Search', exact: true })
+    const select = section.getByRole('combobox', { name: 'Search Provider' })
+    await select.selectOption('custom')
+    await section.getByRole('button', { name: 'Add API key', exact: true }).click()
+    await section.getByRole('button', { name: 'Add API key', exact: true }).click()
+    const primary = 'fixture-exhausted-primary'
+    const rejected = 'fixture-exhausted-backup'
+    rejectedKeys.add(primary)
+    rejectedKeys.add(rejected)
+    const backup = 'fixture-accepted-key'
+    await section.getByRole('button', { name: 'Replace', exact: true }).click()
+    await section.getByLabel('API Key / Header Value', { exact: true }).fill(primary)
+    await section.getByLabel('Fallback API key 1', { exact: true }).fill(rejected)
+    await section.getByLabel('Fallback API key 2', { exact: true }).fill(backup)
+    await section.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => section.getByRole('button', { name: 'Save', exact: true }).isDisabled()).toBe(true)
+    const home = await readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8')
+    expect(home).toContain('apiKeyFallbackEnvs:')
+    expect(home).not.toContain(backup)
+    responseStatus = 200
+    const count = receivedKeys.length
+    const output = await scaffold.ctx.tools.execute({
+      agent: handle.agent, callId: CallId('search-with-backed-up-keys'), name: 'web_search',
+      arguments: { queries: ['Hydra fallback fixture'] }, signal: new AbortController().signal,
+    })
+    expect(output.isError, JSON.stringify(output)).not.toBe(true)
+    expect(receivedKeys.slice(count)).toEqual([primary, rejected, backup])
+  }, 60000)
+
+  it('saves ordered DeepSeek search model fallbacks', async () => {
+    const section = page.getByRole('region', { name: 'Web Search', exact: true })
+    await section.getByRole('combobox', { name: 'Search Provider' }).selectOption('deepseek-official')
+    const models = section.getByLabel('Fallback Search Models', { exact: true })
+    if (!await models.isVisible()) await section.getByText('Advanced Settings', { exact: true }).click()
+    await models.fill('backup-first, backup-second')
+    await section.getByRole('button', { name: 'Save', exact: true }).click()
+    await expect.poll(() => scaffold.ctx.settings.get(settingsNamespace('web-search-deepseek'))).toMatchObject({
+      modelFallbacks: ['backup-first', 'backup-second'],
+    })
+    await expect.poll(() => section.getByRole('button', { name: 'Save', exact: true }).isDisabled()).toBe(true)
   }, 60000)
 })

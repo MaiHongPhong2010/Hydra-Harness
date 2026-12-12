@@ -30,6 +30,11 @@ interface ImageAttachmentRef {
   height: number
   /** Optional display name stripped of local path information. */
   name?: string
+  /** Oriented source dimensions before storage resizing; present only when stored geometry differs. */
+  originalDimensions?: {
+    width: number
+    height: number
+  }
 }
 ```
 

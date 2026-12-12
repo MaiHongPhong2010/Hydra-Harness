@@ -19,8 +19,11 @@ import {
   type InitializeParams,
   type InitializeResult,
   type SessionPromptParams,
+  type SdkPromptContentBlock,
+  type SessionQueryParams,
+  type SessionQueryResult,
+  type SdkUserQuestionRequest,
 } from '@hydraharness/harness-sdk-protocol'
-import type { ContentBlock } from '@hydraharness/harness-llm'
 import { disposeRuntimeProcess } from './dispose.ts'
 import type { HarnessClientOptions, HarnessNotification, NotificationFilter } from './types.ts'
 
@@ -182,6 +185,7 @@ class NotificationSubscriptionImpl implements NotificationSubscription {
  * runtime is closed.
  */
 export class HarnessClient {
+  private sessionQuery = false
   private child: ChildProcess | undefined
   private transport: JsonRpcLineTransport | undefined
   private readonly stderrTail: string[] = []
@@ -192,6 +196,9 @@ export class HarnessClient {
   private spawnError: Error | undefined
   private streamsSettled: Promise<void> = Promise.resolve()
   private closeTask: Promise<void> | undefined
+  private readonly userQuestions = new Map<string, AbortController>()
+  private userQuestionHandler: HarnessClientOptions['onUserQuestion']
+  private requestHandler: ((method: string, params: Record<string, unknown>) => Promise<unknown>) | undefined
 
   /** @param options - launch spec, complete child environment, and timeouts. */
   constructor(readonly options: HarnessClientOptions) {}
@@ -199,14 +206,17 @@ export class HarnessClient {
   /**
    * Spawn the runtime subprocess and start reading frames. Idempotent while
    * the process is live; rejects reuse after {@link close}.
+   * Runtime console windows stay hidden on Windows.
    */
   start(): void {
     if (this.closeTask !== undefined) throw new TransportClosedError('Hydra harness runtime client is closed')
     if (this.child !== undefined) return
+    this.userQuestionHandler = this.options.onUserQuestion
     const child = spawn(this.options.command, this.options.args ?? [], {
       cwd: this.options.cwd,
       env: this.options.env ?? process.env,
       stdio: ['pipe', 'pipe', 'pipe'],
+      windowsHide: true,
     })
     this.child = child
     child.once('error', (error) => {
@@ -255,7 +265,15 @@ export class HarnessClient {
       this.transport?.close()
     })
     const transport = new JsonRpcLineTransport(child.stdout, child.stdin)
-    transport.onNotification((method, params) => { this.dispatchNotification({ method, params }) })
+    transport.onRequest((method, params) => this.handleRuntimeRequest(method, params))
+    transport.onNotification((method, params) => {
+      if (method === 'user-question.cancelled' && typeof params.sessionId === 'string' && typeof params.requestId === 'string') {
+        this.userQuestions.get(questionKey(params.sessionId, params.requestId))?.abort(new Error('SDK runtime cancelled the user question'))
+      }
+      this.dispatchNotification({ method, params })
+    })
+    child.stdout.once('end', () => { this.abortUserQuestions(this.closedError('SDK runtime output ended')) })
+    child.stdout.once('error', (error) => { this.abortUserQuestions(error) })
     transport.start()
     this.transport = transport
   }
@@ -266,27 +284,92 @@ export class HarnessClient {
    * @returns the runtime's wire identity.
    */
   async initialize(params: InitializeParams): Promise<InitializeResult> {
-    const result = await this.request('initialize', { ...params })
+    this.sessionQuery = false
+    const capabilities = { ...params.capabilities }
+    delete capabilities.userQuestions
+    const handler = this.child === undefined ? this.options.onUserQuestion : this.userQuestionHandler
+    if (handler !== undefined) capabilities.userQuestions = true
+    const handshake = { ...params }
+    delete handshake.capabilities
+    const result = await this.request('initialize', {
+      ...handshake, ...Object.keys(capabilities).length === 0 ? {} : { capabilities },
+    })
     if (!isRecord(result) || !isRecord(result.serverInfo)
       || typeof result.serverInfo.name !== 'string' || typeof result.serverInfo.version !== 'string') {
       throw new SdkProtocolError(`initialize returned no server identity: ${JSON.stringify(result)}`)
     }
-    return { serverInfo: { name: result.serverInfo.name, version: result.serverInfo.version } }
+    this.sessionQuery = isRecord(result.capabilities) && result.capabilities.sessionQuery === true
+    return {
+      serverInfo: { name: result.serverInfo.name, version: result.serverInfo.version },
+      ...this.sessionQuery ? { capabilities: { sessionQuery: true } } : {},
+    }
+  }
+
+  /** Whether initialization explicitly advertised command-aware queries. @returns the negotiated capability. */
+  get supportsSessionQuery(): boolean {
+    return this.sessionQuery
+  }
+
+  /**
+   * Handle additional runtime requests while native questions retain their dedicated callback.
+   * @param handler - receives wire method and parameters; rejection becomes a JSON-RPC error.
+   * @throws when the client has not started or has closed.
+   */
+  onRequest(handler: (method: string, params: Record<string, unknown>) => Promise<unknown>): void {
+    if (this.closeTask !== undefined) throw new TransportClosedError('SDK client is closed; create a new client to install a request handler')
+    if (this.transport === undefined) throw new TransportClosedError('start the SDK client before installing a request handler')
+    this.requestHandler = handler
   }
 
   /**
    * Queue one prompt and return its durable inbox identity.
    * @param sessionId - target session; an unknown id creates it.
-   * @param contentBlocks - the user message, sent verbatim.
+   * @param contentBlocks - user content, with inline images admitted by the runtime.
+   * @param options - optional user time zone; the native runtime samples its process zone when omitted.
    * @returns the queued message id.
    */
-  async prompt(sessionId: string, contentBlocks: ContentBlock[]): Promise<string> {
-    const params: SessionPromptParams = { sessionId, contentBlocks }
+  async prompt(sessionId: string, contentBlocks: SdkPromptContentBlock[], options?: { timeZone?: string }): Promise<string> {
+    const params: SessionPromptParams = {
+      sessionId, contentBlocks, ...options?.timeZone === undefined ? {} : { timeZone: options.timeZone },
+    }
     const result = await this.request('session/prompt', { ...params })
     if (!isRecord(result) || typeof result.messageId !== 'string') {
       throw new SdkProtocolError(`session/prompt returned no message id: ${JSON.stringify(result)}`)
     }
     return result.messageId
+  }
+
+  /**
+   * Submit text or a native slash command to a runtime advertising session queries.
+   * @param sessionId - receiving session identity.
+   * @param contentBlocks - SDK user input, including optional inline images.
+   * @param options - optional user time zone for prompt-producing input.
+   * @returns the prompt enqueue receipt or native command execution.
+   */
+  async query(sessionId: string, contentBlocks: SdkPromptContentBlock[], options?: { timeZone?: string }): Promise<SessionQueryResult> {
+    const params: SessionQueryParams = {
+      sessionId, contentBlocks, ...options?.timeZone === undefined ? {} : { timeZone: options.timeZone },
+    }
+    const result = await this.request('session/query', { ...params })
+    if (isRecord(result) && result.kind === 'prompt' && typeof result.messageId === 'string') {
+      return { kind: 'prompt', messageId: result.messageId }
+    }
+    if (isRecord(result) && result.kind === 'command' && isRecord(result.execution)) {
+      const execution = result.execution
+      const outcome = execution.result
+      if (typeof execution.commandId === 'string' && execution.commandId.length > 0 && isRecord(outcome)
+        && (outcome.kind === 'success' || outcome.kind === 'error')
+        && (outcome.kind === 'error'
+          ? typeof outcome.text === 'string'
+          : outcome.text == null || typeof outcome.text === 'string')
+        && (outcome.sourceEventSeq === undefined
+          || (Number.isSafeInteger(outcome.sourceEventSeq) && Number(outcome.sourceEventSeq) >= 0))) {
+        const normalized = { ...outcome }
+        if (normalized.text === null) delete normalized.text
+        return { kind: 'command', execution: { commandId: execution.commandId, result: normalized } } as SessionQueryResult
+      }
+    }
+    throw new SdkProtocolError(`session/query returned no prompt or command receipt: ${JSON.stringify(result)}`)
   }
 
   /**
@@ -379,6 +462,7 @@ export class HarnessClient {
    */
   close(): Promise<void> {
     this.closeTask ??= this.performClose()
+    this.abortUserQuestions(new TransportClosedError('SDK client is closing'))
     return this.closeTask
   }
 
@@ -430,7 +514,44 @@ export class HarnessClient {
   }
 
   private failSubscriptions(error: Error): void {
+    this.abortUserQuestions(error)
     for (const subscription of this.subscriptions.values()) subscription.fail(error)
+  }
+
+  private abortUserQuestions(error: Error): void {
+    for (const controller of this.userQuestions.values()) controller.abort(error)
+  }
+
+  private async handleRuntimeRequest(method: string, params: Record<string, unknown>): Promise<unknown> {
+    if (this.closeTask !== undefined || this.exitCode !== undefined || this.spawnError !== undefined) {
+      throw this.closedError('SDK client cannot answer a runtime request after closure')
+    }
+    if (method !== 'user-question/ask') {
+      if (this.requestHandler !== undefined) return this.requestHandler(method, params)
+      throw new SdkProtocolError(`unknown runtime request: ${method}`)
+    }
+    const handler = this.userQuestionHandler
+    if (handler === undefined) throw new SdkProtocolError('user-question/ask requires an onUserQuestion callback')
+    if (!isUserQuestionRequest(params)) throw new SdkProtocolError('user-question/ask requires requestId, sessionId, and questions')
+    const key = questionKey(params.sessionId, params.requestId)
+    if (this.userQuestions.has(key)) throw new SdkProtocolError('duplicate user-question requestId for this session')
+    const controller = new AbortController()
+    this.userQuestions.set(key, controller)
+    const cancelled = Promise.withResolvers<never>()
+    const onAbort = (): void => { cancelled.reject(controller.signal.reason) }
+    controller.signal.addEventListener('abort', onAbort, { once: true })
+    try {
+      return await Promise.race([
+        Promise.resolve().then(() => {
+          controller.signal.throwIfAborted()
+          return handler(params, { signal: controller.signal })
+        }),
+        cancelled.promise,
+      ])
+    } finally {
+      controller.signal.removeEventListener('abort', onAbort)
+      this.userQuestions.delete(key)
+    }
   }
 
   private appendStderr(lines: string[]): void {
@@ -470,4 +591,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 function errorMessage(error: unknown): string {
   /* v8 ignore next -- the transport and dispose ladder reject only with Errors */
   return error instanceof Error ? error.message : String(error)
+}
+
+function questionKey(session: string, request: string): string {
+  return JSON.stringify([session, request])
+}
+
+function isUserQuestionRequest(value: unknown): value is SdkUserQuestionRequest {
+  return isRecord(value) && typeof value.requestId === 'string' && value.requestId.length > 0
+    && typeof value.sessionId === 'string' && value.sessionId.length > 0
+    && Array.isArray(value.questions) && value.questions.length > 0
+    && value.questions.every((question: unknown) => isRecord(question) && typeof question.id === 'string' && typeof question.question === 'string')
 }

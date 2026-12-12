@@ -1,0 +1,4 @@
+{
+  "denied": {"hookOutcomes": ["denied"], "toolResultIsError": true},
+  "saved": {"hookOutcomes": [], "toolResultIsError": false}
+}

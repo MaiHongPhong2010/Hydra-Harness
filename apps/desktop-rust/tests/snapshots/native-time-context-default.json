@@ -1,0 +1,9 @@
+{
+  "refreshIntervalMs": 600000,
+  "presets": { "standard": 1, "code": 1, "minimal": 0 },
+  "standardRequestClockCounts": [1, 1, 1],
+  "source": { "kind": "time-context", "form": "snapshot", "sectionNames": ["time-context"] },
+  "promptSourceZone": "UTC",
+  "earlierClockPreserved": true,
+  "requestHeaders": 1
+}

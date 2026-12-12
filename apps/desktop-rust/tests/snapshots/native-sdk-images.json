@@ -1,0 +1,37 @@
+{
+  "inline": {
+    "rejections": [
+      {"case": "unknown-type", "code": -32603},
+      {"case": "mime-wrong-type", "code": -32603},
+      {"case": "unsupported-mime", "code": -32603},
+      {"case": "mismatched-mime", "code": -32603},
+      {"case": "base64-wrong-type", "code": -32603},
+      {"case": "malformed-base64", "code": -32603},
+      {"case": "invalid-later-batch-member", "code": -32603},
+      {"case": "wrong-content-blocks-container", "code": -32603}
+    ],
+    "modelContent": [
+      {"type": "text", "text": "Before."},
+      {"type": "image_url", "image_url": {"url": "data:image/webp;base64,UklGRiQAAABXRUJQVlA4IBgAAAAwAQCdASoBAAEAAQAcJaQAA3AA/v4G0AA="}},
+      {"type": "text", "text": "After."}
+    ],
+    "durableContent": [
+      {"type": "text", "text": "Before."},
+      {
+        "type": "image",
+        "attachment": {
+          "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+          "mediaType": "image/webp",
+          "bytes": 44,
+          "width": 1,
+          "height": 1,
+          "name": "pixel.png"
+        }
+      },
+      {"type": "text", "text": "After."}
+    ],
+    "replayUserCounts": [1, 2, 3],
+    "replies": ["Inline image retained.", "Same process replay retained.", "Restart replay retained."]
+  },
+  "byteCap": {"refusalCode": -32603, "reply": "Recovered after image refusal."}
+}

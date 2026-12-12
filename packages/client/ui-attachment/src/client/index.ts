@@ -4,6 +4,8 @@ import type {} from '@hydraharness/harness-client-ui-conversation/client'
 import { ComposerAttachments } from './ComposerAttachments.tsx'
 import { MessageImages } from './MessageImages.tsx'
 
+export type { ImageOffloadTarget, ImagesOffloadedData } from '../image-offload-event.ts'
+
 /** Slot registry required by this presentation plugin. */
 export const inject = ['slots']
 

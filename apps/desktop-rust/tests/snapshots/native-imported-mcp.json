@@ -1,0 +1,6 @@
+{
+  "decisions": ["rejected", "allowed-once"],
+  "denied": "MCP tool is disabled by its plugin policy",
+  "disabled": "MCP server settings changed. Search for the tool again.",
+  "successfulCalls": 1
+}

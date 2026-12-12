@@ -7,6 +7,28 @@ describe('adapter failure normalization', () => {
     expect(normalizeLlmFailure(thrown)).toEqual({ message: 'LLM adapter failed', code: 'UNKNOWN' })
   })
 
+  it('preserves and freezes validated image-offload facts across adapter copies', () => {
+    const failure = { message: 'image budget exceeded', code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 2 }
+    const error = Object.assign(new Error(failure.message), { code: failure.code, failure })
+    const normalized = normalizeLlmFailure(error)
+    failure.offloadImages = 7
+    expect(normalized).toEqual({ message: 'image budget exceeded', code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages: 2 })
+    expect(Object.isFrozen(normalized)).toBe(true)
+  })
+
+  it('rejects invalid offload counts and ignores offload fields on unrelated failure codes', () => {
+    for (const offloadImages of [0, -1, 1.5, Number.NaN, Infinity, Number.MAX_SAFE_INTEGER + 1, '2', null]) {
+      const failure = { message: 'image budget exceeded', code: 'IMAGE_OFFLOAD_REQUIRED', offloadImages }
+      const error = Object.assign(new Error(failure.message), { code: failure.code, failure })
+      expect(normalizeLlmFailure(error)).toEqual({ message: failure.message, code: 'UNKNOWN' })
+    }
+    const failure = Object.defineProperty({ message: 'denied', code: 'AUTH', status: 401 }, 'offloadImages', {
+      get() { throw new Error('unrelated offload getter must not be read') },
+    })
+    expect(normalizeLlmFailure(Object.assign(new Error('denied'), { code: 'AUTH', failure })))
+      .toEqual({ message: 'denied', code: 'AUTH', status: 401 })
+  })
+
   it('normalizes empty primitive throws and data descriptors without values', () => {
     expect(normalizeLlmFailure('')).toEqual({ message: 'LLM adapter failed', code: 'UNKNOWN' })
     expect(normalizeLlmFailure(null)).toEqual({ message: 'null', code: 'UNKNOWN' })

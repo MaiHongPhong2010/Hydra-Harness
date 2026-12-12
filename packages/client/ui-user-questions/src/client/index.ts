@@ -16,7 +16,10 @@ import type { ClientContext } from '@hydraharness/harness-client-runtime/client'
 import type { ComposerChainProps } from '@hydraharness/harness-client-ui-conversation/client'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@hydraharness/harness-client-locale/client'
+import { installQuestionCards } from './question-cards.ts'
+import type { QuestionCard } from './question-card.ts'
 import type { QuestionWait } from './contract/slots.ts'
+import { questionReplyDefinition, QuestionReplyView } from './question-reply.tsx'
 import { QuestionComposer } from './QuestionComposer.tsx'
 import { en, type QuestionKey } from './locales.ts'
 
@@ -37,11 +40,12 @@ declare module '@hydraharness/harness-client-ui-slots' {
 const NS = 'question'
 
 /** Required services: the slot registry and the question composer's copy. */
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'sessions', 'connection', 'conversationEvents']
 
 /** Chain routing: claim the composer while a question wait is pending (pure — owner props only). */
-function selectQuestion({ interactions }: ComposerChainProps): QuestionWait | null {
-  return interactions.find((i): i is QuestionWait => i.kind === 'question') ?? null
+function selectQuestion({ interactions }: ComposerChainProps): QuestionWait | QuestionCard | null {
+  return interactions.find((i): i is QuestionWait => i.kind === 'question' && i.payload.wait === undefined)
+    ?? [...interactions].reverse().find((i): i is QuestionCard => i.kind === 'user-question') ?? null
 }
 
 /**
@@ -51,6 +55,11 @@ function selectQuestion({ interactions }: ComposerChainProps): QuestionWait | nu
  * @param ctx - client root context.
  */
 export function apply(ctx: ClientContext): void {
+  ctx.conversationEvents.register(questionReplyDefinition)
+  ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
+    name: 'conversation.chat.node', key: 'question-reply', locale: NS,
+  }, QuestionReplyView))
+  ctx.effect(() => installQuestionCards(ctx), 'ui-user-questions: persistent panels')
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-user-questions: dictionaries')
 
   ctx.slots.inject('conversation.composer', () => ctx.slots.register(

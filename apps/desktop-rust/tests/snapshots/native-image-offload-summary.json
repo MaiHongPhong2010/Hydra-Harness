@@ -1,0 +1,12 @@
+{
+  "physicalImageCounts": [1,2,0,1],
+  "summaryPhysicalRequests": 1,
+  "summaryOffloadIndexes": [0],
+  "targetsOnlySummarySpan": true,
+  "newestImageNotSelected": true,
+  "compactionBrackets": 1,
+  "llmRetries": 0,
+  "rawImagesUnchanged": true,
+  "originalBytesReadable": true,
+  "restartReplaysExactEvents": true
+}

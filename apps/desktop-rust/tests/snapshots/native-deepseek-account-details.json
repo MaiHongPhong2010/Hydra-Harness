@@ -1,0 +1,163 @@
+{
+  "signedOut": [
+    null,
+    null,
+    null,
+    null,
+    false
+  ],
+  "wrongAccount": [
+    null,
+    null,
+    null,
+    null,
+    false
+  ],
+  "profile": {
+    "status": "ready",
+    "value": {
+      "id": "platform-user-7",
+      "name": "Fixture user",
+      "contact": "+84 *** 123",
+      "avatarUrl": "https://platform.example.invalid/avatar.png"
+    }
+  },
+  "balance": {
+    "status": "ready",
+    "value": [
+      {
+        "currency": "USD",
+        "balance": "0E-16"
+      },
+      {
+        "currency": "CNY",
+        "balance": ".125"
+      }
+    ],
+    "bonusWallets": [
+      {
+        "currency": "USD",
+        "balance": "1e+3"
+      }
+    ]
+  },
+  "balanceFailure": {
+    "status": "failed"
+  },
+  "notifications": {
+    "nextPollAfterSeconds": 0.25,
+    "notifications": [
+      {
+        "id": "notice /?&=一",
+        "createdAt": "2026-12-11T08:00:00Z",
+        "displayUntil": null,
+        "title": "Platform news",
+        "body": "A new account feature is available.",
+        "actions": [
+          {
+            "label": "Account",
+            "style": "primary",
+            "target": {
+              "type": "app_route",
+              "name": "account"
+            }
+          },
+          {
+            "label": "Dismiss",
+            "style": "secondary",
+            "target": {
+              "type": "dismiss"
+            }
+          }
+        ],
+        "data": {
+          "revision": 3
+        }
+      },
+      {
+        "id": "second-notice",
+        "createdAt": "2026-12-11T08:00:00Z",
+        "displayUntil": null,
+        "title": "Platform news",
+        "body": "A new account feature is available.",
+        "actions": [
+          {
+            "label": "Account",
+            "style": "primary",
+            "target": {
+              "type": "app_route",
+              "name": "account"
+            }
+          },
+          {
+            "label": "Dismiss",
+            "style": "secondary",
+            "target": {
+              "type": "dismiss"
+            }
+          }
+        ],
+        "data": {
+          "revision": 3
+        }
+      }
+    ]
+  },
+  "content": {
+    "id": "notice /?&=一",
+    "createdAt": "2026-12-11T08:00:00Z",
+    "displayUntil": null,
+    "title": "Platform news",
+    "body": "A new account feature is available.",
+    "actions": [
+      {
+        "label": "Account",
+        "style": "primary",
+        "target": {
+          "type": "app_route",
+          "name": "account"
+        }
+      },
+      {
+        "label": "Dismiss",
+        "style": "secondary",
+        "target": {
+          "type": "dismiss"
+        }
+      }
+    ],
+    "data": {
+      "revision": 3
+    }
+  },
+  "events": [
+    true,
+    true,
+    true
+  ],
+  "contentMismatchRejected": true,
+  "invalidBatchRejected": true,
+  "profileIndependent": true,
+  "profileFailureReusesSameGrant": true,
+  "staleQuery": null,
+  "newGrantSurvivesStaleRejection": true,
+  "expiredGrantRemoved": true,
+  "deviceAndApiKeyPreserved": true,
+  "originSeparation": true,
+  "clientHeaders": {
+    "locale": "zh_CN",
+    "version": "9.8.7",
+    "timezoneOffsetSeconds": -18000,
+    "platform": "web"
+  },
+  "harness401Event": false,
+  "exchangeProfile": {
+    "status": "ready",
+    "value": {
+      "id": "replacement-user",
+      "name": "Replacement user",
+      "contact": "n***@example.invalid",
+      "avatarUrl": null
+    }
+  }
+}

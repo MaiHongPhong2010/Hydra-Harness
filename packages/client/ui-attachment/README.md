@@ -16,6 +16,8 @@ Generated galleries use `presentation="media"`: every image fills the gallery wi
 
 `DropOverlay` is the full-viewport invitation shown while a file drag is over the page: illustration, title, and a limits line while drops are accepted (`disabled` swaps the blocked illustration and hides the limits line). The layer is pointer-inert — the owner's document-level drag listeners keep the enter/leave count and decide accept/reject; the overlay only shows state. It portals to the body like the lightbox.
 
+The package exports `ImageOffloadTarget` and `ImagesOffloadedData` for the native Host's durable `image/offload` event. Targets identify source event sequences and zero-based image occurrences. Later model requests replace those images with omission text; the original attachment references remain in the transcript and available to the image gallery.
+
 ## Model Experience
 
 None, as the plugin only renders attachment state supplied by the conversation UI and contributes no model-visible input.

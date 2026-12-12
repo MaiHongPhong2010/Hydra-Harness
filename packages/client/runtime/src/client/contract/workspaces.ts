@@ -29,6 +29,13 @@ export interface IWorkspaces {
    */
   startSession(workspaceId?: WorkspaceId): void
   /**
+   * Open a blank Creator session with an appended, unsent prompt. The Host
+   * confirms the cordis preset before the composer receives the prompt.
+   * @param prompt - text to append without replacing existing draft attachments.
+   * @returns completion of preset selection and draft preparation; rejects when unavailable.
+   */
+  prepareSessionDraft(prompt: string): Promise<void>
+  /**
    * Register an existing path as a Workspace.
    * @param input - the Host create payload.
    * @returns the created or idempotently resolved Workspace.
@@ -54,10 +61,11 @@ export interface IWorkspaces {
    */
   createDirectory(path: string, name: string): Promise<string>
   /**
-   * Open a filesystem path with the Host operating system's default application.
+   * Open a filesystem path, preferring the embedded Browser for previewable workspace files on native Desktop.
    * @param path - absolute or host-resolvable path.
+   * @param workspacePath - absolute workspace directory for the optional browser preview.
    */
-  openPath(path: string): Promise<void>
+  openPath(path: string, workspacePath?: string): Promise<void>
   /**
    * Rename a Workspace.
    * @param workspaceId - target workspace.

@@ -1,20 +1,21 @@
-(async (fixture, cookiePhase) => {
+(async (fixture, cookiePhase, nativeHost = false, hidden = false) => {
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
   const until = async (label, check) => {
-    for (let attempt = 0; attempt < 160; attempt++) {
+    for (let attempt = 0; attempt < (nativeHost ? 480 : 160); attempt++) {
       const result = await check()
       if (result) return result
       await new Promise(resolve => setTimeout(resolve, 50))
     }
     throw new Error(label + ' did not become ready')
   }
+  let serial = 0
   const rpc = async (method, payload) => {
     const response = await fetch('/api/' + method, {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        type: 'client-request', rpcId: marker, method, payload,
+        type: 'client-request', rpcId: marker + '-' + cookiePhase + '-' + (++serial), method, payload,
       }),
     })
     const { result } = await response.json()
@@ -22,6 +23,9 @@
     return result.value
   }
   const createSession = async () => (await rpc('session.create', { projectless: true })).sessionId
+  const agentCookieSmoke = cookiePhase.startsWith('agent-cookie-')
+  const recoverySmoke = cookiePhase.startsWith('agent-cookie-recover')
+  const legacyProfile = '0123456789abcdef0123456789abcdef'
   const select = label => document.querySelector('button[aria-label="' + label + '"]:not(:disabled)')
   const click = async label => (await until(label, () => select(label))).click()
   const address = () => document.querySelector('input[aria-label="Browser address"]:not(:disabled)')
@@ -40,7 +44,24 @@
     if (!api?.basicNavigation) throw new Error('the window has no native navigation bridge')
     const owner = new URL(location.href)
     if (!owner.searchParams.has(marker)) {
-      owner.searchParams.set('session', await createSession())
+      const title = 'Agent cookie fixture'
+      let session
+      if (nativeHost && agentCookieSmoke) {
+        const sessionId = cookiePhase === 'agent-cookie-recover-other' ? 'native-cookie-recovery-other'
+          : recoverySmoke ? 'native-cookie-recovery'
+          : cookiePhase === 'agent-cookie-other' ? 'native-cookie-other' : 'native-cookie-owner'
+        const cwd = (await rpc('host.describe', {})).cwd
+        session = (await rpc('session.create', { sessionId, cwd })).sessionId
+      } else {
+        session = cookiePhase === 'agent-cookie-read'
+          ? (await rpc('session.list', {})).items.find(item => item.projections?.values?.title === title)?.sessionId
+          : await createSession()
+      }
+      if (!session) throw new Error('The conversation from the Agent cookie write phase is missing')
+      if (!nativeHost && cookiePhase === 'agent-cookie-write') {
+        await rpc('session.rename', { sessionId: session, title })
+      }
+      owner.searchParams.set('session', session)
       owner.searchParams.set(marker, 'fixture')
       location.replace(owner)
       return
@@ -58,14 +79,86 @@
       return false
     })
     const snapshot = () => api.request({ kind: 'state' })
+    if (agentCookieSmoke) {
+      const sessionId = owner.searchParams.get('session')
+      await api.bindSession(sessionId)
+      if (nativeHost && recoverySmoke) {
+        if (!api.agentProfiles || !api.selectAgentProfile) throw new Error('Native Agent login recovery is unavailable')
+        const restoreButton = () => [...document.querySelectorAll('button')]
+          .find(button => button.textContent.trim() === 'Restore Agent login' && !button.disabled)
+        ;(await until('Restore Agent login', restoreButton)).click()
+        const chooser = await until('Agent login chooser', () => {
+          const form = document.querySelector('form[aria-label="Restore Agent login"]')
+          const field = form?.querySelector('select:not(:disabled)')
+          return field && [...field.options].some(option => option.value === legacyProfile) ? { form, field } : undefined
+        })
+        const option = [...chooser.field.options].find(option => option.value === legacyProfile)
+        if (chooser.form.textContent.includes(legacyProfile)) throw new Error('The login chooser exposed its profile identifier')
+        const apply = () => [...chooser.form.querySelectorAll('button')].find(button => button.textContent.trim() === 'Apply')
+        if (cookiePhase === 'agent-cookie-recover') {
+          if (chooser.field.value !== '' || option.disabled) throw new Error('The legacy login is not available to the recovery chat')
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(chooser.field, legacyProfile)
+          chooser.field.dispatchEvent(new Event('change', { bubbles: true }))
+          ;(await until('Apply restored Agent login', () => { const button = apply(); return button && !button.disabled ? button : undefined })).click()
+          await until('Native Agent login claim', async () => {
+            const profiles = await api.agentProfiles()
+            return profiles.selected === legacyProfile && profiles.profiles.some(profile => profile.id === legacyProfile && profile.selected && profile.claimed)
+          })
+          await until('Committed Agent login choice', () => chooser.field.value === legacyProfile && apply()?.disabled)
+        } else if (cookiePhase === 'agent-cookie-recover-read') {
+          const profiles = await api.agentProfiles()
+          if (profiles.selected !== legacyProfile || chooser.field.value !== legacyProfile || option.disabled || !apply()?.disabled) {
+            throw new Error('The recovery chat lost its explicitly selected login after restart')
+          }
+        } else {
+          if (chooser.field.value !== '' || !option.disabled || !option.textContent.includes('In use by another chat') || !apply()?.disabled) {
+            throw new Error('A different chat could select the claimed Agent login')
+          }
+          let refused = false
+          try { await api.selectAgentProfile(legacyProfile) } catch (error) {
+            if (!String(error).includes('another chat')) throw error
+            refused = true
+          }
+          const profiles = await api.agentProfiles()
+          if (!refused || profiles.selected !== null || !profiles.profiles.some(profile => profile.id === legacyProfile && profile.claimed && !profile.selected)) {
+            throw new Error('The native profile owner accepted a second chat claim')
+          }
+        }
+        ;(await until('Close Agent login chooser', restoreButton)).click()
+        await until('Agent login chooser closed', () => !document.querySelector('form[aria-label="Restore Agent login"]'))
+      }
+      if (!nativeHost) await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      await rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text: cookiePhase }] })
+      await until('Agent cookie fixture result', async () => {
+        const approve = [...document.querySelectorAll('[data-approval-key] button')]
+          .find(button => button.textContent.trim() === 'Allow once')
+        approve?.click()
+        return (await snapshot()).tabs.some(tab => tab.agent && tab.title === cookiePhase)
+      })
+      if (nativeHost) {
+        await until('Committed Browser cookie observation', async () => {
+          const history = await rpc('session.history', { sessionId })
+          const events = history.events.map(row => row.event)
+          const start = events.findLast(event => event.type === 'turn/start')
+          if (start === undefined) return false
+          const turn = events.filter(event => event.seq > start.seq)
+          return turn.some(event => event.type === 'approval/decided' && event.data.outcome === 'allowed-once')
+            && turn.some(event => event.type === 'tool/result' && event.data.message.content[0].isError === false)
+            && turn.some(event => event.type === 'turn/end' && event.data.reason.kind === 'completed')
+        })
+      }
+      finish('ok')
+      return
+    }
     if (cookiePhase === 'agent') {
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)
-      await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
+      if (!nativeHost) await rpc('session.selectModel', { sessionId, provider: 'deepseek-official', model: 'deepseek-v4-flash' })
       const prompt = text => rpc('session.prompt', { sessionId, mode: 'queue', content: [{ type: 'text', text }] })
       const completed = text => until(text, () => {
         const approve = [...document.querySelectorAll('[data-approval-key] button')]
           .find(button => button.textContent.trim() === 'Allow once')
+        if (nativeHost && approve) throw new Error('Auto-Pilot prompted for a Browser action')
         approve?.click()
         return document.body.innerText.includes(text)
       })
@@ -86,6 +179,37 @@
       await until('Agent tab returned', async () => (await snapshot()).tabs.some(tab => tab.agent && !tab.agentPaused))
       await prompt('Test the Browser after I return control.')
       await completed('Hydra agent resumed')
+      if (nativeHost) {
+        await prompt('Capture the Agent viewport.')
+        await completed('Hydra screenshot fixture finished')
+        const history = await rpc('session.history', { sessionId })
+        const events = history.events.map(row => row.event)
+        if (hidden) {
+          for (const name of ['browser_screenshot', 'browser_take_screenshot']) {
+            const call = events.find(event => event.type === 'tool/call' && event.data.name === name)
+            const result = events.find(event => event.type === 'tool/result' && event.data.message.source.callId === call?.data.callId)
+            const outcome = result?.data.message.content[0]
+            if (outcome?.isError !== true || outcome.content?.length !== 1
+              || outcome.content[0].type !== 'text' || outcome.content[0].text !== 'Show the Agent tab before taking a screenshot') {
+              throw new Error('A hidden Browser capture did not commit its exact visibility rejection')
+            }
+          }
+          finish('ok')
+          return
+        }
+        const call = events.find(event => event.type === 'tool/call' && event.data.name === 'browser_take_screenshot')
+        const result = events.find(event => event.type === 'tool/result' && event.data.message.source.callId === call?.data.callId)
+        const outcome = result?.data.message.content[0]
+        const image = outcome?.content[1]?.attachment
+        if (outcome?.isError !== false || outcome.content[1]?.type !== 'image' || image?.mediaType !== 'image/png'
+          || !/^sha256:[0-9a-f]{64}$/u.test(image.attachmentId) || !(image.width > 0 && image.height > 0)) {
+          throw new Error('Browser screenshot image was not committed to the tool result')
+        }
+        const stored = await rpc('session.attachment', { sessionId, attachmentId: image.attachmentId })
+        if (stored.attachment.attachmentId !== image.attachmentId || !stored.data.startsWith('iVBORw0KGgo')) {
+          throw new Error('Browser screenshot image could not be reloaded from the session')
+        }
+      }
       finish('ok')
       return
     }

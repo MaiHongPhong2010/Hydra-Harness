@@ -1,0 +1,15 @@
+{
+  "reactions": [
+    ["/goal", "success", "No goal is currently set."],
+    ["/goal edit", "error", "Goal editing requires a replacement objective."],
+    ["/goal Audit core parity", "success", "Goal created"],
+    ["/goal Another objective", "error", "A goal is already active. Use /goal edit <objective> to change it or /goal clear before replacing it."],
+    ["/goal EDIT Audit DeepSeek first", "success", "Goal updated"],
+    ["/goal pause", "success", "Goal paused"],
+    ["/goal resume", "success", "Goal resumed"],
+    ["/goal pause", "success", "Goal paused"]
+  ],
+  "mutations": ["create", "edit", "pause", "resume", "pause", "clear"],
+  "restored": "Goal\nStatus: paused\nObjective: Audit DeepSeek first\nRounds: 0/256\nActivation: disarmed\n\nCommands: /goal edit <objective>, /goal resume, /goal clear",
+  "cleared": "Goal cleared."
+}

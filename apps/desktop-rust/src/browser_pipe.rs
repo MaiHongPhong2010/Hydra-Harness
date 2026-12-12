@@ -1,37 +1,34 @@
 //! Framed Browser messages on the Host's owned stdin and stdout pipes.
-use serde::{Deserialize, Serialize};
+use hydra_desktop_rust::browser_wire::{self, PREFIX};
 use serde_json::Value;
 use std::{
     io::{BufWriter, Write},
     process::ChildStdin,
-    sync::{Arc, atomic::{AtomicBool, Ordering}, mpsc::{SyncSender, sync_channel}},
+    sync::{Arc, atomic::{AtomicBool, Ordering}},
     thread,
 };
 use tokio::sync::mpsc::{Receiver, Sender, channel};
 
-const PREFIX: &str = "HYDRA_DESKTOP_BRIDGE:";
-const MAX_FRAME: usize = 8 * 1024 * 1024;
 const QUEUE: usize = 32;
+// Leave room for delivery and settlement of each of the 128 admitted textures
+// plus probe and disconnect messages, even during a burst of Browser output.
+const RECEIPTS: usize = 2 * 128 + 2;
 
 pub(crate) fn new_token() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
 }
 
-#[derive(Deserialize, Serialize)]
-struct Frame {
-    token: String,
-    message: Value,
-}
-
 #[derive(Clone)]
 pub(crate) struct Replies {
-    sender: SyncSender<Option<Value>>,
+    sender: Sender<Option<Value>>,
     stopped: Arc<AtomicBool>,
 }
 
 impl Replies {
     pub(crate) fn send(&self, message: Value) -> bool {
-        !self.stopped.load(Ordering::Acquire) && self.sender.try_send(Some(message)).is_ok()
+        !self.stopped.load(Ordering::Acquire)
+            && (self.sender.capacity() > RECEIPTS || texture_message(&message))
+            && self.sender.try_send(Some(message)).is_ok()
     }
 
     pub(crate) fn stop(&self) {
@@ -50,15 +47,20 @@ pub(crate) struct Frames {
     incoming: Sender<Value>,
 }
 
+fn texture_message(message: &Value) -> bool {
+    message["type"].as_str().is_some_and(|kind| kind.starts_with("hydra-texture-"))
+}
+
 impl Frames {
     /// Recognize all reserved lines so authentication tokens never reach diagnostics.
     pub(crate) fn accept(&self, line: &str) -> bool {
         let Some(payload) = line.strip_prefix(PREFIX) else { return false };
-        if payload.len() <= MAX_FRAME {
-            if let Ok(frame) = serde_json::from_str::<Frame>(payload) {
-                if frame.token == self.token {
-                    let _ = self.incoming.try_send(frame.message);
-                }
+        if let Some(message) = browser_wire::decode(&self.token, payload.as_bytes()) {
+            if texture_message(&message) {
+                // This dedicated stdout reader never runs on the UI or Tokio thread.
+                let _ = self.incoming.blocking_send(message);
+            } else {
+                let _ = self.incoming.try_send(message);
             }
         }
         true
@@ -67,22 +69,20 @@ impl Frames {
 
 pub(crate) fn open(token: String, stdin: ChildStdin) -> (Port, Frames) {
     let (incoming, receive) = channel(QUEUE);
-    let (outgoing, outgoing_reader) = sync_channel::<Option<Value>>(QUEUE);
+    let (outgoing, mut outgoing_reader) = channel::<Option<Value>>(QUEUE + RECEIPTS);
     let frames = Frames { token: token.clone(), incoming };
     let stopped = Arc::new(AtomicBool::new(false));
     let writer_stopped = Arc::clone(&stopped);
     thread::spawn(move || {
         let mut stdin = BufWriter::new(stdin);
-        while let Ok(Some(message)) = outgoing_reader.recv() {
+        while let Some(Some(message)) = outgoing_reader.blocking_recv() {
             if writer_stopped.load(Ordering::Acquire) {
                 break;
             }
-            let Ok(payload) = serde_json::to_string(&Frame { token: token.clone(), message }) else {
+            let Some(payload) = browser_wire::encode(&token, message) else {
                 continue;
             };
-            if payload.len() <= MAX_FRAME
-                && (writeln!(stdin, "{payload}").is_err() || stdin.flush().is_err())
-            {
+            if stdin.write_all(&payload).and_then(|()| stdin.write_all(b"\n")).and_then(|()| stdin.flush()).is_err() {
                 break;
             }
         }
@@ -93,6 +93,22 @@ pub(crate) fn open(token: String, stdin: ChildStdin) -> (Port, Frames) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_pressure_leaves_space_for_ordered_texture_receipts() {
+        let (sender, mut receiver) = channel(QUEUE + RECEIPTS);
+        let replies = Replies { sender, stopped: Arc::default() };
+        for _ in 0..QUEUE {
+            assert!(replies.send(serde_json::json!({"type":"hydra-browser-line"})));
+        }
+        assert!(!replies.send(serde_json::json!({"type":"hydra-browser-line"})));
+        for kind in ["hydra-texture-delivery", "hydra-texture-settle"] {
+            assert!(replies.send(serde_json::json!({"type":kind})));
+        }
+        for _ in 0..QUEUE { receiver.try_recv().unwrap(); }
+        assert_eq!(receiver.try_recv().unwrap().unwrap()["type"], "hydra-texture-delivery");
+        assert_eq!(receiver.try_recv().unwrap().unwrap()["type"], "hydra-texture-settle");
+    }
 
     #[test]
     fn reserved_lines_never_reach_logs_and_only_owned_frames_are_forwarded() {

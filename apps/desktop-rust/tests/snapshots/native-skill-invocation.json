@@ -1,0 +1,7 @@
+[
+  ["skill-search", false],
+  ["skill-load", false],
+  ["private-load", true],
+  {"kind":"skill-invocation","name":"private-review","trigger":"user","form":"instructions"},
+  {"kind":"skill-invocation","name":"release-checks","trigger":"automatic","form":"instructions"}
+]

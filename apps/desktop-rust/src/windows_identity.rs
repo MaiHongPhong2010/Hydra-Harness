@@ -44,8 +44,17 @@ pub fn install(app_id: &str, node: &Path, cli: &Path) -> io::Result<[PathBuf; 2]
             "Run hydra desktop --install-shortcut from an installed Hydra CLI",
         ));
     }
-    let executable = std::env::current_exe()?;
     let arguments = launch_arguments(node, cli);
+    install_arguments(app_id, arguments)
+}
+
+#[cfg(feature = "rust-host")]
+pub fn install_native(app_id: &str) -> io::Result<[PathBuf; 2]> {
+    install_arguments(app_id, HSTRING::new())
+}
+
+fn install_arguments(app_id: &str, arguments: HSTRING) -> io::Result<[PathBuf; 2]> {
+    let executable = std::env::current_exe()?;
     crate::sign_in::with_windows_shell(|| {
         let directory = known_folder(&FOLDERID_Profile, KF_FLAG_CREATE)?;
         let destinations = [

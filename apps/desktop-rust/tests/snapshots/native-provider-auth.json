@@ -1,0 +1,8 @@
+[
+  ["bearer","authorization"],
+  ["api-key","x-api-key"],
+  ["alias","x-api-key"],
+  ["repoint","authorization"],
+  ["oauth","refused"],
+  ["malformed","refused"]
+]

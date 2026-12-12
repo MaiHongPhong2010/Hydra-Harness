@@ -1,0 +1,12 @@
+{
+  "presentation": "code",
+  "directPresent": false,
+  "sdkPresent": true,
+  "structuredTurn": 1,
+  "descriptions": ["Nested report","Retained after program error"],
+  "nestedCallIdentityMatches": true,
+  "eventAfterNestedSuccess": true,
+  "eventBeforeEnclosingFailure": true,
+  "enclosingFailureRevokesDelivery": false,
+  "sourceContentsNotInModel": true
+}

@@ -1,0 +1,10 @@
+{
+  "idleSelections": [
+    { "preset": "workspace-write", "origin": "default" },
+    { "preset": "danger-full-access", "origin": "selection" },
+    { "preset": "read-only", "origin": "selection" },
+    { "preset": "workspace-write", "origin": "selection" }
+  ],
+  "archived": "danger-full-access",
+  "cold": "danger-full-access"
+}

@@ -1,7 +1,7 @@
 /** Bounded JSON HTTP requests and simple dot-path mapping for search providers. */
 
 import { credentialRef } from '@hydraharness/harness-credentials'
-import { SearchProviderError, searchHttpError, WebError } from '@hydraharness/harness-web'
+import { SearchProviderError, searchHttpError, searchWithKeys, WebError } from '@hydraharness/harness-web'
 import type { WebSearchProvider, WebSearchProviderDescriptor, WebSearchRequest, WebSearchResult, WebSearchSource } from '@hydraharness/harness-web'
 
 /** Fully resolved, secret-free configuration captured once per request. */
@@ -18,9 +18,11 @@ export interface HttpSearchConfig {
   authHeader: string
   /** Credential reference; never a plaintext key. */
   apiKeyEnv: string
+  /** Ordered backup credential references for the primary authentication header. */
+  apiKeyFallbackEnvs: string[]
   /** Dot-path receiving the search query. */
   queryField: string
-  /** Dot-path receiving the provider result cap; empty omits it. */
+  /** Dot-path receiving the result cap; empty applies the provider cap locally. */
   limitField: string
   /** Dot-path to the response result array. */
   resultsPath: string
@@ -52,7 +54,7 @@ export interface HttpSearchConfig {
   timeoutMs: number
   /** Maximum JSON response size in bytes before parsing. */
   maxResponseBytes: number
-  /** Provider request limit; the common tool may impose a smaller total. */
+  /** Provider result limit; the common tool may impose a smaller total. */
   maxResults: number
 }
 
@@ -91,6 +93,7 @@ function objectJson(text: string, headers = false): Record<string, unknown> {
  */
 export function validateSearchConfig(config: HttpSearchConfig): void {
   credentialRef(config.apiKeyEnv)
+  for (const ref of config.apiKeyFallbackEnvs) credentialRef(ref)
   if (config.endpoint !== '') {
     let url: URL
     try { url = new URL(config.endpoint) } catch { throw new Error('Search endpoint must be an HTTP(S) URL.') }
@@ -154,23 +157,20 @@ export class HttpSearchProvider implements WebSearchProvider {
       validateSearchConfig(config)
       if (config.endpoint === '' || (request.type !== undefined && request.type !== 'web')) throw new SearchProviderError(this.id, 'CONFIG_ERROR')
       const headers = new Headers({ 'Content-Type': 'application/json', Accept: 'application/json' })
-      const keyFor = async (ref: string): Promise<string> => {
+      const resolveKey = async (ref: string): Promise<string | undefined> => {
         bounded.throwIfAborted()
         const cancelled = Promise.withResolvers<never>()
         const onAbort = () => { cancelled.reject(new SearchProviderError(this.id, 'TIMEOUT')) }
         bounded.addEventListener('abort', onAbort, { once: true })
-        let key: string | undefined
-        try { key = await Promise.race([this.resolveKey(ref), cancelled.promise]) }
+        try { return await Promise.race([this.resolveKey(ref), cancelled.promise]) }
         catch { throw new SearchProviderError(this.id, 'CONFIG_ERROR') }
         finally { bounded.removeEventListener('abort', onAbort) }
+      }
+      for (const [header, ref] of Object.entries(objectJson(config.headerRefs, true))) {
+        const key = await resolveKey(ref as string)
         if (!key) throw new SearchProviderError(this.id, 'CONFIG_ERROR')
         keys.push(key)
-        return key
-      }
-      for (const [header, ref] of Object.entries(objectJson(config.headerRefs, true))) headers.set(header, await keyFor(ref as string))
-      if (config.auth !== 'none') {
-        const key = await keyFor(config.apiKeyEnv)
-        headers.set(config.auth === 'bearer' ? 'Authorization' : config.authHeader, config.auth === 'bearer' ? `Bearer ${key}` : key)
+        headers.set(header, key)
       }
       const body = objectJson(config.staticBody)
       put(body, config.queryField, request.query)
@@ -183,15 +183,26 @@ export class HttpSearchProvider implements WebSearchProvider {
       if (config.method === 'GET') {
         for (const [key, value] of Object.entries(body)) endpoint.searchParams.set(key, typeof value === 'string' ? value : JSON.stringify(value))
       }
-      const response = await fetch(endpoint, {
-        method: config.method, headers, redirect: 'error', signal: bounded,
-        ...config.method === 'POST' ? { body: JSON.stringify(body) } : {},
-      })
-      status = response.status
-      if (!response.ok) {
-        await response.body?.cancel()
-        throw searchHttpError(this.id, status)
+      const send = async (key?: string) => {
+        bounded.throwIfAborted()
+        const requestHeaders = new Headers(headers)
+        if (key !== undefined) {
+          keys.push(key)
+          requestHeaders.set(config.auth === 'bearer' ? 'Authorization' : config.authHeader, config.auth === 'bearer' ? `Bearer ${key}` : key)
+        }
+        const response = await fetch(endpoint, {
+          method: config.method, headers: requestHeaders, redirect: 'error', signal: bounded,
+          ...config.method === 'POST' ? { body: JSON.stringify(body) } : {},
+        })
+        status = response.status
+        if (!response.ok) {
+          await response.body?.cancel()
+          throw searchHttpError(this.id, status)
+        }
+        return response
       }
+      const response = config.auth === 'none' ? await send() : await searchWithKeys(this.id,
+        [config.apiKeyEnv, ...config.apiKeyFallbackEnvs].map(ref => () => resolveKey(ref)), send)
       let payload: unknown
       let bytes = 0
       const bodyStream = response.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
@@ -222,7 +233,8 @@ export class HttpSearchProvider implements WebSearchProvider {
         return source
       })
       if (keys.some(key => JSON.stringify(sources).includes(key))) throw new SearchProviderError(this.id, 'INVALID_RESPONSE', status)
-      return { sources, truncated: false, statusCode: status }
+      const truncated = config.limitField === '' && sources.length > config.maxResults
+      return { sources: truncated ? sources.slice(0, config.maxResults) : sources, truncated, statusCode: response.status }
     } catch (error) {
       if (timeout.aborted || (signal?.aborted && signal.reason instanceof DOMException && signal.reason.name === 'TimeoutError')) throw new SearchProviderError(this.id, 'TIMEOUT', status)
       if (signal?.aborted) throw new WebError('Web search aborted', 'WEB_ABORTED')

@@ -1,0 +1,11 @@
+{
+  "account": "feishu",
+  "packageName": "@deepseek-ai/dsh-feishu",
+  "plugin": "hydra-native:cli-accounts",
+  "sections": ["feishu:cli"],
+  "skill": "feishu",
+  "presets": 5,
+  "registryShared": true,
+  "privateIdentityVisible": false,
+  "modelRequests": 1
+}

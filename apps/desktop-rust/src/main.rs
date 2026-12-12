@@ -1,10 +1,19 @@
 //! Preview desktop shell. Use `--smoke` to verify Host lifecycle without a window.
+#![cfg_attr(
+    all(windows, feature = "desktop", not(debug_assertions)),
+    windows_subsystem = "windows"
+)]
+
 #[cfg(all(feature = "desktop", target_os = "linux"))]
 mod browser;
 #[cfg(feature = "desktop")]
 mod browser_address;
 #[cfg(all(feature = "desktop", windows))]
 mod browser_pipe;
+#[cfg(all(feature = "desktop", windows))]
+mod shared_texture;
+#[cfg(all(feature = "desktop", windows))]
+mod shared_texture_webview;
 #[cfg(all(feature = "desktop", any(windows, target_os = "macos")))]
 mod browser_platform;
 #[cfg(feature = "desktop")]
@@ -14,7 +23,7 @@ mod environment;
 #[cfg(all(feature = "desktop", windows))]
 mod environment_ipc;
 #[cfg(feature = "desktop")]
-mod files;
+use hydra_desktop_rust::files;
 #[cfg(feature = "desktop")]
 mod files_ipc;
 mod host;
@@ -104,14 +113,14 @@ fn check_http(address: SocketAddrV4) -> io::Result<()> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum WindowSmoke { Load, Session, Terminal, Files, General, Appearance, Notifications, Hotkeys, Zoom, NativePicker, Browser }
+enum WindowSmoke { Load, Session, Terminal, Files, Fork, General, Appearance, Notifications, Hotkeys, Zoom, NativePicker, Browser, SharedTexture }
 
 #[cfg(feature = "desktop")]
 fn open_window(
     address: SocketAddrV4,
     smoke: Option<WindowSmoke>,
-    node: PathBuf,
-    cli: PathBuf,
+    node_cli: Option<(PathBuf, PathBuf)>,
+    native_home: Option<PathBuf>,
     #[cfg(windows)] wsl: Option<wsl_host::Environment>,
     #[cfg(windows)] environment: Option<std::sync::Arc<environment::Store>>,
     #[cfg(windows)] browser_port: Option<browser_pipe::Port>,
@@ -151,10 +160,12 @@ fn open_window(
     } else {
         None
     };
-    let visible_fixture = terminal_fixture.is_some() || hotkey_fixture.is_some()
+    let visible_fixture = (terminal_fixture.is_some() || hotkey_fixture.is_some()
         || matches!(smoke, Some(WindowSmoke::Files | WindowSmoke::General | WindowSmoke::Appearance | WindowSmoke::Notifications
-            | WindowSmoke::Zoom | WindowSmoke::NativePicker | WindowSmoke::Browser));
-    let smoke_timeout = if visible_fixture { 60 } else { 30 };
+            | WindowSmoke::Zoom | WindowSmoke::NativePicker | WindowSmoke::Browser)))
+        && !(smoke == Some(WindowSmoke::Browser)
+            && env::var("HYDRA_DESKTOP_BROWSER_SMOKE_HIDDEN").as_deref() == Ok("1"));
+    let smoke_timeout = if smoke == Some(WindowSmoke::Fork) { 120 } else if visible_fixture || smoke == Some(WindowSmoke::SharedTexture) { 60 } else { 30 };
     let window_parity = if cfg!(target_os = "linux") {
         env::var("HYDRA_DESKTOP_WINDOW_PARITY").unwrap_or_default()
     } else {
@@ -163,6 +174,36 @@ fn open_window(
     let native_zoom_smoke = smoke == Some(WindowSmoke::Zoom) && window_parity == "native-zoom";
     let menu_smoke = smoke == Some(WindowSmoke::Zoom) && window_parity == "menus";
     let (smoke_marker, smoke_script, smoke_success) = match (smoke, terminal_fixture) {
+        (Some(WindowSmoke::Fork), _) => {
+            let script = match env::var_os("HYDRA_DESKTOP_FORK_SMOKE_SCRIPT") {
+                None => include_str!("fork_workspace_smoke.js").to_owned(),
+                Some(path) => {
+                    #[cfg(not(feature = "rust-host"))]
+                    {
+                        let _ = path;
+                        return Err(io::Error::new(io::ErrorKind::Unsupported,
+                            "the Fork smoke script override requires rust-host").into());
+                    }
+                    #[cfg(feature = "rust-host")]
+                    {
+                        let path = PathBuf::from(path);
+                        if !path.is_absolute() || path.file_name().is_none() {
+                            return Err(io::Error::new(io::ErrorKind::InvalidInput,
+                                "the Fork smoke script must be an absolute file path").into());
+                        }
+                        let parent = path.parent().expect("absolute file has a parent");
+                        let snapshot = files::WorkspaceFiles::open(parent.to_path_buf())?
+                            .snapshot(&path, 256 * 1024)?
+                            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "the Fork smoke script is missing"))?;
+                        String::from_utf8(snapshot.bytes).map_err(|_| io::Error::new(
+                            io::ErrorKind::InvalidData, "the Fork smoke script must be UTF-8"))?
+                    }
+                }
+            };
+            ("fork-smoke", format!("{script}({}, {});",
+                serde_json::to_string(&env::var("HYDRA_DESKTOP_FORK_FIXTURE")?)?, cfg!(windows),
+            ), "native fork selected an independent checkout in Files, Terminal and Review")
+        }
         (Some(WindowSmoke::Files), _) => ("files-smoke", format!(
                 "{}({}, {}, {}, {}, {});",
                 include_str!("files_workspace_smoke.js"),
@@ -250,11 +291,15 @@ fn open_window(
             ), success)
         }
         #[cfg(any(windows, target_os = "macos"))]
-        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {});",
+        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {}, {});",
             include_str!("browser_platform_smoke.js"),
             serde_json::to_string(browser_platform::fixture_url()?.as_str())?,
             serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").unwrap_or_default())?,
+            node_cli.is_none(),
+            env::var("HYDRA_DESKTOP_BROWSER_SMOKE_HIDDEN").as_deref() == Ok("1"),
         ), "native Browser pane navigated isolated tabs"),
+        #[cfg(windows)]
+        (Some(WindowSmoke::SharedTexture), _) => ("texture-smoke", include_str!("shared_texture_smoke.js").to_owned(), ""),
         _ => ("", String::new(), ""),
     };
     let context = tauri::generate_context!();
@@ -270,6 +315,8 @@ fn open_window(
             terminal_ipc::terminal_start, terminal_ipc::terminal_read, terminal_ipc::terminal_write,
             terminal_ipc::terminal_resize, terminal_ipc::terminal_stop, terminal_ipc::terminal_list,
             files_ipc::files_operation,
+            #[cfg(windows)]
+            shared_texture::shared_texture_event,
             native_preferences::native_preferences,
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             notifications::native_notify,
@@ -283,6 +330,8 @@ fn open_window(
             workspace_picker::pick_workspace_directory,
             #[cfg(windows)]
             environment_ipc::desktop_environment,
+            #[cfg(windows)]
+            chrome::main_window_chrome,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
@@ -293,6 +342,10 @@ fn open_window(
                 }
             }
             if matches!(event, tauri::WindowEvent::Destroyed) {
+                #[cfg(windows)]
+                if window.label() == "main" {
+                    shared_texture::disconnect();
+                }
                 native_preferences::clear_prompt(window, window.label());
                 popout_hotkey::close_window(window.app_handle(), window.label());
                 #[cfg(target_os = "linux")]
@@ -313,7 +366,7 @@ fn open_window(
                 environment_ipc::initialize(app, &origin, environment)?;
             }
             terminal_ipc::initialize(app, origin.clone(), launch_dir)?;
-            files_ipc::initialize(app, &origin, node, cli)?;
+            files_ipc::initialize(app, &origin, node_cli)?;
             native_preferences::initialize(app, &origin)?;
             #[cfg(target_os = "macos")]
             if let Err(error) = macos_quit::install(app.handle(), smoke == Some(WindowSmoke::Load)) {
@@ -323,19 +376,28 @@ fn open_window(
                 eprintln!("hydra desktop: {error}");
             }
             session_windows::initialize(app, &url, smoke == Some(WindowSmoke::General),
-                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance), smoke == Some(WindowSmoke::Session))?;
+                smoke == Some(WindowSmoke::Browser), smoke == Some(WindowSmoke::Appearance),
+                smoke == Some(WindowSmoke::Session),
+                native_home.clone())?;
             popout_hotkey::initialize(app.handle());
             #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
             notifications::initialize(app.handle())?;
             #[cfg(target_os = "linux")]
             browser::initialize(app.handle(), &origin, smoke == Some(WindowSmoke::Browser)
-                && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"))?;
+                && env::var("HYDRA_DESKTOP_BROWSER_REOPEN").as_deref() == Ok("1"), native_home.as_deref())?;
             #[cfg(any(windows, target_os = "macos"))]
-            if (cfg!(windows) && smoke.is_none()) || smoke == Some(WindowSmoke::Browser) {
-                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos"))?;
+            if (cfg!(windows) && (smoke.is_none() || (native_home.is_some() && smoke == Some(WindowSmoke::Fork))))
+                || smoke == Some(WindowSmoke::Browser)
+            {
+                browser_platform::initialize(app.handle(), &url, cfg!(target_os = "macos"), native_home.as_deref())?;
             }
             #[cfg(windows)]
+            let texture_bridge = native_home.is_some() && browser_port.is_some();
+            #[cfg(windows)]
             if let Some(port) = browser_port {
+                if texture_bridge {
+                    shared_texture::initialize(app, &origin, port.replies.clone(), smoke == Some(WindowSmoke::SharedTexture))?;
+                }
                 browser_platform::control::install(app.handle(), port);
             }
             terminal_ipc::open_window(app, "main")?;
@@ -349,16 +411,32 @@ fn open_window(
                 .visible(smoke.is_none() || visible_fixture)
                 .title("Hydra Harness")
                 .inner_size(1200.0, 800.0)
-                .on_navigation(move |destination| destination.origin() == allowed_origin)
+                .on_navigation(move |destination| {
+                    let allowed = destination.origin() == allowed_origin;
+                    #[cfg(windows)]
+                    if allowed && texture_bridge {
+                        shared_texture::disconnect();
+                    }
+                    allowed
+                })
                 .on_new_window(move |url, features| {
                     session_windows::route(&popup_app, &popup_root, url, features, smoke_popout)
                 });
+            builder = session_windows::use_webview_profile(app, builder);
+            #[cfg(windows)]
+            if texture_bridge {
+                builder = builder.initialization_script(shared_texture::bridge(&origin));
+            }
+            #[cfg(windows)]
+            if native_home.is_some() {
+                builder = builder.initialization_script(chrome::windows_titlebar_bridge(app.handle(), &origin)?);
+            }
             #[cfg(any(windows, target_os = "macos"))]
             if smoke == Some(WindowSmoke::Browser) {
                 builder = builder.incognito(true);
                 #[cfg(windows)]
                 {
-                    builder = builder.data_directory(browser_platform::fixture_home()?.join("shell-fixture"));
+                    builder = builder.data_directory(browser_platform::fixture_home(native_home.as_deref())?.join("shell-fixture"));
                 }
             }
             if menu_smoke && env::var("GDK_BACKEND").as_deref() == Ok("wayland") {
@@ -465,6 +543,11 @@ fn open_window(
                             .find_map(|(name, value)| (name == smoke_marker).then_some(value));
                         match result.as_deref() {
                             Some("ok") => {
+                                if smoke == Some(WindowSmoke::Fork) {
+                                    if let Some((_, proof)) = payload.url().query_pairs().find(|(name, _)| name == "proof") {
+                                        println!("hydra fork smoke proof: {proof}");
+                                    }
+                                }
                                 #[cfg(target_os = "linux")]
                                 if smoke == Some(WindowSmoke::Hotkeys)
                                     && payload.url().query_pairs().any(|(name, _)| name == "opened")
@@ -477,6 +560,11 @@ fn open_window(
                                 return;
                             }
                             Some("error") => {
+                                if smoke == Some(WindowSmoke::Fork) {
+                                    if let Some((_, proof)) = payload.url().query_pairs().find(|(name, _)| name == "proof") {
+                                        println!("hydra fork smoke proof: {proof}");
+                                    }
+                                }
                                 let detail = payload.url().query_pairs()
                                     .find_map(|(name, value)| (name == "detail").then_some(value))
                                     .unwrap_or_default();
@@ -560,6 +648,8 @@ fn open_window(
     let code = app.run_return(|_app, _event| {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if matches!(_event, tauri::RunEvent::Exit) {
+            #[cfg(windows)]
+            shared_texture::disconnect();
             #[cfg(any(windows, target_os = "macos"))]
             browser_platform::close_all();
             notifications::close_all(_app);
@@ -602,7 +692,7 @@ fn run_environment(
         }
     };
     store.started(&choice)?;
-    open_window(address, None, node, cli, wsl, Some(store.clone()), browser)?;
+    open_window(address, None, Some((node, cli)), None, wsl, Some(store.clone()), browser)?;
     let status = host.stop()?;
     if !status.success() {
         return Err(io::Error::other(format!("Hydra Host stopped with {status}")).into());
@@ -611,9 +701,119 @@ fn run_environment(
     Ok(())
 }
 
+fn window_smoke(mode: Option<&std::ffi::OsStr>) -> Option<WindowSmoke> {
+    match mode.and_then(std::ffi::OsStr::to_str) {
+        Some("--smoke-window") => Some(WindowSmoke::Load),
+        Some("--smoke-shared-texture") if cfg!(windows) => Some(WindowSmoke::SharedTexture),
+        Some("--smoke-session-window") => Some(WindowSmoke::Session),
+        Some("--smoke-terminal-window") => Some(WindowSmoke::Terminal),
+        Some("--smoke-files-window") => Some(WindowSmoke::Files),
+        Some("--smoke-fork-window") => Some(WindowSmoke::Fork),
+        Some("--smoke-general") if cfg!(target_os = "linux") => Some(WindowSmoke::General),
+        Some("--smoke-appearance") => Some(WindowSmoke::Appearance),
+        Some("--smoke-notifications") if cfg!(target_os = "linux") => Some(WindowSmoke::Notifications),
+        Some("--smoke-hotkeys") => Some(WindowSmoke::Hotkeys),
+        Some("--smoke-zoom") => Some(WindowSmoke::Zoom),
+        Some("--smoke-picker") if cfg!(target_os = "linux") => Some(WindowSmoke::NativePicker),
+        Some("--smoke-browser") if cfg!(any(windows, target_os = "macos", target_os = "linux")) => Some(WindowSmoke::Browser),
+        _ => None,
+    }
+}
+
+#[cfg(all(feature = "desktop", feature = "rust-host"))]
+fn run_native_installation(
+    installation: hydra_desktop_rust::native_installation::Installation,
+    mode: Option<&std::ffi::OsStr>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let http_smoke = mode == Some(std::ffi::OsStr::new("--smoke"));
+    let smoke = window_smoke(mode);
+    if mode.is_some()
+        && !http_smoke
+        && smoke.is_none()
+        && mode != Some(std::ffi::OsStr::new("--native"))
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "this option is unavailable in the native installation",
+        ).into());
+    }
+    let configured = env::var_os("HYDRA_HOME");
+    let profile = hydra_desktop_rust::native_installation::profile_home(
+        configured.as_deref(), env::home_dir(),
+    )?;
+    let host::RustLaunch { mut host, address, #[cfg(windows)] browser } =
+        host::Host::launch_rust(&installation.host, &installation.frontend, Some(&profile), smoke == Some(WindowSmoke::SharedTexture))?;
+    if http_smoke {
+        check_http(address)?;
+    } else {
+        open_window(address, smoke, None, Some(profile),
+            #[cfg(windows)] None, #[cfg(windows)] None, #[cfg(windows)] browser)?;
+    }
+    if !host.stop()?.success() {
+        return Err(io::Error::other("native Hydra Host shutdown failed").into());
+    }
+    if http_smoke {
+        println!("hydra desktop rust: native Host HTTP 200 and clean shutdown");
+    }
+    Ok(())
+}
+
 fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = env::args_os().skip(1);
     let mode = args.next();
+    #[cfg(all(feature = "desktop", feature = "rust-host"))]
+    if !matches!(mode.as_deref().and_then(std::ffi::OsStr::to_str),
+        Some("--launch" | "--rust-host" | "--smoke-rust-host" | "--help")) {
+        if let Some(installation) = hydra_desktop_rust::native_installation::load(&env::current_exe()?)? {
+            if args.len() != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput, "unexpected native Desktop argument",
+                ).into());
+            }
+            #[cfg(windows)]
+            if mode.as_deref() == Some(std::ffi::OsStr::new("--install-shortcut")) {
+                let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+                let [start, desktop] = windows_identity::install_native(&context.config().identifier)?;
+                println!("Start Menu shortcut: {}", start.display());
+                println!("Desktop shortcut: {}", desktop.display());
+                return Ok(());
+            }
+            return run_native_installation(installation, mode.as_deref());
+        }
+    }
+    #[cfg(not(all(feature = "desktop", feature = "rust-host")))]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--rust-host")) {
+        return Err(io::Error::new(io::ErrorKind::Unsupported,
+            "--rust-host requires the desktop and rust-host Cargo features").into());
+    }
+    #[cfg(all(feature = "desktop", feature = "rust-host"))]
+    if mode.as_deref() == Some(std::ffi::OsStr::new("--rust-host")) {
+        let paths = args.by_ref().take(2).map(PathBuf::from).collect::<Vec<_>>();
+        let [host, frontend] = paths.as_slice() else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput, "expected --rust-host <host-executable> <frontend-dist-directory>",
+            ).into());
+        };
+        let smoke = match args.next() {
+            None => None,
+            #[cfg(windows)]
+            Some(flag) if flag == "--smoke-browser" && args.len() == 0 => Some(WindowSmoke::Browser),
+            #[cfg(windows)]
+            Some(flag) if flag == "--smoke-shared-texture" && args.len() == 0 => Some(WindowSmoke::SharedTexture),
+            Some(_) => return Err(io::Error::new(io::ErrorKind::InvalidInput, "unexpected Rust Desktop argument").into()),
+        };
+        let profile = env::var_os("HYDRA_HOME").map(PathBuf::from)
+            .filter(|path| path.is_absolute() && path.is_dir())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "expected an explicit absolute HYDRA_HOME directory"))?;
+        let host::RustLaunch { mut host, address, #[cfg(windows)] browser } =
+            host::Host::launch_rust(host, frontend, Some(&profile), smoke == Some(WindowSmoke::SharedTexture))?;
+        open_window(address, smoke, None, Some(profile),
+            #[cfg(windows)] None, #[cfg(windows)] None, #[cfg(windows)] browser)?;
+        if !host.stop()?.success() {
+            return Err(io::Error::other("native Hydra Host shutdown failed").into());
+        }
+        return Ok(());
+    }
     #[cfg(feature = "rust-host")]
     if mode.as_deref() == Some(std::ffi::OsStr::new("--smoke-rust-host")) {
         let paths: Vec<_> = args.map(PathBuf::from).collect();
@@ -623,10 +823,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 "expected --smoke-rust-host <host-executable> <frontend-dist-directory>",
             ).into());
         };
-        let mut command = std::process::Command::new(host_executable.canonicalize()?);
-        command.arg(frontend.canonicalize()?)
-            .env("HYDRA_RUST_DESKTOP_INSTANCE", uuid::Uuid::new_v4().simple().to_string());
-        let (mut host, address) = host::Host::start(command)?;
+        let host::RustLaunch { mut host, address, .. } = host::Host::launch_rust(host_executable, frontend, None, false)?;
         check_http(address)?;
         if !host.stop()?.success() {
             return Err(io::Error::other("native Hydra Host shutdown failed").into());
@@ -685,25 +882,14 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             println!("Run hydra desktop --native to open Desktop in the Windows environment for this launch.");
             println!("Run hydra desktop --smoke-wsl <distro> to test a WSL Host with a temporary profile.");
         }
-        println!("Usage: hydra-desktop-rust [--smoke | --smoke-window | --smoke-session-window | --smoke-terminal-window | --smoke-files-window | --smoke-general | --smoke-appearance | --smoke-notifications | --smoke-hotkeys | --smoke-zoom | --smoke-picker | --smoke-browser]");
+        println!("Usage: hydra-desktop-rust [--smoke | --smoke-window | --smoke-session-window | --smoke-terminal-window | --smoke-files-window | --smoke-fork-window | --smoke-general | --smoke-appearance | --smoke-notifications | --smoke-hotkeys | --smoke-zoom | --smoke-picker | --smoke-browser]");
+        #[cfg(all(feature = "desktop", feature = "rust-host"))]
+        println!("Use --rust-host <host-executable> <frontend-dist-directory> to open a native Host with a dedicated HYDRA_HOME.");
         println!("Set HYDRA_DESKTOP_CLI_ENTRY to the built Hydra CLI, and HYDRA_DESKTOP_NODE to override Node.");
         return Ok(());
     }
     let smoke = mode.as_deref() == Some(std::ffi::OsStr::new("--smoke"));
-    let window_smoke = match mode.as_deref().and_then(std::ffi::OsStr::to_str) {
-        Some("--smoke-window") => Some(WindowSmoke::Load),
-        Some("--smoke-session-window") => Some(WindowSmoke::Session),
-        Some("--smoke-terminal-window") => Some(WindowSmoke::Terminal),
-        Some("--smoke-files-window") => Some(WindowSmoke::Files),
-        Some("--smoke-general") if cfg!(target_os = "linux") => Some(WindowSmoke::General),
-        Some("--smoke-appearance") => Some(WindowSmoke::Appearance),
-        Some("--smoke-notifications") if cfg!(target_os = "linux") => Some(WindowSmoke::Notifications),
-        Some("--smoke-hotkeys") => Some(WindowSmoke::Hotkeys),
-        Some("--smoke-zoom") => Some(WindowSmoke::Zoom),
-        Some("--smoke-picker") if cfg!(target_os = "linux") => Some(WindowSmoke::NativePicker),
-        Some("--smoke-browser") if cfg!(any(windows, target_os = "macos", target_os = "linux")) => Some(WindowSmoke::Browser),
-        _ => None,
-    };
+    let window_smoke = window_smoke(mode.as_deref());
     if args.len() != 0 || (mode.is_some() && !smoke && !shortcut && window_smoke.is_none()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -752,7 +938,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     #[cfg(feature = "desktop")]
     {
-        open_window(address, window_smoke, node, cli, #[cfg(windows)] None, #[cfg(windows)] None,
+        open_window(address, window_smoke, Some((node, cli)), None, #[cfg(windows)] None, #[cfg(windows)] None,
             #[cfg(windows)] browser_port)?;
         let status = host.stop()?;
         if !status.success() {

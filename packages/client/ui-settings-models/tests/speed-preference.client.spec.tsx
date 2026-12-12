@@ -3,7 +3,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { createSnapshotStore, type SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, makeTranslate } from '@hydraharness/harness-client-test-runtime'
 import { SpeedPreferenceRow } from '../src/client/SpeedPreferenceRow.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -23,9 +23,10 @@ function owner(session = true) {
   const history = vi.fn().mockResolvedValue(ok({ events: [] }))
   const save = vi.fn(async (tier: string) => { speed.update((state) => { state.value = { tier: tier as 'standard' | 'priority' } }) })
   const unused = (() => { throw new Error('unused') }) as never
-  const props = { useSessions: unused, useWorkspaces: unused, api: { llm: { models }, sessions: { history } } as never,
+  const props = { useSessions: unused, useWorkspaces: unused, useResource: unused,
+    api: { llm: { models }, sessions: { history } } as never,
     current: () => session ? 'receiving-session' as never : undefined, save,
-    useSpeed: bindSnapshotSelector(speed), useModel: bindSnapshotSelector(model), t: (key: keyof typeof en) => en[key] }
+    useSpeed: bindSnapshotSelector(speed), useModel: bindSnapshotSelector(model), t: makeTranslate(en) }
   return { props, speed, model, models, history, save }
 }
 

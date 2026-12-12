@@ -13,6 +13,12 @@ import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { QuestionComposer } from '../src/client/QuestionComposer.tsx'
 import { apply, inject } from '../src/client/index.ts'
 
+function provideQuestions(ctx: Context): void {
+  ctx.provide('sessions', { list: { getSnapshot: () => ({ byId: {} }), subscribe: () => () => {} }, binding: () => undefined } as never)
+  ctx.provide('connection', { api: {} } as never)
+  ctx.provide('conversationEvents', { register: () => () => {} } as never)
+}
+
 async function bench() {
   const ctx = new Context()
   await ctx.plugin(SlotRegistry).await()
@@ -23,18 +29,20 @@ async function bench() {
     () => null,
   )
   ctx.provide('locale', new LocaleRuntime(ctx))
+  provideQuestions(ctx)
   return { ctx, slots }
 }
 
 describe('apply', () => {
   it('declares the services it binds', () => {
-    expect(inject).toEqual(['slots', 'locale'])
+    expect(inject).toEqual(['slots', 'locale', 'sessions', 'connection', 'conversationEvents'])
   })
 
   it('waits until a live entry declares the composer slot', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
     ctx.provide('locale', new LocaleRuntime(ctx))
+    provideQuestions(ctx)
     const fiber = ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
     expect(ctx.slots.entries('conversation.composer')).toHaveLength(0)
@@ -57,7 +65,7 @@ describe('apply', () => {
     expect(entry.locale).toBe('question')
     // The selector narrows the chain currency: question wait in → that wait; none → null.
     const select = entry.select as (owner: { interactions: readonly { kind: string }[] }) => unknown
-    const question = { kind: 'question' }
+    const question = { kind: 'question', payload: {} }
     expect(select({ interactions: [{ kind: 'approval' }, question] })).toBe(question)
     expect(select({ interactions: [{ kind: 'approval' }] })).toBeNull()
     expect(select({ interactions: [] })).toBeNull()

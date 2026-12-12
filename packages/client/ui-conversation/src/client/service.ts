@@ -13,15 +13,19 @@ import type { Context } from '@hydraharness/cordis'
 // error, so scope resolution goes through the sessions service (scopeOf
 // method) instead of the standalone helper.
 import type { ISessions, SessionFace, SessionId } from '@hydraharness/harness-client-runtime/client'
+import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
+import type { FileUploadService } from '@hydraharness/harness-client-file-upload/client'
 import type { SubmitImageAttachment, SubmitOutcome } from '@hydraharness/harness-client-ui-input-trigger/client'
 import type { ImageAttachmentRef, ImageMediaType, VideoAttachmentRef } from '@hydraharness/harness-attachment'
-import type { BrowserAnnotationAttachment, ComposerAttachment } from './contract/slots.ts'
+import type {
+  BrowserAnnotationAttachment, ComposerAttachment, ComposerFileAttachment, DraftFileUpload, DraftImageUpload,
+} from './contract/slots.ts'
 import type { QueueAction, QueueItemId } from './contract/queue.ts'
 import type { ComposerBlocks } from './input/blocks.ts'
 import type { DraftAttachmentId, SessionInputResolver } from './input/contract.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
-type DraftAttachment = ComposerAttachment | BrowserAnnotationAttachment
+type DraftAttachment = ComposerAttachment | BrowserAnnotationAttachment | ComposerFileAttachment
 
 /**
  * The outward conversation face (`ctx.conversation`): the scope-addressed
@@ -150,6 +154,16 @@ export class ConversationController extends Service implements IConversation {
   /** The per-session composer-block registry. */
   readonly blocks: ComposerBlocks
   private readonly draftAttachments = new Map<DraftAttachmentId, DraftAttachment>()
+  /** Observable staged-file progress and receipts keyed by browser-local draft id. */
+  readonly fileUploads = createSnapshotStore<Record<string, DraftFileUpload>>({})
+  /** Observable staged-image progress; images without entries keep inline submission. */
+  readonly imageUploads = createSnapshotStore<Record<string, DraftImageUpload>>({})
+  private readonly fileSessions = new Map<DraftAttachmentId, SessionId>()
+  private readonly fileOperations = new Map<DraftAttachmentId, { controller: AbortController }>()
+  private readonly pendingFileUploads = new Set<Promise<void>>()
+  private readonly fileQueue: Array<{ run: () => Promise<void>; settle: () => void }> = []
+  private activeFileUploads = 0
+  private uploadConcurrency = 0
   private readonly imageUrls = new Map<string, ImageUrlEntry>()
   private readonly imageGenerations = new Map<SessionId, number>()
   private readonly createdImageUrls = new Set<string>()
@@ -166,8 +180,15 @@ export class ConversationController extends Service implements IConversation {
     super(ctx, 'conversation')
     this.input = config.input
     this.blocks = config.blocks
-    ctx.effect(() => () => {
+    ctx.effect(() => async () => {
       this.disposed = true
+      for (const operation of this.fileOperations.values()) operation.controller.abort()
+      for (const queued of this.fileQueue.splice(0)) queued.settle()
+      await Promise.allSettled([...this.pendingFileUploads])
+      this.fileOperations.clear()
+      this.fileSessions.clear()
+      this.fileUploads.set({})
+      this.imageUploads.set({})
       for (const url of this.createdImageUrls) revokePreview(url)
       this.createdImageUrls.clear()
       this.draftAttachments.clear()
@@ -196,6 +217,7 @@ export class ConversationController extends Service implements IConversation {
    * @param mode - queue or steer delivery selected by composer policy.
    * @param signal - optional cancellation for the complete Host admission.
    * @param browserAnnotationIds - ordered draft-local browser annotation ids.
+   * @param fileIds - ordered ordinary-file drafts with Session-scoped upload receipts.
    * @returns the Host admission outcome; local attachment preparation failures reject.
    */
   async sendSession(
@@ -205,13 +227,29 @@ export class ConversationController extends Service implements IConversation {
     mode: InputSubmitMode,
     signal?: AbortSignal,
     browserAnnotationIds: readonly DraftAttachmentId[] = [],
+    fileIds: readonly DraftAttachmentId[] = [],
   ): Promise<SubmitOutcome> {
     const attachments = this.draftImages(imageIds)
     const annotations = this.draftBrowserAnnotations(browserAnnotationIds)
-    if (attachments.length !== imageIds.length || annotations.length !== browserAnnotationIds.length) {
-      throw new Error('conversation.sendSession: one or more draft images are no longer available')
+    const files = this.draftFiles(fileIds)
+    if (attachments.length !== imageIds.length || annotations.length !== browserAnnotationIds.length || files.length !== fileIds.length) {
+      throw new Error('conversation.sendSession: one or more draft attachments are no longer available')
     }
-    const uploaded = await this.serializeImages(attachments.map(attachment => attachment.file))
+    const fileParts = files.map((file) => {
+      const state = this.fileUploads.getSnapshot()[file.id]
+      if (this.fileSessions.get(file.id) !== session.sessionId || state?.status !== 'ready') {
+        throw new Error('One or more files have not finished uploading to this conversation.')
+      }
+      return { type: 'file' as const, receiptId: state.receiptId }
+    })
+    const uploaded = await Promise.all(attachments.map(async (attachment) => {
+      const state = this.imageUploads.getSnapshot()[attachment.id]
+      if (state === undefined) return { type: 'image' as const, ...await this.encodeImage(attachment.file) }
+      if (this.fileSessions.get(attachment.id) !== session.sessionId || state.status !== 'ready') {
+        throw new Error('One or more images have not finished uploading to this conversation.')
+      }
+      return { type: 'file' as const, receiptId: state.receiptId }
+    }))
     const annotationText = await Promise.all(annotations.map(async annotation => ({
       type: 'text' as const,
       text: [
@@ -228,6 +266,7 @@ export class ConversationController extends Service implements IConversation {
       const attachment = attachments[index]
       if (attachment !== undefined && !pairedImageIds.has(attachment.id)) content.push(image)
     })
+    for (const file of fileParts) content.push(file)
     for (const [index, annotation] of annotations.entries()) {
       if (annotation.screenshotId !== undefined) {
         const image = uploaded[imageIds.indexOf(annotation.screenshotId)]
@@ -238,25 +277,228 @@ export class ConversationController extends Service implements IConversation {
     }
     if (text !== '') content.push({ type: 'text', text })
     const result = await session.prompt(content, mode, signal)
-    if (!result.ok) return { kind: 'error' }
+    if (!result.ok) {
+      if (result.error.code === 'attachment-error' && result.error.details.reason === 'FILE_NOT_STAGED') {
+        this.fileUploads.update((draft) => {
+          for (const file of files) {
+            if (draft[file.id]?.status === 'ready') draft[file.id] = {
+              status: 'error', message: 'Upload this file again before sending.', reason: 'FILE_NOT_STAGED',
+            }
+          }
+        })
+        this.imageUploads.update((draft) => {
+          for (const image of attachments) {
+            if (draft[image.id]?.status === 'ready') draft[image.id] = {
+              status: 'error', message: 'Upload this image again before sending.', reason: 'FILE_NOT_STAGED',
+            }
+          }
+        })
+      }
+      return { kind: 'error' }
+    }
     this.releaseDraftImages(attachments)
     this.releaseDraftBrowserAnnotations(annotations)
+    for (const file of files) this.releaseDraftFile(file.id)
     return { kind: 'success' }
   }
 
   /**
    * Create runtime-only draft images and their object URLs.
    * @param files - browser files to register after MIME validation.
+   * @param sessionId - staged-image capability owner; absent keeps legacy inline images.
    * @returns ordered draft descriptors.
    */
-  createDraftImages(files: readonly File[]): readonly ComposerAttachment[] {
+  createDraftImages(files: readonly File[], sessionId?: SessionId): readonly ComposerAttachment[] {
     for (const file of files) imageMediaType(file.type)
+    const uploader = sessionId === undefined ? undefined : this.ctx.get('fileUpload')
+    if (sessionId !== undefined && uploader?.available !== true) throw new Error('Image uploads are unavailable in this conversation.')
+    if (uploader !== undefined) this.uploadConcurrency = uploader.maxConcurrentUploads
     return files.map((file) => {
       const attachment = browserDraftAttachment(file)
       this.draftAttachments.set(attachment.id, attachment)
       this.createdImageUrls.add(attachment.previewUrl)
+      if (sessionId !== undefined && uploader !== undefined) {
+        this.fileSessions.set(attachment.id, sessionId)
+        this.beginFileUpload(sessionId, attachment, uploader)
+      }
       return attachment
     })
+  }
+
+  /**
+   * Register and immediately stage ordinary files in one receiving Session.
+   * @param sessionId - receipt owner; moving a draft requires staging it again.
+   * @param files - exact browser files in intake order.
+   * @returns browser-local descriptors whose bytes remain outside input state.
+   */
+  createDraftFiles(sessionId: SessionId, files: readonly File[]): readonly ComposerFileAttachment[] {
+    if (this.disposed) throw new Error('The conversation has been closed.')
+    const uploader = this.ctx.get('fileUpload')
+    if (uploader?.available !== true) throw new Error('File uploads are unavailable in this conversation.')
+    this.uploadConcurrency = uploader.maxConcurrentUploads
+    return files.map((file) => {
+      const attachment: ComposerFileAttachment = { kind: 'file', id: crypto.randomUUID() as DraftAttachmentId, file }
+      this.draftAttachments.set(attachment.id, attachment)
+      this.fileSessions.set(attachment.id, sessionId)
+      this.beginFileUpload(sessionId, attachment, uploader)
+      return attachment
+    })
+  }
+
+  /**
+   * Reissue staged authority after a destination input accepts an entire draft bundle.
+   * @param from - current upload-receipt owner.
+   * @param to - destination Session.
+   * @param fileIds - retained ordinary-file ids; every receipt is restaged.
+   * @param imageIds - retained image ids; inline and annotation images stay inline.
+   * @throws before mutation when a descriptor, source owner, or upload carrier is unavailable.
+   */
+  rebindDraftUploads(from: SessionId, to: SessionId, fileIds: readonly DraftAttachmentId[],
+    imageIds: readonly DraftAttachmentId[]): void {
+    if (from === to) return
+    if (this.disposed) throw new Error('The conversation has been closed.')
+    const files = fileIds.map((id) => {
+      const attachment = this.draftAttachments.get(id)
+      if (attachment?.kind !== 'file' || this.fileSessions.get(id) !== from) {
+        throw new Error('An attached file is no longer available in the source conversation.')
+      }
+      return attachment
+    })
+    const images = imageIds.flatMap((id) => {
+      const attachment = this.draftAttachments.get(id)
+      if (attachment?.kind !== 'image') throw new Error('An attached image is no longer available in the source conversation.')
+      const owner = this.fileSessions.get(id)
+      if (owner === undefined) return []
+      if (owner !== from) throw new Error('An attached image belongs to another conversation.')
+      return [attachment]
+    })
+    const staged = [...files, ...images]
+    if (staged.length === 0) return
+    const uploader = this.ctx.get('fileUpload')
+    if (uploader?.available !== true) throw new Error('Uploads are unavailable in the destination conversation.')
+    this.uploadConcurrency = uploader.maxConcurrentUploads
+    for (const attachment of staged) {
+      this.fileSessions.set(attachment.id, to)
+      this.beginFileUpload(to, attachment, uploader)
+    }
+  }
+
+  /**
+   * Read live ordinary drafts in the requested input order.
+   * @param ids - browser-local draft ids.
+   * @returns descriptors still owned by this controller.
+   */
+  draftFiles(ids: readonly DraftAttachmentId[]): readonly ComposerFileAttachment[] {
+    return ids.flatMap((id) => {
+      const attachment = this.draftAttachments.get(id)
+      return attachment?.kind === 'file' ? [attachment] : []
+    })
+  }
+
+  /**
+   * Retry a failed upload in its original Session.
+   * @param sessionId - receiving Session.
+   * @param id - failed browser-local draft id.
+   */
+  retryFileUpload(sessionId: SessionId, id: DraftAttachmentId): void {
+    this.retryUpload(sessionId, id, 'file')
+  }
+
+  /**
+   * Retry a failed staged image in its original receiving Session.
+   * @param sessionId - receipt owner.
+   * @param id - failed image draft id.
+   */
+  retryImageUpload(sessionId: SessionId, id: DraftAttachmentId): void {
+    this.retryUpload(sessionId, id, 'image')
+  }
+
+  private retryUpload(sessionId: SessionId, id: DraftAttachmentId, kind: 'file' | 'image'): void {
+    const attachment = this.draftAttachments.get(id)
+    const states = kind === 'image' ? this.imageUploads : this.fileUploads
+    if (attachment?.kind !== kind || this.disposed || this.fileSessions.get(id) !== sessionId
+      || states.getSnapshot()[id]?.status !== 'error') return
+    const uploader = this.ctx.get('fileUpload')
+    if (uploader?.available !== true) return
+    this.uploadConcurrency = uploader.maxConcurrentUploads
+    this.beginFileUpload(sessionId, attachment, uploader)
+  }
+
+  /**
+   * Remove a draft and abort its active or queued upload.
+   * @param id - browser-local draft id.
+   */
+  releaseDraftFile(id: DraftAttachmentId): void {
+    if (this.draftAttachments.get(id)?.kind !== 'file') return
+    this.fileOperations.get(id)?.controller.abort()
+    this.fileOperations.delete(id)
+    this.draftAttachments.delete(id)
+    this.fileSessions.delete(id)
+    this.fileUploads.set(Object.fromEntries(Object.entries(this.fileUploads.getSnapshot()).filter(([key]) => key !== id)))
+  }
+
+  private beginFileUpload(sessionId: SessionId, attachment: ComposerFileAttachment | ComposerAttachment,
+    uploader: FileUploadService): void {
+    this.fileOperations.get(attachment.id)?.controller.abort()
+    const controller = new AbortController()
+    const states = attachment.kind === 'image' ? this.imageUploads : this.fileUploads
+    states.update((draft) => { draft[attachment.id] = { status: 'uploading', loaded: 0 } })
+    let settle!: () => void
+    const done = new Promise<void>((resolve) => { settle = resolve })
+    this.fileOperations.set(attachment.id, { controller })
+    this.pendingFileUploads.add(done)
+    void done.then(() => { this.pendingFileUploads.delete(done) })
+    const current = (): boolean => !controller.signal.aborted && !this.disposed
+      && this.fileOperations.get(attachment.id)?.controller === controller
+    const run = async (): Promise<void> => {
+      try {
+        if (!current()) return
+        const progress: Parameters<FileUploadService['upload']>[4] = (value) => {
+          if (current()) states.update((draft) => { draft[attachment.id] = { status: 'uploading', ...value } })
+        }
+        const result = attachment.kind === 'image'
+          ? await uploader.uploadImage(sessionId, attachment.file, imageMediaType(attachment.file.type), attachment.file.name,
+            controller.signal, progress)
+          : await uploader.upload(sessionId, attachment.file, attachment.file.name, controller.signal, progress)
+        if (!current()) return
+        if (result.ok) {
+          const value = result.value
+          if ('image' in value) this.imageUploads.update((draft) => {
+            draft[attachment.id] = { status: 'ready', ...value }
+          })
+          else this.fileUploads.update((draft) => {
+            draft[attachment.id] = { status: 'ready', ...value }
+          })
+        } else states.update((draft) => {
+          draft[attachment.id] = {
+            status: 'error', message: result.error.message,
+            ...(typeof result.error.details.reason === 'string' ? { reason: result.error.details.reason } : {}),
+          }
+        })
+      } catch {
+        if (current()) states.update((draft) => {
+          draft[attachment.id] = { status: 'error', message: 'Could not upload this attachment. Try again.' }
+        })
+      } finally {
+        if (this.fileOperations.get(attachment.id)?.controller === controller) this.fileOperations.delete(attachment.id)
+      }
+    }
+    this.fileQueue.push({ run, settle })
+    this.pumpFileUploads()
+  }
+
+  private pumpFileUploads(): void {
+    if (this.disposed) return
+    while (this.activeFileUploads < this.uploadConcurrency) {
+      const task = this.fileQueue.shift()
+      if (task === undefined) return
+      this.activeFileUploads += 1
+      void task.run().finally(() => {
+        this.activeFileUploads -= 1
+        task.settle()
+        this.pumpFileUploads()
+      })
+    }
   }
 
   /**
@@ -350,6 +592,12 @@ export class ConversationController extends Service implements IConversation {
   releaseDraftImage(id: DraftAttachmentId): void {
     const attachment = this.draftAttachments.get(id)
     if (attachment?.kind !== 'image') return
+    this.fileOperations.get(id)?.controller.abort()
+    this.fileOperations.delete(id)
+    this.fileSessions.delete(id)
+    if (this.imageUploads.getSnapshot()[id] !== undefined) {
+      this.imageUploads.set(Object.fromEntries(Object.entries(this.imageUploads.getSnapshot()).filter(([key]) => key !== id)))
+    }
     this.draftAttachments.delete(id)
     for (const [annotationId, annotation] of this.draftAttachments) {
       if (annotation.kind === 'browser-annotation' && annotation.screenshotId === id) {
@@ -493,11 +741,6 @@ export class ConversationController extends Service implements IConversation {
     const sessions = this.ctx.get('sessions')
     if (sessions === undefined) throw new Error('conversation: sessions service unavailable')
     return sessions
-  }
-
-  /** Convert browser files to canonical base64 prompt parts. */
-  private serializeImages(images: readonly File[]): Promise<Parameters<SessionFace['prompt']>[0]> {
-    return Promise.all(images.map(async file => ({ type: 'image' as const, ...await this.encodeImage(file) })))
   }
 
   /** Canonical base64 wire form of one browser image file. */

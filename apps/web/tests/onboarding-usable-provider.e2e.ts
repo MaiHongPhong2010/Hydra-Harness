@@ -85,7 +85,7 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     const add = settings.getByRole('region', { name: 'API keys', exact: true }).getByRole('button', { name: 'Add provider' })
     await expect.poll(async () => add.isEnabled(), { timeout: 10_000 }).toBe(true)
     await add.click()
-    const pick = settings.getByLabel('Provider')
+    const pick = settings.getByRole('combobox', { name: 'Provider', exact: true })
     await pick.waitFor({ timeout: 10_000 })
     await pick.selectOption('minimax-cn')
     expect(await settings.getByRole('textbox', { name: 'API key', exact: true }).count()).toBe(1)

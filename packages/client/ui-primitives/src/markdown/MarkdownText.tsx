@@ -31,6 +31,7 @@ function renderSettled(
   codeLabels: MarkdownCodeLabels | undefined,
   fileMentions: MarkdownFileMentions | undefined,
   citations: MarkdownCitations | undefined,
+  hiddenFenceLanguages: readonly string[] | undefined,
 ): ReactNode[] {
   const root = parseGfmWithMath(text)
   const targets = createReferenceTargets()
@@ -40,6 +41,7 @@ function renderSettled(
     codeLabels,
     fileMentions,
     citations,
+    hiddenFenceLanguages,
     targets,
     footnoteOrder: [],
     footnoteCounts: new Map(),
@@ -70,7 +72,8 @@ class StreamingRenderer {
   private lastRendered: ReactNode[] = []
 
   /** @param codeLabels - Fence copy labels baked into cached elements; the owner replaces the renderer when they change. */
-  constructor(private readonly codeLabels: MarkdownCodeLabels | undefined) {}
+  constructor(private readonly codeLabels: MarkdownCodeLabels | undefined,
+    private readonly hiddenFenceLanguages: readonly string[] | undefined) {}
 
   /**
    * Render the current accumulated text. Idempotent per text value, so React
@@ -103,6 +106,7 @@ class StreamingRenderer {
       const frozenContext: MarkdownRenderContext = {
         streaming: true,
         codeLabels: this.codeLabels,
+        hiddenFenceLanguages: this.hiddenFenceLanguages,
         fileMentions: undefined,
         targets: frameTargets,
         footnoteOrder: this.frozenFootnoteOrder,
@@ -121,6 +125,7 @@ class StreamingRenderer {
     const tailContext: MarkdownRenderContext = {
       streaming: true,
       codeLabels: this.codeLabels,
+      hiddenFenceLanguages: this.hiddenFenceLanguages,
       fileMentions: undefined,
       targets: frameTargets,
       footnoteOrder: [...this.frozenFootnoteOrder],
@@ -152,29 +157,37 @@ class StreamingRenderer {
  * the single streaming gate — it applies to settled renders only, because a
  * streaming message's vocabulary is not final and frozen cached elements
  * must not bake in handlers that could go stale.
+ * `hiddenFenceLanguages` omits exact fence languages represented by a composed
+ * feature; its reference must stay stable to retain the streaming cache.
  * @returns A GFM document with TeX math rendered through KaTeX; raw HTML,
  * relative links, and unsafe protocols are disabled, while absolute HTTP(S)
  * images render directly.
  */
-export const MarkdownText = memo(function MarkdownText({ text, streaming = false, codeLabels, fileMentions, citations }: {
+export const MarkdownText = memo(function MarkdownText({
+  text, streaming = false, codeLabels, fileMentions, citations, hiddenFenceLanguages,
+}: {
   text: string
   streaming?: boolean
   codeLabels?: MarkdownCodeLabels | undefined
   fileMentions?: MarkdownFileMentions | undefined
   citations?: MarkdownCitations | undefined
+  /** Exact fence languages represented by composed features; omitted leaves all fences visible. */
+  hiddenFenceLanguages?: readonly string[] | undefined
 }) {
   const streamRef = useRef<StreamingRenderer | null>(null)
   const streamLabelsRef = useRef<MarkdownCodeLabels | undefined>(codeLabels)
+  const streamFencesRef = useRef<readonly string[] | undefined>(hiddenFenceLanguages)
   const children = useMemo(() => {
     if (!streaming) {
       streamRef.current = null
-      return renderSettled(text, codeLabels, fileMentions, citations)
+      return renderSettled(text, codeLabels, fileMentions, citations, hiddenFenceLanguages)
     }
-    if (streamRef.current === null || streamLabelsRef.current !== codeLabels) {
-      streamRef.current = new StreamingRenderer(codeLabels)
+    if (streamRef.current === null || streamLabelsRef.current !== codeLabels || streamFencesRef.current !== hiddenFenceLanguages) {
+      streamRef.current = new StreamingRenderer(codeLabels, hiddenFenceLanguages)
       streamLabelsRef.current = codeLabels
+      streamFencesRef.current = hiddenFenceLanguages
     }
     return streamRef.current.render(text)
-  }, [text, streaming, codeLabels, fileMentions, citations])
+  }, [text, streaming, codeLabels, fileMentions, citations, hiddenFenceLanguages])
   return <div className={css.markdown}>{children}</div>
 })

@@ -1,0 +1,5 @@
+[
+  { "turn": 1, "provider": "left", "reason": "completed" },
+  { "turn": 2, "provider": "right", "reason": "completed" },
+  { "turn": 3, "provider": "left", "reason": "completed" }
+]

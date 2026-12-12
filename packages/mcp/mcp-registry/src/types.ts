@@ -11,6 +11,18 @@ export type McpServerTransport = 'stdio' | 'streamable-http'
  */
 export type McpServerStatus = 'stopped' | 'starting' | 'started' | 'failed' | 'invalid'
 
+/** Public connection options for a Host that supports managed MCP OAuth. */
+export interface McpOAuthOptions {
+  /** Unique private record address in the form `mcp-client/<id>`. */
+  readonly credentialKey: string
+  /** Pre-registered public client ID. Omission permits dynamic registration. */
+  readonly clientId?: string
+  /** Requested scopes separated by spaces. Omission uses the server's advertised scopes. */
+  readonly scope?: string
+  readonly requestTimeoutMs?: number
+  readonly authorizationTimeoutMs?: number
+}
+
 /**
  * One stored server as a configuration surface sees it. Secret positions never
  * ride: `envNames` and `headerNames` carry only the names the record declares,
@@ -35,6 +47,8 @@ export interface McpServerView {
   readonly envNames: readonly string[]
   /** Declared request-header names, values withheld. */
   readonly headerNames: readonly string[]
+  /** Configured public OAuth options for a managed HTTP server. */
+  readonly oauth?: McpOAuthOptions
   readonly toolCallTimeoutMs: number
   /** Currently registered, host-qualified MCP tool names. */
   readonly tools: readonly string[]
@@ -43,13 +57,14 @@ export interface McpServerView {
 /** Complete immutable projection returned by every registry operation. */
 export interface McpServerSnapshot {
   readonly servers: readonly McpServerView[]
+  /** Whether this settings scope permits creating managed OAuth definitions. */
+  readonly oauthSupported?: boolean
 }
 
 /**
  * Complete definition of one server. A write replaces the named record
  * wholesale, so an omitted optional field clears the stored one — except
- * `env`, `headers` and `url`, whose omission keeps the stored values a redacted
- * caller never received.
+ * `env`, `headers`, `url` and `oauth`, whose omission keeps their stored values.
  */
 export interface McpServerDefinitionRequest {
   /** Create requires an unused name; replace requires an existing record. */
@@ -67,6 +82,8 @@ export interface McpServerDefinitionRequest {
   /** HTTP endpoint; required on create, omission on replace preserves its stored secret values. */
   readonly url?: string
   readonly headers?: Readonly<Record<string, string>>
+  /** Managed HTTP options. Omit to retain them or send null to clear them. */
+  readonly oauth?: McpOAuthOptions | null
   readonly toolCallTimeoutMs?: number
   /** Desired state; a new record defaults to disabled. */
   readonly enabled?: boolean

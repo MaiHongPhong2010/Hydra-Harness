@@ -15,6 +15,8 @@ import type {
   ApprovalWait, ChatNodeTurnDataInjected, ChatScrollPosition, ChatViewInjected, ComposerBarInjected,
   ComposerChainProps, ConversationInjected, ConversationSessionHeaderInjected, ConversationSessionInjected,
   DetailsInjected,
+  DraftFileUpload,
+  DraftImageUpload,
 } from './contract/slots.ts'
 import type { InputNotice } from './input/contract.ts'
 import { createChatStore } from './stores.ts'
@@ -40,6 +42,7 @@ import { DetailsPanel } from './skeleton/DetailsPanel.tsx'
 import { en, NS, type ConversationKey } from './locales.ts'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
+import { registerActionCards } from './action-cards/install.ts'
 import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
 
 type BrowserAnnotation = BrowserAnnotationSelection & {
@@ -155,6 +158,16 @@ export const inject = [
 // one identity across every no-session render.
 const ABSENT_NOTICES = {
   getSnapshot: (): InputNotice | null => null,
+  subscribe: () => () => {},
+}
+const ABSENT_FILE_UPLOADS = {
+  getSnapshot: (): Record<string, DraftFileUpload> => EMPTY_FILE_UPLOADS,
+  subscribe: () => () => {},
+}
+const EMPTY_FILE_UPLOADS: Record<string, DraftFileUpload> = {}
+const EMPTY_IMAGE_UPLOADS: Record<string, DraftImageUpload> = {}
+const ABSENT_IMAGE_UPLOADS = {
+  getSnapshot: (): Record<string, DraftImageUpload> => EMPTY_IMAGE_UPLOADS,
   subscribe: () => () => {},
 }
 /** No session, therefore nothing to block; same one-identity rule as above. */
@@ -290,10 +303,27 @@ export function apply(ctx: Context): void {
     subscribe: (fn: () => void) => slots.subscribe('conversation.view', fn),
     version: () => slots.getVersion('conversation.view'),
   }
+  const headerViews = {
+    ...views,
+    hasActions: () => slots.entries('conversation.session.header.views.actions').length > 0,
+    subscribe: (fn: () => void) => {
+      const offViews = views.subscribe(fn)
+      const offActions = slots.subscribe('conversation.session.header.views.actions', fn)
+      return () => { offViews(); offActions() }
+    },
+    version: () => views.version() + slots.getVersion('conversation.session.header.views.actions'),
+  }
 
   // The per-session input machine registry (SessionInputResolver face; published as
   // ctx.conversation.input by the service below sharing this one instance).
   const inputHub = new InputHub(ctx, t)
+  registerActionCards(ctx)
+  ctx.on('workspaces/session-draft', ({ sessionId, prompt }) => {
+    if (!inputHub.shell(sessionId).appendCreatorDraft(prompt)) {
+      throw new Error('This conversation draft cannot be changed while it is being submitted.')
+    }
+    return true
+  })
 
   const onBrowserAnnotation = (globalThis as typeof globalThis & DesktopAnnotationBridge)
     .hydraDesktop?.browser?.onAnnotation
@@ -368,25 +398,38 @@ export function apply(ctx: Context): void {
         const nextId = await workspaces.connectWorkspace(workspaceId)
         if (sessionId !== undefined && nextId !== sessionId) {
           const from = inputHub.shell(sessionId)
+          if (!from.canMoveDraft()) {
+            throw new Error('Cannot move a draft while it is being submitted.')
+          }
           const draft = from.snapshot.draft
           const imageIds = from.snapshot.imageIds
+          const fileIds = from.snapshot.fileIds ?? []
           const annotationIds = from.snapshot.browserAnnotationIds ?? []
           const next = inputHub.shell(nextId)
+          if (!next.canMoveDraft()) {
+            throw new Error('The selected workspace cannot receive this draft right now.')
+          }
           const movedAnnotations = annotationIds.length === 0 || next.addBrowserAnnotations(annotationIds)
           const movedImages = imageIds.length === 0 || next.addImages(imageIds)
-          if (movedAnnotations && movedImages) {
-            if (draft !== '') {
-              next.setDraft(draft)
-              from.setDraft('')
+          const movedFiles = fileIds.length === 0 || next.addFiles(fileIds)
+          try {
+            if (!movedAnnotations || !movedImages || !movedFiles) {
+              throw new Error('The selected workspace cannot receive this draft right now.')
             }
-            if (imageIds.length > 0) {
-              for (const id of imageIds) from.removeImage(id)
-            }
-            for (const id of annotationIds) from.removeBrowserAnnotation(id)
-          } else {
+            concreteConversation(ctx).rebindDraftUploads(sessionId, nextId, fileIds, imageIds)
+          } catch (error) {
             if (movedAnnotations) for (const id of annotationIds) next.removeBrowserAnnotation(id)
             if (movedImages) for (const id of imageIds) next.removeImage(id)
+            if (movedFiles) for (const id of fileIds) next.removeFile(id)
+            throw error
           }
+          if (draft !== '') {
+            next.setDraft(draft)
+            from.setDraft('')
+          }
+          for (const id of imageIds) from.removeImage(id)
+          for (const id of fileIds) from.removeFile(id)
+          for (const id of annotationIds) from.removeBrowserAnnotation(id)
         }
         sessions.open(nextId)
       },
@@ -407,7 +450,7 @@ export function apply(ctx: Context): void {
       return {
         views,
         releaseSessionImages: (id) => { conversation.releaseSessionImages(id) },
-        bindDraftMirror: write => inputHub.shell(sessionId).bindMirror(write),
+        bindDraftMirror: (write, storedDraft) => inputHub.shell(sessionId).bindMirror(write, storedDraft),
       }
     },
   }, ConversationSession)
@@ -421,10 +464,11 @@ export function apply(ctx: Context): void {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
       'conversation.session.header.actions': { kind: 'list', scope: 'session' },
       'conversation.session.header.utilities': { kind: 'list', scope: 'session' },
+      'conversation.session.header.views.actions': { kind: 'list', scope: 'session' },
     },
     store: chatStore,
     inject: (sessionId: SessionId): ConversationSessionHeaderInjected => ({
-      views,
+      views: headerViews,
       open: (id) => { sessions.open(id) },
       openVersion: (id) => {
         if (sessions.list.getSnapshot().byId[sessionId]?.versionState !== undefined) return sessions.selectVersion(sessionId, id as import('@hydraharness/harness-session/types').SessionVersionId)
@@ -467,7 +511,8 @@ export function apply(ctx: Context): void {
           toggleCommandMenu: undefined,
           stop: undefined,
           command: undefined,
-          hooks: { notices: ABSENT_NOTICES, lexicon: ABSENT_LEXICON, menuLauncher: ABSENT_MENU_LAUNCHER,
+          hooks: { notices: ABSENT_NOTICES, fileUploads: ABSENT_FILE_UPLOADS, imageUploads: ABSENT_IMAGE_UPLOADS,
+            lexicon: ABSENT_LEXICON, menuLauncher: ABSENT_MENU_LAUNCHER,
             composerPreferences: submissionPolicy.preferences },
         }
       }
@@ -476,9 +521,11 @@ export function apply(ctx: Context): void {
       const inputTriggers = inputHub.inputTriggers(sessionId)
       return {
         keyboard: shell,
-        addImages: (files) => {
+        addImages: (files, stage) => {
           try {
-            const images = conversation.createDraftImages(files)
+            const images = stage === true && ctx.get('fileUpload')?.available === true
+              ? conversation.createDraftImages(files, sessionId)
+              : conversation.createDraftImages(files)
             if (!shell.addImages(images.map(image => image.id))) {
               conversation.releaseDraftImages(images)
             }
@@ -497,6 +544,24 @@ export function apply(ctx: Context): void {
           shell.removeImage(id)
         },
         draftImages: ids => conversation.draftImages(ids),
+        retryImageUpload: (id) => { conversation.retryImageUpload(sessionId, id) },
+        addFiles: ctx.get('fileUpload')?.available === true ? (files) => {
+          try {
+            const attachments = conversation.createDraftFiles(sessionId, files)
+            if (!shell.addFiles(attachments.map(file => file.id))) {
+              for (const attachment of attachments) conversation.releaseDraftFile(attachment.id)
+            }
+            return null
+          } catch (error: unknown) {
+            return error instanceof Error ? error.message : String(error)
+          }
+        } : undefined,
+        removeFile: (id) => {
+          conversation.releaseDraftFile(id)
+          shell.removeFile(id)
+        },
+        draftFiles: ids => conversation.draftFiles(ids),
+        retryFileUpload: (id) => { conversation.retryFileUpload(sessionId, id) },
         draftBrowserAnnotations: ids => conversation.draftBrowserAnnotations(ids),
         removeBrowserAnnotation: (id) => {
           const screenshotId = conversation.draftBrowserAnnotations([id])[0]?.screenshotId
@@ -534,7 +599,8 @@ export function apply(ctx: Context): void {
           return result.ok && result.value.matched
         },
         hooks: {
-          notices: shell.notices, composerPreferences: submissionPolicy.preferences,
+          notices: shell.notices, fileUploads: conversation.fileUploads, imageUploads: conversation.imageUploads,
+          composerPreferences: submissionPolicy.preferences,
           lexicon: shell.lexicon,
           menuLauncher: inputTriggers?.launcher ?? ABSENT_MENU_LAUNCHER,
         },
@@ -577,7 +643,7 @@ export function apply(ctx: Context): void {
         fileMentions: owner => ctx.get('chatFileMentions')?.forClosing(owner),
         openFile: (path) => {
           const cwd = sessions.list.getSnapshot().byId[sessionId]?.cwd
-          return workspaces.openPath(resolveWorkspacePath(cwd, path))
+          return workspaces.openPath(resolveWorkspacePath(cwd, path), cwd)
         },
         loadOlder: () => { void scoped.loadOlder() },
         loadMedia: attachment => conversation.resolveMedia(sessionId, attachment),

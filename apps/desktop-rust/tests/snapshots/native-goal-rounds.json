@@ -1,0 +1,345 @@
+{
+  "calls": [
+    {
+      "arguments": "{\"max_goal_rounds\":4,\"objective\":\"Verify a \\\"local\\\" result\\nKeep the workspace evidence\"}",
+      "callId": "human-create",
+      "name": "create_goal",
+      "step": 1,
+      "turn": 1
+    },
+    {
+      "arguments": "{}",
+      "callId": "human-get",
+      "name": "get_goal",
+      "step": 2,
+      "turn": 1
+    },
+    {
+      "arguments": "{\"content\":\"Verified native goal output\\n\",\"file_path\":\"goal-result.txt\"}",
+      "callId": "goal-write",
+      "name": "write",
+      "step": 1,
+      "turn": 2
+    },
+    {
+      "arguments": "{\"file_path\":\"goal-result.txt\"}",
+      "callId": "goal-read",
+      "name": "read",
+      "step": 2,
+      "turn": 2
+    },
+    {
+      "arguments": "{}",
+      "callId": "round-get",
+      "name": "get_goal",
+      "step": 3,
+      "turn": 2
+    },
+    {
+      "arguments": "{\"objective\":\"An unauthorized replacement\"}",
+      "callId": "nonhuman-create",
+      "name": "create_goal",
+      "step": 4,
+      "turn": 2
+    },
+    {
+      "arguments": "{\"action\":\"edit\",\"goal_id\":\"<goal>\",\"objective\":\"Unauthorized edited objective\",\"revision\":1}",
+      "callId": "nonhuman-edit",
+      "name": "update_goal",
+      "step": 5,
+      "turn": 2
+    },
+    {
+      "arguments": "{\"action\":\"blocked\",\"blocked_reason\":\"One round cannot establish a persistent blocker\",\"goal_id\":\"<goal>\",\"revision\":1}",
+      "callId": "early-blocked",
+      "name": "update_goal",
+      "step": 6,
+      "turn": 2
+    },
+    {
+      "arguments": "{\"action\":\"complete\",\"goal_id\":\"<goal>\",\"revision\":1}",
+      "callId": "goal-complete",
+      "name": "update_goal",
+      "step": 7,
+      "turn": 2
+    }
+  ],
+  "goal": {
+    "id": "<goal>",
+    "maxGoalRounds": 4,
+    "objective": "Verify a \"local\" result\nKeep the workspace evidence",
+    "phase": "complete",
+    "revision": 2
+  },
+  "results": [
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "{\"goal\":{\"id\":\"<goal>\",\"revision\":1,\"objective\":\"Verify a \\\"local\\\" result\\nKeep the workspace evidence\",\"phase\":\"active\",\"roundsStarted\":0,\"maxGoalRounds\":4},\"activation\":\"armed\"}",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "human-create",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-1>",
+        "role": "user",
+        "source": {
+          "callId": "human-create",
+          "kind": "tool"
+        }
+      },
+      "step": 1,
+      "turn": 1
+    },
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "{\"goal\":{\"id\":\"<goal>\",\"revision\":1,\"objective\":\"Verify a \\\"local\\\" result\\nKeep the workspace evidence\",\"phase\":\"active\",\"roundsStarted\":0,\"maxGoalRounds\":4},\"activation\":\"armed\"}",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "human-get",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-2>",
+        "role": "user",
+        "source": {
+          "callId": "human-get",
+          "kind": "tool"
+        }
+      },
+      "step": 2,
+      "turn": 1
+    },
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "<path>goal-result.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "goal-write",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-3>",
+        "role": "user",
+        "source": {
+          "callId": "goal-write",
+          "kind": "tool"
+        }
+      },
+      "step": 1,
+      "turn": 2
+    },
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "<path>goal-result.txt</path>\n<type>file</type>\n<content>\n1: Verified native goal output\n</content>\nTotal lines: 1.",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "goal-read",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-4>",
+        "role": "user",
+        "source": {
+          "callId": "goal-read",
+          "kind": "tool"
+        }
+      },
+      "step": 2,
+      "turn": 2
+    },
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "{\"goal\":{\"id\":\"<goal>\",\"revision\":1,\"objective\":\"Verify a \\\"local\\\" result\\nKeep the workspace evidence\",\"phase\":\"active\",\"roundsStarted\":1,\"maxGoalRounds\":4},\"activation\":\"armed\"}",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "round-get",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-5>",
+        "role": "user",
+        "source": {
+          "callId": "round-get",
+          "kind": "tool"
+        }
+      },
+      "step": 3,
+      "turn": 2
+    },
+    {
+      "error": {
+        "code": "GOAL_TOOL_AUTHORITY_REQUIRED",
+        "name": "HarnessError"
+      },
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "this goal operation requires a direct human turn on a top-level agent",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "toolCallId": "nonhuman-create",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-6>",
+        "role": "user",
+        "source": {
+          "callId": "nonhuman-create",
+          "kind": "tool"
+        }
+      },
+      "step": 4,
+      "turn": 2
+    },
+    {
+      "error": {
+        "code": "GOAL_TOOL_AUTHORITY_REQUIRED",
+        "name": "HarnessError"
+      },
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "this goal operation requires a direct human turn on a top-level agent",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "toolCallId": "nonhuman-edit",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-7>",
+        "role": "user",
+        "source": {
+          "callId": "nonhuman-edit",
+          "kind": "tool"
+        }
+      },
+      "step": 5,
+      "turn": 2
+    },
+    {
+      "error": {
+        "code": "GOAL_TOOL_BLOCK_THRESHOLD",
+        "name": "HarnessError"
+      },
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "blocked requires at least 3 consecutive goal rounds; current round is 1",
+                "type": "text"
+              }
+            ],
+            "isError": true,
+            "toolCallId": "early-blocked",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-8>",
+        "role": "user",
+        "source": {
+          "callId": "early-blocked",
+          "kind": "tool"
+        }
+      },
+      "step": 6,
+      "turn": 2
+    },
+    {
+      "message": {
+        "content": [
+          {
+            "content": [
+              {
+                "text": "{\"goal\":{\"id\":\"<goal>\",\"revision\":2,\"objective\":\"Verify a \\\"local\\\" result\\nKeep the workspace evidence\",\"phase\":\"complete\",\"roundsStarted\":1,\"maxGoalRounds\":4},\"activation\":\"disarmed\"}",
+                "type": "text"
+              }
+            ],
+            "isError": false,
+            "toolCallId": "goal-complete",
+            "type": "tool-result"
+          }
+        ],
+        "id": "<tool-result-9>",
+        "role": "user",
+        "source": {
+          "callId": "goal-complete",
+          "kind": "tool"
+        }
+      },
+      "step": 7,
+      "turn": 2
+    }
+  ],
+  "round": {
+    "content": [
+      {
+        "text": "<goal_round>\nObjective: \"Verify a \\\"local\\\" result\\nKeep the workspace evidence\"\nRound: 1/4\n\nContinue working toward the objective in this same session. Treat the current workspace, tool results, and durable session state as authoritative; inspect them instead of assuming earlier narration is still current. Make concrete progress and verify the result. Before claiming completion, gather evidence that the whole objective is achieved, read the current goal, and mark it complete. If work remains, leave the goal active for the next round. Follow the configured goal-tool policy before reporting a blocker.\n</goal_round>",
+        "type": "text"
+      }
+    ],
+    "id": "<round-message>",
+    "role": "user",
+    "source": {
+      "goalId": "<goal>",
+      "kind": "goal",
+      "revision": 1,
+      "round": 1
+    }
+  },
+  "wrapup": {
+    "content": [
+      {
+        "text": "<goal_complete>\nObjective: \"Verify a \\\"local\\\" result\\nKeep the workspace evidence\"\nThe goal is marked complete and this autonomous run is ending. Write the closing message to the user now: state the outcome, summarize what was done and how it was verified, and point to the concrete results (files, commits, or other artifacts). Report only what earlier rounds and tool results in this session actually establish; when a detail is not in the session, say so instead of inventing it. Note anything the user should review or do next. Address the user directly. Do not call any more tools in this run; further work waits for the user's next instruction.\n</goal_complete>",
+        "type": "text"
+      }
+    ],
+    "id": "<wrapup-message>",
+    "role": "user",
+    "source": {
+      "form": "notice",
+      "kind": "plugin",
+      "plugin": "tool-goal",
+      "summary": "complete: Verify a \"local\" result\nKeep the workspace evidence"
+    }
+  }
+}

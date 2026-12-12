@@ -1,0 +1,6 @@
+[
+  ["initial", "high", {"reasoning_effort":"wire-first"}, false],
+  ["change", "high", {"reasoning_effort":"wire-second"}, false],
+  ["resume", "max", {"reasoning_effort":"max"}, true],
+  ["resume", "low", {"reasoning_effort":"low"}, true]
+]

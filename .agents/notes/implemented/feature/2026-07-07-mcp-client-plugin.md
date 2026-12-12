@@ -211,6 +211,8 @@ Coverage is named per tier; each behavior lives at the cheapest tier that can ex
 
 ## Consequences
 
+The [native MCP result projector](../architecture/2026-12-10-native-mcp-result-projection.md) preserves the separate execution-value and durable-content roles. It uses rmcp's typed result parser; this bridge's raw JSON compatibility and output-schema validation remain independently owned here.
+
 - A `cordis.yml` entry per MCP server is the entire integration cost: `serverName: filesystem` + a stdio command (or a Streamable HTTP URL) puts `mcp__filesystem__read_file` in the model's tool list, callable, with the raw `read_file` on the wire.
 - Public names are part of session history and permission/configuration APIs; the naming algorithm is a v1 contract pinned by tests, and changing it after release is a breaking change.
 - The `mcp__<serverName>__` qualifier costs tokens on every name. Accepted: descriptions and JSON schemas dominate tool-definition tokens, and the qualifier buys stable identity, collision isolation, and MCP-wide policy shapes (`mcp__*`, `mcp__github__*`).

@@ -65,7 +65,7 @@ pub fn menu<M: Manager<Wry>>(app: &M) -> tauri::Result<Menu<Wry>> {
         .accelerator("CmdOrCtrl+,")
         .build(app)?;
     let terminal = MenuItemBuilder::with_id("open-terminal", "Open &Terminal").build(app)?;
-    let file = SubmenuBuilder::new(app, "&File")
+    let file = SubmenuBuilder::with_id(app, "file", "&File")
         .items(&[&new_chat, &open_folder, &close])
         .separator()
         .item(&quit)
@@ -95,7 +95,7 @@ pub fn menu<M: Manager<Wry>>(app: &M) -> tauri::Result<Menu<Wry>> {
     #[cfg(any(windows, target_os = "macos"))]
     let edit = edit.select_all_with_text("Select &All").separator();
     let edit = edit.item(&settings).build()?;
-    let view = SubmenuBuilder::new(app, "&View").items(&[&sidebar, &bottom_panel, &terminal]);
+    let view = SubmenuBuilder::with_id(app, "view", "&View").items(&[&sidebar, &bottom_panel, &terminal]);
     #[cfg(target_os = "linux")]
     let view = view.item(&MenuItemBuilder::with_id("open-files", "Open &Files").build(app)?);
     #[cfg(any(windows, target_os = "macos"))]
@@ -105,6 +105,79 @@ pub fn menu<M: Manager<Wry>>(app: &M) -> tauri::Result<Menu<Wry>> {
     let view = view.item(&MenuItemBuilder::with_id("open-browser", "&Browser").build(app)?);
     let view = view.separator().items(&[&reload, &zoom_in, &zoom_out, &zoom_reset, &fullscreen]).build()?;
     MenuBuilder::new(app).items(&[&file, &edit, &view]).build()
+}
+
+#[cfg(windows)]
+pub(crate) fn windows_titlebar_bridge(app: &AppHandle<Wry>, origin: &str) -> tauri::Result<String> {
+    app.add_capability(serde_json::json!({
+        "identifier": "hydra-main-window-chrome",
+        "local": false,
+        "remote": { "urls": [format!("{origin}/*")] },
+        "webviews": ["main"],
+        "permissions": ["allow-main-window-chrome"],
+    }).to_string())?;
+    Ok(format!(r#"(() => {{
+        if (window !== window.top || location.origin !== {origin:?}) return;
+        const dispatch = request => window.__TAURI_INTERNALS__.invoke('main_window_chrome', {{ request }});
+        Object.defineProperty(window, 'hydraWindowChrome', {{ value: Object.freeze({{
+            ready: () => dispatch({{ kind: 'ready' }}),
+            action: kind => dispatch({{ kind }}),
+            menu: (menu, x, y) => dispatch({{ kind: 'menu', menu, x, y }}),
+        }}) }});
+    }})();"#))
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
+pub(crate) enum MainWindowChrome {
+    Ready,
+    Drag,
+    Minimize,
+    ToggleMaximize,
+    Close,
+    Menu { menu: WindowsMenu, x: i32, y: i32 },
+}
+
+#[cfg(windows)]
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum WindowsMenu { File, Edit, View }
+
+#[cfg(windows)]
+#[tauri::command]
+pub(crate) fn main_window_chrome(window: WebviewWindow, request: MainWindowChrome) -> Result<(), String> {
+    if window.label() != "main" || !crate::session_windows::trusted(
+        &window, crate::session_windows::host_url(window.app_handle()),
+    ) {
+        return Err("Window controls are unavailable to this page".into());
+    }
+    let result = match request {
+        // Keep the system frame available until the installed frontend mounts its controls.
+        MainWindowChrome::Ready => window.set_decorations(false).and_then(|()| window.hide_menu()),
+        MainWindowChrome::Drag => window.start_dragging(),
+        MainWindowChrome::Minimize => window.minimize(),
+        MainWindowChrome::ToggleMaximize => window.is_maximized().and_then(|maximized| {
+            if maximized { window.unmaximize() } else { window.maximize() }
+        }),
+        MainWindowChrome::Close => window.close(),
+        MainWindowChrome::Menu { menu, x, y } => {
+            let size = window.inner_size().map_err(|error| error.to_string())?;
+            if x < 0 || y < 0 || x as u32 >= size.width || y as u32 >= size.height {
+                return Err("Menu anchor is outside the window".into());
+            }
+            let id = match menu {
+                WindowsMenu::File => "file",
+                WindowsMenu::Edit => "edit",
+                WindowsMenu::View => "view",
+            };
+            let Some(tauri::menu::MenuItemKind::Submenu(submenu)) = window.menu().and_then(|menu| menu.get(id)) else {
+                return Err("Window menu is unavailable".into());
+            };
+            window.popup_menu_at(&submenu, tauri::PhysicalPosition::new(x, y))
+        }
+    };
+    result.map_err(|error| error.to_string())
 }
 
 pub(crate) fn verify_edit_menu(app: &AppHandle<Wry>) -> Result<(), Box<dyn std::error::Error>> {

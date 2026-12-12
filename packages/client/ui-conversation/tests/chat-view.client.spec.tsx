@@ -11,7 +11,7 @@ import type {
   ModelRetryNode, RunningToolCall, SessionId, SessionListState, ToolCallBlock, ToolResultNode, TurnErrorNode,
   TurnMaxTokensNode, UserMessageNode, WorkspaceListState,
 } from '@hydraharness/harness-client-runtime/client'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   createSnapshotStore, EMPTY_CONVERSATION_VIEWS, PendingWait,
 } from '@hydraharness/harness-client-runtime/client'
@@ -268,9 +268,11 @@ function makeHarness(init?: Partial<ConversationSnapshot>) {
     useSessions: emptySessions(),
     useWorkspaces: emptyWorkspaces(),
     useProjection: (() => undefined),
+    useResource: useEmptyResource,
     useInput: (() => { throw new Error('unused') }),
     inputActions: {
       setDraft: () => {},
+      insertQuote: () => false,
       addImages: () => true,
       removeImage: () => {},
       pruneImages: () => {},
@@ -326,6 +328,30 @@ function installScrollMetrics(element: HTMLElement, initialHeight: number, clien
 }
 
 describe('Chat node rendering', () => {
+
+  it.each([false, true])('gates feature fences in answers, reasoning, and both compaction disclosures (composed=%s)', (composed) => {
+    const fenced = (label: string) => `Safe ${label}\n\n\`\`\`action-card\n${label}_PRIVATE\n\`\`\``
+    const h = makeHarness({ nodes: [
+      { ...assistant(2, ''), blocks: [
+        { kind: 'reasoning', text: fenced('REASON') }, { kind: 'text', text: fenced('ANSWER') },
+      ] },
+      compaction({ seq: 3, summary: fenced('AUTO'), summaryEventSeq: 2 }),
+      command({ name: 'compact', outcome: { kind: 'success', text: 'Done', sourceEventSeq: 7 } }),
+      compaction({ summary: fenced('MANUAL') }),
+    ] })
+    h.props.useProjection = () => composed ? { proposals: {}, decisions: {} } : undefined
+    const view = render(<ChatView {...h.props} />)
+    fireEvent.click(view.getByRole('button', { name: /Think/ }))
+    for (const icon of view.container.querySelectorAll('[data-compaction-icon]')) {
+      fireEvent.click(icon.closest('button')!)
+    }
+    expect(view.container.textContent).toContain('Safe AUTO')
+    expect(view.container.textContent).toContain('Safe MANUAL')
+    for (const label of ['REASON', 'ANSWER', 'AUTO', 'MANUAL']) {
+      if (composed) expect(view.container.textContent).not.toContain(`${label}_PRIVATE`)
+      else expect(view.container.textContent).toContain(`${label}_PRIVATE`)
+    }
+  })
 
   it('threads the injected file-mention vocabulary into the closing prose only', () => {
     const wrote = (seq: number, callId: string, path: string): ToolResultNode => ({

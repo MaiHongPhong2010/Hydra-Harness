@@ -8,7 +8,7 @@ The browser evaluation distinguishes known answers from actions actually complet
 
 ## Decision
 
-The [browser service](../../../../packages/browser/browser-electron/README.md) preserves an acknowledged action when its trailing observation fails. `observationError` accompanies live native metadata, empty page contents, and `settled:false`; it never converts an unacknowledged action into success. Explicit read failures, cancellation, metadata transport failures, and action request failures remain errors. The model must read state before retrying an action with an unknown effect.
+The [browser service](../../../../packages/browser/browser-runtime/README.md) preserves an acknowledged action when its trailing observation fails. `observationError` accompanies live native metadata, empty page contents, and `settled:false`; it never converts an unacknowledged action into success. Explicit read failures, cancellation, metadata transport failures, and action request failures remain errors. The model must read state before retrying an action with an unknown effect.
 
 [Browser guidance](../../../../packages/browser/tool-browser/src/prompt.ts) requires observed operation, parameters, mode, and output before completion; real labels and options before form actions; changed observation after failed attempts; and exact field values, navigation provenance, and capture timestamps. Model claims remain semantic judgments rather than mechanically validated facts.
 

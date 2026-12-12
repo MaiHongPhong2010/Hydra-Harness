@@ -52,6 +52,7 @@ export function JevProviderOption(props: Props): ReactNode {
     finally { setBusy(false) }
   }
   const saveKey = async (): Promise<void> => {
+    if (config === undefined || !ready || props.readOnly || savingKey) return
     const value = key.trim()
     if (value === '') { setKeyError(t('decisionKeyRequired')); return }
     setSavingKey(true)

@@ -1,0 +1,6 @@
+{
+  "before":{"provider":"deepseek","displayName":"deepseek","settingsNs":"llm-pi-ai","settingsPath":["providers","deepseek"],"active":false,"declared":false},
+  "active":{"provider":"deepseek","displayName":"Managed DeepSeek","settingsNs":"llm-pi-ai","settingsPath":["providers","deepseek"],"active":true,"declared":false},
+  "after":{"provider":"deepseek","displayName":"deepseek","settingsNs":"llm-pi-ai","settingsPath":["providers","deepseek"],"active":false,"declared":false},
+  "managedSecretDisclosed":false
+}

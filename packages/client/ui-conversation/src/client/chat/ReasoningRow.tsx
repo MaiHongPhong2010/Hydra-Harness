@@ -1,6 +1,6 @@
 /** Assistant reasoning disclosure, independent of Tool-call presentation. */
-import { useEffect, useRef, useState } from 'react'
-import { DisclosureRow, IconThinkOutline14 } from '@hydraharness/harness-client-ui-primitives'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { DisclosureRow, IconThinkOutline14, omitMarkdownFences } from '@hydraharness/harness-client-ui-primitives'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import { useThrottledVisualUpdate } from './use-throttled-visual-update.ts'
 import a11yCss from './accessibility.module.css'
@@ -24,10 +24,17 @@ function latestLine(text: string): string {
  * @param props.t - conversation locale seat for the running status.
  * @returns the reasoning disclosure.
  */
-export function ReasoningRow({ text, running, t }: { text: string; running: boolean; t: ChatViewSlotProps['t'] }) {
+export function ReasoningRow({ text, running, t, hiddenFenceLanguages }: {
+  text: string
+  running: boolean
+  t: ChatViewSlotProps['t']
+  hiddenFenceLanguages?: readonly string[] | undefined
+}) {
+  const visible = useMemo(() => hiddenFenceLanguages === undefined ? text : omitMarkdownFences(text, hiddenFenceLanguages),
+    [text, hiddenFenceLanguages])
   const [expanded, setExpanded] = useState(false)
   const summaryRef = useRef<HTMLSpanElement>(null)
-  const summary = running ? latestLine(text) : firstLine(text)
+  const summary = running ? latestLine(visible) : firstLine(visible)
   const scheduleSummaryScroll = useThrottledVisualUpdate(() => {
     const element = summaryRef.current
     if (element === null) return
@@ -58,7 +65,7 @@ export function ReasoningRow({ text, running, t }: { text: string; running: bool
           </>
         )}
       >
-        <div className={css.thinkBody}>{text}</div>
+        <div className={css.thinkBody}>{visible}</div>
       </DisclosureRow>
     </div>
   )

@@ -14,6 +14,7 @@
  * consumer merges keys in and the intersection is what keeps them string-typed.
  * The rule fires on the empty-map view, not on real redundancy. */
 import type { ReactNode } from 'react'
+import type { RemoteFailure, RemoteResult } from '@hydraharness/harness-typert-protocol'
 import type { HostObservable } from './renderer.ts'
 import type { BoundActions, HandleOf, PropsStore, SnapshotSelectorHook, StoreDecl } from './store.ts'
 
@@ -22,6 +23,66 @@ export * from './renderer.ts'
 
 /** Slot contract table. Owners extend via declaration merging; entries are {@link SlotEntryDef}. */
 export interface SlotMap {}
+
+/** Resource URL protocol to its live value; each provider owner declares its member. */
+export interface ResourceProtocolMap {}
+/** Every resource protocol declared by a client package. */
+export type ResourceProtocol = Extract<keyof ResourceProtocolMap, string>
+/** Whether one address is unsupported, awaiting content, live, or reporting a failure. */
+export type ResourceStatus = 'none' | 'loading' | 'live' | 'failed'
+/** Current resource state, retaining the latest successful value through a failure. */
+export interface ResourceSnapshot<Value> {
+  readonly status: ResourceStatus
+  readonly value: Value | undefined
+  readonly failure: RemoteFailure | undefined
+}
+/** A resource stream's holder-owned cancellation. */
+export interface ResourceOpenContext {
+  /** Aborted when the last subscriber or pin releases the address. */
+  readonly signal: AbortSignal
+}
+/** Provider of one declared `dsh-resource://<protocol>/…` address protocol. */
+export interface ResourceProvider<P extends ResourceProtocol> {
+  readonly protocol: P
+  /**
+   * Yield current content and later changes; failures are frames, not exceptions.
+   * @param address - complete resource address, with any scope encoded in its path.
+   * @param ctx - cancellation that the stream must honor.
+   * @returns frames until the provider ends or cancellation releases its resource.
+   */
+  open(address: string, ctx: ResourceOpenContext): AsyncIterable<RemoteResult<ResourceProtocolMap[P]>>
+}
+/** Shared browser registry; subscriptions and pins hold one stream per address. */
+export interface ClientResources {
+  /**
+   * Register the sole provider for a protocol, owned by the caller's effect.
+   * @param provider - protocol and abort-compliant resource stream.
+   * @returns idempotent disposer returning held addresses to none.
+   * @throws when a provider already serves that protocol.
+   */
+  register<P extends ResourceProtocol>(provider: ResourceProvider<P>): () => void
+  /**
+   * Keep an address open without subscribing; an already-aborted signal holds nothing.
+   * @param address - full resource URL.
+   * @param signal - abort releases this holder.
+   */
+  pin(address: string, signal: AbortSignal): void
+  /**
+   * Resolve the reference-stable observable for an address; reads alone do not hold it open.
+   * @param address - full resource URL; other schemes resolve to none.
+   * @returns a source whose subscribers share the address's provider stream.
+   */
+  source(address: string): HostObservable<ResourceSnapshot<unknown>>
+}
+
+declare module '@hydraharness/cordis' {
+  interface Context {
+    /** Browser resource providers and address-based subscriptions. */
+    resources: ClientResources
+  }
+}
+/** Protocol-typed resource reader supplied to every slot, independent of its scope. */
+export type UseResource = <P extends ResourceProtocol>(address: string) => ResourceSnapshot<ResourceProtocolMap[P]>
 
 /**
  * Locale namespace table. Dictionary owners extend via declaration merging
@@ -192,10 +253,13 @@ export interface SessionMaybeStandardProps {}
 
 /**
  * Framework standard kit delivered to EVERY slot component (the global seat).
- * Declared empty here; the runtime package merges the global object-layer
- * selector hooks that shared page composition consumes.
+ * The renderer supplies address-based resources; runtime packages merge the
+ * global object-layer selector hooks that shared page composition consumes.
  */
-export interface GlobalStandardProps {}
+export interface GlobalStandardProps {
+  /** Live value for an address, held open for this hook's subscription lifetime. */
+  useResource: UseResource
+}
 
 /**
  * The session id type as the runtime's SessionStandardProps merge declares it

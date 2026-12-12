@@ -1,0 +1,37 @@
+/** Copy owned by the DeepSeek chat import interface. */
+export const en = {
+  title: 'Import DeepSeek chats',
+  description: 'Continue conversations from a DeepSeek chat export.',
+  import: 'Import',
+  opening: 'Opening…',
+  close: 'Close',
+  cancel: 'Cancel',
+  file: 'DeepSeek export ZIP',
+  choose: 'Choose ZIP file',
+  change: 'Change file',
+  drop: 'Drop a ZIP file here',
+  workspace: 'Import into',
+  noWorkspace: 'Choose a workspace',
+  addWorkspace: 'Add workspace…',
+  archiveReading: 'Reading archive…',
+  source: 'Source',
+  fromAccount: 'From account',
+  fromArchive: 'Upload ZIP file',
+  accountHint: 'Use the DeepSeek account signed in under Settings → Accounts.',
+  exportRequesting: 'Requesting DeepSeek export…',
+  exportWaiting: 'Waiting for DeepSeek export…',
+  downloading: 'Downloading export…',
+  uploading: 'Uploading ZIP',
+  importing: 'Importing',
+  cancelled: 'Import cancelled. Conversations already imported remain available.',
+  failed: 'Could not import DeepSeek chats.',
+  loadingWorkspaces: 'Loading workspaces…',
+  limitNote: 'Each import takes up to {count} recent conversations. Importing again can create duplicates. Later chats are not synced.',
+  imported: 'Imported {count} conversations into {workspace}.',
+  skipped: '{count} could not be imported.',
+  omitted: '{count} older conversations exceeded the limit.',
+  reused: 'Used the export from {time}.',
+} satisfies Record<string, string>
+
+/** Dictionary keys owned by the import dialog. */
+export type ImportKey = keyof typeof en

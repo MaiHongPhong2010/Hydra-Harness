@@ -98,6 +98,31 @@ function hoverCatalog(trigger: HTMLElement): void {
 }
 
 describe('SubagentHeaderLineage', () => {
+  it('requests a missing parent catalog without requiring child session summaries', () => {
+    const input = props(undefined, {}, { [PARENT]: summary(PARENT, 1) })
+    const view = render(<SubagentHeaderLineage {...input} />)
+    expect(input.refresh).toHaveBeenCalledExactlyOnceWith(PARENT)
+    expect(screen.queryByRole('button', { name: /subagent/ })).toBeNull()
+    view.rerender(<SubagentHeaderLineage {...input} />)
+    expect(input.refresh).toHaveBeenCalledTimes(1)
+    view.rerender(<SubagentHeaderLineage {...props(catalog(), {}, { [PARENT]: summary(PARENT, 1) })} />)
+    expect(screen.getByRole('button', { name: '2 subagents' })).toBeTruthy()
+  })
+
+  it('opens healthy rows beside the main chat without selecting them or enabling diagnostic rows', () => {
+    const input = props(catalog())
+    const openChildAside = vi.fn()
+    render(<SubagentHeaderLineage {...input} openChildAside={openChildAside} />)
+    hoverCatalog(screen.getByRole('button', { name: /2 subagents/ }))
+    expect(screen.queryByRole('button', { name: 'Open bad beside' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open worker beside' }))
+    expect(openChildAside).toHaveBeenCalledWith({
+      parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable',
+    })
+    expect(input.openChild).not.toHaveBeenCalled()
+    expect(screen.queryByRole('tree')).toBeNull()
+  })
+
   it('repositions an open catalog when its trigger moves on scroll or resize', () => {
     render(<SubagentHeaderLineage {...props(catalog())} />)
     const trigger = screen.getByRole('button', { name: /2 subagents/ })

@@ -1,0 +1,39 @@
+{
+  "admission": {
+    "unauthenticatedMethods": 6,
+    "missingOrigin": 403,
+    "foreignOrigin": 403,
+    "method": 405,
+    "query": 400,
+    "malformedJson": 400,
+    "reportWithoutPresence": 409,
+    "malformedReport": 400,
+    "malformedRecognition": 400,
+    "modelCalls": 0
+  },
+  "presence": {
+    "independentLogins": 2,
+    "sameProfileOneDirectoryRow": true,
+    "sameLoginTabs": 2,
+    "dropOneKeepsLive": true,
+    "lastTabDisconnected": true,
+    "reconnectSameDevice": true,
+    "privateValuesAbsent": true,
+    "restartChangesHostAndInvalidatesTokens": true,
+    "profileIdentitySurvivesHostRestart": true,
+    "sessionMessages": 0,
+    "modelCalls": 0
+  },
+  "logout": {
+    "separateProfiles": 2,
+    "reportsStayWithCaller": true,
+    "sameDirectoryAcrossPresets": ["standard", "chat", "code", "minimal", "cordis"],
+    "sameRegistry": true,
+    "remoteLogout": "completed",
+    "revokedToken": 401,
+    "revokedStreamClosed": true,
+    "otherDeviceKept": true,
+    "selfLogout": 401,
+    "modelCalls": 0
+  }
+}

@@ -1,0 +1,30 @@
+.body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.kind,
+.description,
+.scope {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.body p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scope {
+  flex: 1 1 180px;
+}
+
+.error {
+  color: var(--dsw-alias-state-error-primary);
+}

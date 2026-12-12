@@ -1,0 +1,68 @@
+{
+  "formatVersion": 1,
+  "readyForCutover": false,
+  "snapshotGuarantee": "quiescent-source-required",
+  "fingerprintScope": "settings-credentials-workspace-registry-and-transcripts",
+  "sourceUnchanged": true,
+  "limits": {
+    "maxLogBytes": 16777216,
+    "maxEntries": 10000
+  },
+  "settings": {
+    "status": "valid",
+    "input": {
+      "source": "settings.yaml",
+      "bytes": 28,
+      "sha256": "2e0b5f06cd5c751f178333d0d4df84316ae9c1c85b91fd436fa01efc45edee28"
+    },
+    "namespaceNames": [
+      "memory"
+    ],
+    "unknownNamespaces": [],
+    "invalidNamespaceNames": 0
+  },
+  "credentials": {
+    "status": "valid",
+    "input": {
+      "source": ".credentials.yaml",
+      "bytes": 110,
+      "sha256": "51d560294ba6b75f83535f37495824d6eb33915af71efb6951400f7696e04204"
+    },
+    "references": 1,
+    "records": 0
+  },
+  "workspaceRegistry": {
+    "status": "valid",
+    "input": {
+      "source": "storages/workspace.json",
+      "bytes": 140,
+      "sha256": "8f04ff08b6770a6dfd10b781ee589f547915fa69e1623ba3667fef09f8af26a5"
+    },
+    "count": 0
+  },
+  "sessions": {
+    "inventoryStatus": "valid",
+    "discoveredFiles": 0,
+    "readReplaySuccess": 0,
+    "readReplayFailed": 0,
+    "effectivePresets": {
+      "none": 0,
+      "standard": 0,
+      "chat": 0,
+      "code": 0,
+      "minimal": 0,
+      "cordis": 0,
+      "customPending": 0
+    },
+    "inputs": []
+  },
+  "browser": {
+    "status": "missing",
+    "legacy32Directories": 0,
+    "stable64ShapedDirectories": 0,
+    "otherDirectories": 0,
+    "ownership": "unclaimed",
+    "cookieContentsRead": false
+  },
+  "findings": {}
+}

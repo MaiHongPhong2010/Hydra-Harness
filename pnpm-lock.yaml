@@ -1677,6 +1677,9 @@ importers:
       '@hydraharness/harness-client-connection':
         specifier: workspace:^
         version: link:../../client/connection
+      '@hydraharness/harness-client-device-hub':
+        specifier: workspace:^
+        version: link:../../client/device-hub
       '@hydraharness/harness-client-file-upload':
         specifier: workspace:^
         version: link:../../client/file-upload
@@ -1689,12 +1692,18 @@ importers:
       '@hydraharness/harness-client-modules':
         specifier: workspace:^
         version: link:../../client/modules
+      '@hydraharness/harness-client-shared-texture':
+        specifier: workspace:^
+        version: link:../../client/shared-texture
       '@hydraharness/harness-client-runtime':
         specifier: workspace:^
         version: link:../../client/runtime
       '@hydraharness/harness-client-ui-agent-preset':
         specifier: workspace:^
         version: link:../../client/ui-agent-preset
+      '@hydraharness/harness-client-ui-agent-team':
+        specifier: workspace:^
+        version: link:../../client/ui-agent-team
       '@hydraharness/harness-client-ui-attachment':
         specifier: workspace:^
         version: link:../../client/ui-attachment
@@ -1704,15 +1713,24 @@ importers:
       '@hydraharness/harness-client-ui-commands':
         specifier: workspace:^
         version: link:../../client/ui-commands
+      '@hydraharness/harness-client-ui-connector-account':
+        specifier: workspace:^
+        version: link:../../client/ui-connector-account
       '@hydraharness/harness-client-ui-conversation':
         specifier: workspace:^
         version: link:../../client/ui-conversation
       '@hydraharness/harness-client-ui-cordis':
         specifier: workspace:^
         version: link:../../extensions/ui-cordis
+      '@hydraharness/harness-client-ui-deepseek-chat-import':
+        specifier: workspace:^
+        version: link:../../client/ui-deepseek-chat-import
       '@hydraharness/harness-client-ui-deliverables':
         specifier: workspace:^
         version: link:../../client/ui-deliverables
+      '@hydraharness/harness-client-ui-device-info':
+        specifier: workspace:^
+        version: link:../../client/ui-device-info
       '@hydraharness/harness-client-ui-directory-picker-browse':
         specifier: workspace:^
         version: link:../../client/ui-directory-picker-browse
@@ -1755,6 +1773,9 @@ importers:
       '@hydraharness/harness-client-ui-review':
         specifier: workspace:^
         version: link:../../client/ui-review
+      '@hydraharness/harness-client-ui-schedule':
+        specifier: workspace:^
+        version: link:../../client/ui-schedule
       '@hydraharness/harness-client-ui-settings':
         specifier: workspace:^
         version: link:../../client/ui-settings
@@ -1953,14 +1974,35 @@ importers:
         specifier: ^8.18.1
         version: 8.18.1
 
+  packages/client/device-hub:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-client-ui-device-info':
+        specifier: workspace:^
+        version: link:../ui-device-info
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+
   packages/client/file-upload:
     devDependencies:
       '@hydraharness/cordis':
         specifier: workspace:^
         version: link:../../../vendor/cordis
+      '@hydraharness/harness-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
+      '@hydraharness/harness-brand':
+        specifier: workspace:^
+        version: link:../../util/brand
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-session-projection':
+        specifier: workspace:^
+        version: link:../../session/session-projection
 
   packages/client/hmr:
     dependencies:
@@ -2112,6 +2154,15 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1
 
+  packages/client/shared-texture:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+
   packages/client/ui-agent-preset:
     devDependencies:
       '@hydraharness/cordis':
@@ -2135,18 +2186,69 @@ importers:
       '@hydraharness/harness-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
+      '@hydraharness/harness-client-ui-layout':
+        specifier: workspace:^
+        version: link:../ui-layout
       '@hydraharness/harness-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
       '@hydraharness/harness-client-ui-settings':
         specifier: workspace:^
         version: link:../ui-settings
+      '@hydraharness/harness-client-ui-sidebar':
+        specifier: workspace:^
+        version: link:../ui-sidebar
       '@hydraharness/harness-client-ui-slots':
         specifier: workspace:^
         version: link:../ui-slots
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+
+  packages/client/ui-agent-team:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-client-connection':
+        specifier: workspace:^
+        version: link:../connection
+      '@hydraharness/harness-client-locale':
+        specifier: workspace:^
+        version: link:../locale
+      '@hydraharness/harness-client-runtime':
+        specifier: workspace:^
+        version: link:../runtime
+      '@hydraharness/harness-client-ui-conversation':
+        specifier: workspace:^
+        version: link:../ui-conversation
+      '@hydraharness/harness-client-ui-layout':
+        specifier: workspace:^
+        version: link:../ui-layout
+      '@hydraharness/harness-client-ui-model-selection':
+        specifier: workspace:^
+        version: link:../ui-model-selection
+      '@hydraharness/harness-client-ui-primitives':
+        specifier: workspace:^
+        version: link:../ui-primitives
+      '@hydraharness/harness-client-ui-slots':
+        specifier: workspace:^
+        version: link:../ui-slots
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-session-projection':
+        specifier: workspace:^
+        version: link:../../session/session-projection
+      '@testing-library/react':
+        specifier: ^16.3.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -2181,6 +2283,9 @@ importers:
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -2303,6 +2408,9 @@ importers:
       '@hydraharness/harness-client-connection':
         specifier: workspace:^
         version: link:../connection
+      '@hydraharness/harness-client-file-upload':
+        specifier: workspace:^
+        version: link:../file-upload
       '@hydraharness/harness-client-locale':
         specifier: workspace:^
         version: link:../locale
@@ -2376,6 +2484,78 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1
 
+  packages/client/ui-connector-account:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-client-connection':
+        specifier: workspace:^
+        version: link:../connection
+      '@hydraharness/harness-client-locale':
+        specifier: workspace:^
+        version: link:../locale
+      '@hydraharness/harness-client-runtime':
+        specifier: workspace:^
+        version: link:../runtime
+      '@hydraharness/harness-client-ui-primitives':
+        specifier: workspace:^
+        version: link:../ui-primitives
+      '@hydraharness/harness-client-ui-settings':
+        specifier: workspace:^
+        version: link:../ui-settings
+      '@hydraharness/harness-client-ui-slots':
+        specifier: workspace:^
+        version: link:../ui-slots
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@testing-library/react':
+        specifier: ^16.3.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+
+  packages/client/ui-deepseek-chat-import:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-client-connection':
+        specifier: workspace:^
+        version: link:../connection
+      '@hydraharness/harness-client-locale':
+        specifier: workspace:^
+        version: link:../locale
+      '@hydraharness/harness-client-runtime':
+        specifier: workspace:^
+        version: link:../runtime
+      '@hydraharness/harness-client-ui-primitives':
+        specifier: workspace:^
+        version: link:../ui-primitives
+      '@hydraharness/harness-client-ui-settings':
+        specifier: workspace:^
+        version: link:../ui-settings
+      '@hydraharness/harness-client-ui-slots':
+        specifier: workspace:^
+        version: link:../ui-slots
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@testing-library/react':
+        specifier: ^16.3.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+
   packages/client/ui-deliverables:
     devDependencies:
       '@hydraharness/cordis':
@@ -2405,6 +2585,9 @@ importers:
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-system-prompt':
         specifier: workspace:^
         version: link:../../core/system-prompt
@@ -2414,6 +2597,15 @@ importers:
       react:
         specifier: ^18.2.0
         version: 18.3.1
+
+  packages/client/ui-device-info:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
 
   packages/client/ui-directory-picker-browse:
     dependencies:
@@ -3090,6 +3282,51 @@ importers:
         specifier: ^18.2.0
         version: 18.3.1(react@18.3.1)
 
+  packages/client/ui-schedule:
+    devDependencies:
+      '@hydraharness/cordis':
+        specifier: workspace:^
+        version: link:../../../vendor/cordis
+      '@hydraharness/harness-api-remotes':
+        specifier: workspace:^
+        version: link:../../api/remotes
+      '@hydraharness/harness-client-connection':
+        specifier: workspace:^
+        version: link:../connection
+      '@hydraharness/harness-client-locale':
+        specifier: workspace:^
+        version: link:../locale
+      '@hydraharness/harness-client-runtime':
+        specifier: workspace:^
+        version: link:../runtime
+      '@hydraharness/harness-client-ui-conversation':
+        specifier: workspace:^
+        version: link:../ui-conversation
+      '@hydraharness/harness-client-ui-primitives':
+        specifier: workspace:^
+        version: link:../ui-primitives
+      '@hydraharness/harness-client-ui-sidebar':
+        specifier: workspace:^
+        version: link:../ui-sidebar
+      '@hydraharness/harness-client-ui-slots':
+        specifier: workspace:^
+        version: link:../ui-slots
+      '@hydraharness/harness-invariants':
+        specifier: workspace:^
+        version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-typert-protocol':
+        specifier: workspace:^
+        version: link:../../typert/protocol
+      '@testing-library/react':
+        specifier: ^16.3.0
+        version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/react':
+        specifier: ~18.3.1
+        version: 18.3.31
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+
   packages/client/ui-settings:
     dependencies:
       '@hydraharness/schemastery':
@@ -3444,6 +3681,9 @@ importers:
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-typert-protocol':
+        specifier: workspace:^
+        version: link:../../typert/protocol
       '@types/react':
         specifier: ~18.3.1
         version: 18.3.31
@@ -3626,6 +3866,9 @@ importers:
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
+      '@hydraharness/harness-session-projection':
+        specifier: workspace:^
+        version: link:../../session/session-projection
       '@testing-library/react':
         specifier: ^16.1.0
         version: 16.3.2(@testing-library/dom@10.4.1)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -3727,6 +3970,9 @@ importers:
       '@hydraharness/harness-client-ui-slots':
         specifier: workspace:^
         version: link:../ui-slots
+      '@hydraharness/harness-client-ui-tool':
+        specifier: workspace:^
+        version: link:../ui-tool
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
@@ -7492,6 +7738,9 @@ importers:
       '@hydraharness/cordis':
         specifier: workspace:^
         version: link:../../../vendor/cordis
+      '@hydraharness/harness-commands':
+        specifier: workspace:^
+        version: link:../../interaction/commands
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants
@@ -7504,6 +7753,9 @@ importers:
       '@hydraharness/harness-subagent':
         specifier: workspace:^
         version: link:../../subagent/subagent
+      '@hydraharness/harness-user-questions':
+        specifier: workspace:^
+        version: link:../../interaction/user-questions
 
   packages/sdk/server:
     dependencies:
@@ -7529,6 +7781,9 @@ importers:
       '@hydraharness/harness-agent-spine-demo':
         specifier: workspace:^
         version: link:../../examples/agent-spine-demo
+      '@hydraharness/harness-attachment':
+        specifier: workspace:^
+        version: link:../../attachment/attachment
       '@hydraharness/harness-invariants':
         specifier: workspace:^
         version: link:../../runtime-diagnostics/invariants

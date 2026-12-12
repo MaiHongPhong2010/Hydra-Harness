@@ -1,0 +1,37 @@
+[
+  [
+    "assistant",
+    [
+      {
+        "type": "reasoning",
+        "text": "Plan the note."
+      },
+      {
+        "type": "tool-call",
+        "id": "call_note",
+        "name": "write",
+        "arguments": "{\"file_path\":\"note.txt\",\"content\":\"account tool saved\"}"
+      }
+    ],
+    "rust-codex-responses"
+  ],
+  [
+    "tool",
+    "call_note",
+    "write"
+  ],
+  [
+    "assistant",
+    [
+      {
+        "type": "text",
+        "text": "Note saved."
+      }
+    ],
+    "rust-codex-responses"
+  ],
+  [
+    "end",
+    "completed"
+  ]
+]

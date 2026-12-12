@@ -17,7 +17,7 @@ import type {
   ConversationSnapshot, RunningToolCall, SessionId, SessionListState, ToolResultNode, WorkspaceListState,
 } from '@hydraharness/harness-client-runtime/client'
 import type { ToolResultView } from '@hydraharness/harness-api-remotes/client'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import type { SelectionTarget } from '@hydraharness/harness-client-ui-conversation/client'
 import type { ToolCallOwnerProps } from '@hydraharness/harness-client-ui-tool/client'
 import { IconGlobeOutline14 } from '@hydraharness/harness-client-ui-primitives'
@@ -228,8 +228,10 @@ describe('DetailsPanel web Output section', () => {
         useSessions={bindSnapshotSelector(sessions)}
         useWorkspaces={bindSnapshotSelector(workspaces)}
         useInput={(() => { throw new Error('unused') })}
+        useResource={useEmptyResource}
         inputActions={{
           setDraft: () => {},
+          insertQuote: () => false,
           addImages: () => true,
           removeImage: () => {},
           pruneImages: () => {},

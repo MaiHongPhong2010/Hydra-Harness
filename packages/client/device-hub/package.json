@@ -1,0 +1,36 @@
+{
+  "name": "@hydraharness/harness-client-device-hub",
+  "description": "Browser presence and origin-local recognition for the native Host device directory",
+  "version": "0.1.1-rc.12",
+  "publishConfig": { "access": "public" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/MaiHongPhong2010/Hydra-Harness.git",
+    "directory": "packages/client/device-hub"
+  },
+  "type": "module",
+  "main": "lib/index.js",
+  "types": "lib/types/index.d.ts",
+  "exports": {
+    ".": { "types": "./lib/types/index.d.ts", "default": "./lib/index.js" },
+    "./invariant": { "types": "./lib/types/invariant.d.ts", "default": "./lib/invariant.js" },
+    "./client": { "types": "./lib/types/client/index.d.ts", "default": "./lib/client.js" },
+    "./types": { "types": "./lib/types/types.d.ts" },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "hydra": { "client": { "platform": "web", "inject": ["@hydraharness/harness-client-ui-device-info"] } },
+  "scripts": { "bundle": "tsdown", "watch": "tsdown --watch" },
+  "license": "MIT",
+  "files": ["lib/index.js", "lib/invariant.js", "lib/client.js", "lib/types/**/*.d.ts"],
+  "peerDependencies": {
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-client-ui-device-info": "workspace:^"
+  },
+  "devDependencies": {
+    "@hydraharness/cordis": "workspace:^",
+    "@hydraharness/harness-invariants": "workspace:^",
+    "@hydraharness/harness-client-ui-device-info": "workspace:^"
+  }
+}

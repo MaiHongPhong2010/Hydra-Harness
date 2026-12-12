@@ -1,0 +1,8 @@
+hydra desktop rust: native Host HTTP 200 and clean shutdown
+Release note saved.
+write: "native release fixture\n"
+policy: outside write refused
+SDK resumed the saved note.
+ACP release check complete.
+ACP loadSession: false
+Web: packaged frontend and durable chats reopened

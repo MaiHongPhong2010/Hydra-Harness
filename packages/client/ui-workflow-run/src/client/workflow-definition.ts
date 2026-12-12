@@ -80,11 +80,11 @@ function statusFromOutcome(outcome: WorkflowAgentOutcome): WorkflowRunStatus {
   }
 }
 
-function locationClosed(location: ConversationLocation): boolean {
-  if (location.kind === 'step') {
-    return location.step.status === 'closed' || location.turn.status === 'closed'
-  }
-  return location.kind === 'turn' && location.turn.status === 'closed'
+/** A repaired Turn abandons a run that lacks a durable ending. */
+function turnAbandoned(location: ConversationLocation): boolean {
+  if (location.kind !== 'step' && location.kind !== 'turn') return false
+  const reason = location.turn.end?.data.reason.kind
+  return reason === 'interrupted'
 }
 
 function projectWorkflow(
@@ -93,7 +93,7 @@ function projectWorkflow(
 ): WorkflowRunChatData {
   const state = context.state as WorkflowState
   const interrupted = state.stopReason === undefined
-    && locationClosed(location)
+    && turnAbandoned(location)
   const phases = new Map<string, { phase: string | null; members: WorkflowRunMemberData[] }>()
   for (const member of state.members) {
     const phase = member.phase === undefined ? null : member.phase

@@ -1,0 +1,24 @@
+[
+  {
+    "delivery": "wakeup",
+    "notice": "background job <job> (shell: <gated command>) finished [status: completed, exit code: 0]. Read its output with job_output.",
+    "output": "completed-by-gate\n[status: completed, exit code: 0]",
+    "source": {
+      "form": "notice",
+      "kind": "plugin",
+      "plugin": "tool-jobs",
+      "summary": "shell <gated command> [status: completed, exit code: 0]"
+    }
+  },
+  {
+    "delivery": "quiet",
+    "notice": "background job <job> (shell: <gated command>) finished [status: completed, exit code: 0]. Read its output with job_output.",
+    "output": "completed-by-gate\n[status: completed, exit code: 0]",
+    "source": {
+      "form": "notice",
+      "kind": "plugin",
+      "plugin": "tool-jobs",
+      "summary": "shell <gated command> [status: completed, exit code: 0]"
+    }
+  }
+]

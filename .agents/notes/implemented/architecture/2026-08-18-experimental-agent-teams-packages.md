@@ -28,6 +28,6 @@ Experimental status changes publication and compatibility expectations only. The
 
 ## Consequences
 
-Agent Teams can use the full repository graph and quality checks without entering official tarballs or becoming a supported runtime dependency. A release package cannot expose Team until the Team packages are promoted, so CLI and Web experiments use explicit example or experimental compositions instead of the shipped base bundles.
+The Node Agent Teams packages use the full repository graph and quality checks outside official tarballs. CLI and Web experiments with those packages use explicit example or experimental compositions. The [native Agent Team decision](2026-12-11-native-agent-team-v2.md) owns the Rust Host implementation and the Web composition that uses it.
 
 The product-role grouping is less direct while the packages incubate. Promotion creates path and npm-name churn as specified by the experimental package naming decision.

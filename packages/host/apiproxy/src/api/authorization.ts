@@ -27,6 +27,8 @@ export interface AuthorizationEntryView {
   methods: AuthorizationMethod[]
   inFlight: boolean
   accounts: AuthorizationAccountView[]
+  /** Safe Platform destinations derived by the native DeepSeek provider; never carry credentials. */
+  platformLinks?: { usageUrl: string; topUpUrl: string }
 }
 
 /** A transient notice from a running provider login. */

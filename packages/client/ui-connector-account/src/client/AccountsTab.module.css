@@ -1,0 +1,12 @@
+.page { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.toolbar { display: flex; justify-content: flex-end; }
+.account { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 16px 0; border-bottom: 1px solid var(--dsw-alias-border-l2); min-width: 0; }
+.heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; width: 100%; }
+.title { margin: 0; font-size: 14px; line-height: 22px; font-weight: 500; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.state { font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.package { margin: 0; font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-dimmed); overflow-wrap: anywhere; }
+.note { margin: 0; font-size: 12px; line-height: 20px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.error { margin: 0; font-size: 12px; line-height: 20px; color: var(--dsw-alias-state-error-primary); overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.link { font-size: 14px; line-height: 22px; color: var(--dsw-alias-brand-primary); overflow-wrap: anywhere; }
+.link:focus-visible { outline: 2px solid var(--dsw-alias-focus-ring); outline-offset: 3px; }

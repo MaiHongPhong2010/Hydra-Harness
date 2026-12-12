@@ -1,0 +1,54 @@
+{
+  "acknowledgement": "started continuable subagent $CHILD; not a background job — wait for the runtime notice, do not call job_output or job_kill",
+  "childSource": {
+    "form": "relay",
+    "kind": "coordinator",
+    "senderSessionId": "subagent-parent"
+  },
+  "descriptor": {
+    "label": "Verify local child evidence",
+    "mode": "continuable",
+    "provider": "spawn",
+    "version": 2
+  },
+  "report": {
+    "content": [
+      {
+        "text": "The child evidence file exists.",
+        "type": "text"
+      }
+    ],
+    "id": "$REPORT",
+    "role": "user",
+    "source": {
+      "form": "relay",
+      "kind": "subagent-report",
+      "senderSessionId": "$CHILD"
+    }
+  },
+  "reportAcknowledgement": "report accepted by the agent that started you as message $REPORT",
+  "settlement": {
+    "content": [
+      {
+        "text": "Background subagent $CHILD finished and will do no further work unless you send it more.",
+        "type": "text"
+      },
+      {
+        "text": "Its closing message:",
+        "type": "text"
+      },
+      {
+        "text": "Child task verified.",
+        "type": "text"
+      }
+    ],
+    "id": "$SETTLEMENT",
+    "role": "user",
+    "source": {
+      "form": "notice",
+      "kind": "subagent-settled",
+      "senderSessionId": "$CHILD",
+      "summary": "Background subagent $CHILD finished and will do no further work unless you send it more."
+    }
+  }
+}

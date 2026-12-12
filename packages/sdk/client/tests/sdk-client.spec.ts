@@ -234,6 +234,7 @@ describe('HydraHarness', () => {
       provider: 'custom-provider',
       model: 'custom-model',
       maxTokens: 4096,
+      capabilities: { sessionQuery: true },
     }])
   })
 
@@ -244,7 +245,7 @@ describe('HydraHarness', () => {
     cleanups.push(() => harness.close())
     await harness.start()
     await harness.close()
-    expect(JSON.parse((await readFile(recordFile, 'utf8')).trim())).toEqual({ cwd: dir })
+    expect(JSON.parse((await readFile(recordFile, 'utf8')).trim())).toEqual({ cwd: dir, capabilities: { sessionQuery: true } })
   })
 
   it('resolves a relative launch cwd to an absolute workspace before the handshake', async () => {

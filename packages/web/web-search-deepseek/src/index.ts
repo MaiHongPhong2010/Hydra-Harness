@@ -48,10 +48,14 @@ export interface Config {
   apiKey?: string
   /** Credential reference resolved for each search; defaults to `DEEPSEEK_API_KEY`. */
   apiKeyEnv?: string
+  /** Ordered backup credential references. */
+  apiKeyFallbackEnvs?: string[]
   /** Anthropic-compatible endpoint base; `/messages` is appended. */
   baseURL?: string
   /** Anthropic-format model name. Defaults to `deepseek-v4-flash`. */
   model?: string
+  /** Ordered backup model IDs at the same Messages endpoint. */
+  modelFallbacks?: string[]
   /** `anthropic-version` header value. Defaults to `2023-06-01`. */
   apiVersion?: string
   /** Upper bound on generated tokens for the Messages request. Defaults to 4096. */
@@ -63,11 +67,13 @@ export interface Config {
 export const Config: z<Config> = z.object({
   apiKey: z.string().role('secret'),
   apiKeyEnv: z.string().role('credential-ref').default(DEFAULT_API_KEY_ENV),
+  apiKeyFallbackEnvs: z.array(z.string().role('credential-ref')).default([]),
   // Declared here rather than only at the use site: a configuration surface
   // renders the resolved section, so a default the schema does not carry reads
   // there as no value at all.
   baseURL: z.string(),
   model: z.string().default(DEEPSEEK_DEFAULT_MODEL),
+  modelFallbacks: z.array(z.string()).default([]),
   apiVersion: z.string().default(DEEPSEEK_DEFAULT_API_VERSION),
   maxTokens: z.number().step(1).min(1).default(DEEPSEEK_DEFAULT_MAX_TOKENS),
   maxUses: z.number().step(1).min(1).default(DEEPSEEK_DEFAULT_MAX_USES),
@@ -97,20 +103,22 @@ function resolveOptions(ctx: Context, config: Config): DeepSeekSearchProviderOpt
   const literalApiKey = config.apiKey !== undefined && config.apiKey.length > 0
     ? config.apiKey
     : undefined
+  const resolveKey = (ref: ReturnType<typeof credentialRef>) => async () => {
+    const credentials = ctx.get('credentials')
+    if (credentials !== undefined) return (await credentials.resolve(ref))?.value
+    const ambient = launchEnvironmentOf(ctx).get(ref)
+    return ambient !== undefined && ambient.value.length > 0 ? ambient.value : undefined
+  }
   return {
     ...literalApiKey === undefined ? {} : { apiKey: literalApiKey },
-    resolveApiKey: async () => {
-      const credentials = ctx.get('credentials')
-      if (credentials !== undefined) return (await credentials.resolve(apiKeyEnv))?.value
-      // Without the seam the environment is the whole credential plane.
-      const ambient = launchEnvironmentOf(ctx).get(apiKeyEnv)
-      return ambient !== undefined && ambient.value.length > 0 ? ambient.value : undefined
-    },
+    resolveApiKey: resolveKey(apiKeyEnv),
+    resolveFallbackKeys: (config.apiKeyFallbackEnvs ?? []).map(ref => resolveKey(credentialRef(ref))),
     apiKeyEnv,
     baseURL: config.baseURL
       ?? launchEnvironmentOf(ctx).get(SEARCH_BASE_URL_ENV)?.value
       ?? DEEPSEEK_DEFAULT_BASE_URL,
     model: config.model ?? DEEPSEEK_DEFAULT_MODEL,
+    modelFallbacks: config.modelFallbacks ?? [],
     apiVersion: config.apiVersion ?? DEEPSEEK_DEFAULT_API_VERSION,
     maxTokens: config.maxTokens ?? DEEPSEEK_DEFAULT_MAX_TOKENS,
     maxUses: config.maxUses ?? DEEPSEEK_DEFAULT_MAX_USES,
@@ -133,13 +141,17 @@ export function apply(ctx: Context, config: Config): void {
     // The registration carries no resolved value: the provider projects the
     // section per search, so a committed change needs no re-registration.
     onChange: () => {},
+    validate: (settings) => {
+      for (const ref of settings.apiKeyFallbackEnvs ?? []) credentialRef(ref)
+      if (settings.modelFallbacks?.some(model => model.trim() === '')) throw new Error('Backup search models must have non-empty IDs.')
+    },
   })
   ctx.web.registerSearchProvider(new DeepSeekSearchProvider(() => resolveOptions(ctx, current())))
   ctx.inject(['settings'], async (sctx) => {
     const legacy = sctx.settings.describe().find(item => item.ns === WEB_SEARCH_DEEPSEEK_SETTINGS_NAMESPACE)
     const defaults = Config({})
     const configured = Object.keys(legacy?.user ?? {}).length > 0
-      || Object.entries(config).some(([key, value]) => value !== defaults[key as keyof Config])
+      || Object.entries(config).some(([key, value]) => Array.isArray(value) ? value.length > 0 : value !== defaults[key as keyof Config])
     await ctx.web.migrateSearchSelection('deepseek-official', configured)
   })
   ctx.inject(['settings', 'credentials'], async (sctx) => {

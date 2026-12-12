@@ -133,6 +133,8 @@ export interface MarkdownCitations {
 }
 
 export interface MarkdownRenderContext {
+  /** Composed feature fences whose payload is represented outside Markdown. */
+  readonly hiddenFenceLanguages?: readonly string[] | undefined
   /** Recorded-source resolver; applied only after a message settles. */
   citations?: MarkdownCitations | undefined
   /** Streaming arm: fences render plain and TeX stays literal. */
@@ -332,6 +334,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
 
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
   const language = node.lang ?? undefined
+  if (language !== undefined && context.hiddenFenceLanguages?.includes(language)) return null
   if (node.value === '') {
     // Parity: the replaced pipeline kept the stock <pre> for an empty fence.
     return (

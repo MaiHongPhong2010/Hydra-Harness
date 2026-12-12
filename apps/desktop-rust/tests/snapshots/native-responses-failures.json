@@ -1,0 +1,13 @@
+[
+  ["eof", "error", "\n"],
+  ["failed", "error", "\n"],
+  ["mismatch", "error", "\n"],
+  ["missing-done", "error", "\n"],
+  ["bad-item-id", "error", "\n"],
+  ["unsupported-output", "error", "\n"],
+  ["unfinished-status", "error", "\n"],
+  ["changed-output", "error", "\n"],
+  ["duplicate-call", "error", "\n"],
+  ["oversized", "error", "\n"],
+  ["max-tokens", "max-tokens", "Partial.\n"]
+]

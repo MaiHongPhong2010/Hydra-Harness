@@ -65,8 +65,6 @@ export interface ImportedMcpSettingsFace {
 /** The user's own MCP server records; available only in the local desktop app. */
 export interface UserMcpSettingsFace {
   userMcp?: UserMcpControls
-  /** Hide Host provider credentials on a workspace form. */
-  workspace?: boolean
 }
 
 /** Local controls for the native Obsidian MCP plugin. */
@@ -79,6 +77,8 @@ export interface NativeMcpSettingsFace {
 /** Render the current MCP setup without exposing its stored credential. */
 export function McpSettingsTab(props: McpSettingsTabProps) {
   const { t, active } = props
+  const importedMcp = props.workspace ? undefined : props.importedMcp
+  const nativeMcp = props.workspace ? undefined : props.nativeMcp
   const state = props.useMcpSettings(snapshot => snapshot)
   const [request, setRequest] = useState(0)
   const [imported, setImported] = useState<ImportedPluginSnapshot>()
@@ -89,34 +89,34 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
   const [importedLoadFailed, setImportedLoadFailed] = useState(false)
 
   useEffect(() => {
-    if (!active || props.importedMcp === undefined) return undefined
+    if (!active || importedMcp === undefined) return undefined
     let current = true
     setImportedLoadFailed(false)
-    void props.importedMcp.list().then((snapshot) => {
+    void importedMcp.list().then((snapshot) => {
       if (current) {
         setImported(snapshot)
       }
     }, () => { if (current) setImportedLoadFailed(true) })
     return () => { current = false }
-  }, [active, props.importedMcp, request])
+  }, [active, importedMcp, request])
 
   useEffect(() => {
-    if (!active || props.nativeMcp === undefined) return undefined
+    if (!active || nativeMcp === undefined) return undefined
     let current = true
     setNativeLoadFailed(false)
-    void props.nativeMcp.list().then(
+    void nativeMcp.list().then(
       (snapshot) => { if (current) setNative(snapshot) },
       () => { if (current) setNativeLoadFailed(true) },
     )
     return () => { current = false }
-  }, [active, props.nativeMcp, request])
+  }, [active, nativeMcp, request])
 
   const setImportedEnabled = (identity: string, server: string, enabled: boolean): void => {
     /* v8 ignore if -- server switches render only while importedMcp is supplied. */
-    if (props.importedMcp === undefined) return
+    if (importedMcp === undefined) return
     setImportedMutating(`${identity}:${server}`)
     setImportedFailed(false)
-    void props.importedMcp.setEnabled(identity, server, enabled).then(
+    void importedMcp.setEnabled(identity, server, enabled).then(
       setImported,
       () => { setImportedFailed(true); setRequest(value => value + 1) },
     ).finally(() => { setImportedMutating(undefined) })
@@ -128,7 +128,7 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
     tool: string,
     approval: ImportedMcpApproval,
   ): void => {
-    const action = props.importedMcp?.setToolApproval
+    const action = importedMcp?.setToolApproval
     /* v8 ignore if -- approval controls render only when the setter is supplied. */
     if (action === undefined) return
     const mutation = `${identity}:${server}:${tool}`
@@ -158,7 +158,7 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
   const importedRows = imported?.plugins.flatMap(plugin => plugin.mcpServers.map(server => ({ plugin, server })))
     .filter(({ plugin, server }) => matchesQuery([server.name, plugin.name, plugin.identity])) ?? []
 
-  if (!state.available && props.importedMcp === undefined && props.nativeMcp === undefined && props.userMcp === undefined) return <p className={css.empty}>{t('mcpUnavailable')}</p>
+  if (!state.available && importedMcp === undefined && nativeMcp === undefined && props.userMcp === undefined) return <p className={css.empty}>{t('mcpUnavailable')}</p>
   return (
     <div className={css.cards} role="list">
       {nativeLoadFailed || importedLoadFailed ? (
@@ -190,8 +190,8 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
           onEdit={(text) => { props.edit('apiKey', text) }}
         />
       </PluginCard> : null}
-      {!state.available && native === undefined && !nativeLoadFailed && props.nativeMcp !== undefined ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
-      {props.importedMcp !== undefined ? (
+      {!state.available && native === undefined && !nativeLoadFailed && nativeMcp !== undefined ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
+      {importedMcp !== undefined ? (
         <section className={css.importedMcp} aria-labelledby="imported-mcp-title">
           <h3 id="imported-mcp-title">{t('importedMcpTitle')}</h3>
           {imported === undefined && !importedLoadFailed ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
@@ -213,7 +213,7 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
                   onClick={() => { setImportedEnabled(plugin.identity, server.name, !server.enabled) }}
                 />
               </label>
-              {props.importedMcp?.setToolApproval === undefined || server.tools.length === 0 ? null : (
+              {importedMcp.setToolApproval === undefined || server.tools.length === 0 ? null : (
                 <ul className={css.importedMcpTools}>
                   {server.tools.map((tool) => {
                     const approval = server.toolApproval[tool] ?? server.defaultToolsApprovalMode

@@ -30,13 +30,15 @@ export interface AssistantMarkdownProps {
   mentions?: MarkdownFileMentions | undefined
   /** Resolver for recorded web passages. */
   citations?: MarkdownCitations | undefined
+  /** Exact feature fence languages represented outside prose. */
+  hiddenFenceLanguages?: readonly string[] | undefined
   /** The owning view's locale seat, passed down as a plain prop. */
   t: ChatViewSlotProps['t']
 }
 
 /** Reasoning block as the Think variant summary row (figma 39:28304). */
 export const AssistantMarkdown = memo(function AssistantMarkdown({
-  blocks, streaming, interrupted, renderMessageImages, mentions, citations, t,
+  blocks, streaming, interrupted, renderMessageImages, mentions, citations, hiddenFenceLanguages, t,
 }: AssistantMarkdownProps) {
   // Stable per locale revision (t identity changes on switch): a fresh object
   // per render would rebuild MarkdownText's component table every chunk.
@@ -56,18 +58,19 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
     switch (block.kind) {
       case 'text':
         rendered.push(
-          <MarkdownText
-            key={i}
+          <div key={i} data-message-quote-source><MarkdownText
             text={block.text}
             streaming={streaming}
             codeLabels={codeLabels}
             fileMentions={mentions}
             citations={citations}
-          />,
+            hiddenFenceLanguages={hiddenFenceLanguages}
+          /></div>,
         )
         break
       case 'reasoning':
-        rendered.push(<ReasoningRow key={i} text={block.text} running={streaming && i === last} t={t} />)
+        rendered.push(<ReasoningRow key={i} text={block.text} running={streaming && i === last}
+          hiddenFenceLanguages={hiddenFenceLanguages} t={t} />)
         break
       case 'image': {
         // Consecutive image blocks share one gallery so several images tile

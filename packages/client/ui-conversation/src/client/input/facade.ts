@@ -17,6 +17,7 @@ import type {
   PasteComponent, QueuedMessage, SessionInput, SubmitAttempt,
 } from './contract.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
+import { insertQuoteDraft } from './quotes.ts'
 import { InputMachine, projectClipboard } from './machine.ts'
 
 /** Popup face the shell needs (dismissal only; typed structurally to avoid a value import). */
@@ -31,6 +32,8 @@ export interface PopupDismissFace {
  * cannot resolve yet — resolution defers to first interactive use.
  */
 export interface SessionInputDeps {
+  /** Current session and composer policy for transcript quote insertion. */
+  acceptsQuote?: () => boolean
   /** Session-scope ctx handed to claim.submit transactions. */
   actx: ClientContext
   /** Enter adjudication face resolver; absent/undefined answer = every '/' line falls to the default sink. */
@@ -51,6 +54,7 @@ export interface SessionInputDeps {
     mode: InputSubmitMode,
     signal: AbortSignal,
     browserAnnotationIds?: readonly DraftAttachmentId[],
+    fileIds?: readonly DraftAttachmentId[],
   ): Promise<SubmitOutcome>
   /** Command-plane image plumbing (the hub owns the conversation face and the copy). */
   commandImages: {
@@ -97,9 +101,13 @@ export class SessionInputShell implements SessionInput {
   /** The public provide-channel action face (one stable identity per session). */
   readonly actions: InputActions = {
     setDraft: (text) => { this.setDraft(text) },
+    insertQuote: (text, at) => this.insertQuote(text, at),
     addImages: ids => this.addImages(ids),
     removeImage: (id) => { this.removeImage(id) },
     pruneImages: (ids) => { this.pruneImages(ids) },
+    addFiles: ids => this.addFiles(ids),
+    removeFile: (id) => { this.removeFile(id) },
+    pruneFiles: (ids) => { this.pruneFiles(ids) },
     addBrowserAnnotations: ids => this.addBrowserAnnotations(ids),
     removeBrowserAnnotation: (id) => { this.removeBrowserAnnotation(id) },
     pruneBrowserAnnotations: (ids) => { this.pruneBrowserAnnotations(ids) },
@@ -113,6 +121,7 @@ export class SessionInputShell implements SessionInput {
   private noticeSeq = 0
   private lastMirroredDraft = ''
   private imageIds: readonly DraftAttachmentId[] = []
+  private fileIds: readonly DraftAttachmentId[] = []
   private browserAnnotationIds: readonly DraftAttachmentId[] = []
   private readonly browserAnnotationComments = new Map<DraftAttachmentId, string>()
   /** One image-only send at a time: Enter during the Host round-trip is a no-op. */
@@ -120,6 +129,8 @@ export class SessionInputShell implements SessionInput {
   private disposed = false
   /** Draft persistence mirror (chat store write; receives the clipboard projection, never display-only ranges). */
   private mirrorFn: ((text: string) => void) | undefined
+  /** Creator text accepted before the persisted draft's first render-side hydration. */
+  private pendingStoredDraftAppend: string | undefined
 
   constructor(private readonly deps: SessionInputDeps) {
     this.state = createSnapshotStore<InputState>(this.compose())
@@ -135,7 +146,42 @@ export class SessionInputShell implements SessionInput {
    * (narrows the machine's occurrence math; absent → diff scan).
    */
   setDraft(text: string, editRange?: EditRange): void {
+    this.pendingStoredDraftAppend = undefined
     this.run(this.core.dispatch({ type: 'draft-changed', draft: text, ...(editRange !== undefined ? { editRange } : {}) }))
+  }
+
+  /**
+   * Append an unsent Creator prompt without replacing attachment ownership.
+   * @param prompt - nonblank prompt selected by the Creator entry.
+   * @returns true when the resident draft accepted the prompt.
+   */
+  appendCreatorDraft(prompt: string): boolean {
+    if (!this.canMoveDraft() || this.snapshot.phase !== 'plain' || prompt.trim() === '') return false
+    const pending = this.pendingStoredDraftAppend
+    const awaitingStored = this.mirrorFn === undefined && (this.snapshot.draft === '' || pending !== undefined)
+    const draft = this.snapshot.draft
+    this.setDraft(draft === '' ? prompt : `${draft}\n\n${prompt}`)
+    if (awaitingStored) this.pendingStoredDraftAppend = pending === undefined ? prompt : `${pending}\n\n${prompt}`
+    return true
+  }
+
+  /** @inheritdoc */
+  insertQuote(text: string, at = this.snapshot.draft.length): number | false {
+    if (this.disposed || this.imageSendInFlight || this.snapshot.phase !== 'plain' || this.deps.acceptsQuote?.() === false) return false
+    const next = insertQuoteDraft(this.snapshot.draft, text, at)
+    if (next === undefined) return false
+    const insertedLength = next.draft.length - this.snapshot.draft.length
+    this.setDraft(next.draft, { start: at, end: at, insertedLength })
+    return next.caret
+  }
+
+  /**
+   * Check whether navigation may transfer this draft.
+   * @returns false during admission, submission and after disposal.
+   */
+  canMoveDraft(): boolean {
+    return !this.disposed && !this.imageSendInFlight
+      && this.snapshot.phase !== 'adjudicating' && this.snapshot.phase !== 'submitting'
   }
 
   /** Append ordered image ids unless an admission transaction is locked. */
@@ -145,6 +191,30 @@ export class SessionInputShell implements SessionInput {
     this.imageIds = [...this.imageIds, ...ids]
     this.publish()
     return true
+  }
+
+  /** Append ordinary-file ids while no admission transaction is locked. */
+  addFiles(ids: readonly DraftAttachmentId[]): boolean {
+    if (this.snapshot.phase === 'adjudicating' || this.snapshot.phase === 'submitting') return false
+    if (ids.length === 0) return true
+    this.fileIds = [...this.fileIds, ...ids]
+    this.publish()
+    return true
+  }
+
+  /** Remove one ordinary-file id while the draft is editable. */
+  removeFile(id: DraftAttachmentId): void {
+    if (this.snapshot.phase === 'adjudicating' || this.snapshot.phase === 'submitting') return
+    this.fileIds = this.fileIds.filter(candidate => candidate !== id)
+    this.publish()
+  }
+
+  /** Keep only ordinary-file ids whose runtime descriptors remain available. */
+  pruneFiles(ids: readonly DraftAttachmentId[]): void {
+    const keep = new Set(ids)
+    if (this.fileIds.every(id => keep.has(id))) return
+    this.fileIds = this.fileIds.filter(id => keep.has(id))
+    this.publish()
   }
 
   /**
@@ -224,16 +294,20 @@ export class SessionInputShell implements SessionInput {
    * (the command path gets the same discipline from submit-settled success).
    * @param imageIds - admitted image ids to remove from this draft.
    * @param browserAnnotationIds - admitted browser annotation ids to remove.
+   * @param fileIds - admitted file ids to remove from this draft.
    */
   commitSend(
     imageIds: readonly DraftAttachmentId[],
     browserAnnotationIds: readonly DraftAttachmentId[] = [],
+    fileIds: readonly DraftAttachmentId[] = [],
   ): void {
     const submitted = new Set(imageIds)
     this.imageIds = this.imageIds.filter(id => !submitted.has(id))
     const submittedAnnotations = new Set(browserAnnotationIds)
     this.browserAnnotationIds = this.browserAnnotationIds.filter(id => !submittedAnnotations.has(id))
     for (const id of submittedAnnotations) this.browserAnnotationComments.delete(id)
+    const submittedFiles = new Set(fileIds)
+    this.fileIds = this.fileIds.filter(id => !submittedFiles.has(id))
     this.run(this.core.dispatch({ type: 'send-committed' }))
   }
 
@@ -275,20 +349,19 @@ export class SessionInputShell implements SessionInput {
    * dismisses and the menu tracks frozen.
    */
   submit(mode: InputSubmitMode = 'queue'): void {
-    const hasBrowserAttachments = this.imageIds.length > 0 || this.browserAnnotationIds.length > 0
+    const hasBrowserAttachments = this.imageIds.length > 0 || this.browserAnnotationIds.length > 0 || this.fileIds.length > 0
     if (this.snapshot.draft.trim() === '' && hasBrowserAttachments) {
       if (this.snapshot.phase === 'plain' && !this.imageSendInFlight) {
         const imageIds = [...this.imageIds]
         const browserAnnotationIds = [...this.browserAnnotationIds]
+        const fileIds = [...this.fileIds]
         this.imageSendInFlight = true
         const signal = new AbortController().signal
-        const pending = browserAnnotationIds.length === 0
-          ? this.deps.defaultSink('', imageIds, mode, signal)
-          : this.deps.defaultSink('', imageIds, mode, signal, browserAnnotationIds)
+        const pending = this.sendDefault('', imageIds, mode, signal, browserAnnotationIds, fileIds)
         void pending.then((outcome) => {
           this.imageSendInFlight = false
           if (this.disposed) return
-          if (outcome.kind === 'success') this.commitSend(imageIds, browserAnnotationIds)
+          if (outcome.kind === 'success') this.commitSend(imageIds, browserAnnotationIds, fileIds)
           else if (outcome.text !== undefined) this.notify('error', outcome.text)
         }, (error: unknown) => {
           this.imageSendInFlight = false
@@ -302,9 +375,9 @@ export class SessionInputShell implements SessionInput {
     // Enter-time adjudication applies the same policy for unclaimed lines
     // inside the command source itself.
     const before = this.snapshot
-    if (before.phase === 'claimed' && this.browserAnnotationIds.length > 0) {
+    if (before.phase === 'claimed' && (this.browserAnnotationIds.length > 0 || this.fileIds.length > 0)) {
       this.notify('error', this.deps.commandAttachments?.unsupportedNotice(before.claim?.token ?? before.draft)
-        ?? 'Browser text attachments are only supported for regular messages.')
+        ?? 'File attachments are only supported for regular messages.')
       return
     }
     if (before.phase === 'claimed' && this.imageIds.length > 0 && before.claim?.images !== true) {
@@ -481,14 +554,23 @@ export class SessionInputShell implements SessionInput {
 
   /**
    * Bind the draft persistence mirror (chat store write). Adopt-on-bind: the
-   * store draft may hold a persisted value from a previous mount; the caller
-   * seeds it via setDraft BEFORE binding, and afterwards every machine-adopted
-   * draft mirrors out.
+   * store draft may hold a persisted value from a previous mount. Initial
+   * hydration establishes the undo baseline and retains Creator text accepted
+   * before mounting. Afterwards every machine-adopted draft mirrors out.
    * @param write - store draft write.
+   * @param storedDraft - persisted text to adopt when the resident draft is fresh.
    * @returns the unbind disposer.
    */
-  bindMirror(write: (text: string) => void): () => void {
+  bindMirror(write: (text: string) => void, storedDraft?: string): () => void {
     this.mirrorFn = write
+    if (storedDraft !== undefined && this.snapshot.phase === 'plain' && !this.imageSendInFlight) {
+      const pending = this.pendingStoredDraftAppend
+      this.pendingStoredDraftAppend = undefined
+      if (pending !== undefined || this.snapshot.draft === '') {
+        this.run(this.core.dispatch({ type: 'draft-hydrated', draft: storedDraft }))
+        if (pending !== undefined) this.appendCreatorDraft(pending)
+      }
+    }
     return () => {
       if (this.mirrorFn === write) this.mirrorFn = undefined
     }
@@ -535,17 +617,17 @@ export class SessionInputShell implements SessionInput {
   private sinkSerialized(attempt: SubmitAttempt, draft: string, mode: InputSubmitMode): void {
     const imageIds = [...this.imageIds]
     const browserAnnotationIds = [...this.browserAnnotationIds]
+    const fileIds = [...this.fileIds]
     const occurrences = this.core.state.occurrences
     if (occurrences.length === 0) {
       const signal = attempt.signal
-      const pending = browserAnnotationIds.length === 0
-        ? this.deps.defaultSink(draft.trim(), imageIds, mode, signal)
-        : this.deps.defaultSink(draft.trim(), imageIds, mode, signal, browserAnnotationIds)
+      const pending = this.sendDefault(draft.trim(), imageIds, mode, signal, browserAnnotationIds, fileIds)
       this.settleSubmit(
         attempt,
         pending,
         imageIds,
         browserAnnotationIds,
+        fileIds,
       )
       return
     }
@@ -571,10 +653,8 @@ export class SessionInputShell implements SessionInput {
         }
         out += draft.slice(cursor)
         const signal = attempt.signal
-        const pending = browserAnnotationIds.length === 0
-          ? this.deps.defaultSink(out.trim(), imageIds, mode, signal)
-          : this.deps.defaultSink(out.trim(), imageIds, mode, signal, browserAnnotationIds)
-        this.settleSubmit(attempt, pending, imageIds, browserAnnotationIds)
+        const pending = this.sendDefault(out.trim(), imageIds, mode, signal, browserAnnotationIds, fileIds)
+        this.settleSubmit(attempt, pending, imageIds, browserAnnotationIds, fileIds)
       },
       (error: unknown) => {
         controller.abort()
@@ -591,6 +671,7 @@ export class SessionInputShell implements SessionInput {
     pending: Promise<SubmitOutcome>,
     imageIds: readonly DraftAttachmentId[] = [],
     browserAnnotationIds: readonly DraftAttachmentId[] = [],
+    fileIds: readonly DraftAttachmentId[] = [],
   ): void {
     pending.then(
       (outcome) => {
@@ -603,6 +684,10 @@ export class SessionInputShell implements SessionInput {
           const submitted = new Set(browserAnnotationIds)
           this.browserAnnotationIds = this.browserAnnotationIds.filter(id => !submitted.has(id))
           for (const id of submitted) this.browserAnnotationComments.delete(id)
+        }
+        if (outcome.kind === 'success' && fileIds.length > 0) {
+          const submitted = new Set(fileIds)
+          this.fileIds = this.fileIds.filter(id => !submitted.has(id))
         }
         this.run(this.core.dispatch({
           type: 'submit-settled',
@@ -654,13 +739,13 @@ export class SessionInputShell implements SessionInput {
    * for correction.
    */
   private beginSubmit(attempt: SubmitAttempt, claim: CommandClaim, args: string): void {
-    if (this.browserAnnotationIds.length > 0) {
+    if (this.browserAnnotationIds.length > 0 || this.fileIds.length > 0) {
       this.run(this.core.dispatch({
         type: 'submit-settled',
         attempt,
         ok: false,
         message: this.deps.commandAttachments?.unsupportedNotice(claim.token)
-          ?? 'Browser text attachments are only supported for regular messages.',
+          ?? 'File attachments are only supported for regular messages.',
       }))
       return
     }
@@ -705,10 +790,19 @@ export class SessionInputShell implements SessionInput {
     return {
       ...core,
       imageIds: this.imageIds,
+      ...(this.fileIds.length > 0 ? { fileIds: this.fileIds } : {}),
       ...(this.browserAnnotationIds.length > 0 ? { browserAnnotationIds: this.browserAnnotationIds } : {}),
       ...(Object.keys(browserAnnotationComments).length > 0 ? { browserAnnotationComments } : {}),
       queue: this.deps.queue?.getSnapshot() ?? EMPTY_QUEUE,
     }
+  }
+
+  private sendDefault(text: string, imageIds: readonly DraftAttachmentId[], mode: InputSubmitMode, signal: AbortSignal,
+    annotations: readonly DraftAttachmentId[], files: readonly DraftAttachmentId[]): Promise<SubmitOutcome> {
+    if (files.length > 0) return this.deps.defaultSink(text, imageIds, mode, signal, annotations, files)
+    return annotations.length === 0
+      ? this.deps.defaultSink(text, imageIds, mode, signal)
+      : this.deps.defaultSink(text, imageIds, mode, signal, annotations)
   }
 
   private publish(): void {

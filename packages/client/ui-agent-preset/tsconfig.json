@@ -24,10 +24,16 @@
       "path": "../ui-conversation"
     },
     {
+      "path": "../ui-layout"
+    },
+    {
       "path": "../ui-primitives"
     },
     {
       "path": "../ui-settings"
+    },
+    {
+      "path": "../ui-sidebar"
     },
     {
       "path": "../ui-slots"

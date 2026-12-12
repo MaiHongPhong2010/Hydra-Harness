@@ -1,0 +1,4 @@
+[
+  {"case":"manual","visualDimensions":[2000,2000],"visualTokens":994,"summaryModel":"route-summary","checkpointAboveStructuralClaim":true,"checkpointBelowVisualPrice":true,"structuralClaimPreserved":true,"sourceBytesUnchanged":true,"noImageOffload":true,"restartUnchanged":true,"pricedThreshold":false,"pricedRetention":false,"retainedVisionImages":0},
+  {"case":"automatic","visualDimensions":[2000,2000],"visualTokens":994,"summaryModel":"route-summary","checkpointAboveStructuralClaim":true,"checkpointBelowVisualPrice":true,"structuralClaimPreserved":true,"sourceBytesUnchanged":true,"noImageOffload":true,"restartUnchanged":true,"pricedThreshold":true,"pricedRetention":true,"retainedVisionImages":1}
+]

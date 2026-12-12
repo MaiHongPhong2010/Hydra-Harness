@@ -1,0 +1,13 @@
+{
+  "tool": "lsp",
+  "results": [
+    { "operation": "goToDefinition", "text": "main.ts:2:3" },
+    { "operation": "findReferences", "text": "view.tsx:2:3\nview.tsx:4:5" },
+    { "operation": "goToImplementation", "text": "module.js:2:3" },
+    { "operation": "hover", "text": "Fixture hover" }
+  ],
+  "languages": ["typescript", "typescriptreact", "javascript", "javascriptreact"],
+  "protocolQueries": 4,
+  "invalidQueriesRejected": 3,
+  "lifecycleClosed": true
+}

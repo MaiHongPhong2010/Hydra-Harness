@@ -8,6 +8,9 @@
     "src"
   ],
   "references": [
+    { "path": "../../attachment/attachment" },
+    { "path": "../../util/brand" },
+    { "path": "../../session/session-projection" },
     {
       "path": "../../runtime-diagnostics/invariants"
     },

@@ -1,0 +1,26 @@
+{
+  "refreshIntervalMs": 0,
+  "modelRequestClockCounts": [1, 2, 3, 4],
+  "readings": [
+    {
+      "policy": "Browser time zone for this request: America/New_York. Interpret otherwise-unqualified dates and times in this zone.",
+      "elapsedBaseline": "Elapsed since the preceding model-visible message"
+    },
+    {
+      "policy": "Browser time zone for this request: America/New_York. Interpret otherwise-unqualified dates and times in this zone.",
+      "elapsedBaseline": "Elapsed since the preceding step context"
+    },
+    {
+      "policy": "Browser time zone for this request: mixed [\"America/New_York\",\"Asia/Tokyo\"]. Ask the user to clarify otherwise-unqualified dates and times.",
+      "elapsedBaseline": "Elapsed since the preceding step context"
+    },
+    {
+      "policy": "Browser time zone for this request: UTC. Interpret otherwise-unqualified dates and times in this zone.",
+      "elapsedBaseline": "Elapsed since the preceding model-visible message"
+    }
+  ],
+  "missingPolicy": "Browser time zone for this request: unavailable. Ask the user to clarify otherwise-unqualified dates and times.",
+  "invalidZoneCode": "invalid-time-zone",
+  "replayedClockEventsPreserved": true,
+  "requestHeaders": 1
+}

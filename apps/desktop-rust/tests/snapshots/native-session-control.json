@@ -1,0 +1,158 @@
+{
+  "exposure": {
+    "defaultCount": 0,
+    "presets": [
+      {
+        "preset": "standard",
+        "count": 1
+      },
+      {
+        "preset": "code",
+        "count": 1
+      },
+      {
+        "preset": "minimal",
+        "count": 1
+      },
+      {
+        "preset": "cordis",
+        "count": 1
+      }
+    ],
+    "schema": {
+      "name": "session_send_message",
+      "description": "Send a message to an independent session. Use this tool only when the user explicitly asks you to send a message to another session.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "description": "The target session ID."
+          },
+          "message": {
+            "type": "string",
+            "description": "Nonblank message to deliver."
+          }
+        },
+        "required": [
+          "session_id",
+          "message"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "ptcNestedCount": 0
+  },
+  "delivery": {
+    "messages": [
+      {
+        "id": "$BUSY_MESSAGE",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Session control-sender sent a message: "
+          },
+          {
+            "type": "text",
+            "text": "busy relay keeps whitespace \n and text exactly"
+          }
+        ],
+        "source": {
+          "kind": "agent-message",
+          "form": "relay",
+          "senderSessionId": "control-sender"
+        }
+      },
+      {
+        "id": "$IDLE_MESSAGE",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Session control-sender sent a message: "
+          },
+          {
+            "type": "text",
+            "text": "idle relay"
+          }
+        ],
+        "source": {
+          "kind": "agent-message",
+          "form": "relay",
+          "senderSessionId": "control-sender"
+        }
+      },
+      {
+        "id": "$COLD_MESSAGE",
+        "role": "user",
+        "content": [
+          {
+            "type": "text",
+            "text": "Session control-sender sent a message: "
+          },
+          {
+            "type": "text",
+            "text": "cold relay after restart"
+          }
+        ],
+        "source": {
+          "kind": "agent-message",
+          "form": "relay",
+          "senderSessionId": "control-sender"
+        }
+      }
+    ],
+    "receiptMatchesInbox": true,
+    "busyNextStep": true,
+    "senderCancellationIndependent": true,
+    "crossWorkspace": true,
+    "restartHistoryExact": true,
+    "coldTargetStarted": true,
+    "targetCompletedTurns": 3
+  },
+  "refusals": {
+    "errors": [
+      {
+        "case": "self",
+        "code": "SESSION_MESSAGE_SELF"
+      },
+      {
+        "case": "archived",
+        "code": "SESSION_MESSAGE_ARCHIVED"
+      },
+      {
+        "case": "missing",
+        "code": "session/not-found"
+      },
+      {
+        "case": "blank",
+        "code": "INVALID_ARGS"
+      },
+      {
+        "case": "spoof",
+        "code": "INVALID_ARGS"
+      }
+    ],
+    "archivedHistoryUnchanged": true,
+    "noTargetModelRequests": true
+  },
+  "subagentOwned": {
+    "code": "SESSION_MESSAGE_SUBAGENT_OWNED",
+    "childHistoryUnchanged": true
+  },
+  "carriers": [
+    {
+      "carrier": "headless",
+      "count": 0
+    },
+    {
+      "carrier": "jsonrpc",
+      "count": 0
+    },
+    {
+      "carrier": "acp",
+      "count": 0
+    }
+  ]
+}

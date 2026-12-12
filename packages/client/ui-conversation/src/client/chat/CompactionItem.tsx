@@ -23,6 +23,8 @@ interface CompactionItemProps {
   title?: string
   /** Command settlement text used when structured compaction counts are unavailable. */
   fallbackSummary?: string | null
+  /** Exact feature fence languages represented outside the summary disclosure. */
+  hiddenFenceLanguages?: readonly string[] | undefined
   /** The owning view's locale seat. */
   t: ChatViewSlotProps['t']
 }
@@ -36,6 +38,7 @@ export const CompactionItem = memo(function CompactionItem({
   node,
   title,
   fallbackSummary,
+  hiddenFenceLanguages,
   t,
 }: CompactionItemProps) {
   const [expanded, setExpanded] = useState(false)
@@ -73,7 +76,7 @@ export const CompactionItem = memo(function CompactionItem({
         <span className={css.compactionSummary}>{summary}</span>
       </button>
       {open && node.summary !== null
-        && <div className={css.compactionBody}><MarkdownText text={node.summary} /></div>}
+        && <div className={css.compactionBody}><MarkdownText text={node.summary} hiddenFenceLanguages={hiddenFenceLanguages} /></div>}
     </div>
   )
 })

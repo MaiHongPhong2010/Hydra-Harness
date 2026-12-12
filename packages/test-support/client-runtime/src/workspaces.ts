@@ -71,6 +71,16 @@ export class TestWorkspaces implements IWorkspaces {
   }
 
   /**
+   * Prepare an unsent Creator draft (recorded).
+   * @param prompt - prompt to append.
+   * @returns completion of the installed preparation behavior.
+   */
+  async prepareSessionDraft(prompt: string): Promise<void> {
+    this.calls.push({ method: 'prepareSessionDraft', args: [prompt] })
+    await this.stubs.get('prepareSessionDraft')?.(prompt)
+  }
+
+  /**
    * Create a Workspace (recorded). The default echoes a view derived from
    * the input; stub for failure or list-coupled flows.
    * @param input - the Host create payload.
@@ -92,9 +102,9 @@ export class TestWorkspaces implements IWorkspaces {
    * Open a path with the host OS default application (recorded; default no-op).
    * @param path - host-resolvable path.
    */
-  async openPath(path: string): Promise<void> {
-    this.calls.push({ method: 'openPath', args: [path] })
-    await (this.stubs.get('openPath')?.(path) as Promise<void> | undefined)
+  async openPath(path: string, workspacePath?: string): Promise<void> {
+    this.calls.push({ method: 'openPath', args: workspacePath === undefined ? [path] : [path, workspacePath] })
+    await (this.stubs.get('openPath')?.(path, workspacePath) as Promise<void> | undefined)
   }
 
   /**

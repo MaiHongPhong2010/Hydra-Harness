@@ -1,0 +1,23 @@
+{
+  "queued": {
+    "kind": "success",
+    "text": "Entering plan mode (applies from the next step). Use /plan off to leave."
+  },
+  "cancelled": {
+    "kind": "success",
+    "text": "Plan mode entry cancelled."
+  },
+  "enabled": {
+    "kind": "success",
+    "text": "Plan mode on. Use /plan off to leave."
+  },
+  "off": {
+    "kind": "success",
+    "text": "Plan mode off."
+  },
+  "restored": {
+    "active": false,
+    "pending": false
+  },
+  "exitToolRetained": true
+}

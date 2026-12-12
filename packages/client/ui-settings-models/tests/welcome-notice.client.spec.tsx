@@ -78,6 +78,7 @@ function mount(
     openSection: vi.fn(),
     useSessions: unusedHook,
     useWorkspaces: unusedHook,
+    useResource: unusedHook,
     controller,
     useWelcome: bindSnapshotSelector(controller.store),
     t: key => en[key],

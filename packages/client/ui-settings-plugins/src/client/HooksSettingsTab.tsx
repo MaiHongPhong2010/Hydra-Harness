@@ -19,8 +19,6 @@ import css from './PluginsSettingsSection.module.css'
 export interface HooksSettingsFace {
   /** The user's own hook records; available only on a loopback connection. */
   userHooks?: UserHookControls
-  /** Imported bundle catalogs belong to global settings. */
-  workspace?: boolean
 }
 
 /** Props the renderer binds for the hooks tab. */

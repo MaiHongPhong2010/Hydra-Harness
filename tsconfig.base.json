@@ -468,6 +468,12 @@
       "@hydraharness/harness-client-connection": [
         "./packages/client/connection/src"
       ],
+      "@hydraharness/harness-client-device-hub": [
+        "./packages/client/device-hub/src"
+      ],
+      "@hydraharness/harness-client-device-hub/types": [
+        "./packages/client/device-hub/src/types.ts"
+      ],
       "@hydraharness/harness-api-remotes": [
         "./packages/api/remotes/src"
       ],
@@ -528,8 +534,32 @@
       "@hydraharness/harness-client-ui-deliverables": [
         "./packages/client/ui-deliverables/src"
       ],
+      "@hydraharness/harness-client-ui-device-info": [
+        "./packages/client/ui-device-info/src"
+      ],
+      "@hydraharness/harness-client-shared-texture": [
+        "./packages/client/shared-texture/src"
+      ],
+      "@hydraharness/harness-client-shared-texture/types": [
+        "./packages/client/shared-texture/src/types.ts"
+      ],
+      "@hydraharness/harness-client-ui-deepseek-chat-import": [
+        "./packages/client/ui-deepseek-chat-import/src"
+      ],
+      "@hydraharness/harness-client-ui-connector-account": [
+        "./packages/client/ui-connector-account/src"
+      ],
+      "@hydraharness/harness-client-ui-device-info/types": [
+        "./packages/client/ui-device-info/src/types.ts"
+      ],
       "@hydraharness/harness-client-ui-workflow-run": [
         "./packages/client/ui-workflow-run/src"
+      ],
+      "@hydraharness/harness-client-ui-schedule": [
+        "./packages/client/ui-schedule/src"
+      ],
+      "@hydraharness/harness-client-ui-agent-team": [
+        "./packages/client/ui-agent-team/src"
       ],
       "@hydraharness/harness-client-ui-input-trigger": [
         "./packages/client/ui-input-trigger/src"

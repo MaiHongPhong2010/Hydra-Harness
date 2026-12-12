@@ -342,6 +342,19 @@ describe('the new-session chip controller', () => {
     expect(controller.store.getSnapshot().current).toBe('minimal')
   })
 
+  it('follows a committed preset change on the same blank session', async () => {
+    const writes: Recorded[] = []
+    const current = { id: 's1', blank: true, agentPreset: 'standard' }
+    const controller = chip(ROSTER, current, { writes })
+    await controller.load()
+
+    current.agentPreset = 'minimal'
+    await controller.apply()
+
+    expect(controller.store.getSnapshot().current).toBe('minimal')
+    expect(writes).toEqual([])
+  })
+
   it('spends the stage exactly once', async () => {
     const writes: Recorded[] = []
     const controller = chip(ROSTER, { id: 's1', blank: true, agentPreset: 'standard' }, { writes })

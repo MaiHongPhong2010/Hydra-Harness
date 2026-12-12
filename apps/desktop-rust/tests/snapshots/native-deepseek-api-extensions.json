@@ -1,0 +1,15 @@
+{
+  "requests": [
+    { "request": "root", "identity": { "sessionType": null, "hasDirectParent": false, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "child", "identity": { "sessionType": "subagent", "hasDirectParent": true, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "grandchild", "identity": { "sessionType": "subagent", "hasDirectParent": true, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "child-return", "identity": { "sessionType": "subagent", "hasDirectParent": true, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "root-return", "identity": { "sessionType": null, "hasDirectParent": false, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "side", "identity": { "sessionType": null, "hasDirectParent": false, "hasPackageInventory": false, "hasSessionLog": false } },
+    { "request": "cold-root", "identity": { "sessionType": null, "hasDirectParent": false, "hasPackageInventory": false, "hasSessionLog": false } }
+  ],
+  "messageTextPreserved": true,
+  "foregroundResultsPreserved": true,
+  "registryUnchanged": true,
+  "modelRequests": 7
+}

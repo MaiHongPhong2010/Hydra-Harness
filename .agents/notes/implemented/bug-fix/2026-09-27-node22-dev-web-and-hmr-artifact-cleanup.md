@@ -24,4 +24,4 @@ Node 22 retains a usable web watch path without changing the Node 24 default loa
 
 ## Testing
 
-`pnpm exec vitest run scripts/dev-web.spec.ts --maxWorkers=1 --reporter=verbose` passes all three watcher tests. `HYDRA_SNAPSHOT=replay pnpm exec vitest run --config vitest.web.config.ts apps/web/tests/hmr-live.e2e.ts --reporter=verbose` passes headlessly on Windows Node 22.19. `pnpm exec oxlint --config .oxlintrc.json apps/web/tests/hmr-live.e2e.ts packages/browser/browser-electron/tests/electron.spec.ts scripts/dev-web.ts` passes.
+`pnpm exec vitest run scripts/dev-web.spec.ts --maxWorkers=1 --reporter=verbose` passes all three watcher tests. `HYDRA_SNAPSHOT=replay pnpm exec vitest run --config vitest.web.config.ts apps/web/tests/hmr-live.e2e.ts --reporter=verbose` passes headlessly on Windows Node 22.19. `pnpm exec oxlint --config .oxlintrc.json apps/web/tests/hmr-live.e2e.ts scripts/dev-web.ts` passes.

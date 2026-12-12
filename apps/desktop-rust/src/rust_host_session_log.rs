@@ -3,6 +3,7 @@
 use cap_std::{
     ambient_authority,
     fs::{Dir, File, OpenOptions},
+    time::SystemTime,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,7 +17,7 @@ use std::{
 pub(super) const MAX_SAFE_INTEGER: u64 = 9_007_199_254_740_991;
 const MAX_HEADER_BYTES: u64 = 1024 * 1024;
 
-#[derive(Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Header {
     #[serde(rename = "type")]
@@ -38,6 +39,14 @@ pub(super) struct Header {
 }
 
 impl Header {
+    pub fn format_version(&self) -> u64 {
+        self.version
+    }
+
+    pub fn seed_length(&self) -> u64 {
+        self.seed_length.unwrap_or(0)
+    }
+
     pub fn new(id: String, cwd: String, created_at: u64) -> Self {
         Self {
             kind: "session".into(),
@@ -52,6 +61,29 @@ impl Header {
             seed_length: None,
         }
     }
+
+    pub fn child(
+        id: String,
+        cwd: String,
+        created_at: u64,
+        parent_session: String,
+        agent_preset: Option<String>,
+        delegation_depth: u64,
+        seed_length: u64,
+        origin: Option<String>,
+    ) -> Self {
+        let mut header = Self::new(id, cwd, created_at);
+        header.parent_session = Some(parent_session);
+        header.agent_preset = agent_preset;
+        header.delegation_depth = delegation_depth;
+        header.seed_length = Some(seed_length);
+        header.origin = origin;
+        header
+    }
+
+    pub fn delegation_depth(&self) -> u64 {
+        self.delegation_depth
+    }
 }
 
 pub(super) struct Artifact {
@@ -65,15 +97,90 @@ pub(super) struct Store {
     root: Option<Dir>,
 }
 
+pub(super) struct StoredTranscript {
+    pub events: Vec<Value>,
+    pub context: super::context::Context,
+    pub subagent: bool,
+    committed_bytes: u64,
+    modified: SystemTime,
+}
+
+/// An independently opened, committed log prefix; later appends cannot extend its read.
+pub(super) struct ReadSnapshot {
+    file: File,
+    artifact: Artifact,
+}
+
+impl ReadSnapshot {
+    pub fn read(mut self) -> io::Result<Vec<Value>> {
+        read_events(&mut self.file, &self.artifact, self.artifact.size)
+    }
+
+    /// Decode a fixed physical prefix without rewriting JSON text; stop when the consumer cancels.
+    pub fn raw_cancellable(mut self, cancelled: impl Fn() -> bool) -> io::Result<Vec<u8>> {
+        self.file.seek(SeekFrom::Start(0))?;
+        let mut reader: Box<dyn Read> = if self.artifact.compressed {
+            Box::new(zstd::stream::read::Decoder::new(
+                self.file.take(self.artifact.size),
+            )?)
+        } else {
+            Box::new(self.file.take(self.artifact.size))
+        };
+        let mut bytes = Vec::new();
+        let mut buffer = [0_u8; 64 * 1024];
+        loop {
+            if cancelled() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "session export was cancelled",
+                ));
+            }
+            let count = reader.read(&mut buffer)?;
+            if count == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buffer[..count]);
+        }
+        if header_line(&mut bytes.as_slice())? != self.artifact.header {
+            return Err(invalid("session identity changed before raw export"));
+        }
+        Ok(bytes)
+    }
+}
+
 pub(super) struct Writer {
     file: File,
     offset: u64,
     seq: u64,
     failed: bool,
+    pub context: super::context::Context,
+    pub top_level: bool,
 }
 
 impl Writer {
     pub fn append(&mut self, time: u64, rows: &[(&str, Value, Value)]) -> io::Result<Vec<Value>> {
+        self.append_frame(time, rows, None)
+    }
+
+    /// Validate the whole selected transcript before committing a version mutation.
+    pub fn append_replaying(
+        &mut self,
+        time: u64,
+        rows: &[(&str, Value, Value)],
+        prior: &[Value],
+    ) -> io::Result<Vec<Value>> {
+        if prior.len() as u64 != self.seq {
+            return Err(invalid("session replay prefix changed before append"));
+        }
+        self.append_frame(time, rows, Some(prior))
+    }
+
+    fn append_frame(
+        &mut self,
+        time: u64,
+        rows: &[(&str, Value, Value)],
+        prior: Option<&[Value]>,
+    ) -> io::Result<Vec<Value>> {
         if self.failed || self.file.metadata()?.len() != self.offset {
             return Err(invalid("session transcript changed or needs repair"));
         }
@@ -89,6 +196,27 @@ impl Writer {
                 event
             })
             .collect::<Vec<_>>();
+        let prepared = if let Some(prior) = prior {
+            let mut all = Vec::with_capacity(prior.len() + events.len());
+            all.extend_from_slice(prior);
+            all.extend_from_slice(&events);
+            Some(super::context::Prepared::Full(Box::new(
+                self.context.replay_same_session(&all)?,
+            )))
+        } else if self.seq == 0
+            && events.iter().any(|event| {
+                matches!(
+                    event["type"].as_str(),
+                    Some("session/version" | "session/version-selected")
+                )
+            })
+        {
+            Some(super::context::Prepared::Full(Box::new(
+                self.context.replay_same_session(&events)?,
+            )))
+        } else {
+            self.context.prepare(&events)?
+        };
         let bytes = encode_frame(&events)?;
         if let Err(error) = self
             .file
@@ -105,6 +233,9 @@ impl Writer {
         }
         self.offset += bytes.len() as u64;
         self.seq += events.len() as u64;
+        if let Some(context) = prepared {
+            self.context.apply(context);
+        }
         Ok(events)
     }
 
@@ -210,42 +341,100 @@ impl Store {
         Ok(artifacts)
     }
 
-    pub fn read(&self, artifact: &Artifact) -> io::Result<Vec<Value>> {
+    /// Remove one header-identified private session tree without traversing reparse points.
+    pub fn delete_session(&self, profile: &Path, id: &str) -> io::Result<()> {
+        if self.root.is_none() {
+            return Ok(());
+        }
+        let root = profile.join("sessions");
+        let files = hydra_desktop_rust::files::WorkspaceFiles::open(root.clone())?;
+        let Some(artifact) = self.artifacts(Some(id))?.pop() else {
+            return Ok(());
+        };
+        let limit = usize::try_from(artifact.size)
+            .map_err(|_| invalid("session transcript is too large"))?;
+        let snapshot = files
+            .snapshot(&root.join(&artifact.path), limit)?
+            .ok_or_else(|| invalid("session changed before deletion"))?;
+        if snapshot.bytes.len() as u64 != artifact.size {
+            return Err(invalid("session changed before deletion"));
+        }
+        let bytes = std::io::Cursor::new(snapshot.bytes);
+        let mut reader: Box<dyn BufRead> = if artifact.compressed {
+            Box::new(BufReader::new(
+                zstd::stream::read::Decoder::new(bytes)?.single_frame(),
+            ))
+        } else {
+            Box::new(BufReader::new(bytes))
+        };
+        if header_line(&mut reader)? != artifact.header {
+            return Err(invalid("session identity changed before deletion"));
+        }
+        let directory = artifact
+            .path
+            .parent()
+            .ok_or_else(|| invalid("session directory unavailable"))?;
+        files.delete(&root.join(directory))
+    }
+
+    pub fn read_only(&self, artifact: &Artifact) -> io::Result<StoredTranscript> {
+        self.read_transcript(artifact, false)
+    }
+
+    /// Inspect committed frames under the caller's exclusive profile lease; validate writability before resuming.
+    pub fn read_owned(&self, artifact: &Artifact) -> io::Result<StoredTranscript> {
+        self.read_transcript(artifact, true)
+    }
+
+    /// Capture under the writer coordinator, then read without holding that coordinator.
+    pub fn snapshot(&self, artifact: Artifact) -> io::Result<ReadSnapshot> {
         let file = self
             .root
             .as_ref()
             .ok_or_else(|| invalid("session store unavailable"))?
             .open(&artifact.path)?;
-        let identity = file.try_clone()?;
+        if file.metadata()?.len() != artifact.size {
+            return Err(invalid("session changed during snapshot capture"));
+        }
+        Ok(ReadSnapshot { file, artifact })
+    }
+
+    fn read_transcript(&self, artifact: &Artifact, recover: bool) -> io::Result<StoredTranscript> {
+        let mut file = self
+            .root
+            .as_ref()
+            .ok_or_else(|| invalid("session store unavailable"))?
+            .open(&artifact.path)?;
         let before = file.metadata()?;
-        let mut reader: Box<dyn BufRead> = if artifact.compressed {
-            Box::new(BufReader::new(zstd::stream::read::Decoder::new(
-                file.take(before.len()),
-            )?))
-        } else {
-            Box::new(BufReader::new(file.take(before.len())))
+        let modified = before.modified()?;
+        if before.len() != artifact.size {
+            return Err(invalid("session changed during inspection"));
+        }
+        let mut committed_bytes = before.len();
+        let events = match read_events(&mut file, artifact, committed_bytes) {
+            Ok(events) => events,
+            Err(error) if recover && artifact.compressed => {
+                let Some(prefix) = incomplete_frame_start(&mut file, committed_bytes)? else {
+                    return Err(error);
+                };
+                let events = read_events(&mut file, artifact, prefix)?;
+                committed_bytes = prefix;
+                events
+            }
+            Err(error) => return Err(error),
         };
-        if header_line(&mut reader)? != artifact.header {
+        let after = file.metadata()?;
+        if before.len() != after.len() || modified != after.modified()? {
             return Err(invalid("session changed during inspection"));
         }
-        let mut events = Vec::new();
-        let mut line = Vec::new();
-        loop {
-            line.clear();
-            if reader.read_until(b'\n', &mut line)? == 0 {
-                break;
-            }
-            if !line.ends_with(b"\n") {
-                return Err(invalid("session transcript has an incomplete record"));
-            }
-            let row = serde_json::from_slice::<Value>(&line)?;
-            super::session_events::append_record(row, &mut events)?;
-        }
-        let after = identity.metadata()?;
-        if before.len() != after.len() || before.modified()? != after.modified()? {
-            return Err(invalid("session changed during inspection"));
-        }
-        Ok(events)
+        let context = super::context::Context::replay_for_session(&artifact.header, &events)?;
+        Ok(StoredTranscript {
+            events,
+            context,
+            subagent: artifact.header.origin.as_deref() == Some("subagent"),
+            committed_bytes,
+            modified,
+        })
     }
 
     pub fn create_with(
@@ -254,6 +443,25 @@ impl Store {
         time: u64,
         rows: &[(&str, Value, Value)],
     ) -> io::Result<(Writer, Vec<Value>)> {
+        self.create_seeded(header, time, &[], rows)
+    }
+
+    /// Publish an exact immutable event prefix and its first owned frame together.
+    pub fn create_seeded(
+        &self,
+        header: &Header,
+        time: u64,
+        seed: &[Value],
+        rows: &[(&str, Value, Value)],
+    ) -> io::Result<(Writer, Vec<Value>)> {
+        let mut checked = Vec::with_capacity(seed.len());
+        for event in seed {
+            super::session_events::append_record(event.clone(), &mut checked)?;
+        }
+        if checked != seed || header.seed_length() > (seed.len() + rows.len()) as u64 {
+            return Err(invalid("invalid session seed prefix"));
+        }
+        let context = super::context::Context::replay_for_session(header, seed)?;
         let root = self
             .root
             .as_ref()
@@ -271,15 +479,20 @@ impl Store {
             OpenOptions::new().read(true).write(true).create_new(true),
         )?;
         let result = (|| {
-            let bytes = encode_frame(std::slice::from_ref(header))?;
+            let mut bytes = encode_frame(std::slice::from_ref(header))?;
+            if !seed.is_empty() {
+                bytes.extend(encode_frame(seed)?);
+            }
             let mut writer = Writer {
                 file,
                 offset: bytes.len() as u64,
-                seq: 0,
+                seq: seed.len() as u64,
                 failed: false,
+                context,
+                top_level: header.origin.is_none() && header.delegation_depth == 0,
             };
             writer.file.write_all(&bytes)?;
-            let events = writer.append(time, rows)?;
+            let events = writer.append_replaying(time, rows, seed)?;
             dir.hard_link(&temporary, &dir, "session.jsonl.zstd")?;
             #[cfg(unix)]
             dir.try_clone()?.into_std_file().sync_all()?;
@@ -290,7 +503,12 @@ impl Store {
         result
     }
 
-    pub fn resume_writer(&self, artifact: &Artifact, seq: u64) -> io::Result<Writer> {
+    pub fn resume_writer(
+        &self,
+        artifact: &Artifact,
+        transcript: &StoredTranscript,
+    ) -> io::Result<Writer> {
+        let context = transcript.context.clone();
         if !artifact.compressed {
             return Err(invalid("Rust chat writes require a Zstandard transcript"));
         }
@@ -299,16 +517,142 @@ impl Store {
             .as_ref()
             .ok_or_else(|| invalid("session store unavailable"))?;
         let mut file = root.open_with(&artifact.path, OpenOptions::new().read(true).write(true))?;
-        if file.seek(SeekFrom::End(0))? != artifact.size {
+        let current = file.metadata()?;
+        if current.len() != artifact.size || current.modified()? != transcript.modified {
             return Err(invalid("session changed before resuming its writer"));
         }
+        if transcript.committed_bytes < artifact.size {
+            file.set_len(transcript.committed_bytes)?;
+            file.sync_all()?;
+        }
+        file.seek(SeekFrom::Start(transcript.committed_bytes))?;
         Ok(Writer {
             file,
-            offset: artifact.size,
-            seq,
+            offset: transcript.committed_bytes,
+            seq: transcript.events.len() as u64,
+            context,
             failed: false,
+            top_level: artifact.header.origin.is_none() && artifact.header.delegation_depth == 0,
         })
     }
+}
+
+fn read_events(file: &mut File, artifact: &Artifact, length: u64) -> io::Result<Vec<Value>> {
+    file.seek(SeekFrom::Start(0))?;
+    let mut reader: Box<dyn BufRead + '_> = if artifact.compressed {
+        Box::new(BufReader::new(zstd::stream::read::Decoder::new(
+            file.take(length),
+        )?))
+    } else {
+        Box::new(BufReader::new(file.take(length)))
+    };
+    if header_line(&mut reader)? != artifact.header {
+        return Err(invalid("session changed during inspection"));
+    }
+    let mut events = Vec::new();
+    let mut line = Vec::new();
+    loop {
+        line.clear();
+        if reader.read_until(b'\n', &mut line)? == 0 {
+            break;
+        }
+        if !line.ends_with(b"\n") {
+            return Err(invalid("session transcript has an incomplete record"));
+        }
+        let row = serde_json::from_slice::<Value>(&line)?;
+        super::session_events::append_record(row, &mut events)?;
+    }
+    Ok(events)
+}
+
+/// Identify EOF inside a standard frame while rejecting invalid complete frame structure.
+fn incomplete_frame_start(file: &mut File, length: u64) -> io::Result<Option<u64>> {
+    const MAGIC: [u8; 4] = 0xFD2FB528_u32.to_le_bytes();
+    file.seek(SeekFrom::Start(0))?;
+    let mut offset = 0_u64;
+    while offset < length {
+        let start = offset;
+        let result = (|| {
+            let mut magic = [0; 4];
+            let available = (length - offset).min(4) as usize;
+            file.read_exact(&mut magic[..available])?;
+            if magic[..available] != MAGIC[..available] {
+                return Err(invalid("invalid Zstandard frame magic"));
+            }
+            if available < 4 {
+                return Err(torn());
+            }
+            offset += 4;
+            let mut descriptor = [0];
+            frame_read(file, &mut offset, length, &mut descriptor)?;
+            let descriptor = descriptor[0];
+            if descriptor & 0x18 != 0 {
+                return Err(invalid("reserved Zstandard frame descriptor bit"));
+            }
+            let single_segment = descriptor & 0x20 != 0;
+            let dictionary_bytes = [0, 1, 2, 4][usize::from(descriptor & 3)];
+            let content_size = match descriptor >> 6 {
+                0 => u64::from(single_segment),
+                flag => 1 << flag,
+            };
+            frame_skip(
+                file,
+                &mut offset,
+                length,
+                u64::from(!single_segment) + dictionary_bytes + content_size,
+            )?;
+            loop {
+                let mut header = [0; 4];
+                frame_read(file, &mut offset, length, &mut header[..3])?;
+                let header = u32::from_le_bytes(header);
+                let block_size = header >> 3;
+                if block_size > 128 * 1024 {
+                    return Err(invalid("oversized Zstandard block"));
+                }
+                let payload = match (header >> 1) & 3 {
+                    0 | 2 => u64::from(block_size),
+                    1 => 1,
+                    _ => return Err(invalid("reserved Zstandard block type")),
+                };
+                frame_skip(file, &mut offset, length, payload)?;
+                if header & 1 != 0 {
+                    break;
+                }
+            }
+            if descriptor & 4 != 0 {
+                frame_skip(file, &mut offset, length, 4)?;
+            }
+            Ok(())
+        })();
+        match result {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::UnexpectedEof => return Ok(Some(start)),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(None)
+}
+
+fn frame_read(file: &mut File, offset: &mut u64, length: u64, bytes: &mut [u8]) -> io::Result<()> {
+    if length - *offset < bytes.len() as u64 {
+        return Err(torn());
+    }
+    file.read_exact(bytes)?;
+    *offset += bytes.len() as u64;
+    Ok(())
+}
+
+fn frame_skip(file: &mut File, offset: &mut u64, length: u64, bytes: u64) -> io::Result<()> {
+    if length - *offset < bytes {
+        return Err(torn());
+    }
+    *offset += bytes;
+    file.seek(SeekFrom::Start(*offset))?;
+    Ok(())
+}
+
+fn torn() -> io::Error {
+    io::Error::new(io::ErrorKind::UnexpectedEof, "incomplete Zstandard frame")
 }
 
 fn artifact_size(directory: &Dir, name: &str) -> io::Result<Option<u64>> {

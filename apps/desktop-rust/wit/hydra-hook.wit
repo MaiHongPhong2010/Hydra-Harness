@@ -1,0 +1,8 @@
+package hydra:hook@1.0.0;
+
+/// A stateless policy hook. The host supplies no imports.
+world hook {
+  /// Return no reason to continue checking policy, or a reason to deny dispatch.
+  /// Input contains the tool's JSON object encoded as UTF-8.
+  export before-tool: func(hook: string, tool: string, input: string) -> result<option<string>, string>;
+}

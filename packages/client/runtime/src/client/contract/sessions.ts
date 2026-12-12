@@ -18,13 +18,55 @@ import type { SessionSearchResultItem } from '../sessions/manager.ts'
 import type {
   SessionBinding, SessionListState, SessionProvideDescriptor,
 } from '../sessions/service.ts'
+import type { PendingInteraction } from '../sessions/pending.ts'
 import type { SessionFace } from './session.ts'
 import type { ObservableSnapshot } from './store.ts'
 
 export type { AgentContext } from '../agents/scope.ts'
 
+/** An independently held session; releasing it never changes current selection. */
+export interface SessionReference {
+  readonly sessionId: SessionId
+  readonly session: SessionFace
+  /** Release this holder exactly once; other holders remain active. */
+  release(): void
+}
+
+declare module '@hydraharness/harness-client-ui-slots' {
+  interface ResourceProtocolMap {
+    /** Independently retained session behind an exact conversation resource address. */
+    subagentchat: SessionReference
+  }
+}
+
+declare module '@hydraharness/cordis' {
+  interface Events {
+    /**
+     * Open a conversation resource in the layout-owned secondary chat panel.
+     * @mode emit
+     * @param address - full conversation resource URL with its exact session scope.
+     */
+    'subagentchat/open'(address: string): void
+  }
+}
+
 /** The sessions-service face injected as `ctx.sessions`. */
 export interface ISessions {
+  /**
+   * Open and retain a listed session or an exact catalog child without selecting it.
+   * @param address - listed identity or validated direct-parent address.
+   * @param options - optional cancellation for this holder only.
+   * @returns independently releasable session access.
+   * @throws when the address is unavailable or cancellation already occurred.
+   */
+  retain(address: SessionId | SubagentAddress, options?: { signal?: AbortSignal }): SessionReference
+  /**
+   * Publish a feature-owned interaction without changing Host wait settlement.
+   * @param interaction - carrier with its owning session and stable key.
+   * @returns withdrawal of this exact publication.
+   */
+  publishInteraction(interaction: PendingInteraction): () => void
+
   /** The useSessions standard feed (list rows + current selection; read face — writes stay inside the domain). */
   readonly list: ObservableSnapshot<SessionListState>
   /** Atomic current-session provide projection (the renderer host's `sessions.provideInfo` feed). */

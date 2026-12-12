@@ -37,7 +37,7 @@ export type SearchErrorCode = 'AUTH_ERROR' | 'RATE_LIMITED' | 'TIMEOUT' | 'NETWO
 
 const messages: Record<SearchErrorCode, string> = {
   AUTH_ERROR: 'Authentication failed. Replace the API key in Settings > Web Search.',
-  RATE_LIMITED: 'Provider quota or rate limit exceeded (HTTP 429).',
+  RATE_LIMITED: 'Provider quota or rate limit exceeded.',
   TIMEOUT: 'Search connection timed out.',
   NETWORK_ERROR: 'Could not connect to the search provider.',
   INVALID_RESPONSE: 'Search response format is incompatible with the configured mapping.',
@@ -69,7 +69,34 @@ export class SearchProviderError extends WebError {
  */
 export function searchHttpError(provider: string, status: number): SearchProviderError {
   return new SearchProviderError(provider, status === 401 || status === 403 ? 'AUTH_ERROR'
-    : status === 429 ? 'RATE_LIMITED' : status >= 500 ? 'NETWORK_ERROR' : 'CONFIG_ERROR', status)
+    : status === 402 || status === 429 ? 'RATE_LIMITED' : status >= 500 ? 'NETWORK_ERROR' : 'CONFIG_ERROR', status)
+}
+
+/**
+ * Try configured search credentials in order after an explicit auth, billing, or rate-limit rejection.
+ * @param provider - provider id for missing-credential diagnostics.
+ * @param resolveKeys - lazy credential readers in request order.
+ * @param execute - dispatch with the selected key and access to keys already tried.
+ * @returns the first successful search result.
+ */
+export async function searchWithKeys<T>(
+  provider: string,
+  resolveKeys: ReadonlyArray<() => Promise<string | undefined>>,
+  execute: (key: string, tried: ReadonlySet<string>) => Promise<T>,
+): Promise<T> {
+  const tried = new Set<string>()
+  let failure: SearchProviderError | undefined
+  for (const resolve of resolveKeys) {
+    const key = await resolve()
+    if (!key || tried.has(key)) continue
+    tried.add(key)
+    try { return await execute(key, tried) }
+    catch (error) {
+      if (!(error instanceof SearchProviderError) || !['AUTH_ERROR', 'RATE_LIMITED'].includes(error.code)) throw error
+      failure = error
+    }
+  }
+  throw failure ?? new SearchProviderError(provider, 'CONFIG_ERROR')
 }
 
 /**

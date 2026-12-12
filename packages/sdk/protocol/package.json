@@ -31,17 +31,21 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@hydraharness/harness-commands": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-subagent": "workspace:^",
+    "@hydraharness/harness-user-questions": "workspace:^",
     "@hydraharness/cordis": "workspace:^"
   },
   "devDependencies": {
+    "@hydraharness/harness-commands": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-llm": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-subagent": "workspace:^",
+    "@hydraharness/harness-user-questions": "workspace:^",
     "@hydraharness/cordis": "workspace:^"
   }
 }

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import type { SessionId, WorkspaceId } from '@hydraharness/harness-client-runtime/client'
+import type { PropsRenderSlots } from '@hydraharness/harness-client-ui-slots'
 import {
   IconApiOutline14,
   IconChecklistOutline14,
@@ -16,6 +17,7 @@ import { DesktopFilesPanel, type DesktopFilesApi } from './DesktopFilesPanel.tsx
 import { DesktopTerminalPanel } from './DesktopTerminalPanel.tsx'
 import { NativeBrowserPane, type NativeBrowserApi } from './NativeBrowserPane.tsx'
 import css from './DesktopBrowserPanel.module.css'
+import type { ResourceChatRequest } from './service.ts'
 
 /** Placement of the browser page in the owning renderer's CSS pixels. */
 export interface DesktopBrowserBounds {
@@ -566,6 +568,7 @@ type RightPanelTab = {
 } | {
   kind: Exclude<RightPanelKind, 'terminal'>
   sessionId?: SessionId | undefined
+  resourceAddress?: string | undefined
 })
 
 const INITIAL_TAB: RightPanelTab = { id: 'browser', kind: 'browser', label: 'Browser' }
@@ -588,12 +591,13 @@ function PanelOptions(props: {
   filesAvailable?: boolean
   terminalAvailable?: boolean
   browserAvailable?: boolean
+  chatOnly?: boolean | undefined
   onSelect: (kind: RightPanelKind) => void
 }) {
   return (
     <div className={props.cards ? css.optionCards : css.options} role="group" aria-label="Open panel">
       {PANEL_OPTIONS.filter(({ kind }) =>
-        (!props.terminalOnly || kind === 'terminal')
+        (!props.chatOnly || kind === 'side-chat') && (!props.terminalOnly || kind === 'terminal')
           && (!props.workspaceOnly || ((kind !== 'browser' || props.browserAvailable) && (kind !== 'files' || props.filesAvailable)
             && (kind !== 'terminal' || props.terminalAvailable))),
       ).map(option => (
@@ -690,7 +694,14 @@ export function DesktopBrowserPanel(props: {
   onBottomTerminal?: ((cwd?: string) => void) | undefined
   terminalRequest?: { sequence: number; cwd?: string | undefined } | undefined
   fileDestination?: 'editor' | 'terminal' | 'system' | undefined
-} & ({
+  /** Web exposes conversation tabs without native tool launchers. */
+  chatOnly?: boolean | undefined
+  resourceChatRequest?: ResourceChatRequest | undefined
+  onResourceChatRequestConsumed?: ((sequence: number) => void) | undefined
+  onResourceChatsChange?: ((open: boolean) => void) | undefined
+  renderResourceChat?: ((address: string) => ReactNode) | undefined
+  onEmpty?: (() => void) | undefined
+} & Partial<PropsRenderSlots<'layout.rightTools.actions'>> & ({
   /** Stable bottom workspace ordinal; each terminal tab has its own ordinal within it. */
   terminalGroup: number
 } | {
@@ -714,7 +725,7 @@ export function DesktopBrowserPanel(props: {
   const sideChatNumber = useRef(0)
   const terminalNumber = useRef(terminalGroup === undefined ? 1 : 2)
   const [{ tabs, activeId }, setPanel] = useState<{ tabs: RightPanelTab[]; activeId: string }>(() => {
-    if (terminalGroup === undefined && workspaceOnly) return { tabs: [], activeId: '' }
+    if (terminalGroup === undefined && (workspaceOnly || props.chatOnly)) return { tabs: [], activeId: '' }
     const first: RightPanelTab = terminalGroup === undefined ? INITIAL_TAB : {
       id: 'terminal', kind: 'terminal', label: 'Terminal', number: 1,
       terminalId: `bottom-${terminalGroup}-1`, workspaceId: props.workspaceId, cwd: props.terminalRequest?.cwd,
@@ -1002,6 +1013,30 @@ export function DesktopBrowserPanel(props: {
     }
   }, [nativeBrowser, onOpen, selectPanel])
   const terminalRequest = useRef(props.terminalRequest?.sequence)
+  const resourceRequest = useRef<ResourceChatRequest>()
+  useEffect(() => {
+    const request = props.resourceChatRequest
+    if (request === undefined || request === resourceRequest.current || terminalGroup !== undefined) return
+    resourceRequest.current = request
+    selectionRevision.current += 1
+    onOpen()
+    const id = `resource-chat:${request.address}`
+    setPanel(current => ({
+      tabs: current.tabs.some(tab => tab.id === id) ? current.tabs : [...current.tabs, {
+        id, kind: 'side-chat', resourceAddress: request.address, label: 'Agent conversation',
+      }],
+      activeId: id,
+    }))
+    props.onResourceChatRequestConsumed?.(request.sequence)
+  }, [props.resourceChatRequest, props.onResourceChatRequestConsumed, terminalGroup, onOpen])
+
+  const previousTabCount = useRef(tabs.length)
+  useEffect(() => {
+    const hadTabs = previousTabCount.current > 0
+    previousTabCount.current = tabs.length
+    props.onResourceChatsChange?.(tabs.some(tab => tab.kind === 'side-chat' && tab.resourceAddress !== undefined))
+    if (hadTabs && tabs.length === 0) props.onEmpty?.()
+  }, [tabs, props.onResourceChatsChange, props.onEmpty])
   useEffect(() => {
     const request = props.terminalRequest
     if (request === undefined || request.sequence === terminalRequest.current || terminalGroup === undefined) return
@@ -1019,7 +1054,7 @@ export function DesktopBrowserPanel(props: {
   }, [props.mainSessionId, props.sessionTitle, terminalGroup])
 
   useEffect(() => {
-    if (terminalGroup !== undefined) return
+    if (terminalGroup !== undefined || props.chatOnly) return
     const openShortcut = (shortcut: RightPanelKind) => {
       if (shortcut === 'terminal' && props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) props.onBottomTerminal()
       else selectPanel(shortcut)
@@ -1048,7 +1083,7 @@ export function DesktopBrowserPanel(props: {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('hydra:open-desktop-panel', openMenuPanel)
     }
-  }, [selectPanel, terminalGroup, workspaceOnly, filesAvailable, terminalAvailable, browserAvailable,
+  }, [selectPanel, terminalGroup, workspaceOnly, filesAvailable, terminalAvailable, browserAvailable, props.chatOnly,
     props.terminalLocation, props.onBottomTerminal])
 
   // Closing the active tab unmounts the control holding focus; the tab that
@@ -1262,9 +1297,13 @@ export function DesktopBrowserPanel(props: {
         {terminalGroup === undefined && <div className={css.optionHeader}>
           {tabs.length > 0
             ? <PanelOptions activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly}
+              chatOnly={props.chatOnly}
               filesAvailable={filesAvailable} terminalAvailable={terminalAvailable}
               browserAvailable={browserAvailable} onSelect={selectPanel} />
             : <span className={css.optionLabel}>Side panel</span>}
+          {tabs.length > 0 && <div className={css.rightToolsActions} data-right-tools-actions>
+            {props.renderSlot?.('layout.rightTools.actions', {})}
+          </div>}
         </div>}
         {tabs.length > 0 && <div className={css.tabs} role="tablist" aria-label={terminalGroup === undefined ? 'Right panel tabs' : 'Bottom terminal tabs'}>
           {tabs.map((tab, index) => (
@@ -1505,6 +1544,7 @@ export function DesktopBrowserPanel(props: {
             aria-labelledby={`hydra-${panelKey}-panel-tab-${tab.id}`}
             hidden={tab.id !== activeId}
             data-panel-kind={tab.kind}
+            data-resource-address={tab.kind === 'side-chat' ? tab.resourceAddress : undefined}
             key={tab.id}
           >
             {tab.kind === 'browser' && (nativeBrowser === undefined
@@ -1520,15 +1560,18 @@ export function DesktopBrowserPanel(props: {
                 onDirtyChange={setFilesDirty}
                 onSavingChange={setFilesSaving}
                 destination={props.fileDestination}
+                onOpenBrowser={nativeBrowser?.openFile}
                 onOpenTerminal={(cwd) => {
                   if (props.terminalLocation === 'bottom' && props.onBottomTerminal !== undefined) props.onBottomTerminal(cwd)
                   else selectPanel('terminal', cwd)
                 }}
               />
             )}
-            {tab.kind === 'side-chat' && tab.sessionId !== undefined && props.terminalGroup === undefined && (
-              <div className={css.sideChat}>{tab.sessionId === props.mainSessionId && props.renderMainChat !== undefined
-                ? props.renderMainChat() : props.renderSideChat(tab.sessionId)}</div>
+            {tab.kind === 'side-chat' && props.terminalGroup === undefined && (
+              <div className={css.sideChat}>{tab.resourceAddress !== undefined
+                ? props.renderResourceChat?.(tab.resourceAddress)
+                : tab.sessionId === undefined ? null : tab.sessionId === props.mainSessionId && props.renderMainChat !== undefined
+                  ? props.renderMainChat() : props.renderSideChat(tab.sessionId)}</div>
             )}
             {tab.kind === 'terminal' && <DesktopTerminalPanel
               open={props.open && tab.id === activeId && !closingTerminals.has(tab.terminalId)}
@@ -1549,10 +1592,14 @@ export function DesktopBrowserPanel(props: {
             <strong>Choose a panel</strong>
             <span>No panel is open.</span>
             <PanelOptions
+              chatOnly={props.chatOnly}
               cards terminalOnly={terminalGroup !== undefined}
               activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly} onSelect={selectPanel}
               filesAvailable={filesAvailable} terminalAvailable={terminalAvailable} browserAvailable={browserAvailable}
             />
+            {terminalGroup === undefined && <div className={css.rightToolsActions} data-right-tools-actions>
+              {props.renderSlot?.('layout.rightTools.actions', {})}
+            </div>}
           </div>
         )}
       </div>

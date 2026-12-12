@@ -21,6 +21,7 @@ export const en = {
   'menu.effort': 'Effort',
   'menu.imageModel': 'Image model',
   'menu.videoModel': 'Video model',
+  'menu.back': 'Back',
   'generation.automatic': 'Automatic fallback',
   'generation.unavailable': 'Selected model unavailable',
   'effort.providerDefault': 'Default',

@@ -12,7 +12,7 @@ Additionally, the default `newtab.html` start page in `electron-app/` was a mini
 
 ### Standalone fixture extraction
 
-Extracted inline fixture HTML strings from `packages/browser/browser-electron/tests/electron.spec.ts` into dedicated fixture files under `packages/browser/browser-electron/tests/fixtures/`:
+Extracted inline fixture HTML strings from `tests/electron.spec.ts` into dedicated fixture files under `tests/fixtures/`:
 - `autofill.html`: login credentials and contact form fields with `autocomplete` attributes.
 - `policy.html`: cross-origin links and popup anchors using a configurable `__CROSS_ORIGIN__` placeholder.
 - `selection.html`: exact coordinate monospace inputs, textarea, text elements, multiline buttons, and password fields.
@@ -30,9 +30,9 @@ Modernized `form.html`, `hidden-upload.html`, `next.html`, `autofill.html`, `pol
 
 ### Chrome UI and New Tab modernization
 
-Modernized `packages/browser/browser-electron/electron-app/newtab.html` into a Hydra start page with a radial background gradient, glowing omnibox card, quick links grid, and keyboard shortcuts reference.
+Modernized `electron-app/newtab.html` into a Hydra start page with a radial background gradient, glowing omnibox card, quick links grid, and keyboard shortcuts reference.
 
-Replaced the raw Unicode character (`⌖`) in `packages/browser/browser-electron/electron-app/chrome.html` with a crisp 100% vector SVG crosshair reticle matching the 14x14 viewport, 2.2 stroke width, and slate color styling of adjacent toolbar buttons (`#find-toggle`, navigation buttons). Preserved the `<button id="annotate">` tag, accessibility attributes, and disabled state.
+Replaced the raw Unicode character (`⌖`) in `electron-app/chrome.html` with a crisp 100% vector SVG crosshair reticle matching the 14x14 viewport, 2.2 stroke width, and slate color styling of adjacent toolbar buttons (`#find-toggle`, navigation buttons). Preserved the `<button id="annotate">` tag, accessibility attributes, and disabled state.
 
 ## Alternatives considered
 
@@ -46,4 +46,4 @@ Test fixtures present realistic visual layouts for human inspection and visual r
 
 ## Testing
 
-Verified with `vitest run packages/browser/browser-electron/tests/electron.spec.ts` and `vitest run packages/browser/browser-electron/tests/service.spec.ts`. Subpixel selection coordinates, file uploads, form submissions, and toolbar button clicks pass with zero regressions. All files verified clean with `git diff --check`.
+The Electron interaction and service suites verified subpixel selection coordinates, file uploads, form submissions, and toolbar button clicks.

@@ -1,0 +1,4 @@
+[
+  {"uploadStatus":403,"uploads":1,"messages":2,"offloadIndexes":[0],"providerRetries":0,"restartExact":true,"attachmentBytesReadable":true,"finalText":"Omission survived restart."},
+  {"uploadStatus":404,"uploads":1,"messages":2,"offloadIndexes":[0],"providerRetries":0,"restartExact":true,"attachmentBytesReadable":true,"finalText":"Omission survived restart."}
+]

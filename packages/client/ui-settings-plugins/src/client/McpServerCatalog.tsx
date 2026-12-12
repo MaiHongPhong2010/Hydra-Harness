@@ -11,7 +11,7 @@
 
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import type {
-  McpServerDefinitionRequest, McpServerSnapshot, McpServerTransport,
+  McpOAuthOptions, McpServerDefinitionRequest, McpServerSnapshot, McpServerTransport, McpServerView,
 } from '@hydraharness/harness-api-remotes/client'
 import { Button, IconPlusOutline16, Input, Modal, Switch } from '@hydraharness/harness-client-ui-primitives'
 import type { PluginsSettingsLocaleKey } from './locales.ts'
@@ -28,8 +28,6 @@ export interface UserMcpControls {
   /** Delete one record and unmount its server. */
   remove: (name: string) => Promise<McpServerSnapshot>
 }
-
-type McpServer = McpServerSnapshot['servers'][number]
 
 type ViewState =
   | { readonly status: 'loading' }
@@ -50,6 +48,12 @@ interface Draft {
   /** Sanitized endpoint initially returned for an existing HTTP server. */
   originalUrl?: string
   headers: string
+  oauth: boolean
+  oauthKey: string
+  clientId: string
+  scope: string
+  originalOAuth?: McpOAuthOptions
+  authorizationHeaderStored?: boolean
 }
 
 const EMPTY_DRAFT: Draft = {
@@ -62,10 +66,14 @@ const EMPTY_DRAFT: Draft = {
   cwd: '',
   url: '',
   headers: '',
+  oauth: false,
+  oauthKey: '',
+  clientId: '',
+  scope: '',
 }
 
 /** Seed the form from a stored record; the withheld credential maps stay blank. */
-function draftFrom(server: McpServer): Draft {
+function draftFrom(server: McpServerView): Draft {
   return {
     editing: server.name,
     name: server.name,
@@ -77,6 +85,12 @@ function draftFrom(server: McpServer): Draft {
     url: server.url ?? '',
     ...server.transport === 'streamable-http' && server.url !== undefined ? { originalUrl: server.url } : {},
     headers: '',
+    oauth: server.oauth !== undefined,
+    oauthKey: server.oauth?.credentialKey ?? '',
+    clientId: server.oauth?.clientId ?? '',
+    scope: server.oauth?.scope ?? '',
+    ...server.oauth === undefined ? {} : { originalOAuth: server.oauth },
+    authorizationHeaderStored: server.headerNames.some(name => name.toLowerCase() === 'authorization'),
   }
 }
 
@@ -105,7 +119,12 @@ function parseAssignments(text: string): Record<string, string> | 'invalid' | un
 }
 
 /** Which field's value a save refused, when one did. */
-type AssignmentFailure = 'env' | 'headers' | 'url'
+type AssignmentFailure = 'env' | 'headers' | 'url' | 'oauth' | 'oauth-headers'
+
+function defaultOAuthKey(name: string): string {
+  const suffix = name.trim().toLowerCase().replace(/_/gu, '-')
+  return `mcp-client/${/^[a-z]/u.test(suffix) ? suffix : `server-${suffix}`}`
+}
 
 /** Build the definition request one draft describes, or name the field that blocked it. */
 function toRequest(draft: Draft): McpServerDefinitionRequest | AssignmentFailure {
@@ -128,6 +147,7 @@ function toRequest(draft: Draft): McpServerDefinitionRequest | AssignmentFailure
       command: draft.command.trim(),
       args: lines(draft.args),
       cwd: draft.cwd.trim(),
+      ...draft.originalOAuth === undefined ? {} : { oauth: null },
     }
   }
   const url = draft.url.trim()
@@ -138,7 +158,28 @@ function toRequest(draft: Draft): McpServerDefinitionRequest | AssignmentFailure
     // The Host owns full URL validation; the browser only blocks a secret that
     // must never be embedded in an endpoint or sent through a normal field.
   }
-  return { ...shared, transport: 'streamable-http', ...draft.originalUrl === url ? {} : { url } }
+  let oauth: McpOAuthOptions | null | undefined
+  if (draft.oauth) {
+    const credentialKey = draft.oauthKey.trim() || defaultOAuthKey(draft.name)
+    if (!/^mcp-client\/[a-z][a-z0-9-]*$/u.test(credentialKey) || credentialKey.length > 513) return 'oauth'
+    if (Object.keys(headers ?? {}).some(name => name.toLowerCase() === 'authorization')) return 'oauth-headers'
+    const { requestTimeoutMs, authorizationTimeoutMs } = draft.originalOAuth ?? {}
+    const clientId = draft.clientId.trim()
+    const scope = draft.scope.trim()
+    const next: McpOAuthOptions = {
+      credentialKey,
+      ...clientId === '' ? {} : { clientId },
+      ...scope === '' ? {} : { scope },
+      ...requestTimeoutMs === undefined ? {} : { requestTimeoutMs },
+      ...authorizationTimeoutMs === undefined ? {} : { authorizationTimeoutMs },
+    }
+    if (draft.originalOAuth === undefined
+      || next.credentialKey !== draft.originalOAuth.credentialKey
+      || next.clientId !== draft.originalOAuth.clientId
+      || next.scope !== draft.originalOAuth.scope) oauth = next
+  } else if (draft.originalOAuth !== undefined) oauth = null
+  return { ...shared, transport: 'streamable-http', ...draft.originalUrl === url ? {} : { url },
+    ...oauth === undefined ? {} : { oauth } }
 }
 
 /** Whether the draft carries enough for its transport to be submitted. */
@@ -148,7 +189,7 @@ function submittable(draft: Draft): boolean {
 }
 
 /** Localized one-line status for one record. */
-function statusLabel(server: McpServer, t: (key: PluginsSettingsLocaleKey) => string): string {
+function statusLabel(server: McpServerView, t: (key: PluginsSettingsLocaleKey) => string): string {
   switch (server.status) {
     case 'started': return t('userMcpStarted')
     case 'starting': return t('userMcpStarting')
@@ -177,7 +218,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
   const [draft, setDraft] = useState<Draft>()
   const [saving, setSaving] = useState(false)
   const [mutating, setMutating] = useState<string>()
-  const [failure, setFailure] = useState<'save' | 'mutate' | 'env' | 'headers' | 'url' | 'name'>()
+  const [failure, setFailure] = useState<'save' | 'mutate' | AssignmentFailure | 'name'>()
 
   useEffect(() => {
     if (!active) return undefined
@@ -191,6 +232,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
   }, [active, controls, request])
 
   const busy = saving || mutating !== undefined
+  const oauthSupported = !workspace && state.status === 'ready' && state.snapshot.oauthSupported === true
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const servers = state.status === 'ready'
     ? state.snapshot.servers.filter(server => normalizedQuery === ''
@@ -213,7 +255,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
       return
     }
     const definition = toRequest(draft)
-    if (definition === 'env' || definition === 'headers' || definition === 'url') {
+    if (typeof definition === 'string') {
       setFailure(definition)
       return
     }
@@ -223,6 +265,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
       (snapshot) => {
         setState({ status: 'ready', snapshot })
         setDraft(undefined)
+        if (snapshot.oauthSupported === true) window.dispatchEvent(new Event('hydra:connector-accounts-changed'))
       },
       () => { setFailure('save') },
     ).finally(() => { setSaving(false) })
@@ -232,7 +275,10 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
     setMutating(name)
     setFailure(undefined)
     void action().then(
-      (snapshot) => { setState({ status: 'ready', snapshot }) },
+      (snapshot) => {
+        setState({ status: 'ready', snapshot })
+        if (snapshot.oauthSupported === true) window.dispatchEvent(new Event('hydra:connector-accounts-changed'))
+      },
       () => { setFailure('mutate') },
     ).finally(() => { setMutating(undefined) })
   }
@@ -275,6 +321,9 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
               : server.url}</code>
             <span className={css.userMcpStatus}>{mutating === server.name ? t('saving') : statusLabel(server, t)}</span>
             {server.detail === undefined ? null : <span className={css.userMcpDetail}>{server.detail}</span>}
+            {oauthSupported && server.oauth !== undefined
+              ? <span className={css.userMcpDetail}>{t('userMcpOAuthAccountsHint')}</span>
+              : null}
             {server.tools.length === 0
               ? null
               : <span className={css.userMcpStatus}>{t('userMcpTools')}: {server.tools.join(', ')}</span>}
@@ -416,12 +465,44 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
                   disabled={saving}
                   onChange={(event) => { setDraft({ ...draft, url: event.currentTarget.value }) }}
                 />
+                {oauthSupported ? (
+                  <>
+                    <label htmlFor="user-mcp-auth">{t('userMcpAuthentication')}</label>
+                    <select data-hydra-control="field"
+                      id="user-mcp-auth"
+                      value={draft.oauth ? 'oauth' : 'headers'}
+                      disabled={saving}
+                      onChange={(event) => { setDraft({ ...draft, oauth: event.currentTarget.value === 'oauth' }) }}
+                    >
+                      <option value="headers">{t('userMcpAuthenticationHeaders')}</option>
+                      <option value="oauth">{t('userMcpAuthenticationOAuth')}</option>
+                    </select>
+                    {draft.oauth ? (
+                      <>
+                        <label htmlFor="user-mcp-oauth-key">{t('userMcpOAuthKey')}</label>
+                        <Input id="user-mcp-oauth-key" type="text" value={draft.oauthKey}
+                          placeholder={defaultOAuthKey(draft.name)} disabled={saving}
+                          onChange={(event) => { setDraft({ ...draft, oauthKey: event.currentTarget.value }) }} />
+                        <label htmlFor="user-mcp-oauth-client">{t('userMcpOAuthClient')}</label>
+                        <Input id="user-mcp-oauth-client" type="text" value={draft.clientId} disabled={saving}
+                          onChange={(event) => { setDraft({ ...draft, clientId: event.currentTarget.value }) }} />
+                        <label htmlFor="user-mcp-oauth-scope">{t('userMcpOAuthScope')}</label>
+                        <Input id="user-mcp-oauth-scope" type="text" value={draft.scope} disabled={saving}
+                          onChange={(event) => { setDraft({ ...draft, scope: event.currentTarget.value }) }} />
+                        <p className={css.empty}>{t('userMcpOAuthAccountsHint')}</p>
+                        {draft.originalOAuth === undefined && draft.authorizationHeaderStored === true
+                          ? <p className={css.empty}>{t('userMcpOAuthReplacesHeader')}</p>
+                          : null}
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
                 <label htmlFor="user-mcp-headers">{t('userMcpHeaders')}</label>
                 <textarea data-hydra-control="field"
                   id="user-mcp-headers"
                   rows={3}
                   value={draft.headers}
-                  placeholder="Authorization=Bearer …"
+                  placeholder={draft.oauth ? 'X-Client=Hydra' : 'Authorization=Bearer …'}
                   disabled={saving}
                   onChange={(event) => { setDraft({ ...draft, headers: event.currentTarget.value }) }}
                 />
@@ -431,6 +512,8 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
             {failure === 'env' ? <p className={css.saveFailed} role="alert">{t('userMcpEnvInvalid')}</p> : null}
             {failure === 'headers' ? <p className={css.saveFailed} role="alert">{t('userMcpHeadersInvalid')}</p> : null}
             {failure === 'url' ? <p className={css.saveFailed} role="alert">{t('userMcpUrlInvalid')}</p> : null}
+            {failure === 'oauth' ? <p className={css.saveFailed} role="alert">{t('userMcpOAuthInvalid')}</p> : null}
+            {failure === 'oauth-headers' ? <p className={css.saveFailed} role="alert">{t('userMcpOAuthHeadersInvalid')}</p> : null}
             {failure === 'save' ? <p className={css.saveFailed} role="alert">{t('userMcpSaveError')}</p> : null}
             {failure === 'name' ? <p className={css.saveFailed} role="alert">{t('userMcpNameTaken')}</p> : null}
           </form>

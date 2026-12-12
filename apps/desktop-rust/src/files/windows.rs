@@ -38,10 +38,11 @@ use windows_sys::{
             UNPROTECTED_DACL_SECURITY_INFORMATION,
         },
         Storage::FileSystem::{
-            FileBasicInfo, FileDispositionInfo, FileFullDirectoryInfo,
-            FileFullDirectoryRestartInfo, FileIdInfo, GetFileInformationByHandleEx,
+            FileBasicInfo, FileDispositionInfoEx, FileFullDirectoryInfo,
+            FileFullDirectoryRestartInfo, FileIdInfo, FileStandardInfo, GetFileInformationByHandleEx,
             SetFileInformationByHandle, DELETE, FILE_ATTRIBUTE_DEVICE, FILE_ATTRIBUTE_DIRECTORY,
-            FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO,
+            FILE_ATTRIBUTE_REPARSE_POINT, FILE_BASIC_INFO, FILE_DISPOSITION_INFO_EX, FILE_STANDARD_INFO,
+            FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
             FILE_FULL_DIR_INFO, FILE_ID_INFO, FILE_LIST_DIRECTORY, FILE_READ_ATTRIBUTES,
             FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, SYNCHRONIZE, WRITE_DAC,
         },
@@ -102,7 +103,7 @@ pub(super) fn open_volume(volume: &Path) -> io::Result<Dir> {
     Ok(dir)
 }
 
-fn open_entry(
+pub(super) fn open_entry(
     parent: &impl AsRawHandle,
     name: &OsStr,
     access: u32,
@@ -221,7 +222,7 @@ fn basic(file: &impl AsRawHandle) -> io::Result<FILE_BASIC_INFO> {
     Ok(data)
 }
 
-fn regular(file: &impl AsRawHandle) -> io::Result<FILE_BASIC_INFO> {
+pub(super) fn regular(file: &impl AsRawHandle) -> io::Result<FILE_BASIC_INFO> {
     let data = basic(file)?;
     if data.FileAttributes & NONREGULAR != 0 {
         return Err(denied("path is not a regular file or directory"));
@@ -334,11 +335,36 @@ pub(super) fn relocate(
     Ok((directory, version))
 }
 
-pub(super) fn save(parent: &Dir, name: &OsStr, bytes: &[u8], expected: &str) -> io::Result<()> {
+pub(super) fn links(file: &File) -> io::Result<u32> {
+    let mut data = FILE_STANDARD_INFO::default();
+    // The typed output buffer is live for this synchronous query.
+    let ok = unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FileStandardInfo,
+            (&mut data as *mut FILE_STANDARD_INFO).cast(),
+            size_of::<FILE_STANDARD_INFO>() as u32,
+        )
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(data.NumberOfLinks)
+}
+
+fn open_expected(parent: &Dir, name: &OsStr, expected: &str, confined: bool) -> io::Result<File> {
     let current = read_file(parent, name)?;
+    if confined && links(&current)? != 1 {
+        return Err(denied("workspace tools require a file with one link"));
+    }
     if version(&current, &current.metadata()?)? != expected {
         return Err(io::Error::other("file changed since it was opened"));
     }
+    Ok(current)
+}
+
+pub(super) fn write_text(parent: &Dir, name: &OsStr, bytes: &[u8], expected: Option<&str>, confined: bool) -> io::Result<()> {
+    let current = expected.map(|version| open_expected(parent, name, version, confined)).transpose()?;
     let temporary_name = format!(".hydra-save-{}", uuid::Uuid::new_v4());
     let mut temporary = open_entry(
         parent,
@@ -349,21 +375,31 @@ pub(super) fn save(parent: &Dir, name: &OsStr, bytes: &[u8], expected: &str) -> 
         FILE_NON_DIRECTORY_FILE,
     )?;
     let result = (|| {
-        copy_access_list(&current, &temporary)?;
-        drop(current);
+        if let Some(current) = current {
+            copy_access_list(&current, &temporary)?;
+        }
         temporary.write_all(bytes)?;
         temporary.sync_all()?;
-        let current = read_file(parent, name)?;
-        if version(&current, &current.metadata()?)? != expected {
-            return Err(io::Error::other("file changed since it was opened"));
+        if let Some(expected) = expected {
+            open_expected(parent, name, expected, confined)?;
         }
-        drop(current);
-        rename(&temporary, parent, name, true)
+        rename(&temporary, parent, name, expected.is_some())
     })();
     if result.is_err() {
         let _ = dispose(&temporary);
     }
     result
+}
+
+#[cfg(feature = "rust-host")]
+pub(super) fn delete_versioned(parent: &Dir, name: &OsStr, expected: &str) -> io::Result<()> {
+    let file = open_entry(parent, name, DELETE | GENERIC_READ, SHARE, FILE_OPEN, FILE_NON_DIRECTORY_FILE)?;
+    regular(&file)?;
+    let file = File::from_std(file);
+    if links(&file)? != 1 || version(&file, &file.metadata()?)? != expected {
+        return Err(io::Error::other("file changed since it was opened"));
+    }
+    dispose(&file)
 }
 
 fn copy_access_list(source: &File, target: &fs::File) -> io::Result<()> {
@@ -480,13 +516,15 @@ pub(super) fn children(dir: &Dir) -> io::Result<Vec<(OsString, bool)>> {
 }
 
 fn dispose(file: &impl AsRawHandle) -> io::Result<()> {
-    let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+    let info = FILE_DISPOSITION_INFO_EX {
+        Flags: FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS,
+    };
     let ok = unsafe {
         SetFileInformationByHandle(
             file.as_raw_handle(),
-            FileDispositionInfo,
-            (&info as *const FILE_DISPOSITION_INFO).cast(),
-            size_of::<FILE_DISPOSITION_INFO>() as u32,
+            FileDispositionInfoEx,
+            (&info as *const FILE_DISPOSITION_INFO_EX).cast(),
+            size_of::<FILE_DISPOSITION_INFO_EX>() as u32,
         )
     };
     if ok == 0 {

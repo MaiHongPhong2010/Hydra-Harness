@@ -7,7 +7,7 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::ICoreWebView2,
 };
 use windows::core::HSTRING;
-use wry::{WebView, WebViewExtWindows};
+use wry::WebViewExtWindows;
 
 pub(super) fn timestamp() -> String {
     use windows_sys::Win32::{Foundation::SYSTEMTIME, System::SystemInformation::GetSystemTime};
@@ -61,8 +61,16 @@ pub(super) fn perform(page: &super::Page, method: &str, args: &Value) -> Result<
     result.pointer("/result/value").cloned().ok_or_else(|| "Browser document could not be read".into())
 }
 
-pub(super) fn screenshot(view: &WebView, tab: u32) -> Result<Value, String> {
+pub(super) fn screenshot(page: &super::Page) -> Result<Value, String> {
+    if page.signals.loading.get() {
+        return Err("The page is still loading. Read the page again before capturing it.".into());
+    }
+    let view = &page.view;
+    let document = page.signals.document.get();
     let url = view.url().map_err(|error| error.to_string())?;
+    if !matches!(tauri::Url::parse(&url).as_ref().map(tauri::Url::scheme), Ok("http" | "https")) {
+        return Err("Open an HTTP or HTTPS page before taking a screenshot".into());
+    }
     let browser = unsafe { view.controller().CoreWebView2() }.map_err(|error| error.to_string())?;
     let metrics = cdp(&browser, "Page.getLayoutMetrics", json!({}))?;
     let viewport = &metrics["cssVisualViewport"];
@@ -79,10 +87,10 @@ pub(super) fn screenshot(view: &WebView, tab: u32) -> Result<Value, String> {
         .ok_or("Browser screenshot is too large")?;
     let png = STANDARD.decode(encoded).map_err(|error| error.to_string())?;
     let kind = png.get(12..16).unwrap_or_default();
-    if kind != b"IHDR" || png.len() > 3_500_000 || png.len() < 24 {
+    if !png.starts_with(b"\x89PNG\r\n\x1a\n") || kind != b"IHDR" || png.len() > 3_500_000 || png.len() < 24 {
         return Err("Browser screenshot is invalid".into());
     }
-    if view.url().ok().as_deref() != Some(url.as_str()) {
+    if page.signals.document.get() != document || view.url().ok().as_deref() != Some(url.as_str()) {
         return Err("Browser document changed; observe the page again".into());
     }
     let mut title = windows::core::PWSTR::null();
@@ -91,7 +99,7 @@ pub(super) fn screenshot(view: &WebView, tab: u32) -> Result<Value, String> {
         "mediaType": "image/png", "data": encoded, "bytes": png.len(),
         "width": u32::from_be_bytes(png[16..20].try_into().unwrap()),
         "height": u32::from_be_bytes(png[20..24].try_into().unwrap()),
-        "tabId": tab, "mode": "viewport", "url": url,
+        "tabId": page.id, "mode": "viewport", "url": url,
         "title": webview2_com::take_pwstr(title), "capturedAt": timestamp()
     }))
 }

@@ -11,6 +11,20 @@ it('keeps an account provider unavailable until its account inventory is known',
     settingsPath: ['providers', 'chatgpt'], active: true }, credential: { configured: true, writable: true } }))).toBe(false)
 })
 
+it('requires a known signed-in account for DeepSeek Account onboarding readiness', () => {
+  const account = otherRow({
+    entry: { provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account',
+      settingsPath: [], active: true },
+    apiKeyEnv: undefined, credential: undefined,
+  })
+  expect(providerUsable(account)).toBe(false)
+  expect(providerUsable({ ...account, accountCount: 0 })).toBe(false)
+  const namespaces = new Map([['llm-deepseek-account', { ns: 'llm-deepseek-account' } as SettingsNamespaceView]])
+  expect(onboardingReadiness(state({ namespaces, rows: [{ ...account, accountCount: 0 }] }))).toEqual({ kind: 'setup-needed' })
+  expect(providerUsable({ ...account, accountCount: 1 })).toBe(true)
+  expect(onboardingReadiness(state({ rows: [{ ...account, accountCount: 1 }] }))).toEqual({ kind: 'provider-ready' })
+})
+
 function row(overrides: Partial<ProviderRow> = {}): ProviderRow {
   return {
     entry: {

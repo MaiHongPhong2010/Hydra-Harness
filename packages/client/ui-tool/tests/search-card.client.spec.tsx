@@ -8,7 +8,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   createSnapshotStore, EMPTY_CONVERSATION_VIEWS,
 } from '@hydraharness/harness-client-runtime/client'
@@ -398,8 +398,10 @@ describe('DetailsPanel Output section (search)', () => {
         useSessions={bindSnapshotSelector(sessions)}
         useWorkspaces={bindSnapshotSelector(workspaces)}
         useInput={(() => { throw new Error('unused') })}
+        useResource={useEmptyResource}
         inputActions={{
           setDraft: () => {},
+          insertQuote: () => false,
           addImages: () => true,
           removeImage: () => {},
           pruneImages: () => {},

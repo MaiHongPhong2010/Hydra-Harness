@@ -26,6 +26,8 @@ import type { GeneralItem } from './GeneralSection.tsx'
 import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
+import { ActionCardsPreference, type ActionCardsPreferenceInjected, type ActionCardsSettings } from './ActionCardsPreference.tsx'
+import { RemoteAccessLink } from './RemoteAccessLink.tsx'
 import { en, type SettingsKey } from './locales.ts'
 
 export type {
@@ -54,7 +56,7 @@ const NS = 'settings'
  * ui-settings' apply, whose activation order relative to this one is NOT
  * constrained; registrations depend on their slots through `slots.inject()`.
  */
-export const inject = ['slots', 'locale', 'connection', 'settingsScope']
+export const inject = ['slots', 'locale', 'connection', 'settingsScope', 'settingsNavigation']
 
 /**
  * Register the `settings` dictionaries, the chrome content, and the General
@@ -71,8 +73,10 @@ export function apply(ctx: ClientContext): void {
   const connection = ctx.get('connection') as ConnectionHandle
   // The action follows the shared describe mirror, whose owning plugin
   // already refreshes it on document commits and reconnects.
+  const selection = ctx.settingsScope.selection()
+  const recommendations = ctx.settingsScope.bind<ActionCardsSettings>({ namespace: 'action-cards' })
   const documentController = connection.isLoopback
-    ? new SettingsDocumentStore(connection.api, ctx.settingsScope.describe())
+    ? new SettingsDocumentStore(connection.api, ctx.settingsScope.describe('selected'))
     : undefined
   const documentInjected = documentController === undefined
     ? undefined
@@ -126,10 +130,20 @@ export function apply(ctx: ClientContext): void {
   }
   const shellInjected = (): SettingsRootInjected => ({
     searchCopy: { label: t('search'), empty: t('search.empty') },
+    ...(connection.isLoopback ? { scope: {
+      select: target => ctx.settingsScope.selectTarget(target),
+      copy: {
+        label: t('scope.label'), global: t('scope.global'), layer: t('scope.layer'), shared: t('scope.shared'), local: t('scope.local'),
+        loading: t('scope.loading'), unavailable: t('scope.unavailable'), untrusted: t('scope.untrusted'),
+        permissions: t('general.permissions'), trust: t('trust.allow'), revoke: t('scope.revoke'),
+      },
+    } } : {}),
     workspaceStatus,
     trustWorkspace,
     trustCopy: { title: t('trust.title'), description: t('trust.description'), allow: t('trust.allow'), cancel: t('trust.cancel') },
     hooks: {
+      settingsNavigation: ctx.settingsNavigation.requests,
+      settingsSelection: selection,
       generalItems: generalSource,
       sections: {
         getSnapshot: () => {
@@ -177,18 +191,31 @@ export function apply(ctx: ClientContext): void {
       },
     },
   })
-  ctx.slots.inject('sidebar.settings', () => ctx.slots.register({
-    name: 'sidebar.settings',
-    children: {
-      'settings.trigger': { kind: 'single', scope: 'root' },
-      'settings.header': { kind: 'single', scope: 'root' },
-      'settings.action': { kind: 'list', scope: 'root' },
-      'settings.close': { kind: 'single', scope: 'root' },
-      'settings.section': { kind: 'list', scope: 'root' },
-      'settings.onboarding': { kind: 'list', scope: 'root' },
-    },
-    inject: shellInjected,
-  }, SettingsRoot))
+  ctx.slots.inject('sidebar.settings', () => {
+    const removeShell = ctx.slots.register({
+      name: 'sidebar.settings',
+      children: {
+        'settings.trigger': { kind: 'single', scope: 'root' },
+        'settings.launcher.notifications': { kind: 'list', scope: 'root' },
+        'settings.header': { kind: 'single', scope: 'root' },
+        'settings.action': { kind: 'list', scope: 'root' },
+        'settings.close': { kind: 'single', scope: 'root' },
+        'settings.section': { kind: 'list', scope: 'root' },
+        'settings.onboarding': { kind: 'list', scope: 'root' },
+      },
+      inject: shellInjected,
+    }, SettingsRoot)
+    const stopNavigation = ctx.settingsNavigation.register({
+      getSnapshot: () => ctx.slots.entries('settings.section').some(entry => entry.options.id === 'plugins')
+        && ctx.slots.entries('settings.plugins.tab').some(entry => entry.options.id === 'all'),
+      subscribe: (listener) => {
+        const offSections = ctx.slots.subscribe('settings.section', listener)
+        const offTabs = ctx.slots.subscribe('settings.plugins.tab', listener)
+        return () => { offSections(); offTabs() }
+      },
+    })
+    return () => { stopNavigation(); removeShell() }
+  })
 
   ctx.slots.inject('settings.trigger', () =>
     ctx.slots.register({ name: 'settings.trigger', locale: NS }, TriggerContent))
@@ -218,7 +245,41 @@ export function apply(ctx: ClientContext): void {
       'settings.general.popout.item': { kind: 'list', scope: 'root' },
       'settings.general.notifications.item': { kind: 'list', scope: 'root' },
       'settings.general.toys.item': { kind: 'list', scope: 'root' },
+      'settings.general.data.item': { kind: 'list', scope: 'root' },
     },
     inject: () => ({ hooks: { generalItems: generalSource } }),
   }, GeneralSection))
+  const boot = (globalThis as { __HYDRA_BOOT__?: unknown }).__HYDRA_BOOT__
+  if (location.protocol === 'https:'
+    && boot !== null && typeof boot === 'object' && 'pluginEventsTransport' in boot
+    && boot.pluginEventsTransport === 'websocket') {
+    ctx.slots.inject('settings.general.general.item', () => ctx.slots.register({
+      name: 'settings.general.general.item', id: 'remote-access', order: 90,
+      label: () => t('remoteAccess'), locale: NS,
+    }, RemoteAccessLink))
+  }
+  ctx.slots.inject('settings.general.general.item', () => {
+    let remove: (() => void) | undefined
+    const update = () => {
+      if (recommendations.getSnapshot().status === 'ready') {
+        remove ??= ctx.slots.register({
+          name: 'settings.general.general.item', id: 'personalized-recommendations', order: 80,
+          label: () => t('recommendations.title'), locale: NS,
+          inject: (): ActionCardsPreferenceInjected => ({
+            save: async (enabled) => {
+              await recommendations.set('enabled', enabled)
+              if (recommendations.getSnapshot().value?.enabled !== enabled) throw new Error(t('recommendations.failed'))
+            },
+            hooks: { recommendations },
+          }),
+        }, ActionCardsPreference)
+      } else {
+        remove?.()
+        remove = undefined
+      }
+    }
+    const stop = recommendations.subscribe(update)
+    update()
+    return () => { stop(); remove?.() }
+  })
 }

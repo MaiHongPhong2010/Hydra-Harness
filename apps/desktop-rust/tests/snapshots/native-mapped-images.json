@@ -1,0 +1,15 @@
+{
+  "path":"extensionless normalized attachment CAS object",
+  "previewAndOffloadSharePath":true,
+  "normalizedMetadata":{"width":2,"height":1,"mediaType":"image/png"},
+  "readAfterSourceDeletion":"same attachment",
+  "foreignRead":"IMAGE_PATH_UNAVAILABLE",
+  "workspaceCopyEditable":true,
+  "originalReadOnly":true,
+  "originalBytesUnchanged":true,
+  "unboundPathAdvertised":false,
+  "restartPathStable":true,
+  "sourceEventUnchanged":true,
+  "attachmentBytesExact":true,
+  "finalText":"Mapped image path survived restart."
+}

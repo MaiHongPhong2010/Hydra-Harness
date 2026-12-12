@@ -1,0 +1,7 @@
+{
+  "allow": {"approvalOutcomes": [], "toolResultIsError": false, "turnEnd": "completed"},
+  "ask": {"approvalOutcomes": ["unavailable"], "toolResultIsError": true, "turnEnd": "completed"},
+  "changed": {"approvalOutcomes": [], "toolResultIsError": true, "turnEnd": "completed"},
+  "deny": {"approvalOutcomes": [], "toolResultIsError": true, "turnEnd": "completed"},
+  "revoked": {"approvalOutcomes": [], "toolResultIsError": true, "turnEnd": "completed"}
+}

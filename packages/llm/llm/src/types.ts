@@ -48,6 +48,8 @@ export interface LlmFailure {
   readonly providerRetryAfterMs?: number
   /** Opaque provider-issued request identifier for diagnostics. */
   readonly requestId?: ProviderRequestId
+  /** Positive safe-integer count of oldest image occurrences to offload; only for IMAGE_OFFLOAD_REQUIRED. */
+  readonly offloadImages?: number
 }
 
 /** Plain text visible to the end user. */

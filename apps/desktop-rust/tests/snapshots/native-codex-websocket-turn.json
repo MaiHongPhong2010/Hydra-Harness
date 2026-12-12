@@ -1,0 +1,8 @@
+[
+  ["assistant", [{"type":"tool-call","id":"call_ws","name":"write","arguments":"{\"file_path\":\"ws.txt\",\"content\":\"cached socket\"}"}], "websocket"],
+  ["tool", "call_ws", "write"],
+  ["assistant", [{"type":"text","text":"Saved."}], "websocket"],
+  ["end", "completed"],
+  ["assistant", [{"type":"text","text":"Remembered."}], "websocket"],
+  ["end", "completed"]
+]

@@ -7,7 +7,7 @@ import { assistantText } from './turn-assistant.ts'
 import css from './TurnTailNodeView.module.css'
 
 type TurnTailNodeViewProps = ChatNodeViewProps<'turn-tail'>
-  & PropsRenderSlots<'conversation.chat.turnTail' | 'conversation.chat.assistant-actions'>
+  & PropsRenderSlots<'conversation.chat.turnTail' | 'conversation.chat.assistant-actions' | 'conversation.chat.actionCards'>
   & { retryRevision?: (key: string) => Promise<void> }
 
 /** Turn-local actions and feature tail over the Location index, independent of Assistant placement. */
@@ -43,6 +43,7 @@ export const TurnTailNodeView = memo(function TurnTailNodeView({
   return (
     <div className={css.root} data-turn-tail={data.turn}>
       {tail}
+      {renderSlot('conversation.chat.actionCards', owner)}
       <MessageIconActions
         text={assistantText(closing.blocks)}
         time={closing.time}

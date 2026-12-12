@@ -10,6 +10,13 @@
  */
 import type { BoundActions } from '@hydraharness/harness-client-ui-slots'
 import type { createLayoutStore } from './stores.ts'
+import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
+
+/** One transient request transferred into a right-panel tab on admission. */
+export interface ResourceChatRequest {
+  readonly sequence: number
+  readonly address: string
+}
 
 /** The layout store's bound action set (framework-baked, draft params peeled). */
 export type PanelActions = BoundActions<ReturnType<typeof createLayoutStore>>
@@ -27,11 +34,32 @@ export interface ILayout {
   openDetails(): void
   /** Close the details panel. */
   closeDetails(): void
+  /**
+   * Open an addressed conversation beside the primary conversation.
+   * @param address - resource URL whose provider retains the addressed session.
+   */
+  openResourceChat(address: string): void
 }
 
 /** Cross-plugin panel-action face (ctx.layout). */
 export class LayoutController implements ILayout {
   #panels: PanelActions | undefined
+  #resourceChatSequence = 0
+  /** Transient request source; addresses never enter persisted layout preferences. */
+  readonly resourceChatRequest = createSnapshotStore<ResourceChatRequest | undefined>(undefined)
+
+  /** @inheritdoc */
+  openResourceChat(address: string): void {
+    this.resourceChatRequest.set({ address, sequence: ++this.#resourceChatSequence })
+  }
+
+  /**
+   * Clear a request after the tab host accepts it, preserving a newer request.
+   * @param sequence - accepted request identity.
+   */
+  consumeResourceChatRequest(sequence: number): void {
+    if (this.resourceChatRequest.getSnapshot()?.sequence === sequence) this.resourceChatRequest.set(undefined)
+  }
 
   /**
    * Adopt the root entry's bound store actions. Called from the root

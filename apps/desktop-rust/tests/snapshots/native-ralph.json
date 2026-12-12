@@ -1,0 +1,14 @@
+{
+  "terminalText": "Ralph worker reported completion after 2 rounds.\nFinal report:\n{\n  \"blocker\": \"\",\n  \"evidence\": [\n    \"Workspace check recorded.\"\n  ],\n  \"nextSteps\": [],\n  \"status\": \"complete\",\n  \"summary\": \"Final workspace verification passed.\"\n}",
+  "finalReport": {
+    "status": "complete",
+    "summary": "Final workspace verification passed.",
+    "evidence": ["Workspace check recorded."],
+    "nextSteps": [],
+    "blocker": ""
+  },
+  "freshChildren": 2,
+  "previousHandoffExact": true,
+  "parentPrivateTextSeeded": false,
+  "childPrivateTextSeeded": false
+}

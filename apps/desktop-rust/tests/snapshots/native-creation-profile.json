@@ -1,0 +1,21 @@
+{
+  "workspaceRequiredAfterStaging": false,
+  "profileOperations": [
+    {"operation": "install", "installed": true, "changed": true},
+    {"operation": "install", "installed": true, "changed": false},
+    {"operation": "undo", "installed": false, "changed": true},
+    {"operation": "undo", "installed": false, "changed": false},
+    {"operation": "restore", "installed": true, "changed": true},
+    {"operation": "undo", "installed": false, "changed": true}
+  ],
+  "application": "not-applied",
+  "selectedCreationRecords": 1,
+  "nativeEntries": 0,
+  "staleShaAndMismatchedPackageRejected": true,
+  "refusedChangesPreserveDocument": true,
+  "competingRetainedRevisionRejected": true,
+  "installAfterUndoRejected": true,
+  "tamperedRetainedTreeRejected": true,
+  "otherProfileCreationRecords": 0,
+  "javascriptExecuted": false
+}

@@ -6,6 +6,7 @@ import type {
 import { CompactionCommandCard } from './CompactionCommandCard.tsx'
 import { GenericCommandCard } from './GenericCommandCard.tsx'
 import css from './ChatView.module.css'
+import { ACTION_CARD_FENCES } from '../contract/action-card-fences.ts'
 
 type CommandNodeViewProps = ChatNodeViewProps<'command'> & PropsRenderSlots<'conversation.chat.commandview'>
 
@@ -25,15 +26,17 @@ export const CommandNodeView = memo(function CommandNodeView({ node, renderSlot,
 
 /** One integrated `/compact` command and compaction transaction renderer. */
 export const ManualCompactionNodeView = memo(function ManualCompactionNodeView({
-  node, t,
+  node, t, useProjection,
 }: ChatNodeViewProps<'manual-compaction'>) {
   const data = node.data
+  const actionCards = useProjection('actionCards')
   return (
     <div className={css.callRow}>
       <CompactionCommandCard
         node={data.command}
         {...data.compaction === null ? {} : { compaction: data.compaction }}
         t={t}
+        hiddenFenceLanguages={actionCards === undefined ? undefined : ACTION_CARD_FENCES}
       />
     </div>
   )

@@ -96,7 +96,28 @@
       "path": "./packages/client/ui-deliverables"
     },
     {
+      "path": "./packages/client/ui-device-info"
+    },
+    {
+      "path": "./packages/client/shared-texture"
+    },
+    {
+      "path": "./packages/client/ui-deepseek-chat-import"
+    },
+    {
+      "path": "./packages/client/ui-connector-account"
+    },
+    {
+      "path": "./packages/client/device-hub"
+    },
+    {
       "path": "./packages/client/ui-workflow-run"
+    },
+    {
+      "path": "./packages/client/ui-schedule"
+    },
+    {
+      "path": "./packages/client/ui-agent-team"
     },
     {
       "path": "./packages/client/ui-workspace"

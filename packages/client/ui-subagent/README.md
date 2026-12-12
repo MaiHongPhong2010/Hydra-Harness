@@ -8,6 +8,10 @@ A one-shot child always elects a read-only composer that identifies the transcri
 
 Subagent-origin Session rows are omitted from the ordinary sidebar, so the parent header catalog is their navigation entry point. Ordinary forks remain in the sidebar.
 
+A header requests its missing direct-child catalog on mount. Parent tool results and turn completion refresh selected or open catalogs through the runtime's existing debounce, so children remain discoverable when the Host excludes them from the ordinary session list and sends no child-list membership frame.
+
+Healthy catalog rows also offer **Open beside**. The action opens a `dsh-resource://subagentchat/session/<child>?parent=<parent>&mode=<mode>` resource in the layout-owned secondary chat panel without changing the main selection. The provider refreshes the exact parent's catalog, validates the child and mode, and retains that session independently. The shared resource registry owns cancellation; closing the final resource holder releases its session reference, while other panels and the main selection keep their own access. Malformed addresses fail as invalid requests, unavailable children or failed history report resource failures, and a recovered history window republishes the retained reference. A no-query `/session/<id>` address admits only a listed session. Catalog and panel operations preserve Host authorization through the existing addressed session transport.
+
 The `@` source remains deliberately separate and inert. Candidates are zero-RPC running children from `ctx.sessions.list`; picking one inserts literal `@label ` text, and the codec projects `@label`. It has no command-adjudication hooks and does not resolve labels into continuation addresses.
 
 ## Model Experience

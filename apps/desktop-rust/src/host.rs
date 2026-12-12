@@ -37,7 +37,7 @@ pub fn ready_address(line: &str) -> Option<SocketAddrV4> {
     Some(SocketAddrV4::new(Ipv4Addr::LOCALHOST, port))
 }
 
-#[cfg(all(feature = "desktop", any(windows, test)))]
+#[cfg(any(feature = "rust-host", all(feature = "desktop", any(windows, test))))]
 pub(crate) async fn check_instance(
     client: &reqwest::Client,
     address: SocketAddrV4,
@@ -56,7 +56,7 @@ pub(crate) async fn check_instance(
                         return Ok(());
                     }
                     return Err(io::Error::other(
-                        "The listener at the WSL forwarding address is not this Hydra Host instance",
+                        "The listener at the announced address is not this Hydra Host instance",
                     ));
                 }
                 Err(error) if error.is_connect() => {
@@ -67,7 +67,7 @@ pub(crate) async fn check_instance(
         }
     })
     .await
-    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "The WSL Host did not answer on Windows loopback"))?
+    .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "The Hydra Host did not answer on loopback"))?
 }
 
 pub struct Host {
@@ -76,7 +76,57 @@ pub struct Host {
     browser_replies: Option<crate::browser_pipe::Replies>,
 }
 
+#[cfg(feature = "rust-host")]
+pub(crate) struct RustLaunch {
+    pub host: Host,
+    pub address: SocketAddrV4,
+    #[cfg(all(feature = "desktop", windows))]
+    pub browser: Option<crate::browser_pipe::Port>,
+}
+
 impl Host {
+    #[cfg(feature = "rust-host")]
+    pub(crate) fn launch_rust(
+        executable: &Path,
+        frontend: &Path,
+        profile: Option<&Path>,
+        texture_smoke: bool,
+    ) -> io::Result<RustLaunch> {
+        let instance = uuid::Uuid::new_v4().simple().to_string();
+        let mut command = Command::new(executable.canonicalize()?);
+        command.arg(frontend.canonicalize()?).env("HYDRA_RUST_DESKTOP_INSTANCE", &instance);
+        command.env_remove("HYDRA_DESKTOP_BROWSER_BRIDGE").env_remove("HYDRA_DESKTOP_BRIDGE_TOKEN");
+        command.env_remove("HYDRA_RUST_SHARED_TEXTURE_SMOKE");
+        if texture_smoke {
+            command.env("HYDRA_RUST_SHARED_TEXTURE_SMOKE", "1");
+        }
+        if let Some(profile) = profile {
+            command.env("HYDRA_HOME", profile).env("HYDRA_RUST_CHAT_FROM_SETTINGS", "1");
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            command.creation_flags(0x0800_0000);
+        }
+        #[cfg(all(feature = "desktop", windows))]
+        let (host, address, browser) = if profile.is_some() {
+            let token = crate::browser_pipe::new_token();
+            command.env("HYDRA_DESKTOP_BROWSER_BRIDGE", "stdio").env("HYDRA_DESKTOP_BRIDGE_TOKEN", &token);
+            let (host, address, browser) = Self::start_with_browser(command, token)?;
+            (host, address, Some(browser))
+        } else {
+            let (host, address) = Self::start(command)?;
+            (host, address, None)
+        };
+        #[cfg(not(all(feature = "desktop", windows)))]
+        let (host, address) = Self::start(command)?;
+        let client = reqwest::Client::builder().no_proxy()
+            .redirect(reqwest::redirect::Policy::none()).build().map_err(io::Error::other)?;
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?
+            .block_on(check_instance(&client, address, &instance, Duration::from_secs(5)))?;
+        Ok(RustLaunch { host, address, #[cfg(all(feature = "desktop", windows))] browser })
+    }
+
     #[cfg(all(feature = "desktop", windows))]
     pub(crate) fn process_handle(&self) -> io::Result<std::os::windows::io::OwnedHandle> {
         use std::os::windows::io::AsHandle;

@@ -1,4 +1,4 @@
-/** Serper and configurable JSON search providers registered on the existing web service. */
+/** Built-in and configurable JSON search providers registered on the web service. */
 
 import type { Context } from '@hydraharness/cordis'
 import z from '@hydraharness/schemastery'
@@ -15,7 +15,7 @@ export type { HttpSearchConfig } from './provider.ts'
 
 /** Cordis plugin name. */
 export const name = 'web-search-http'
-/** Search registry required by both provider registrations. */
+/** Search registry required by the HTTP provider registrations. */
 export const inject = ['web']
 
 const fields: SearchConfigField[] = [
@@ -50,6 +50,7 @@ export const CustomConfig: z<Partial<HttpSearchConfig>, HttpSearchConfig> = z.ob
   auth: z.union(['none', 'bearer', 'api_key_header', 'custom_header']).default('api_key_header'),
   authHeader: z.string().default('X-API-KEY'),
   apiKeyEnv: z.string().role('credential-ref').default('CUSTOM_SEARCH_API_KEY'),
+  apiKeyFallbackEnvs: z.array(z.string().role('credential-ref')).default([]),
   queryField: z.string().default('q'),
   limitField: z.string().default('num'),
   resultsPath: z.string().default('results'),
@@ -70,27 +71,40 @@ export const CustomConfig: z<Partial<HttpSearchConfig>, HttpSearchConfig> = z.ob
   maxResults: z.number().step(1).min(1).max(100).default(8),
 })
 
+type BuiltinConfig = Pick<Partial<HttpSearchConfig>, 'apiKeyEnv' | 'apiKeyFallbackEnvs' | 'maxResults' | 'timeoutMs' | 'maxResponseBytes'>
+
+function builtinConfig(apiKeyEnv: string): z<BuiltinConfig> {
+  return z.object({
+    apiKeyEnv: z.string().role('credential-ref').default(apiKeyEnv),
+    apiKeyFallbackEnvs: z.array(z.string().role('credential-ref')).default([]),
+    maxResults: z.number().step(1).min(1).max(100).default(8),
+    timeoutMs: z.number().step(1).min(1).max(600000).default(60000),
+    maxResponseBytes: z.number().step(1).min(1).default(5_000_000),
+  })
+}
+
 /** Operator bases for the independent saved provider sections. */
 export interface Config {
   /** Serper credential reference and request limits. */
-  serper?: Pick<Partial<HttpSearchConfig>, 'apiKeyEnv' | 'maxResults' | 'timeoutMs' | 'maxResponseBytes'>
+  serper?: BuiltinConfig
+  /** Firecrawl credential reference and request limits. */
+  firecrawl?: BuiltinConfig
+  /** TinyFish credential reference and request limits. */
+  tinyfish?: BuiltinConfig
   /** Other provider endpoint, authentication, and JSON mappings. */
   custom?: Partial<HttpSearchConfig>
 }
 
-/** Both provider configurations are validated before registration. */
+/** Provider configurations are validated before registration. */
 export const Config: z<Config> = z.object({
-  serper: z.object({
-    apiKeyEnv: z.string().role('credential-ref').default('SERPER_API_KEY'),
-    maxResults: z.number().step(1).min(1).max(100).default(8),
-    timeoutMs: z.number().step(1).min(1).max(600000).default(60000),
-    maxResponseBytes: z.number().step(1).min(1).default(5_000_000),
-  }),
+  serper: builtinConfig('SERPER_API_KEY'),
+  firecrawl: builtinConfig('FIRECRAWL_API_KEY'),
+  tinyfish: builtinConfig('TINYFISH_API_KEY'),
   custom: CustomConfig,
 })
 
 /**
- * Mount both HTTP adapters, with independently hot-reloaded settings and credentials.
+ * Mount HTTP adapters with independently hot-reloaded settings and credentials.
  * @param ctx - search, settings, and credential services.
  * @param config - optional deployment overrides.
  */
@@ -102,8 +116,20 @@ export function apply(ctx: Context, config: Config): void {
     resultsPath: 'organic', titleField: 'title', urlField: 'link', snippetField: 'snippet', positionField: 'position',
     queryField: 'q', limitField: 'num', countryField: 'gl', languageField: 'hl',
   })
-  register(ctx, 'serper', 'Serper.dev', serper, fields.filter(field =>
-    ['maxResults', 'apiKeyEnv', 'timeoutMs', 'maxResponseBytes'].includes(field.key)))
+  const controls = fields.filter(field => ['maxResults', 'apiKeyEnv', 'timeoutMs', 'maxResponseBytes'].includes(field.key))
+  register(ctx, 'serper', 'Serper.dev', serper, controls)
+  register(ctx, 'firecrawl', 'Firecrawl', CustomConfig({
+    apiKeyEnv: 'FIRECRAWL_API_KEY', ...config.firecrawl,
+    endpoint: 'https://api.firecrawl.dev/v2/search', auth: 'bearer',
+    queryField: 'query', limitField: 'limit', countryField: 'country',
+    resultsPath: 'data.web', snippetField: 'description',
+  }), controls)
+  register(ctx, 'tinyfish', 'TinyFish', CustomConfig({
+    apiKeyEnv: 'TINYFISH_API_KEY', ...config.tinyfish,
+    endpoint: 'https://api.search.tinyfish.ai', method: 'GET',
+    queryField: 'query', limitField: '', countryField: 'location', languageField: 'language',
+    publishedAtField: 'date', positionField: 'position',
+  }), controls)
   register(ctx, 'custom', 'Other', CustomConfig(config.custom ?? {}), fields)
 }
 

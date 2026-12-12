@@ -2,11 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useEffect, useState } from 'react'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts'
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
-import type { SettingsSectionOwnerProps } from '@hydraharness/harness-client-ui-settings/client'
+import type { SettingsSectionOwnerProps, SettingsSelectionSnapshot, SettingsNavigationRequest } from '@hydraharness/harness-client-ui-settings/client'
 
 afterEach(cleanup)
 
@@ -53,10 +53,13 @@ function mount({
       byId: { 'active-session': { blank: false } },
     })) as never
   const props: SettingsRootComponentProps = {
+    useResource: useEmptyResource,
+    useSettingsNavigation: selector => selector(null),
     searchCopy: { label: 'Search settings', empty: 'No matching settings' },
     useGeneralItems: select => select([{ slot: 'settings.general.composer.item', id: 'shortcut', order: 0, label: 'Composer Send shortcut' }]),
     useSessions,
     useWorkspaces: select => select({ items: [] } as never),
+    useSettingsSelection: select => select({ target: {}, loading: false, error: null }),
     workspaceStatus: vi.fn(),
     trustWorkspace: vi.fn(),
     trustCopy: { title: 'Trust workspace?', description: 'Project commands run on your computer.', allow: 'Trust', cancel: 'Cancel' },
@@ -89,6 +92,24 @@ function openPanel() {
 }
 
 describe('SettingsRoot trigger', () => {
+  it('opens Plugins from closed state and returns there from another open section', () => {
+    const requests = createSnapshotStore<SettingsNavigationRequest | null>(null)
+    mount({ onboardingActive: false,
+      rows: [{ id: 'general', order: 0, label: 'General' }, { id: 'plugins', order: 1, label: 'Plugins' }],
+      overrides: { useSettingsNavigation: bindSnapshotSelector(requests) },
+    })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => { requests.set({ id: 1, section: 'plugins', tab: 'all' }) })
+    expect(screen.getByRole('dialog')).toBeDefined()
+    expect(screen.getByTestId('section-plugins')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'General' }))
+    expect(screen.getByTestId('section-general')).toBeDefined()
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'General' } })
+    act(() => { requests.set({ id: 2, section: 'plugins', tab: 'all' }) })
+    expect(screen.getByTestId('section-plugins')).toBeDefined()
+    expect(screen.getByRole('searchbox', { name: 'Search settings' })).toHaveProperty('value', '')
+  })
+
   const project = { workspaceId: 'project' as never, path: 'C:/fixture/project', sessionIds: ['active-session'] }
   const status = { workspaceId: project.workspaceId, trusted: false, trustDecided: false, hasProjectConfig: true }
   const workspaceProps = { useWorkspaces: ((select: (value: unknown) => unknown) => select({ items: [project] })) as never }
@@ -100,13 +121,13 @@ describe('SettingsRoot trigger', () => {
     mount({ onboardingActive: false, overrides: { ...workspaceProps, workspaceStatus: async () => status, trustWorkspace } })
     await screen.findByRole('dialog', { name: 'Trust workspace?' })
     expect(screen.getByText(project.path)).toBeDefined()
-    fireEvent.click(screen.getByRole('button', { name: 'Trust', exact: true }))
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Trust', exact: true }).disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: /^Trust$/ }))
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: /^Trust$/ }).disabled).toBe(true)
     fireEvent.keyDown(document, { key: 'Escape' })
     expect(trustWorkspace).toHaveBeenCalledExactlyOnceWith('project', true)
     await act(async () => { pending.reject(failure) })
     expect((await screen.findByRole('alert')).textContent).toBe('Trust write failed')
-    fireEvent.click(screen.getByRole('button', { name: 'Trust', exact: true }))
+    fireEvent.click(screen.getByRole('button', { name: /^Trust$/ }))
     await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Trust workspace?' })).toBeNull() })
     expect(trustWorkspace).toHaveBeenCalledTimes(2)
   })
@@ -283,10 +304,13 @@ describe('SettingsPanel navigation', () => {
       return <input aria-label="Model draft" value={draft} onChange={(event) => { setDraft(event.currentTarget.value) }} />
     }
     const props: SettingsRootComponentProps = {
+      useResource: useEmptyResource,
+      useSettingsNavigation: selector => selector(null),
       searchCopy: { label: 'Search settings', empty: 'No matching settings' },
       useGeneralItems: select => select([]),
       wide: true,
       useSessions: bindSnapshotSelector(sessions) as never,
+      useSettingsSelection: select => select({ target: {}, loading: false, error: null }),
       useWorkspaces: select => select({ items: ['a', 'b'].map(id => ({
         workspaceId: `workspace-${id}`, path: `/workspace-${id}`, sessionIds: [`session-${id}`],
       })) } as never),
@@ -305,6 +329,35 @@ describe('SettingsPanel navigation', () => {
     await act(async () => { sessions.update((draft) => { draft.current = 'session-b' }) })
     expect(screen.getByLabelText('Model draft')).toHaveProperty('value', 'Global draft')
     expect(screen.getByRole('button', { name: 'Usage' })).toBeTruthy()
+  })
+
+  it('changes the addressed workspace document only on explicit selection and restores global Settings on close', () => {
+    const selection = createSnapshotStore<SettingsSelectionSnapshot>({ target: {}, loading: false, error: null })
+    const project = { workspaceId: 'alpha' as never, title: 'Alpha', path: '/alpha', sessionIds: [] }
+    const select = vi.fn(async (target: SettingsSelectionSnapshot['target']) => {
+      selection.set({ target, loading: false, error: null, trusted: true })
+    })
+    mount({ overrides: {
+      useSettingsSelection: bindSnapshotSelector(selection),
+      useWorkspaces: read => read({ items: [project] } as never),
+      scope: { select, copy: {
+        label: 'Settings scope', global: 'Global settings', layer: 'Workspace file', shared: 'Shared', local: 'Personal',
+        loading: 'Loading', unavailable: 'Unavailable', untrusted: 'Untrusted', permissions: 'Permissions',
+        trust: 'Trust', revoke: 'Revoke',
+      } },
+    } })
+    openPanel()
+    expect(screen.getByRole('button', { name: 'Models' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Settings scope'), { target: { value: project.workspaceId } })
+    expect(select).toHaveBeenLastCalledWith({ workspaceId: project.workspaceId, layer: 'local' })
+    expect(screen.queryByRole('button', { name: 'Models' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Permissions' })).toBeTruthy()
+    fireEvent.change(screen.getByLabelText('Workspace file'), { target: { value: 'shared' } })
+    expect(select).toHaveBeenLastCalledWith({ workspaceId: project.workspaceId, layer: 'shared' })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(select).toHaveBeenLastCalledWith({})
+    openPanel()
+    expect(screen.getByRole('button', { name: 'Models' })).toBeTruthy()
   })
 
   it('projects rows, marks the first active, and renders only that section', () => {

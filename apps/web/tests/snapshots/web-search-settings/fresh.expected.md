@@ -7,6 +7,8 @@
     - option "Select provider…" [selected]
     - option "DeepSeek"
     - option "Serper.dev"
+    - option "Firecrawl"
+    - option "TinyFish"
     - option "Other"
   - status: Select a search provider before using Web Search.
   - text: Max Queries per Call

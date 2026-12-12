@@ -11,15 +11,26 @@
 export { JsonRpcLineTransport, JsonRpcResponseError } from './transport.ts'
 export type { JsonRpcTransportPeer } from './transport.ts'
 export type {
+  CommandExecution,
+  HarnessSdkHostRequestMap,
   HarnessSdkNotificationMap,
   HarnessSdkRequestMap,
   InitializeParams,
   InitializeResult,
   SdkRunStatus,
+  SdkEncodedImageBlock,
+  SdkPromptContentBlock,
+  SdkUserQuestionAnswer,
+  SdkUserQuestionCancelled,
+  SdkUserQuestionRequest,
+  SdkUserQuestionResult,
   SessionEventNotification,
   SessionStatusNotification,
   SessionPromptParams,
   SessionPromptResult,
+  SessionQueryParams,
+  SessionQueryResult,
+  SessionQueryCompletedNotification,
   SubagentFinishedNotification,
   SubagentStartedNotification,
 } from './types.ts'

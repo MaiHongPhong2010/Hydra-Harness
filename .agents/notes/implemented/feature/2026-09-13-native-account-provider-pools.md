@@ -34,6 +34,8 @@ The account provider owns OAuth and model-protocol compatibility. Its package RE
 
 The earlier credential-record note is retained because its storage and authorization invariants still apply; this note adds the browser workflow and account selection rather than replacing those invariants. Real account consent and entitlement-dependent generation require separate live verification.
 
+The [Rust account implementation](../architecture/2026-12-09-rust-account-device-authorization.md) uses this canonical pool for ChatGPT device login, account removal and usage refresh. The [Rust model adapter](../architecture/2026-12-09-rust-chatgpt-model-requests.md) applies request-local rotation and pre-output fallback to Codex SSE and WebSocket. This decision retains general authorization and the other SDK account providers.
+
 ## Testing
 
 Authorization service tests cover provider-owned account operations, store failures, missing flows, removal during login, and the removal reservation race. RPC tests cover value-free views, prompt validation, carrier cancellation before handoff, generic error redaction, and account-specific removal. UI tests cover a second account, removal without deleting its sibling, masked prompts, late login cancellation, and saving an account provider without an API key. The assembled browser scenario owns the user-visible transcript.

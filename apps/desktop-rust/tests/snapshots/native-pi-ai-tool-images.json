@@ -1,0 +1,32 @@
+[
+  {
+    "api":"anthropic-messages",
+    "nestedTypes":["text","text","image"],
+    "sourceDimensions":[16,8],
+    "requestMaxDimension":2,
+    "requestMaxPixels":4,
+    "requestRawBytesCap":1024,
+    "modelCalls":3,
+    "restartNestedExact":true,
+    "sourceRemoved":true,
+    "durableToolUnchanged":true,
+    "sourceAttachmentBytesExact":true,
+    "providerRetries":0,
+    "finalText":"Saved image replayed."
+  },
+  {
+    "api":"openai-responses",
+    "nestedTypes":["input_text","input_image"],
+    "sourceDimensions":[16,8],
+    "requestMaxDimension":2,
+    "requestMaxPixels":4,
+    "requestRawBytesCap":1024,
+    "modelCalls":3,
+    "restartNestedExact":true,
+    "sourceRemoved":true,
+    "durableToolUnchanged":true,
+    "sourceAttachmentBytesExact":true,
+    "providerRetries":0,
+    "finalText":"Saved image replayed."
+  }
+]

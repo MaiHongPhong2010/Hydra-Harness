@@ -309,6 +309,24 @@
       pluginType: core
       pluginGroup: settings-ui
 
+    - id: ui-device-info
+      name: '@hydraharness/harness-client-ui-device-info'
+      pluginType: core
+
+    - id: shared-texture
+      name: '@hydraharness/harness-client-shared-texture'
+      pluginType: core
+
+    - id: client-device-hub
+      name: '@hydraharness/harness-client-device-hub'
+      pluginType: core
+      disabled: !!js "process.env.HYDRA_STAGE_NATIVE_WEB !== '1'"
+
+    - id: ui-deepseek-chat-import
+      name: '@hydraharness/harness-client-ui-deepseek-chat-import'
+      pluginType: core
+      disabled: !!js "process.env.HYDRA_STAGE_NATIVE_WEB !== '1'"
+
     - id: ui-settings-models
       name: '@hydraharness/harness-client-ui-settings-models'
       pluginRequired: true
@@ -364,6 +382,14 @@
     # existing generic workflow tool row.
     - id: ui-workflow-run
       name: '@hydraharness/harness-client-ui-workflow-run'
+      pluginType: core
+
+    - id: ui-schedule
+      name: '@hydraharness/harness-client-ui-schedule'
+      pluginType: core
+
+    - id: ui-agent-team
+      name: '@hydraharness/harness-client-ui-agent-team'
       pluginType: core
 
     # Turn tail: the produced-files row under each closing assistant message.
@@ -439,6 +465,12 @@
       pluginRequired: true
       pluginType: core
       pluginGroup: settings-ui
+
+    - id: ui-connector-account
+      name: '@hydraharness/harness-client-ui-connector-account'
+      pluginType: core
+      pluginGroup: settings-ui
+      disabled: !!js "process.env.HYDRA_STAGE_NATIVE_WEB !== '1'"
 
     # Plan control: the composer plan seat over the plan projection + /plan channel.
     - id: ui-plan

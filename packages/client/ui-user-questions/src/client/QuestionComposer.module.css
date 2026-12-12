@@ -463,3 +463,26 @@
     transition: none;
   }
 }
+
+.waitBar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 24px;
+}
+
+.recordBody {
+  padding: 16px 24px 6px;
+}
+
+.recordBody h3,
+.recordBody h4 {
+  margin: 0 0 8px;
+  font: inherit;
+  font-weight: 500;
+}
+
+.recordBody > div + div {
+  margin-top: 16px;
+}

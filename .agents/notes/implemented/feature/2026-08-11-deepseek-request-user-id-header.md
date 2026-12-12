@@ -16,6 +16,8 @@ The plugin resolves the user id lazily after credentials succeed and memoizes it
 
 Both headers are model-hidden HTTP metadata sent to the resolved `baseURL`. They are absent from the JSON request body and do not become model-visible inputs or session events. A configured gateway receives them. SessionTelemetryBackend sharing controls only telemetry export and does not disable provider request identity.
 
+The [dedicated Rust Host adapter](../architecture/2026-12-10-native-dedicated-deepseek.md) uses the same bare UUID file, lazy credential-first resolution and profile-scoped memoization. Its independent native plugin owns these headers; generic routes do not infer attribution from the provider id.
+
 ## Verification
 
 - The mock provider asserts that an authorized request carries the same user id returned by `getOrCreateAnonymousUserId()` and omits the session header when no session id is supplied.

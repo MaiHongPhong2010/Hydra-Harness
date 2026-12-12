@@ -64,6 +64,7 @@ describe('UsageSection', () => {
       refresh={async () => {}}
       useSessions={bindSnapshotSelector(list)}
       useWorkspaces={unusedHook}
+      useResource={unusedHook}
       t={makeTranslate(en)}
     />)
 
@@ -96,6 +97,7 @@ describe('UsageSection', () => {
       refresh={refresh}
       useSessions={bindSnapshotSelector(list)}
       useWorkspaces={unusedHook}
+      useResource={unusedHook}
       t={makeTranslate(en)}
     />)
 

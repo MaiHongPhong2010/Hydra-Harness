@@ -1,0 +1,35 @@
+{
+  "redemption": {
+    "anonymousManage": 401,
+    "ownerManage": 200,
+    "lifetimeMs": 120000,
+    "linkQuery": "login=qr",
+    "fragmentTokenCharacters": 43,
+    "qrPngValid": true,
+    "states": ["pending", "replaced", "cancelled", "used"],
+    "cancelStaleIdKeepsActive": true,
+    "scanGet": 200,
+    "scanGetCreatesCookie": false,
+    "scanGetKeepsPending": true,
+    "foreignRedeem": 403,
+    "mixedTokenQuery": 400,
+    "redeem": 204,
+    "replay": 410,
+    "cancelledRedeem": 410,
+    "replacedRedeem": 410,
+    "guestCookieSecure": true,
+    "guestCookieHttpOnly": true,
+    "guestCookieSameSite": "Strict",
+    "independentBrowserCredential": true,
+    "guestRpcAndHistoryReadable": true,
+    "guestAfterLogout": 401,
+    "ownerAfterGuestLogout": 200
+  },
+  "expiry": {
+    "lifetimeMs": 100,
+    "state": "expired",
+    "redeem": 410,
+    "cookieMinted": false,
+    "ownerStillAuthenticated": true
+  }
+}

@@ -4,12 +4,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ModelSelection } from '@hydraharness/harness-api-remotes/client'
 import type { SettingsNamespaceView } from '@hydraharness/harness-api-remotes/client'
 import type { SettingsMirrorSnapshot } from '@hydraharness/harness-client-ui-settings/client'
-import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
+import { createSnapshotStore, type SessionId } from '@hydraharness/harness-client-runtime/client'
 import type { ComponentProps } from 'react'
 import type { ModelDirectoryState } from '../src/client/directory.ts'
-import { ModelSelect } from '../src/client/ModelSelect.tsx'
+import { ModelSelect as RegisteredModelSelect } from '../src/client/ModelSelect.tsx'
+import type { ModelMenuOptionsOwnerProps, ModelMenuPaneOwnerProps } from '../src/client/slots.ts'
 import { en } from '../src/client/locales.ts'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
+
+type ModelProps = ComponentProps<typeof RegisteredModelSelect>
+function ModelSelect(props: Omit<ModelProps, 'renderSlot' | 'SessionProvider'>
+  & Partial<Pick<ModelProps, 'renderSlot' | 'SessionProvider'>>) {
+  return <RegisteredModelSelect renderSlot={() => null}
+    SessionProvider={({ children }) => children('model-test-session' as SessionId)} {...props} />
+}
 
 // The seat's key domain is model ∪ common; the stub mirrors the real lookup
 // chain: package dictionary, then common vocabulary, then the key.
@@ -48,6 +56,33 @@ function state(overrides: Partial<ModelDirectoryState> = {}): ModelDirectoryStat
 }
 
 afterEach(cleanup)
+
+it('hosts additive menu rows and keyed panes with keyboard navigation and trigger focus return', async () => {
+  const renderSlot = ((name: string, owner: ModelMenuOptionsOwnerProps | ModelMenuPaneOwnerProps) => {
+    if (name === 'conversation.input.model.options') {
+      const options = owner as ModelMenuOptionsOwnerProps
+      return <button role="menuitem" disabled={options.locked} onClick={() => { options.openPane({ key: 'fixture', title: 'Shared feature' }) }}>Shared feature</button>
+    }
+    const pane = owner as ModelMenuPaneOwnerProps
+    return <button role="switch" aria-checked="false" autoFocus disabled={pane.locked} onClick={pane.dismiss}>Feature selection</button>
+  }) as ModelProps['renderSlot']
+  render(<ModelSelect locked={false} available directory={createSnapshotStore(state())} load={vi.fn()}
+    select={vi.fn()} renderSlot={renderSlot} t={t} />)
+  const trigger = screen.getByRole('button', { name: /Select model, current/ })
+  fireEvent.click(trigger)
+  const feature = screen.getByRole('menuitem', { name: 'Shared feature' })
+  feature.focus()
+  fireEvent.keyDown(feature, { key: 'ArrowUp' })
+  expect(document.activeElement).not.toBe(feature)
+  fireEvent.click(feature)
+  const toggle = screen.getByRole('switch', { name: 'Feature selection' })
+  expect(document.activeElement).toBe(toggle)
+  fireEvent.keyDown(toggle, { key: 'Escape' })
+  expect(screen.getByRole('menuitem', { name: 'Shared feature' })).toBeTruthy()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Shared feature' }))
+  fireEvent.click(screen.getByRole('switch', { name: 'Feature selection' }))
+  await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull(); expect(document.activeElement).toBe(trigger) })
+})
 
 it('synchronizes global generation choices with the settings mirror and preserves provider identity', async () => {
   const namespace = { ns: 'llm-pi-ai', revision: 7, value: { videoModel: { provider: 'first', model: 'video' } },
@@ -207,7 +242,7 @@ describe('ModelSelect reasoning effort', () => {
     }]
     const directory = createSnapshotStore<ModelDirectoryState>(state({ groups }))
     const select = vi.fn(async () => {
-      directory.set(state({ groups, status: 'error', error: 'model-unavailable: session already contains images' }))
+      directory.set(state({ groups, status: 'error', error: 'model-unavailable: provider route is unavailable' }))
       return false
     })
     render(<ModelSelect
@@ -223,7 +258,7 @@ describe('ModelSelect reasoning effort', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /Model/ }))
     fireEvent.click(screen.getByRole('menuitemradio', { name: /DeepSeek-V4-Pro/ }))
     const toast = await screen.findByRole('alert')
-    expect(toast.textContent).toContain('Model operation failed: model-unavailable: session already contains images')
+    expect(toast.textContent).toContain('Model operation failed: model-unavailable: provider route is unavailable')
     // The selection failure does not render the in-menu load strip (no Retry).
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
   })

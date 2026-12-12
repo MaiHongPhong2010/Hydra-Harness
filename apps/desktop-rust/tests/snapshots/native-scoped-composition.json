@@ -1,0 +1,154 @@
+{
+  "agents": [
+    {
+      "agentPreset": "serial",
+      "baselineResult": "Updated todo list: 0 pending, 1 in progress, 0 completed.",
+      "fileCreated": false,
+      "offeredTools": [
+        {
+          "description": "Replace the current task list with the ENTIRE todos array on each call. Plan concrete steps before multi-step work; skip trivial tasks. While work can proceed, keep exactly one todo `in_progress`. Mark `completed` only after verifying the outcome. Use `blocked` for missing prerequisites, `failed` for unsuccessful attempts, `cancelled` for abandoned work; put the reason in content. Keep statuses consistent with deliverables and the final answer.",
+          "name": "todo_write",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "todos": {
+                "description": "The COMPLETE task list, replacing any previous list.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "description": "What the task is — a short imperative line.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "pending (not started) | in_progress (now) | completed (verified done) | blocked (missing prerequisite) | failed (unsuccessful) | cancelled (abandoned).",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed",
+                        "blocked",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "todos"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "parallelResult": "At most one task can be in_progress",
+      "restart": {
+        "parallelResult": "At most one task can be in_progress",
+        "priorEventsReplayedExactly": true,
+        "schemaRetained": true,
+        "todos": [
+          {
+            "content": "Preserve this task",
+            "status": "in_progress"
+          }
+        ]
+      },
+      "todoWrites": 1,
+      "todos": [
+        {
+          "content": "Preserve this task",
+          "status": "in_progress"
+        }
+      ],
+      "unselectedWriteError": "Unknown tool",
+      "unselectedWriteIsError": true
+    },
+    {
+      "agentPreset": "parallel",
+      "baselineResult": "Updated todo list: 0 pending, 1 in progress, 0 completed.",
+      "fileCreated": false,
+      "offeredTools": [
+        {
+          "description": "Replace the current task list with the ENTIRE todos array on each call. Plan concrete steps before multi-step work; skip trivial tasks. While work can proceed, mark active tasks `in_progress`; several only for concurrent work. Mark `completed` only after verifying the outcome. Use `blocked` for missing prerequisites, `failed` for unsuccessful attempts, `cancelled` for abandoned work; put the reason in content. Keep statuses consistent with deliverables and the final answer.",
+          "name": "todo_write",
+          "parameters": {
+            "additionalProperties": false,
+            "properties": {
+              "todos": {
+                "description": "The COMPLETE task list, replacing any previous list.",
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "content": {
+                      "description": "What the task is — a short imperative line.",
+                      "type": "string"
+                    },
+                    "status": {
+                      "description": "pending (not started) | in_progress (now) | completed (verified done) | blocked (missing prerequisite) | failed (unsuccessful) | cancelled (abandoned).",
+                      "enum": [
+                        "pending",
+                        "in_progress",
+                        "completed",
+                        "blocked",
+                        "failed",
+                        "cancelled"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "status"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "todos"
+            ],
+            "type": "object"
+          }
+        }
+      ],
+      "parallelResult": "Updated todo list: 0 pending, 2 in progress, 0 completed.",
+      "restart": {
+        "parallelResult": "Updated todo list: 0 pending, 2 in progress, 0 completed.",
+        "priorEventsReplayedExactly": true,
+        "schemaRetained": true,
+        "todos": [
+          {
+            "content": "First concurrent task",
+            "status": "in_progress"
+          },
+          {
+            "content": "Second concurrent task",
+            "status": "in_progress"
+          }
+        ]
+      },
+      "todoWrites": 2,
+      "todos": [
+        {
+          "content": "First concurrent task",
+          "status": "in_progress"
+        },
+        {
+          "content": "Second concurrent task",
+          "status": "in_progress"
+        }
+      ],
+      "unselectedWriteError": "Unknown tool",
+      "unselectedWriteIsError": true
+    }
+  ]
+}

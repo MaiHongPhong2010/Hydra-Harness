@@ -31,48 +31,53 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Models" [level=2]
-  - paragraph: Configure providers, API keys, model catalogs, and default models.
-  - region "Default model":
-    - text: Default model
-    - combobox "Default model"
-    - paragraph: Used by new chats. Existing chats keep their selected model.
-  - region "Image and video generation":
-    - heading "Image and video generation" [level=3]
-    - button "Refresh models"
-    - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
-    - text: Image model
-    - combobox "Image model":
-      - option "Automatic fallback" [selected]
-    - text: Video model
-    - combobox "Video model":
-      - option "Automatic fallback" [selected]
+  - banner:
+    - heading "Models" [level=2]
+    - paragraph: Configure providers, API keys, model catalogs, and default models.
+  - region "Model defaults":
+    - heading "Model defaults" [level=3]
+    - region "Default model":
+      - text: Default model
+      - combobox "Default model"
+      - paragraph: Used by new chats. Existing chats keep their selected model.
+    - region "Image and video generation":
+      - heading "Image and video generation" [level=3]
+      - button "Refresh models"
+      - paragraph: Choose models marked Image or Video, grouped by provider. Fetch and save a provider's models to add them here. Generation requires a connected provider that supports the selected task.
+      - text: Image model
+      - combobox "Image model":
+        - option "Automatic fallback" [selected]
+      - text: Video model
+      - combobox "Video model":
+        - option "Automatic fallback" [selected]
+  - region "Provider catalogs":
+    - heading "Provider catalogs" [level=3]
+    - searchbox "Search configured providers"
+    - region "API keys":
+      - heading "API keys" [level=4]
+      - paragraph: Configure provider API keys and optional fallback keys.
+      - list:
+        - listitem:
+          - text: Renamed Acme Gateway acme-gateway Custom
+          - button "Edit Renamed Acme Gateway (acme-gateway)": Edit
+          - button "Delete Renamed Acme Gateway (acme-gateway)": Delete
+      - button "Add provider":
+        - img
+        - text: Add provider
+      - button "Add a custom provider":
+        - img
+        - text: Add a custom provider
+    - region "Account-backed models":
+      - heading "Account-backed models" [level=4]
+      - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
+      - button "Manage accounts"
+      - status: No providers configured in this group.
+      - button "Add provider":
+        - img
+        - text: Add provider
   - region "Decision model":
     - heading "Decision model" [level=3]
-    - text: Decision model
+    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - combobox "Decision model" [disabled]:
       - option "Off" [selected]
-    - paragraph: Enable the Jev group in Plugins to use browser decisions.
     - button "Manage plugins"
-  - region "API keys":
-    - heading "API keys" [level=3]
-    - paragraph: Configure provider API keys and optional fallback keys.
-    - list:
-      - listitem:
-        - text: Renamed Acme Gateway Custom
-        - button "Edit Renamed Acme Gateway (acme-gateway)": Edit
-        - button "Delete Renamed Acme Gateway (acme-gateway)": Delete
-    - button "Add provider":
-      - img
-      - text: Add provider
-    - button "Add a custom provider":
-      - img
-      - text: Add a custom provider
-  - region "Account-backed models":
-    - heading "Account-backed models" [level=3]
-    - paragraph: Configure catalogs for providers that use connected accounts. Manage sign-in and usage in Accounts.
-    - button "Manage accounts"
-    - list
-    - button "Add provider":
-      - img
-      - text: Add provider

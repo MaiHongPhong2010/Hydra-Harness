@@ -1,0 +1,16 @@
+{
+  "accounts": [
+    {"id": "mcp:linear", "title": "Linear account", "credentialKey": "mcp-client/linear"},
+    {"id": "mcp:notion", "title": "Notion account", "credentialKey": "mcp-client/notion"}
+  ],
+  "sharedOwner": "hydra-native:mcp",
+  "duplicateNamesAndKeysRefused": true,
+  "presetRegistryShared": ["minimal", "code", "chat", "cordis", "standard", "connector-authored"],
+  "emptyWorkspaceServerLayerKeepsConnectors": true,
+  "linear": {"toolLoading": "eager", "firstRequestTool": "mcp__linear__lookup", "approvedCalls": 1},
+  "notion": {"toolLoading": "on-demand", "loader": "mcp__notion__load_tools", "loadedTool": "mcp__notion__lookup", "approvedCalls": 1},
+  "registrationPerConnector": 1,
+  "disableWithdrawsAccountAndPreservesGrant": true,
+  "reenableRestoresSameGrant": true,
+  "privateTokensInPublicResponses": false
+}

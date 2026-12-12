@@ -17,6 +17,9 @@ export interface SessionsPortSummary {
   blank: boolean
   cwd?: string
   updatedAt: number
+  running: boolean
+  parentId?: SessionId
+  origin?: 'subagent'
 }
 
 /** Session-list facts sibling domains read: readiness, selection, and the row map. */
@@ -55,6 +58,12 @@ export interface SessionsPort {
    * @param id - session id (must exist in the list store).
    */
   open(id: SessionId): void
+  /**
+   * Publish a Host-confirmed composition selection.
+   * @param sessionId - switched session.
+   * @param agentPreset - confirmed preset id.
+   */
+  noteAgentPreset(sessionId: SessionId, agentPreset: string): void
   /** Clear the current selection into the no-session view state. */
   clear(): void
 }

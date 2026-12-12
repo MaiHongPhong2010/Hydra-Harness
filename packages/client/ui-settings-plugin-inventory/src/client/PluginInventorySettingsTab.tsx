@@ -294,7 +294,7 @@ function NativePluginCatalog({
       {entry.restartRequired ? <p className={css.status}>{t('restartRequired')}</p> : null}
       {!entry.toggleable ? <p className={css.status}>{t('requiredPlugin')}</p> : null}
       {resetNative === undefined || entry.presetId === undefined ? null : <Button
-        variant="outline" size="sm" disabled={drafts.saving || mutating !== null || !nativePlugins.overridden?.(entry.entryId)}
+        variant="outline" size="sm" disabled={drafts.saving || mutating !== null || !nativePlugins?.overridden?.(entry.entryId)}
         onClick={() => { reset(entry, resetNative) }}
       >{t('resetInherited')}</Button>}
     </>

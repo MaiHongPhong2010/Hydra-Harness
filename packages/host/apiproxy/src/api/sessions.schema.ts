@@ -16,7 +16,7 @@ import type {
   SessionProjectionsBlock, SessionSearchItem, SessionSummary,
 } from './sessions.ts'
 import type { ToolEventView } from './events.ts'
-import type { AttachmentIdType, ImageAttachmentLimits, ImageAttachmentRef, VideoAttachmentRef } from '@hydraharness/harness-attachment'
+import type { AttachmentIdType, FileAttachmentRef, ImageAttachmentLimits, ImageAttachmentRef, VideoAttachmentRef } from '@hydraharness/harness-attachment'
 import type { WorkspaceId } from './workspace.ts'
 import {
   SESSION_SEARCH_RESULT_LIMIT,
@@ -71,6 +71,7 @@ export const conversationRevisionSchema: z.ZodType<ConversationRevision> = z.obj
       content: z.array(z.union([
         z.object({ type: z.literal('text'), text: z.string() }),
         z.object({ type: z.literal('image'), attachment: imageAttachmentRefSchema }),
+        z.object({ type: z.literal('file'), attachment: fileAttachmentRefSchema }),
       ])),
       source: z.looseObject({ kind: z.literal('user') }),
     })),
@@ -363,6 +364,7 @@ export const imageMediaTypeSchema = z.union([
 export const promptContentPartSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('text'), text: z.string() }),
   z.object({ type: z.literal('image'), mediaType: imageMediaTypeSchema, data: z.string(), name: z.string().optional() }),
+  z.strictObject({ type: z.literal('file'), receiptId: z.string().min(1) }),
 ])
 
 /** session.prompt request payload, including optional browser-local request provenance. */
@@ -394,6 +396,13 @@ export const imageAttachmentRefSchema = z.object({
   height: z.number().int().positive(),
   name: z.string().optional(),
 }) as unknown as z.ZodType<ImageAttachmentRef>
+
+/** Durable verbatim file reference; receipt authority belongs to prompt admission, not this metadata. */
+export const fileAttachmentRefSchema = z.strictObject({
+  attachmentId: attachmentIdSchema,
+  name: z.string().min(1).refine(name => !/[\\/\u0000-\u001f\u007f]/u.test(name)),
+  bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+}) satisfies z.ZodType<FileAttachmentRef>
 
 /** Durable video reference; URLs and workspace paths are never accepted as ids. */
 export const videoAttachmentRefSchema = z.object({

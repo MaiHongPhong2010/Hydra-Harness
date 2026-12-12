@@ -1,0 +1,37 @@
+{
+  "defaultExposesBothTools": true,
+  "agentBoundsOverrideHost": true,
+  "catalog": {
+    "pageSize": 1,
+    "firstIds": ["original"],
+    "firstNextOffset": 1,
+    "secondIsCurrent": true,
+    "secondNextOffset": null
+  },
+  "reference": {
+    "header": "Referenced session version original",
+    "multiplePages": true,
+    "allPagesWithin256Bytes": true,
+    "originalPromptRestored": true,
+    "assistantText": "Original preserved answer.",
+    "originalCitationsPreserved": true,
+    "revisedPromptExcluded": true,
+    "activeVersionChanged": false
+  },
+  "invalidResults": [
+    "Invalid version catalog offset.",
+    "Invalid version catalog arguments.",
+    "Invalid version reference arguments.",
+    "requested session version does not exist",
+    "Version reference offset splits a Unicode code point.",
+    "Invalid version reference offset.",
+    "Invalid version reference arguments."
+  ],
+  "offListResult": "Unknown tool",
+  "disabledAfterRestartResult": "Unknown tool",
+  "replay": {
+    "catalogPreserved": true,
+    "referenceResultPreserved": true,
+    "selectedVersionPreserved": true
+  }
+}

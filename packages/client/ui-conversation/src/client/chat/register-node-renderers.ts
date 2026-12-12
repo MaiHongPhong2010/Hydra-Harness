@@ -64,6 +64,7 @@ export function registerChatNodeRenderers(
     inject: (sessionId: SessionId) => ({ retryRevision: (key: string) => retryRevision(sessionId, key) }),
     children: {
       'conversation.chat.turnTail': { kind: 'chain', scope: 'session' },
+      'conversation.chat.actionCards': { kind: 'single', scope: 'session' },
       'conversation.chat.assistant-actions': { kind: 'list', scope: 'session' },
     },
   }, TurnTailNodeView))

@@ -1,0 +1,283 @@
+{
+  "runs": [
+    {
+      "finalResponse": "SDK plan approve complete.",
+      "finishReason": "completed",
+      "question": {
+        "questions": [
+          {
+            "detail": "# SDK review plan\n\nInspect report.txt and summarize the findings.",
+            "header": "Plan review",
+            "id": "plan-review",
+            "intent": {
+              "approve": "Approve",
+              "kind": "plan-review"
+            },
+            "options": [
+              {
+                "description": "Leave plan mode; the plan is carried out from the next step.",
+                "label": "Approve"
+              },
+              {
+                "description": "Stay in plan mode; feedback goes back to the model.",
+                "label": "Keep planning"
+              }
+            ],
+            "question": "Approve this plan and leave plan mode?"
+          }
+        ],
+        "requestId": "{{requestId}}",
+        "sessionId": "{{sessionId}}"
+      },
+      "answer": {
+        "answers": [
+          {
+            "id": "plan-review",
+            "selected": [
+              "Approve"
+            ]
+          }
+        ]
+      },
+      "toolResult": {
+        "content": [
+          {
+            "text": "Plan approved \u2014 plan mode exited; carry out the plan starting with your next step.",
+            "type": "text"
+          }
+        ],
+        "isError": false,
+        "toolCallId": "sdk-plan-approve",
+        "type": "tool-result"
+      },
+      "modeChanges": [
+        true,
+        false
+      ],
+      "wireOrder": [
+        "acknowledgement",
+        "question",
+        "answer",
+        "completion"
+      ],
+      "eventOrder": [
+        "command/run",
+        "plan/mode",
+        "agent/inbox/spliced",
+        "command/done",
+        "turn/start",
+        "memory/policy",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "session/title",
+        "user/message",
+        "request/header",
+        "request/context",
+        "llm/call-start",
+        "llm/call-first-output",
+        "assistant/chunk",
+        "assistant/chunk",
+        "assistant/chunk",
+        "llm/call-end",
+        "assistant/chunk",
+        "assistant/message",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "plan/mode",
+        "step/start",
+        "request/header",
+        "llm/call-start",
+        "llm/call-first-output",
+        "assistant/chunk",
+        "assistant/chunk",
+        "llm/call-end",
+        "assistant/chunk",
+        "assistant/chunk",
+        "assistant/message",
+        "step/end",
+        "turn/end"
+      ],
+      "notificationOrder": [
+        "session.event:command/run",
+        "session.event:plan/mode",
+        "session.event:agent/inbox/spliced",
+        "session.event:command/done",
+        "session.status:running",
+        "session.event:turn/start",
+        "session.event:memory/policy",
+        "session.event:agent/inbox/spliced",
+        "session.event:step/start",
+        "session.event:user/message",
+        "session.event:user/message",
+        "session.event:session/title",
+        "session.event:user/message",
+        "session.event:request/header",
+        "session.event:request/context",
+        "session.event:llm/call-start",
+        "session.event:llm/call-first-output",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:llm/call-end",
+        "session.event:assistant/chunk",
+        "session.event:assistant/message",
+        "session.event:tool/call",
+        "session.event:tool/result",
+        "session.event:step/end",
+        "session.event:plan/mode",
+        "session.event:step/start",
+        "session.event:request/header",
+        "session.event:llm/call-start",
+        "session.event:llm/call-first-output",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:llm/call-end",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:assistant/message",
+        "session.event:step/end",
+        "session.event:turn/end",
+        "session.status:idle",
+        "session.query.completed:"
+      ]
+    },
+    {
+      "finalResponse": "SDK plan reject complete.",
+      "finishReason": "completed",
+      "question": {
+        "questions": [
+          {
+            "detail": "# SDK review plan\n\nInspect report.txt and summarize the findings.",
+            "header": "Plan review",
+            "id": "plan-review",
+            "intent": {
+              "approve": "Approve",
+              "kind": "plan-review"
+            },
+            "options": [
+              {
+                "description": "Leave plan mode; the plan is carried out from the next step.",
+                "label": "Approve"
+              },
+              {
+                "description": "Stay in plan mode; feedback goes back to the model.",
+                "label": "Keep planning"
+              }
+            ],
+            "question": "Approve this plan and leave plan mode?"
+          }
+        ],
+        "requestId": "{{requestId}}",
+        "sessionId": "{{sessionId}}"
+      },
+      "answer": {
+        "answers": [
+          {
+            "id": "plan-review",
+            "selected": [],
+            "custom": "Keep the summary concise."
+          }
+        ]
+      },
+      "toolResult": {
+        "content": [
+          {
+            "text": "The user chose to keep planning; their feedback: Keep the summary concise.",
+            "type": "text"
+          }
+        ],
+        "isError": true,
+        "toolCallId": "sdk-plan-reject",
+        "type": "tool-result"
+      },
+      "modeChanges": [
+        true
+      ],
+      "wireOrder": [
+        "acknowledgement",
+        "question",
+        "answer",
+        "completion"
+      ],
+      "eventOrder": [
+        "command/run",
+        "plan/mode",
+        "agent/inbox/spliced",
+        "command/done",
+        "turn/start",
+        "agent/inbox/spliced",
+        "step/start",
+        "user/message",
+        "user/message",
+        "request/header",
+        "llm/call-start",
+        "llm/call-first-output",
+        "assistant/chunk",
+        "assistant/chunk",
+        "assistant/chunk",
+        "llm/call-end",
+        "assistant/chunk",
+        "assistant/message",
+        "tool/call",
+        "tool/result",
+        "step/end",
+        "step/start",
+        "llm/call-start",
+        "llm/call-first-output",
+        "assistant/chunk",
+        "assistant/chunk",
+        "llm/call-end",
+        "assistant/chunk",
+        "assistant/chunk",
+        "assistant/message",
+        "step/end",
+        "turn/end"
+      ],
+      "notificationOrder": [
+        "session.event:command/run",
+        "session.event:plan/mode",
+        "session.event:agent/inbox/spliced",
+        "session.event:command/done",
+        "session.status:running",
+        "session.event:turn/start",
+        "session.event:agent/inbox/spliced",
+        "session.event:step/start",
+        "session.event:user/message",
+        "session.event:user/message",
+        "session.event:request/header",
+        "session.event:llm/call-start",
+        "session.event:llm/call-first-output",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:llm/call-end",
+        "session.event:assistant/chunk",
+        "session.event:assistant/message",
+        "session.event:tool/call",
+        "session.event:tool/result",
+        "session.event:step/end",
+        "session.event:step/start",
+        "session.event:llm/call-start",
+        "session.event:llm/call-first-output",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:llm/call-end",
+        "session.event:assistant/chunk",
+        "session.event:assistant/chunk",
+        "session.event:assistant/message",
+        "session.event:step/end",
+        "session.event:turn/end",
+        "session.status:idle",
+        "session.query.completed:"
+      ]
+    }
+  ],
+  "planAfterRestart": {
+    "active": true,
+    "pending": false
+  },
+  "sameDurableIdentitiesAfterRestart": true
+}

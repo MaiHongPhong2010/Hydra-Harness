@@ -1,0 +1,13 @@
+[
+  ["tool/code-dispatch-start", {
+    "rootCallId": "compile", "parentCallId": "compile", "subCallId": "compile:code:1",
+    "name": "todo_write", "arguments": {"todos": [{"content": "Typed task", "status": "completed"}]}
+  }],
+  ["todo/write", {"todos": [{"content": "Typed task", "status": "completed"}]}],
+  ["tool/code-dispatch", {
+    "rootCallId": "compile", "parentCallId": "compile", "subCallId": "compile:code:1",
+    "name": "todo_write", "arguments": {"todos": [{"content": "Typed task", "status": "completed"}]},
+    "isError": false,
+    "content": [{"type": "text", "text": "Updated todo list: 0 pending, 0 in progress, 1 completed."}]
+  }]
+]

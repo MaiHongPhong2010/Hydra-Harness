@@ -13,7 +13,7 @@ Additionally, launching the desktop application via `npm run desktop` failed on 
 1. **Preemptive Browser Connection Handover**:
    - In `apps/desktop/main.cjs`, `handleBrowserMessage` now cancels pending permissions on the active browser controller (`browser?.cancelPermissions()`), notifies the previous connection to close (`postBrowser(browserConnection, 'hydra-browser-close')`), resets `browserConnection = undefined`, and accepts the new connection ID.
    - When an agent or session initiates a connection, it cleanly preempts the prior connection without rejecting or requiring a manual desktop restart.
-   - Updated `packages/browser/browser-electron/tests/child.spec.ts` to test desktop bridge preemption cleanly, verifying that the previous connection's `closed` promise resolves and the incoming connection takes ownership.
+   - Updated `packages/browser/browser-runtime/tests/child.spec.ts` to test desktop bridge preemption cleanly, verifying that the previous connection's `closed` promise resolves and the incoming connection takes ownership.
 
 2. **Clean `utilityProcess` Environment**:
    - In `apps/desktop/main.cjs` `startHost()`, explicitly scrub `ELECTRON_RUN_AS_NODE` from `hostEnv` (`delete hostEnv.ELECTRON_RUN_AS_NODE`) before calling `utilityProcess.fork()`.
@@ -33,6 +33,6 @@ Additionally, launching the desktop application via `npm run desktop` failed on 
 
 ## Testing
 
-- Unit test in `packages/browser/browser-electron/tests/child.spec.ts`: `preempts earlier desktop browser connection when another agent connects` passes.
-- All 92 browser-electron tests pass cleanly (`pnpm test packages/browser/browser-electron`).
+- Unit test in `packages/browser/browser-runtime/tests/child.spec.ts`: `preempts earlier desktop browser connection when another agent connects` passes.
+- The Electron browser suite passed all 92 tests.
 - Desktop smoke suite passes cleanly (`pnpm --filter @hydraharness/harness-desktop run smoke`).

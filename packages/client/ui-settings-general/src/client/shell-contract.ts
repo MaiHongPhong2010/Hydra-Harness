@@ -12,7 +12,8 @@ import type { HostObservable, InjectFace, PropsRenderSlots, PropsRuntime } from 
 import type {} from '@hydraharness/harness-client-ui-sidebar/client'
 // Type-only: pulls the settings slot declarations the shell renders into.
 import type {} from '@hydraharness/harness-client-ui-settings/client'
-import type { WorkspaceId, WorkspaceSettingsStatus } from '@hydraharness/harness-api-remotes/client'
+import type { SettingsTarget, WorkspaceId, WorkspaceSettingsStatus } from '@hydraharness/harness-api-remotes/client'
+import type { SettingsSelectionSnapshot, SettingsNavigationRequest } from '@hydraharness/harness-client-ui-settings/client'
 import type { GeneralItem } from './GeneralSection.tsx'
 
 /** One nav row projected from a settings.section registration's options. */
@@ -36,6 +37,23 @@ export interface SettingsOnboardingStep {
 export type SettingsRootInjected = {
   /** Localized navigation search and empty-state labels. */
   searchCopy: { label: string; empty: string }
+  /** Available documents and actions for a local Settings window. */
+  scope?: {
+    select: (target: SettingsTarget) => Promise<void>
+    copy: {
+      label: string
+      global: string
+      layer: string
+      shared: string
+      local: string
+      loading: string
+      unavailable: string
+      untrusted: string
+      permissions: string
+      trust: string
+      revoke: string
+    }
+  }
   /** Read whether selected project commands await a trust decision. */
   workspaceStatus: (workspaceId: WorkspaceId) => Promise<WorkspaceSettingsStatus>
   /** Record explicit acceptance or refusal on the Host. */
@@ -43,6 +61,10 @@ export type SettingsRootInjected = {
   /** Localized trust dialog copy. */
   trustCopy: { title: string; description: string; allow: string; cancel: string }
   hooks: {
+    /** Explicit navigation gestures from other mounted features. */
+    settingsNavigation: HostObservable<SettingsNavigationRequest | null>
+    /** Reads the addressed document and its readiness. */
+    settingsSelection: HostObservable<SettingsSelectionSnapshot>
     /** General preference labels used by navigation search. */
     generalItems: HostObservable<readonly GeneralItem[]>
     /** settings.section ledger projected into ordered nav rows. */
@@ -61,7 +83,7 @@ export type SettingsRootInjected = {
 export type SettingsRootComponentProps =
   PropsRuntime<'sidebar.settings'>
   & PropsRenderSlots<
-    | 'settings.trigger'
+    | 'settings.trigger' | 'settings.launcher.notifications'
     | 'settings.header'
     | 'settings.action'
     | 'settings.close'

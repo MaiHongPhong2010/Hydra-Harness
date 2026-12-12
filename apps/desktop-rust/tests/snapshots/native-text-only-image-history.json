@@ -1,0 +1,14 @@
+{
+  "physicalImageCounts":[1,2,0,0,2,2],
+  "textOnlyPlaceholder":"[image omitted because this model accepts text only; attachment sha256:FIRST8HEX]",
+  "placeholderOccurrencesPerTextRequest":2,
+  "newImageAdmission":"MODEL_DOES_NOT_SUPPORT_IMAGES",
+  "textOnlyReadImage":"MODEL_DOES_NOT_SUPPORT_IMAGES",
+  "offloadEvents":0,
+  "providerRetries":0,
+  "visionImagesRestored":true,
+  "sourceMessagesUnchanged":true,
+  "restartExact":true,
+  "originalAttachmentBytesExact":true,
+  "finalText":"Original images survive restart."
+}

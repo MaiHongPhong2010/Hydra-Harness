@@ -5,7 +5,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
-import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
+import { bindSnapshotSelector, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   createSnapshotStore, EMPTY_CHAT_SNAPSHOT, EMPTY_CONVERSATION_VIEWS,
 } from '@hydraharness/harness-client-runtime/client'
@@ -26,7 +26,7 @@ import type { HeroShellProps } from '../src/client/skeleton/EmptyHero.tsx'
 import { InputBar } from '../src/client/skeleton/InputBar.tsx'
 import type { InputBarProps } from '../src/client/skeleton/InputBar.tsx'
 import type {
-  ComposerBarOwnerProps, ConversationHeaderLineageOwnerProps,
+  ComposerBarOwnerProps, ConversationHeaderLineageOwnerProps, ConversationHeaderViewActionsOwnerProps,
 } from '../src/client/contract/slots.ts'
 import type { ViewTab } from '../src/client/contract/views.ts'
 
@@ -102,6 +102,8 @@ function mount(
     composerBlock?: { reason: string }
     /** Mutable view ledger used by registration-order regressions. */
     viewTabs?: ViewTab[]
+    hasViewActions?: boolean
+    renderViewActions?: boolean
   } = {},
 ) {
   const root = sid('root')
@@ -131,6 +133,7 @@ function mount(
   })
   const workspaces = createSnapshotStore<WorkspaceListState>(workspaceState(workspaceRows))
   const session = createSnapshotStore<ConversationSnapshot>(snapshot)
+  const fileUploads = createSnapshotStore({})
   const useSession = bindSnapshotSelector(session)
   const chat = createChatStore().create()
   chat.actions.setDraft('ordinary draft')
@@ -141,6 +144,7 @@ function mount(
   const open = vi.fn()
   const slotCalls: string[] = []
   const lineageOwners: ConversationHeaderLineageOwnerProps[] = []
+  const viewActionOwners: ConversationHeaderViewActionsOwnerProps[] = []
   const viewTabs = options.viewTabs ?? [
     { id: 'chat', label: 'Chat' },
     { id: 'trajectory', label: 'Trajectory' },
@@ -149,6 +153,7 @@ function mount(
     list: () => viewTabs,
     subscribe: () => () => {},
     version: () => 1,
+    hasActions: () => options.hasViewActions ?? false,
   }
   /** Owner share handed to the two composer tool-row seats, per render. */
   const seatOwners: { key: string; owner: unknown }[] = []
@@ -163,9 +168,17 @@ function mount(
       lineageOwners.push(owner as ConversationHeaderLineageOwnerProps)
       return opts?.fallback ?? null
     }
+    if (key === 'conversation.session.header.views.actions') {
+      const props = owner as ConversationHeaderViewActionsOwnerProps
+      viewActionOwners.push(props)
+      return options.hasViewActions === true && options.renderViewActions !== false
+        ? <button type="button" onClick={() => { const first = props.foldedViews[0]; if (first !== undefined) props.selectView(first.id) }}>More views</button>
+        : null
+    }
     if (key === 'conversation.session.header') {
       return (
         <ConversationSessionHeader
+          useResource={props.useResource}
           sessionId={SID}
           SessionProvider={({ children }) => children(SID)}
           useSession={useSession}
@@ -186,6 +199,7 @@ function mount(
     if (key === 'conversation.session') {
       return (
         <ConversationSession
+          useResource={props.useResource}
           sessionId={SID}
           SessionProvider={({ children }) => children(SID)}
           useSession={useSession}
@@ -199,7 +213,7 @@ function mount(
           renderSlot={renderSlot as never}
           views={views}
           releaseSessionImages={vi.fn()}
-          bindDraftMirror={write => wiring.bindMirror(write)}
+          bindDraftMirror={(write, storedDraft) => wiring.bindMirror(write, storedDraft)}
         />
       )
     }
@@ -209,6 +223,7 @@ function mount(
       const bar = owner as ComposerBarOwnerProps
       return (
         <InputBar
+          useResource={props.useResource}
           sessionId={SID}
           SessionProvider={({ children }) => children(SID)}
           useSession={useSession}
@@ -224,6 +239,8 @@ function mount(
           resolveSubmitMode={() => 'queue'}
           toggleCommandMenu={vi.fn()}
           useNotices={bindSnapshotSelector(wiring.notices)} useComposerPreferences={select => select({ busyEnter: 'queue', plainText: false, showContextUsage: true, sendShortcut: 'enter' })}
+          useFileUploads={bindSnapshotSelector(fileUploads)}
+          useImageUploads={bindSnapshotSelector(fileUploads)}
           useLexicon={bindSnapshotSelector(wiring.lexicon)}
           useMenuLauncher={bindSnapshotSelector(createSnapshotStore<string | null>(null))}
           stop={stop}
@@ -254,6 +271,7 @@ function mount(
       : (opts?.fallback ?? null)
   )) as ConversationRootProps['renderSlotChain']
   const props: ConversationRootProps = {
+    useResource: useEmptyResource,
     sessionId: SID,
     SessionProvider: ({ children }) => children(SID),
     useSession,
@@ -270,7 +288,7 @@ function mount(
   }
   const view = render(<ConversationRoot {...props} />)
   return {
-    view, chat, sink, retargetWorkspace, session, slotCalls, lineageOwners, seatOwners, open,
+    view, chat, sink, retargetWorkspace, session, slotCalls, lineageOwners, viewActionOwners, seatOwners, open,
     pickerOwner: () => pickerOwner,
     rerender: () => { view.rerender(<ConversationRoot {...props} />) },
   }
@@ -294,6 +312,54 @@ describe('Hero chrome', () => {
 })
 
 describe('ConversationRoot resident composer', () => {
+  it('places View actions after tabs and folds only while rendered actions can offer the hidden Views', () => {
+    const watched = new Map<Element, (width: number) => void>()
+    class Observer implements ResizeObserver {
+      constructor(private readonly callback: ResizeObserverCallback) {}
+      observe(target: Element): void {
+        watched.set(target, (width) => {
+          const size = [{ inlineSize: width, blockSize: 0 }]
+          const entry: ResizeObserverEntry = {
+            target, borderBoxSize: size, contentBoxSize: size, devicePixelContentBoxSize: size,
+            contentRect: new DOMRectReadOnly(0, 0, width, 0),
+          }
+          this.callback([entry], this)
+        })
+      }
+      disconnect(): void {}
+      unobserve(): void {}
+    }
+    vi.stubGlobal('ResizeObserver', Observer)
+    const options = { hasViewActions: true, viewTabs: [
+      { id: 'chat', label: 'Chat' }, { id: 'trajectory', label: 'Trajectory' }, { id: 'waterfall', label: 'Waterfall' },
+    ] }
+    const b = mount(conversationSnapshot(), undefined, undefined, options)
+    const tablist = b.view.getByRole('tablist')
+    const more = b.view.getByRole('button', { name: 'More views' })
+    expect(tablist.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    act(() => { watched.get(tablist.parentElement!)?.(220); watched.get(more.parentElement!)?.(32) })
+    expect(b.view.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Chat'])
+    expect(b.viewActionOwners.at(-1)?.foldedViews.map(view => view.id)).toEqual(['trajectory', 'waterfall'])
+    fireEvent.click(more)
+    expect(b.chat.store.getSnapshot().view).toBe('trajectory')
+    expect(b.viewActionOwners.at(-1)?.activeViewId).toBe('trajectory')
+    options.hasViewActions = false
+    b.rerender()
+    expect(b.view.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['Chat', 'Trajectory', 'Waterfall'])
+    expect(b.view.queryByRole('button', { name: 'More views' })).toBeNull()
+  })
+
+  it('keeps every View accessible when the contribution renders nothing and hides its actions on blank sessions', () => {
+    const b = mount(conversationSnapshot(), undefined, undefined, { hasViewActions: true, renderViewActions: false })
+    expect(b.view.getAllByRole('tab')).toHaveLength(2)
+    expect(b.viewActionOwners.at(-1)?.foldedViews).toEqual([])
+    b.view.unmount()
+    const blank = mount(conversationSnapshot({ blank: true, composerPhase: 'blank' }), undefined, undefined, { hasViewActions: true })
+    expect(blank.view.queryByRole('tab')).toBeNull()
+    expect(blank.view.queryByRole('button', { name: 'More views' })).toBeNull()
+    expect(blank.viewActionOwners).toEqual([])
+  })
+
   it('renders the composer inert with the blocker\u2019s own reason', () => {
     const b = mount(conversationSnapshot(), undefined, undefined, {
       composerBlock: { reason: 'select a model first' },

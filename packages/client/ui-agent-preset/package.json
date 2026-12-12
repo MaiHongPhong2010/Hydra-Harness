@@ -39,7 +39,9 @@
         "@hydraharness/harness-client-locale",
         "@hydraharness/harness-client-runtime",
         "@hydraharness/harness-client-ui-conversation",
+        "@hydraharness/harness-client-ui-layout",
         "@hydraharness/harness-client-ui-settings",
+        "@hydraharness/harness-client-ui-sidebar",
         "@hydraharness/harness-api-remotes"
       ],
       "platform": "web"
@@ -57,7 +59,9 @@
     "@hydraharness/harness-client-locale": "workspace:^",
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
+    "@hydraharness/harness-client-ui-layout": "workspace:^",
     "@hydraharness/harness-client-ui-settings": "workspace:^",
+    "@hydraharness/harness-client-ui-sidebar": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^"
   },
   "devDependencies": {
@@ -67,8 +71,10 @@
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-test-runtime": "workspace:^",
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
+    "@hydraharness/harness-client-ui-layout": "workspace:^",
     "@hydraharness/harness-client-ui-primitives": "workspace:^",
     "@hydraharness/harness-client-ui-settings": "workspace:^",
+    "@hydraharness/harness-client-ui-sidebar": "workspace:^",
     "@hydraharness/harness-client-ui-slots": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@types/react": "~18.3.1",

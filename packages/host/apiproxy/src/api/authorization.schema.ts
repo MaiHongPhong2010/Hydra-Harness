@@ -76,6 +76,7 @@ const promptSchema = z.object({
 }) satisfies z.ZodType<Wire<AuthorizationPromptView>>
 
 const entrySchema = z.object({
+  platformLinks: z.object({ usageUrl: z.string(), topUpUrl: z.string() }).optional(),
   key: authorizationKeySchema,
   label: z.string().min(1).max(512),
   methods: z.array(methodSchema).min(1).max(32),

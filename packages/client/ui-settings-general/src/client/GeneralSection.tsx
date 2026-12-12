@@ -11,6 +11,7 @@ export const GENERAL_GROUPS = [
   { slot: 'settings.general.popout.item', title: 'general.popout' },
   { slot: 'settings.general.notifications.item', title: 'general.notifications' },
   { slot: 'settings.general.toys.item', title: 'general.toys' },
+  { slot: 'settings.general.data.item', title: 'general.data' },
 ] as const satisfies readonly { slot: string; title: SettingsKey }[]
 
 /** One registered preference's localized search label. */
@@ -36,19 +37,21 @@ export type GeneralSectionComponentProps = PropsRuntime<'settings.section'>
  * @param props - feature registry and section search.
  * @returns the General settings column.
  */
-export function GeneralSection({ renderSlot, useGeneralItems, query = '', t }: GeneralSectionComponentProps) {
+export function GeneralSection({ renderSlot, useGeneralItems, workspace = false, query = '', t }: GeneralSectionComponentProps) {
   const items = useGeneralItems(value => value)
   const needle = query.trim().toLocaleLowerCase()
-  const wholePage = needle === '' || t('general.nav').toLocaleLowerCase().includes(needle)
+  const title = t(workspace ? 'general.permissions' : 'general.nav')
+  const wholePage = needle === '' || title.toLocaleLowerCase().includes(needle)
+  const groups = GENERAL_GROUPS.filter(group => !workspace || group.slot === 'settings.general.permissions.item')
   return <div className={css.section}>
-    <h1 className={css.title}>{t('general.nav')}</h1>
-    {GENERAL_GROUPS.map((group) => {
+    <h1 className={css.title}>{title}</h1>
+    {groups.map((group) => {
       const wholeGroup = wholePage || t(group.title).toLocaleLowerCase().includes(needle)
       const rows = items.filter(item => item.slot === group.slot
         && (wholeGroup || item.label.toLocaleLowerCase().includes(needle)))
       if (rows.length === 0) return null
       return <section className={css.group} key={group.slot} aria-label={t(group.title)}>
-        <h2 className={css.heading}>{t(group.title)}</h2>
+        {!workspace && <h2 className={css.heading}>{t(group.title)}</h2>}
         <div className={css.card}>{rows.map(row =>
           <div className={css.item} key={row.id}>{renderSlot(group.slot, {}, { only: row.id })}</div>)}</div>
       </section>

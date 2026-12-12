@@ -3,3 +3,4 @@ export { apply, inject } from './apply.ts'
 export type {
   ToolCallOwnerProps, ToolCallViewProps, ToolDetailsProps, ToolHostDescriptionInjected, ToolTreeProps,
 } from './contract/slots.ts'
+export type { UserQuestionPanels, UserQuestionProjection, UserQuestionRecord } from './user-questions.ts'

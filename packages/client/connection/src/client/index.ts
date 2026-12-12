@@ -5,6 +5,12 @@
  */
 import type { Context } from '@hydraharness/cordis'
 import type { HostDescription, IApiClient } from './api.ts'
+export type {
+  DeepSeekAccountBalanceValue, DeepSeekAccountClient, DeepSeekAccountClientMetadata,
+  DeepSeekAccountNotification, DeepSeekAccountNotificationAction, DeepSeekAccountNotificationBatch,
+  DeepSeekAccountNotificationEvent, DeepSeekAccountNotificationId, DeepSeekAccountProfile,
+  DeepSeekAccountProfileValue, DeepSeekAccountRequest, DeepSeekAccountUserId, DeepSeekAccountWallet,
+} from '@hydraharness/harness-host-apiproxy/client'
 import { ConnectionController, type ConnectionConfig, type ConnectionSinks, type ConnectionState } from './connection.ts'
 import { FixtureApiClient } from './fixture.ts'
 import { WebApiClient } from './web-api-client.ts'

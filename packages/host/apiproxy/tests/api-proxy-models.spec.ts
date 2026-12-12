@@ -231,6 +231,38 @@ describe('Web session model selection', () => {
     }
   })
 
+  it('rejects file receipts before storing images or admitting a prompt on a host without receipt authority', async () => {
+    const { ctx, agent, sessionId } = await harness()
+    const saveImages = vi.fn()
+    const followup = vi.fn()
+    const steer = vi.fn()
+    ctx.provide('attachments', { saveImages } as never)
+    Object.assign(agent, { followup, steer })
+    const api = createApiProxy(ctx, {
+      defaultModelSelection: () => ({ provider: 'deepseek-official', model: 'deepseek-chat' }),
+      cwd: '/tmp',
+    })
+    try {
+      for (const mode of ['queue', 'steer'] as const) {
+        const result = await api.sessions.prompt(request({
+          sessionId, mode, content: [
+            { type: 'image', mediaType: 'image/png', data: 'AQ==' },
+            { type: 'file', receiptId: 'unowned-receipt' },
+          ],
+        }))
+        expect(result.result).toMatchObject({
+          ok: false, error: { code: 'attachment-error', details: { reason: 'ATTACHMENT_FILES_UNSUPPORTED' } },
+        })
+      }
+      expect(saveImages).not.toHaveBeenCalled()
+      expect(followup).not.toHaveBeenCalled()
+      expect(steer).not.toHaveBeenCalled()
+      expect(agent.session.events).toHaveLength(0)
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('validates an ordered image batch before persisting any member', async () => {
     const { ctx, agent, sessionId } = await harness()
     const validateImage = vi.fn((_input: { data: Uint8Array }) => Promise.resolve())

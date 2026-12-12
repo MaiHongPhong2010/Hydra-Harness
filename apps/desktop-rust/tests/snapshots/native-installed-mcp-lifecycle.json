@@ -1,0 +1,7 @@
+{
+  "approved": {"approvalOutcomes": [], "toolResultIsError": false},
+  "installed": {"approvalOutcomes": [], "toolResultIsError": false},
+  "removed": {"approvalOutcomes": [], "toolResultIsError": true},
+  "unapproved": {"approvalOutcomes": ["unavailable"], "toolResultIsError": true},
+  "upgrade-race": {"approvalOutcomes": [], "toolResultIsError": true}
+}

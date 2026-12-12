@@ -2,6 +2,9 @@
   - navigation:
     - text: Settings
     - searchbox "Search settings"
+    - combobox "Settings scope":
+      - option "Global settings" [selected]
+      - option "workspace"
     - button "General":
       - img
       - text: General
@@ -31,30 +34,36 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT"
-    - option "Google"
-    - option "Claude"
-    - option "xAI"
-    - option "Kimi Code"
-    - option "Cursor"
-    - option "Kiro"
-    - option "Gemini Web" [selected]
-  - button "Fetch models" [disabled]
-  - paragraph:
-    - link "Read the full cookie-copy guide":
-      - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
-  - text: Sign-in method
-  - combobox "Sign-in method":
-    - option "Connect Gemini Web" [selected]
-    - option "Import Cookies"
-  - button "Connect"
-  - text: Accounts 0 accounts
-  - paragraph: Connect one Gemini account in the separate Hydra browser or import its cookies. The browser closes after sign-in. Images and videos use your Gemini Web account access; model listing does not confirm remaining quota.
-  - list "Accounts"
-  - paragraph: No accounts connected.
-  - status
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT"
+      - option "Google"
+      - option "Claude"
+      - option "xAI"
+      - option "Kimi Code"
+      - option "Cursor"
+      - option "Kiro"
+      - option "Gemini Web" [selected]
+    - paragraph:
+      - link "Read the full cookie-copy guide":
+        - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
+    - text: Sign-in method
+    - combobox "Sign-in method":
+      - option "Connect Gemini Web" [selected]
+      - option "Import Cookies"
+    - button "Connect"
+    - text: Accounts 0 accounts
+    - paragraph: Connect one Gemini account in the separate Hydra browser or import its cookies. The browser closes after sign-in. Images and videos use your Gemini Web account access; model listing does not confirm remaining quota.
+    - list "Accounts"
+    - paragraph: No accounts connected.
+    - status
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models" [disabled]

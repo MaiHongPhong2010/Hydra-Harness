@@ -1,4 +1,4 @@
-/** Global Settings editing with automatic, isolated workspace file overrides. */
+/** Settings editing and isolated workspace file overrides through the assembled Web app. */
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -87,7 +87,7 @@ describe('web e2e: global Settings and workspace overrides', () => {
     expect(await resolvedPermission(alphaId)).toEqual(scaffold.ctx.settings.get(PERMISSION_NS))
     betaId = await adopt(beta)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    expect(await settings().getByLabel('Settings for', { exact: true }).count()).toBe(0)
+    expect(await settings().getByLabel('Settings scope', { exact: true }).inputValue()).toBe('')
     await settings().getByRole('button', { name: 'Usage', exact: true }).waitFor()
     await settings().getByRole('button', { name: 'Models', exact: true }).click()
     await settings().getByRole('combobox', { name: 'Default model', exact: true }).waitFor()
@@ -100,6 +100,15 @@ describe('web e2e: global Settings and workspace overrides', () => {
     await settings().getByRole('button', { name: 'General', exact: true }).click()
     await expect.poll(() => settings().getByRole('button', { name: 'Standard mode', exact: true }).isEnabled()).toBe(true)
     await compareOrRefreshGolden(SNAPSHOT, await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), webSnapshotMode())
+    const scope = settings().getByLabel('Settings scope', { exact: true })
+    await scope.selectOption(alphaId)
+    const layer = settings().getByLabel('Workspace file', { exact: true })
+    expect(await layer.inputValue()).toBe('local')
+    await layer.selectOption('shared')
+    await settings().getByRole('heading', { name: 'Permissions', level: 1 }).waitFor()
+    expect(await settings().getByRole('button', { name: 'Models', exact: true }).count()).toBe(0)
+    await scope.selectOption('')
+    await settings().getByRole('button', { name: 'Models', exact: true }).waitFor()
   }, 90_000)
 
   it('keeps model and instructions global while project files override permissions only in their workspace', async () => {
@@ -141,7 +150,7 @@ describe('web e2e: global Settings and workspace overrides', () => {
     await page.reload({ waitUntil: 'load' })
     acknowledgeReloadConnectionLoss(tripwire, warningsBefore)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
-    expect(await settings().getByLabel('Settings for', { exact: true }).count()).toBe(0)
+    expect(await settings().getByLabel('Settings scope', { exact: true }).inputValue()).toBe('')
     await settings().getByRole('button', { name: 'Models', exact: true }).click()
     await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection()).toMatchObject(ACME)
     await page.setViewportSize({ width: 1280, height: 720 })

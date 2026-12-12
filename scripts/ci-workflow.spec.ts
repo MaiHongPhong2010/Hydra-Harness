@@ -81,6 +81,84 @@ describe('CI workflow', () => {
     expect(steps.find(step => step.name === 'Upload native fixture receipts')).toMatchObject({ if: 'always()' })
   })
 
+  it('keeps native Rust packages separate from legacy shell regression artifacts', () => {
+    const workflow = loadWorkflow('.github/workflows/desktop-rust.yml')
+    const job = workflowJob(workflow, 'desktop')
+    if (!isRecord(job.env) || !Array.isArray(job.steps)) throw new TypeError('Desktop package settings are missing')
+    const steps = job.steps.filter(isRecord)
+    const step = (name: string): Record<string, unknown> => {
+      const found = steps.find(step => step.name === name)
+      if (!found) throw new TypeError(`Desktop step is missing: ${name}`)
+      return found
+    }
+    const build = step('Test and build native app')
+    if (typeof build.run !== 'string') throw new TypeError('Desktop Cargo commands are missing')
+    expect(build.run.match(/--features desktop,rust-host/g)).toHaveLength(2)
+    expect(build.run.match(/ test --release /g)).toHaveLength(1)
+    expect(build.run.match(/ build --release /g)).toHaveLength(1)
+    expect(build.run).toContain('--bins')
+    expect(job.env.CARGO_BUILD_JOBS).toBe('2')
+    expect(new Set([job.env.DESKTOP_STAGE, job.env.NATIVE_PACKAGE, job.env.NATIVE_STAGE]).size).toBe(3)
+    const legacy = step('Archive and extract release executable')
+    expect(legacy.run).toContain('"${{ env.DESKTOP_BINARY }}"')
+    expect(legacy.run).not.toContain('NATIVE_')
+    expect(step('Verify extracted release with the Rust-only CLI')).toMatchObject({
+      env: { HYDRA_DESKTOP_RUST_BIN: '${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}' },
+    })
+    const assemble = step('Assemble native package with isolated build Host')
+    const webBuild = step('Build Web Host')
+    expect(webBuild.run).toBe('pnpm install --frozen-lockfile --ignore-scripts && pnpm run build:official')
+    expect(steps.indexOf(webBuild)).toBeLessThan(steps.indexOf(assemble))
+    expect(assemble.run).toContain('node apps/desktop-rust/build-native-package.mjs')
+    expect(assemble.run).toContain('${{ env.DESKTOP_BINARY }}')
+    expect(assemble.run).toContain('${{ env.HOST_BINARY }}')
+    expect(assemble.run).toContain('apps/web/dist "${{ env.NATIVE_PACKAGE }}"')
+    const archive = step('Archive and extract native package')
+    expect(archive.run).toContain('-C "${{ env.NATIVE_PACKAGE }}" .')
+    expect(archive.run).toContain('tar -xzf "${{ env.NATIVE_ARCHIVE }}" -C "${{ env.NATIVE_STAGE }}"')
+    const smoke = step('Verify extracted native package without app Node')
+    expect(smoke.run).toContain('native-release-smoke.mjs "${{ github.workspace }}/${{ env.NATIVE_STAGE }}"')
+    expect(steps.indexOf(assemble)).toBeGreaterThan(steps.indexOf(legacy))
+    expect(steps.indexOf(archive)).toBeGreaterThan(steps.indexOf(assemble))
+    expect(steps.indexOf(smoke)).toBeGreaterThan(steps.indexOf(archive))
+    const uploads = steps.filter(step => step.uses === 'actions/upload-artifact@v4')
+    expect(uploads).toEqual(expect.arrayContaining([
+      expect.objectContaining({ with: {
+        name: 'hydra-desktop-rust-${{ matrix.target }}-evaluation',
+        path: '${{ env.DESKTOP_ARCHIVE }}', 'if-no-files-found': 'error',
+      } }),
+      expect.objectContaining({ with: {
+        name: 'hydra-native-${{ matrix.target }}-evaluation',
+        path: '${{ env.NATIVE_ARCHIVE }}', 'if-no-files-found': 'error',
+      } }),
+    ]))
+    expect(job.env.NATIVE_ARCHIVE).toBe('hydra-native-${{ matrix.target }}.tar.gz')
+    expect(workflow.permissions).toEqual({ contents: 'read' })
+  })
+
+  it('checks native Desktop dependency changes and retains native Windows and legacy Linux checks', () => {
+    const workflow = loadWorkflow('.github/workflows/desktop-rust.yml')
+    expect(workflowEvent(workflow, 'pull_request').paths).toEqual(expect.arrayContaining([
+      'apps/desktop-rust/**', 'apps/cli/**', 'apps/web/**', 'packages/**', 'vendor/**',
+      'scripts/build.ts', 'scripts/client-build-environment.ts', 'scripts/pnpm-invocation.ts',
+      'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'package.json', 'tsconfig*.json', 'tsdown.config.ts',
+    ]))
+    const job = workflowJob(workflow, 'desktop')
+    if (!Array.isArray(job.steps)) throw new TypeError('Desktop steps are missing')
+    const steps = job.steps.filter(isRecord)
+    const cookies = steps.find(step => step.name === 'Verify packaged Windows Agent cookies')
+    expect(cookies).toMatchObject({ if: "runner.os == 'Windows'", shell: 'pwsh' })
+    expect(cookies?.run).toContain('browser-native-agent-smoke.mjs rust-native')
+    expect(cookies?.run).toContain('${{ env.NATIVE_STAGE }}/${{ env.DESKTOP_BINARY }}')
+    const linux = steps.find(step => step.name === 'Verify Linux desktop integrations')
+    expect(linux).toMatchObject({ if: "matrix.target == 'x86_64-unknown-linux-gnu'", shell: 'bash' })
+    for (const fixture of ['wsl-host-bootstrap.mjs', 'hotkeys.py --workspace', 'browser-smoke.py',
+      'files-workspace.mjs x11', 'general-settings.mjs', 'notifications.py', 'hotkeys.py --zoom']) {
+      expect(linux?.run).toContain(fixture)
+    }
+    expect(steps.filter(step => step.shell === 'bash')).toEqual([linux])
+  })
+
   it.each([
     ['ci.yml', 'node-24'],
     ['ci-master.yml', 'serial-linux-selfhosted'],

@@ -37,6 +37,7 @@
     "apps/web/tests/settings-regressions.e2e.ts",
     "apps/web/tests/settings-chrome.e2e.ts",
     "apps/web/tests/general-experience.e2e.ts",
+    "apps/web/tests/ui-controls.e2e.ts",
     "apps/web/tests/models-settings.e2e.ts",
     "apps/web/tests/live-model-discovery.e2e.ts",
     "apps/web/tests/auth-accounts.e2e.ts",

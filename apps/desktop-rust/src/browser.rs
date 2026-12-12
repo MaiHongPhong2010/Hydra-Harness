@@ -19,7 +19,7 @@ use std::{
     collections::HashMap,
     net::IpAddr,
     os::unix::fs::DirBuilderExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     rc::Rc,
     sync::{
         atomic::{AtomicU32, Ordering},
@@ -196,7 +196,7 @@ struct PageState {
     find: Option<find::FindResult>,
 }
 
-pub fn initialize(app: &AppHandle, origin: &str, mock_capture: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub fn initialize(app: &AppHandle, origin: &str, mock_capture: bool, native_home: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
     app.add_capability(
         json!({
             "identifier": "hydra-browser-chrome",
@@ -207,11 +207,14 @@ pub fn initialize(app: &AppHandle, origin: &str, mock_capture: bool) -> Result<(
         })
         .to_string(),
     )?;
-    let data_directory = app.path().app_data_dir()?.join("browser");
-    let legacy_home = std::env::var_os("HYDRA_HOME")
+    let data_directory = match native_home {
+        Some(home) => home.join("desktop-rust/browser"),
+        None => app.path().app_data_dir()?.join("browser"),
+    };
+    let legacy_home = native_home.map(Path::to_path_buf).or_else(|| std::env::var_os("HYDRA_HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
-        .or_else(|| app.path().home_dir().ok().map(|home| home.join(".hydra")))
+        .or_else(|| app.path().home_dir().ok().map(|home| home.join(".hydra"))))
         .map(|home| home.join("desktop-electron"));
     app.manage(Browser {
         mock_capture,

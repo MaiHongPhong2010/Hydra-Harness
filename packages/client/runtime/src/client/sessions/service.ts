@@ -1,18 +1,10 @@
 /**
- * SessionRuntime: root sessions service — list snapshot store (manager
- * projection; carries `current`, the persisted selection every
- * session-scoped surface keys off), Agent scope tree (mintScope pattern: no-op plugin
- * Fiber + ctx.extend scope tag; one scope per session, agent id === session
- * id), stable SessionBinding cache, breadcrumb-route projection.
+ * Browser Session list, primary selection, retained references and Agent scopes.
  *
- * Scope lifecycle is stage-driven: a scope is minted lazily on first
- * resolution (pure — resolution has no side effects and is render-safe);
- * the event window and deferred teardown key off the STAGED session, which
- * follows `list.current` exactly. Staging is the open signal: the window
- * opens ⟺ the session is on stage (today the stage is `current`; the staged
- * state can widen to a multi-pane list later). A session leaving the list
- * tears its scope down immediately unless it is the staged one, whose scope
- * survives frozen (read-only view) until the stage moves on.
+ * Selection and explicit retention open the same event window. The primary
+ * stage follows `list.current`. A removed Session's stage stays frozen until
+ * the primary view moves. An addressed secondary view keeps its reference
+ * until release, independently of selection.
  */
 import type { Context, Fiber } from '@hydraharness/cordis'
 import type {
@@ -29,9 +21,10 @@ import type { SessionProjectionMap } from '@hydraharness/harness-session-project
 import type { SnapshotStore } from '../contract/store.ts'
 import { createSnapshotStore } from '../contract/store.ts'
 import type { SessionFace } from '../contract/session.ts'
-import type { AgentContext, ISessions } from '../contract/sessions.ts'
+import type { AgentContext, ISessions, SessionReference } from '../contract/sessions.ts'
 import { createScope, scopeOf as scopeTagOf } from '../agents/scope.ts'
 import type { ConversationRuntime } from './conversation-assembler.ts'
+import type { PendingInteraction } from './pending.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
 import type { SessionListPhase, SessionSearchResultItem, SubagentCatalogSnapshot } from './manager.ts'
@@ -265,6 +258,7 @@ export class SessionRuntime implements ISessions {
   private readonly selection: SnapshotStore<SessionSelection>
 
   private readonly scopes = new Map<SessionId, ScopeRecord>()
+  private readonly holders = new Map<SessionId, number>()
   /** The provide channel (roster, materialization rules, current projection) — shared with the test runtime's double. */
   private readonly provideChannel: SessionProvideChannel
   /**
@@ -418,6 +412,7 @@ export class SessionRuntime implements ISessions {
 
   noteAgentPreset(sessionId: SessionId, agentPreset: string): void {
     this.manager.noteAgentPreset(sessionId, agentPreset)
+    this.projectList()
   }
 
   /**
@@ -624,8 +619,50 @@ export class SessionRuntime implements ISessions {
    * @param id - session id.
    * @returns binding, or undefined for a session neither listed nor already scoped.
    */
+  /** @inheritdoc */
+  publishInteraction(interaction: PendingInteraction): () => void {
+    return this.manager.get(interaction.sessionId).publishInteraction(interaction)
+  }
+
   binding(id: SessionId): SessionBinding | undefined {
     return this.resolve(id)?.binding
+  }
+
+  /** @inheritdoc */
+  retain(address: SessionId | SubagentAddress, options: { signal?: AbortSignal } = {}): SessionReference {
+    const { signal } = options
+    const cancelled = (): boolean => signal?.aborted === true
+    if (cancelled()) throw new DOMException('Session retention cancelled.', 'AbortError')
+    const id = typeof address === 'string' ? address : address.childSessionId
+    if (typeof address === 'string') {
+      if (!this.list.getSnapshot().ids.includes(id)) throw new Error('sessions.retain: session unavailable')
+    } else {
+      this.manager.retainSubagent(address)
+    }
+    this.holders.set(id, (this.holders.get(id) ?? 0) + 1)
+    let released = false
+    const release = (): void => {
+      if (released) return
+      released = true
+      signal?.removeEventListener('abort', release)
+      const count = this.holders.get(id) ?? 0
+      if (count > 1) this.holders.set(id, count - 1)
+      else this.holders.delete(id)
+      this.pruneScopes()
+    }
+    try {
+      const record = this.resolve(id)
+      if (record === undefined) throw new Error('sessions.retain: retained scope unavailable')
+      signal?.addEventListener('abort', release, { once: true })
+      // Scope providers may synchronously abort while materializing their bundle.
+      if (cancelled()) throw new DOMException('Session retention cancelled.', 'AbortError')
+      void record.session.open()
+      if (cancelled()) throw new DOMException('Session retention cancelled.', 'AbortError')
+      return { sessionId: id, session: record.session, release }
+    } catch (error) {
+      release()
+      throw error
+    }
   }
 
   /**
@@ -650,9 +687,7 @@ export class SessionRuntime implements ISessions {
   /**
    * Move the stage to the list's current session: sweep teardowns deferred
    * behind the previous occupant and pull the new occupant's history window.
-   * Staging IS the open signal — the window opens ⟺ the session is on stage
-   * — and open() is idempotent (an in-flight or completed open no-ops; a
-   * failed one retries the next time current is touched).
+   * Primary staging calls the same idempotent open used by a retained reference.
    */
   private followCurrent(): void {
     const snapshot = this.list.getSnapshot()
@@ -674,10 +709,8 @@ export class SessionRuntime implements ISessions {
   }
 
   /**
-   * Lazily mint the scope + binding for an eligible session. Eligibility and
-   * prune share one predicate: listed on the host or selected
-   * through a retained subagent address. Breadcrumb-only ancestors remain
-   * summary data and do not keep scopes alive.
+   * Lazily mint the scope and binding for a listed, selected or retained Session.
+   * Breadcrumb-only ancestors keep summary data.
    */
   private resolve(id: SessionId): ScopeRecord | undefined {
     const existing = this.scopes.get(id)
@@ -689,22 +722,30 @@ export class SessionRuntime implements ISessions {
     // mint and bind are one step so a live scope record implies a bound actx.
     session.bindScope(ctx)
     const binding: SessionBinding = { sessionId: id, session, ctx }
+    let provideInfo: SessionProvideInfo
+    try {
+      provideInfo = this.provideChannel.materializeInfo(binding)
+    } catch (error) {
+      session.unbindScope()
+      void fiber.dispose()
+      throw error
+    }
     const record: ScopeRecord = {
       fiber,
       ctx,
       binding,
       session,
       // Sources are bare observables; React binds selector hooks at its own boundary.
-      provideInfo: this.provideChannel.materializeInfo(binding),
+      provideInfo,
     }
     this.scopes.set(id, record)
     return record
   }
 
-  /** The one aliveness predicate shared by scope mint and prune: host-listed or currently addressed. */
+  /** Eligibility shared by scope creation and cleanup. */
   private eligible(id: SessionId): boolean {
     const { ids, current } = this.list.getSnapshot()
-    return current === id || ids.includes(id)
+    return current === id || ids.includes(id) || this.holders.has(id)
   }
 
   /** Project the manager's list snapshot into the store (title derivation is display-only). */

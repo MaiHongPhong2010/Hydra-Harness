@@ -4,7 +4,7 @@ The browser plugin that reconstructs durable top-level workflow runs as independ
 
 ## Durable state and replay
 
-`tool-workflow/run-start` creates one Context keyed by `runId`; member starts, member endings, and the run ending update that Context in log order. A history tail containing only updates remains pending until an older page supplies the unique start, after which prepend, complete replay, and live append produce the same state. A closed Turn or Step with missing terminal events presents the affected run or members as interrupted without changing the tool result.
+`tool-workflow/run-start` creates one Context keyed by `runId`; member starts, member endings, and the run ending update that Context in log order. A history tail containing only updates remains pending until an older page supplies the unique start, after which prepend, complete replay, and live append produce the same state. Background runs remain running after their launching Step or completed Turn closes. A containing Turn ending with `interrupted` or `forked` presents missing run or member endings as interrupted without changing the tool result; durable endings remain authoritative.
 
 Phase groups come only from members that actually started. Exact phase strings share a group, an omitted phase is distinct from the empty string, and settlement changes status without removing or reordering members.
 

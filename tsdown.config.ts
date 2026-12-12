@@ -1,3 +1,5 @@
+import { globSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { defineConfig } from 'tsdown'
 import { typertPlugin } from './packages/typert/generator/lib/types/tsdown-plugin.js'
 
@@ -16,7 +18,9 @@ function isBuildFaceClient(value: unknown): boolean {
 export default defineConfig(({ env }) => {
   const client = isBuildFaceClient(env?.HYDRA_BUILD_FACE)
   return {
-    workspace: ['vendor/*', 'packages/*/*', 'apps/cli'],
+    workspace: globSync(['vendor/*/package.json', 'packages/*/*/package.json', 'apps/cli/package.json'], {
+      cwd: import.meta.dirname,
+    }).map(manifest => dirname(manifest).replaceAll('\\', '/')),
     entry: client ? '' : ['lib/types/{index,invariant,startup,proxy}.js'],
     outDir: 'lib',
     format: ['esm'],

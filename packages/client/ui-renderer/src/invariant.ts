@@ -15,8 +15,9 @@ export const name = 'client-ui-renderer-invariant'
 export const inject = ['invariants']
 
 /**
- * No runtime invariant: the package installs the render adapter and provides a
- * mount callback but owns no event stream or mutable cross-plugin data relation.
+ * No runtime invariant: resource subscriptions expose their snapshots directly.
+ * The registry keeps provider and holder ownership private and emits no separate
+ * events that could disagree with those snapshots.
  */
 const install: InvariantInstaller = () => {}
 

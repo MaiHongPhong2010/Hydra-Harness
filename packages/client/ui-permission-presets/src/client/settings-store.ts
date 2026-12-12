@@ -36,6 +36,8 @@ export interface PermissionSettingsState {
   currentValue: string
   options: readonly PermissionDefaultOption[]
   revision: number
+  /** Project defaults apply when the Host creates a chat. */
+  workspace?: boolean
   /** Whether the addressed document overrides its inherited default. */
   overridden?: boolean
   /** Preset applied by clearing the explicit override. */
@@ -156,13 +158,14 @@ export class PermissionPresetSettingsController {
       draft.error = null
     })
     try {
+      const target = this.describeFace.target
       const response = await this.api.settings.mutate({
-        ...this.describeFace.target,
+        ...target,
         ns: PERMISSION_SETTINGS_NS,
         ops: preset === undefined ? [{ op: 'unset', path: ['defaultPreset'] }]
           : [{ op: 'set', path: ['defaultPreset'], value: preset }],
         expectedRevision: view.revision,
-        applyPermissionToOpenSessions: true,
+        ...(target?.workspaceId === undefined ? { applyPermissionToOpenSessions: true } : {}),
       })
       if (!response.result.ok) throw new Error(response.result.error.message)
       this.saving = false
@@ -233,6 +236,7 @@ export class PermissionPresetSettingsController {
         state.currentValue = resolved.currentValue
         state.options = resolved.options
         state.revision = view.revision
+        state.workspace = view.workspaceId !== undefined
         state.overridden = this.schema.hasPath(view.user, ['defaultPreset'])
         const inherited = (view.base as { defaultPreset?: unknown } | null)?.defaultPreset
         state.inheritedValue = typeof inherited === 'string' ? inherited : undefined

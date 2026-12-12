@@ -34,6 +34,8 @@ It reuses the `DEEPSEEK_API_KEY` credential reference (no new secret) but **not*
 
 The entry above is the base layer of the `web-search-deepseek` Settings section: a user layer over it reaches the NEXT search, because the provider projects the section per call rather than capturing it at registration. The seam's provider selection therefore never flickers when an endpoint or model changes. `apiKey` carries `role('secret')`, so it never rides a `describe()` response in any layer — a configuration surface learns only whether the credentials domain holds a value for the reference `apiKeyEnv` names, never whether a layer carries a literal key.
 
+`apiKeyFallbackEnvs` lists backup credentials in request order. HTTP 401, 402, 403, and 429 advance to the next key. `modelFallbacks` lists model IDs for the same Messages endpoint. HTTP 404 advances to the next model with the current key. Each auxiliary request is logged before dispatch, and all attempts share the Web Search deadline.
+
 A legacy literal key in the writable user settings layer migrates to `HYDRA_DEEPSEEK_SEARCH_API_KEY` through Credentials before that field is removed. A failed migration retains the existing key for retry on reload. Operator composition literals remain operator-owned; use credential references for editable configuration.
 
 ## Mapping

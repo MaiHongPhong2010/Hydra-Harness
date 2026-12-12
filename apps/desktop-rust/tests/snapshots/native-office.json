@@ -1,0 +1,29 @@
+{
+  "direct": {
+    "catalog": "office",
+    "initial": [],
+    "afterLoad": ["document_render", "document_convert", "document_recalculate"],
+    "afterRepeatedLoad": ["document_render", "document_convert", "document_recalculate"],
+    "nextTurn": ["document_render", "document_convert", "document_recalculate"],
+    "coldResume": ["document_render", "document_convert", "document_recalculate"],
+    "missingEngine": {
+      "text": "The document converter is unavailable.",
+      "error": {"name": "OfficeToolError", "code": "OFFICE_UNAVAILABLE"}
+    }
+  },
+  "code": {
+    "initial": [],
+    "afterLoad": ["document_render", "document_convert", "document_recalculate"],
+    "nextTurn": ["document_render", "document_convert", "document_recalculate"],
+    "coldResume": [],
+    "afterReload": ["document_render", "document_convert", "document_recalculate"]
+  },
+  "standard": {
+    "tools": ["document_render", "document_convert", "document_recalculate"],
+    "skillInvocations": ["office"]
+  },
+  "minimal": {
+    "tools": [],
+    "skillInvocations": []
+  }
+}

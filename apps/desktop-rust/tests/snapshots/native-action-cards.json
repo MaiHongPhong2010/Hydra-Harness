@@ -1,0 +1,119 @@
+{
+  "lifecycle": {
+    "projection": {
+      "proposals": {
+        "$DISMISS_CARD": {
+          "cardId": "$DISMISS_CARD",
+          "turn": 1,
+          "action": "enable_official_plugin",
+          "title": "Dismiss choice",
+          "brief": "Enable the optional native plugin.",
+          "details": {
+            "name": "hydra-native:tool-result-pruner"
+          }
+        },
+        "$ENABLE_CARD": {
+          "cardId": "$ENABLE_CARD",
+          "turn": 2,
+          "action": "enable_official_plugin",
+          "title": "Enable pruning on restart",
+          "brief": "Enable the optional native plugin.",
+          "details": {
+            "name": "hydra-native:tool-result-pruner"
+          }
+        }
+      },
+      "decisions": {
+        "$DISMISS_CARD": {
+          "cardId": "$DISMISS_CARD",
+          "action": "enable_official_plugin",
+          "phase": "dismissed"
+        },
+        "$ENABLE_CARD": {
+          "cardId": "$ENABLE_CARD",
+          "action": "enable_official_plugin",
+          "phase": "enabled",
+          "data": {
+            "application": "restart-required"
+          }
+        }
+      }
+    },
+    "dismissed": {
+      "status": "settled",
+      "decision": {
+        "cardId": "$DISMISS_CARD",
+        "action": "enable_official_plugin",
+        "phase": "dismissed"
+      }
+    },
+    "enabled": {
+      "status": "settled",
+      "decision": {
+        "cardId": "$ENABLE_CARD",
+        "action": "enable_official_plugin",
+        "phase": "enabled",
+        "data": {
+          "application": "restart-required"
+        }
+      }
+    },
+    "refused": [
+      {
+        "status": "refused",
+        "reason": "unknown"
+      },
+      {
+        "status": "refused",
+        "reason": "unavailable"
+      }
+    ],
+    "firstAssistantIdMatches": true,
+    "oneProposalPerTurn": true,
+    "notices": [
+      {
+        "source": {
+          "kind": "action-cards",
+          "form": "notice",
+          "through": "$DECISION_SEQ"
+        },
+        "statuses": [
+          {
+            "action": "enable_official_plugin",
+            "phase": "dismissed",
+            "title": "Dismiss choice"
+          }
+        ]
+      },
+      {
+        "source": {
+          "kind": "action-cards",
+          "form": "notice",
+          "through": "$DECISION_SEQ"
+        },
+        "statuses": [
+          {
+            "action": "enable_official_plugin",
+            "phase": "enabled",
+            "title": "Enable pruning on restart",
+            "application": "restart-required"
+          }
+        ]
+      }
+    ],
+    "noAutomaticModelRequests": true,
+    "repeatDismissUnchanged": true,
+    "restartHistoryExact": true,
+    "pendingEnabled": true,
+    "activeAfterRestart": true,
+    "profileEnabled": true
+  },
+  "subagent": {
+    "proposalAbsent": true,
+    "refused": {
+      "status": "refused",
+      "reason": "not-live-root"
+    },
+    "pluginUnchanged": true
+  }
+}

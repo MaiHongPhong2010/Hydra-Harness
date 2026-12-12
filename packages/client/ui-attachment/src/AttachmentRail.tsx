@@ -18,6 +18,16 @@ export interface AttachmentRailItem {
   alt: string
   /** Accessible label of the item's remove control. */
   removeLabel: string
+  /** Optional early-upload presentation; omission preserves the image-only rail. */
+  upload?: {
+    status: 'uploading' | 'ready' | 'error'
+    label: string
+    loaded?: number
+    total?: number
+    error?: string
+    retryLabel?: string
+    retryText?: string
+  }
 }
 
 /** Rail-level strings the owner resolves from its own locale namespace. */
@@ -62,13 +72,15 @@ function pageBehavior(): ScrollBehavior {
  * @param props.labels - rail-level strings (group name, open tooltip, arrows).
  * @param props.onOpen - single-click open of one item's original image.
  * @param props.onRemove - remove one item from the draft.
+ * @param props.onRetry - retry a failed early upload, when supplied.
  * @returns the rail group with its paging arrows.
  */
-export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, onOpen, onRemove }: {
+export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, onOpen, onRemove, onRetry }: {
   items: readonly T[]
   labels: AttachmentRailLabels
   onOpen: (item: T) => void
   onRemove: (item: T) => void
+  onRetry?: ((item: T) => void) | undefined
 }) {
   const railRef = useRef<HTMLDivElement | null>(null)
   // null marks the first layout pass: a rail that MOUNTS over an existing
@@ -165,7 +177,7 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, on
         onScroll={updateEdges}
       >
         {items.map(item => (
-          <div key={item.id} className={css.item}>
+          <div key={item.id} className={css.item} data-upload-status={item.upload?.status}>
             <button
               type="button"
               className={css.thumbnail}
@@ -182,6 +194,15 @@ export function AttachmentRail<T extends AttachmentRailItem>({ items, labels, on
             >
               <IconCloseFill14 size={12} />
             </button>
+            {item.upload !== undefined && <div className={css.upload}>
+              <span className={css.uploadLabel} role={item.upload.status === 'error' ? 'alert' : 'status'}
+                title={item.upload.error} aria-label={item.upload.error}>{item.upload.label}</span>
+              {item.upload.status === 'uploading' && <progress className={css.progress}
+                aria-label={item.upload.label} value={item.upload.loaded ?? 0} max={Math.max(1, item.upload.total ?? 1)} />}
+              {item.upload.status === 'error' && <button type="button" className={css.retry}
+                aria-label={item.upload.retryLabel} disabled={onRetry === undefined}
+                onClick={() => { onRetry?.(item) }}>{item.upload.retryText ?? item.upload.retryLabel}</button>}
+            </div>}
           </div>
         ))}
       </div>

@@ -10,6 +10,7 @@ import type { Context } from '@hydraharness/cordis'
 import type { SnapshotSelectorHook } from '@hydraharness/harness-client-ui-slots'
 import { createSlotRenderer } from './scoped-slots.tsx'
 import { buildRenderApp } from './app.tsx'
+import { ClientResourceRegistry } from './resources.ts'
 
 /** Selector hook over a session's conversation snapshot. */
 export type UseSession<Snap extends object = object> = SnapshotSelectorHook<Snap>
@@ -76,7 +77,10 @@ function mountApp(container: HTMLElement, app: () => ReactNode): Root {
  * @param ctx - Plugin context.
  */
 export function apply(ctx: Context): void {
-  ctx.slots.install(createSlotRenderer())
+  const resources = new ClientResourceRegistry()
+  ctx.reflect.provide('resources', resources)
+  ctx.effect(() => () => { resources.dispose() }, 'ui-renderer: resource streams')
+  ctx.slots.install(createSlotRenderer(resources))
   ctx.reflect.provide('uiRenderer', {
     mount: (container: HTMLElement): (() => void) => {
       const root = mountApp(container, buildRenderApp({ ctx }))

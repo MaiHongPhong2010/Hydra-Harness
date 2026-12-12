@@ -1,0 +1,9 @@
+{
+  "fallback": "Xin chào thế giới một",
+  "rename": {
+    "title": "Tên riêng của tôi",
+    "messageSeqs": [],
+    "source": { "kind": "user" }
+  },
+  "wireTitleVisible": false
+}

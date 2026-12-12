@@ -1,0 +1,9 @@
+{
+  "records": [
+    { "type": "tool-workflow/run-start", "data": { "runId": "$RUN", "name": "failed-review" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 1, "label": "failed-review", "childId": "$CHILD_1" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 1, "outcome": "failed" } },
+    { "type": "tool-workflow/run-end", "data": { "runId": "$RUN", "stopReason": "completed" } }
+  ],
+  "result": "workflow \"failed-review\" completed (1 agent).\nReturn value:\n{\n  \"review\": null\n}"
+}

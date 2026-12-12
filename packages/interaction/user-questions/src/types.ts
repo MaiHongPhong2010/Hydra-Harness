@@ -5,6 +5,8 @@
  * @module @hydraharness/harness-user-questions/types
  */
 
+import type { CallId } from '@hydraharness/harness-llm/brand'
+
 /** One selectable answer offered to the user. */
 export interface AskUserQuestionOption {
   /** User-facing label. */
@@ -63,4 +65,11 @@ export interface AskUserQuestionAnswerItem {
 export interface AskUserQuestionAnswer {
   /** Structured answers keyed by question id. */
   answers: AskUserQuestionAnswerItem[]
+}
+
+declare module '@hydraharness/harness-llm' {
+  interface MessageSourceMap {
+    /** Durable reply to a continued `ask_user_question` call. */
+    'user-question-reply': { kind: 'user-question-reply'; callId: CallId; outcome: 'answered' }
+  }
 }

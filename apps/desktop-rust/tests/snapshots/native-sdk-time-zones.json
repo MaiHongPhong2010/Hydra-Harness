@@ -1,0 +1,12 @@
+{
+  "sdk-explicit-zone": {
+    "sourceZone": "America/New_York",
+    "prompt": "Use my selected zone",
+    "contextSource": "time-context"
+  },
+  "sdk-process-zone": {
+    "sourceZone": "America/Los_Angeles",
+    "prompt": "Use the SDK process zone",
+    "contextSource": "time-context"
+  }
+}

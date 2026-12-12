@@ -206,15 +206,20 @@ describe('ImageGallery', () => {
     const useWorkspaces: MessageImagesProps['useWorkspaces'] = () => {
       throw new Error('MessageImages does not read the workspace list snapshot')
     }
+    const useResource: MessageImagesProps['useResource'] = () => {
+      throw new Error('MessageImages does not read global resources')
+    }
     const props: MessageImagesProps = {
       sessionId: 'message-images-test' as MessageImagesProps['sessionId'],
       useSession,
       useSessions,
       useWorkspaces,
+      useResource,
       useProjection: () => undefined,
       useInput,
       inputActions: {
         setDraft: vi.fn(),
+        insertQuote: vi.fn(),
         addImages: vi.fn(() => true),
         removeImage: vi.fn(),
         pruneImages: vi.fn(),

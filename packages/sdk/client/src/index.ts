@@ -21,6 +21,14 @@ export type { NotificationSubscription } from './client.ts'
 export { JsonRpcResponseError } from '@hydraharness/harness-sdk-protocol'
 export type {
   ContentBlock,
+  SdkEncodedImageBlock,
+  SdkPromptContentBlock,
+  CommandExecution,
+  SessionQueryResult,
+  SdkUserQuestionRequest,
+  SdkUserQuestionAnswer,
+  SdkUserQuestionResult,
+  SdkUserQuestionCancelled,
   HydraHarnessOptions,
   HarnessClientOptions,
   HarnessNotification,

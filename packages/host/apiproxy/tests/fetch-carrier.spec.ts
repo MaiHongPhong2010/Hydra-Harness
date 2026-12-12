@@ -5,6 +5,89 @@ import { RpcId } from '../src/api/rpc.ts'
 import { toFetchHandler } from '../src/fetch/handler.ts'
 import { AbstractApiClient, InProcessApiClient } from '../src/fetch/client.ts'
 
+describe('native question wait and late-answer carrier', () => {
+  const address = { sessionId: 'native-session' as never, callId: 'question-call' as never }
+  const bodyString = (init?: RequestInit): string => {
+    if (typeof init?.body !== 'string') throw new Error('Expected a JSON request body.')
+    return init.body
+  }
+  class NativeClient extends AbstractApiClient {
+    constructor(private readonly fetcher: (input: URL, init?: RequestInit) => Promise<Response>) { super(1) }
+    protected doFetch(input: URL, init?: RequestInit): Promise<Response> { return this.fetcher(input, init) }
+  }
+
+  it('posts bare wait JSON, parses fragmented initial budget, and detaches on iterator return', async () => {
+    let cancelled = false
+    const client = new NativeClient(async (url, init) => {
+      expect(url.pathname).toBe('/api/userQuestions.attachWait')
+      expect(init?.headers).toEqual({ 'content-type': 'application/json' })
+      expect(JSON.parse(bodyString(init))).toEqual(address)
+      expect(init?.signal).toBeUndefined()
+      return new Response(new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"remaining'))
+          controller.enqueue(new TextEncoder().encode('Ms":1234}\n'))
+        },
+        cancel() { cancelled = true },
+      }), { headers: { 'content-type': 'application/x-ndjson; charset=utf-8' } })
+    })
+    const iterator = client.userQuestions.attachWait(address)[Symbol.asyncIterator]()
+    expect(await iterator.next()).toEqual({ done: false, value: { remainingMs: 1234 } })
+    await iterator.return?.()
+    expect(cancelled).toBe(true)
+  })
+
+  it('keeps the physical wait open until settled and releases an aborted attachment', async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    const client = new NativeClient(async () => new Response(new ReadableStream<Uint8Array>({
+      start(controller) { stream = controller; controller.enqueue(new TextEncoder().encode('{"remainingMs":0}\n')) },
+    }), { headers: { 'content-type': 'application/x-ndjson' } }))
+    const iterator = client.userQuestions.attachWait(address)[Symbol.asyncIterator]()
+    expect((await iterator.next()).value).toEqual({ remainingMs: 0 })
+    let ended = false
+    const waiting = iterator.next().then((result) => { ended = true; return result })
+    await new Promise(resolve => setTimeout(resolve, 5))
+    expect(ended).toBe(false)
+    stream.close()
+    expect(await waiting).toEqual({ done: true, value: undefined })
+    const abort = new AbortController()
+    const second = client.userQuestions.attachWait(address, abort.signal)[Symbol.asyncIterator]()
+    await second.next()
+    const blocked = second.next()
+    abort.abort()
+    await expect(blocked).rejects.toMatchObject({ name: 'AbortError' })
+  })
+
+  it.each(['{"remainingMs":-1}\n', '{"remainingMs":"2"}\n', 'not json\n'])('rejects invalid wait record %s', async (body) => {
+    const client = new NativeClient(async () => new Response(body, { headers: { 'content-type': 'application/x-ndjson' } }))
+    await expect(client.userQuestions.attachWait(address)[Symbol.asyncIterator]().next()).rejects.toThrow()
+  })
+
+  it('validates late-answer envelopes, correlates rpc ids, and preserves native refusal details', async () => {
+    const answer = { ...address, answer: { answers: [{ id: 'choice', selected: ['Keep'] }] } }
+    for (const result of [
+      { ok: true, value: { accepted: true } },
+      { ok: false, error: { code: 'BAD_ANSWER', message: 'Unknown choice.', details: address } },
+      { ok: false, error: { code: 'REPLY_QUEUED', message: 'Reply already queued.', details: address } },
+    ]) {
+      const client = new NativeClient(async (url, init) => {
+        expect(url.pathname).toBe('/api/userQuestions.answer')
+        const request = JSON.parse(bodyString(init)) as { type: string; method: string; rpcId: string; payload: unknown }
+        expect(request).toMatchObject({ type: 'client-request', method: 'userQuestions.answer', payload: answer })
+        return Response.json({ type: 'server-response', rpcId: request.rpcId, result })
+      })
+      expect((await client.userQuestions.answer(answer)).result).toEqual(result)
+    }
+    const mismatch = new NativeClient(async () => Response.json({ type: 'server-response', rpcId: 'foreign', result: { ok: true, value: { accepted: true } } }))
+    await expect(mismatch.userQuestions.answer(answer)).rejects.toThrow('rpcId mismatch')
+    const invalid = new NativeClient(async (_url, init) => {
+      const request = JSON.parse(bodyString(init)) as { rpcId: string }
+      return Response.json({ type: 'server-response', rpcId: request.rpcId, result: { ok: true, value: { accepted: 'yes' } } })
+    })
+    await expect(invalid.userQuestions.answer(answer)).rejects.toThrow()
+  })
+})
+
 /** Minimal in-memory ApiProxy: echoes rpcIds, scripts one frame per stream. */
 function fakeApi(overrides: Partial<{ muxFrames: MuxFrame[]; hostFrames: HostFrame[]; crashOn: string }> = {}): ApiProxy {
   const muxFrames = overrides.muxFrames ?? [{ type: 'session/subscribed', sessionId: 's1' as never, lastSeq: -1 }]

@@ -9,6 +9,7 @@ import {
 } from './SubagentReadOnlyComposer.tsx'
 import type {} from '@hydraharness/harness-client-locale/client'
 import { en, NS, type SubagentKey } from './locales.ts'
+import { subagentChatAddress, subagentChatResourceProvider } from './subagent-chat-resource.ts'
 
 declare module '@hydraharness/harness-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -46,9 +47,15 @@ function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatc
 export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-subagent: dictionaries')
   const sessions = ctx.sessions
+  ctx.inject(['resources'], (scope) => {
+    scope.effect(() => scope.resources.register(subagentChatResourceProvider(sessions)), 'ui-subagent: conversation resources')
+  })
   const catalogActions = (_parentSessionId: SessionId): SubagentCatalogInjected => ({
     openChild(address: SubagentAddress) {
       sessions.openSubagent(address)
+    },
+    openChildAside(address: SubagentAddress) {
+      ctx.emit('subagentchat/open', subagentChatAddress(address))
     },
     refresh(parentSessionId: SessionId) {
       void sessions.refreshSubagents(parentSessionId)

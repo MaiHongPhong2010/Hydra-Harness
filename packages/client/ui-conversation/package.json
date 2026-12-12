@@ -61,6 +61,7 @@
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-brand": "workspace:^",
     "@hydraharness/harness-client-connection": "workspace:^",
+    "@hydraharness/harness-client-file-upload": "workspace:^",
     "@hydraharness/harness-client-locale": "workspace:^",
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-ui-settings": "workspace:^",
@@ -78,6 +79,7 @@
     "@hydraharness/harness-permission-presets": "workspace:^",
     "@hydraharness/harness-plan-mode": "workspace:^",
     "@hydraharness/harness-session": "workspace:^",
+    "@hydraharness/harness-session-projection": "workspace:^",
     "@hydraharness/harness-tool-todo": "workspace:^"
   },
   "devDependencies": {
@@ -87,6 +89,7 @@
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-brand": "workspace:^",
     "@hydraharness/harness-client-connection": "workspace:^",
+    "@hydraharness/harness-client-file-upload": "workspace:^",
     "@hydraharness/harness-client-locale": "workspace:^",
     "@hydraharness/harness-client-runtime": "workspace:^",
     "@hydraharness/harness-client-test-runtime": "workspace:^",

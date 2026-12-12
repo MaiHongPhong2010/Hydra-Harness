@@ -1,0 +1,6 @@
+[
+  {"preset":"standard","inspectOffered":true,"programEntry":false},
+  {"preset":"cordis","inspectOffered":true,"programEntry":false},
+  {"preset":"code","inspectOffered":false,"programEntry":true},
+  {"preset":"inspect-only","inspectOffered":true,"programEntry":false}
+]

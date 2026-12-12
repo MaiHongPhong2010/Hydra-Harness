@@ -6,6 +6,10 @@ The doubles implement the same outward faces features receive through ctx (`Test
 
 Local DOM snapshots: `declare(children)` registers an auto frame whose per-key `<div data-slot>` wrappers are snapshot roots; `renderSlot(key, owner)` returns the slot-local view (container, scoped Testing Library queries, in-place `update(owner)`); a registered snapshot serializer folds CSS-module class hashes (`_frame_a1b2c3` → `frame`) to keep `.snap` files structural and collapses `<svg>` internals to a `data-content` fingerprint. Suites needing a custom page frame use `root.declare(children, Frame)` instead; `mount(plugin)` runs a real fiber with fail-loud service prechecks, and `dispose()` tears down views, feature fibers, minted scopes, and persisted store state on one axis.
 
+The sessions double implements synchronous `publishInteraction` with identity-fenced withdrawal, so feature-owned composer cards can be mounted without fabricating or settling a Host wait. Fixture snapshot changes remain explicit; this helper does not derive Host question projections.
+
+The workspace double records `prepareSessionDraft(prompt)` and can await a test-owned stub; it does not select presets or submit prompts.
+
 Not part of the product plugin graph (no `hydra.client`); feature packages depend on it in `devDependencies` only.
 
 ## Model Experience

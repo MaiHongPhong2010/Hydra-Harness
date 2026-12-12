@@ -5,6 +5,7 @@
 
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import type { FileAttachmentRef } from '@hydraharness/harness-attachment'
 import type {
   ModelRetryNode, SessionId, TurnErrorNode, UserMessageNode,
 } from '@hydraharness/harness-client-runtime/client'
@@ -12,7 +13,7 @@ import { conversationVersions } from '@hydraharness/harness-client-runtime/clien
 import type { SessionVersionId } from '@hydraharness/harness-session/types'
 import {
   Button, IconChevronDownOutline14, IconChevronLeftOutline14, IconChevronRightOutline14,
-  JsonBlock, MessageText, StateDot,
+  IconPaperclipOutline16, JsonBlock, MessageText, StateDot,
 } from '@hydraharness/harness-client-ui-primitives'
 import type { ChatNodeOwnerProps, ChatNodeViewProps, ChatViewSlotProps } from '../contract/slots.ts'
 import { ReferenceIcon } from '../reference/ReferenceIcon.tsx'
@@ -21,7 +22,10 @@ import { CompactionItem } from './CompactionItem.tsx'
 import { ContextInjectionRow } from './ContextInjectionRow.tsx'
 import { MessageIconActions } from './MessageIconActions.tsx'
 import { PromptVersionMenu } from './PromptVersionMenu.tsx'
+import { QuotedUserText } from './QuotedUserText.tsx'
+import { quotePresentationRanges, type QuotePresentationRange } from './quote-text.ts'
 import css from './MessageItem.module.css'
+import { ACTION_CARD_FENCES } from '../contract/action-card-fences.ts'
 import actionCss from './MessageIconActions.module.css'
 import type { PromptEditOptions } from '../contract/prompt-edit.ts'
 
@@ -30,20 +34,32 @@ type UserImage = Extract<UserMessageNode['content'][number], { type: 'image' }>
 function contentParts(content: readonly unknown[]): {
   text: string
   images: { attachment: UserImage['attachment'] }[]
+  files: FileAttachmentRef[]
   rest: unknown[]
 } {
   const texts: string[] = []
   const images: { attachment: UserImage['attachment'] }[] = []
   const rest: unknown[] = []
+  const files: FileAttachmentRef[] = []
   for (const block of content) {
+    if (typeof block !== 'object' || block === null) {
+      rest.push(block)
+      continue
+    }
     const b = block as { type?: string; text?: string; attachment?: unknown }
     if (b.type === 'text' && typeof b.text === 'string') texts.push(b.text)
     else if (b.type === 'image' && b.attachment !== undefined) {
       images.push({ attachment: (b as UserImage).attachment })
     }
+    else if (b.type === 'file' && typeof b.attachment === 'object' && b.attachment !== null
+      && typeof (b.attachment as Partial<FileAttachmentRef>).attachmentId === 'string'
+      && typeof (b.attachment as Partial<FileAttachmentRef>).name === 'string'
+      && typeof (b.attachment as Partial<FileAttachmentRef>).bytes === 'number'
+      && Number.isSafeInteger((b.attachment as Partial<FileAttachmentRef>).bytes)
+      && ((b.attachment as Partial<FileAttachmentRef>).bytes ?? -1) >= 0) files.push(b.attachment as FileAttachmentRef)
     else rest.push(block)
   }
-  return { text: texts.join(''), images, rest }
+  return { text: texts.join(''), images, files, rest }
 }
 
 function retrySeconds(milliseconds: number): number {
@@ -154,8 +170,8 @@ function TurnMaxTokensItem({ t }: {
 }
 
 /**
- * Display projection of reference forms in a user bubble (free geometry — no
- * textarea alignment constraint here); everything else stays plain text. The
+ * Display projection of quotes and reference forms in a user bubble (free geometry — no
+ * textarea alignment constraint here); quote contents stay literal. The
  * logged model text remains the single truth; this is presentation only.
  * Plain-text `/name` / `@name` word-boundary tokens decorate (the sent text
  * IS the reference — the bubble uses the same plainest token
@@ -163,7 +179,9 @@ function TurnMaxTokensItem({ t }: {
  * compose time, so shape alone decorates).
  */
 function projectUserText(text: string, sessionLabels: readonly string[]): ReactNode {
-  const ranges: { start: number; end: number; label: string; kind: 'session' | 'plain' }[] = []
+  const ranges: (QuotePresentationRange | { start: number; end: number; label: string; kind: 'session' | 'plain' })[] = [
+    ...quotePresentationRanges(text),
+  ]
   for (const rawLabel of [...new Set(sessionLabels)].sort((a, b) => b.length - a.length)) {
     const label = `@${rawLabel}`
     let start = text.indexOf(label)
@@ -183,14 +201,22 @@ function projectUserText(text: string, sessionLabels: readonly string[]): ReactN
     if (label.length <= 1) continue
     ranges.push({ start: tokenStart, end: tokenStart + label.length, label, kind: 'plain' })
   }
-  ranges.sort((a, b) => a.start - b.start
-    || (a.kind === b.kind ? b.end - a.end : a.kind === 'session' ? -1 : 1))
+  const priority = { quote: 0, separator: 1, session: 2, plain: 3 }
+  ranges.sort((a, b) => a.start - b.start || priority[a.kind] - priority[b.kind] || b.end - a.end)
   const parts: ReactNode[] = []
   let cursor = 0
   for (const range of ranges) {
     if (range.start < cursor) continue
-    const { start: tokenStart, end, label, kind } = range
+    const { start: tokenStart, end, kind } = range
     if (tokenStart > cursor) parts.push(<MessageText key={cursor} text={text.slice(cursor, tokenStart)} />)
+    if (range.kind === 'quote' || range.kind === 'separator') {
+      parts.push(range.kind === 'quote'
+        ? <QuotedUserText key={tokenStart} text={range.text} />
+        : <MessageText key={tokenStart} text={range.text} />)
+      cursor = end
+      continue
+    }
+    const { label } = range
     const referenceKind = kind === 'session'
       ? 'session'
       : label.startsWith('@')
@@ -239,15 +265,22 @@ function UserStyleBubble({
   referenceLabels?: readonly string[]
   t: ChatViewSlotProps['t']
 }): ReactNode {
-  const { text, images, rest } = contentParts(content)
+  const { text, images, files, rest } = contentParts(content)
   const truncated = (total: number): string => t('json.truncated', { total })
   const showBubble = text !== '' || rest.length > 0
   return (
     <div className={css.userRow} data-pending-steering={pending || undefined}>
       <div className={css.userStack} data-editing={editor !== undefined || undefined}>
         {renderMessageImages({ images, align: 'end' })}
+        {files.length > 0 && <div className={css.fileAttachments} role="group" aria-label={t('file.attached')}>
+          {files.map((file, index) => <div key={`${file.attachmentId}:${index}`} className={css.fileChip}>
+            <IconPaperclipOutline16 size={16} />
+            <span className={css.fileName} title={file.name}>{file.name}</span>
+            <span className={css.fileSize}>{t('file.size', { bytes: file.bytes.toLocaleString() })}</span>
+          </div>)}
+        </div>}
         {(showBubble || editor !== undefined) && <div className={css.bubble}>
-          {editor ?? projectUserText(text, referenceLabels)}
+          {editor ?? <div data-message-quote-source>{projectUserText(text, referenceLabels)}</div>}
           {rest.map((block, i) => <JsonBlock key={i} label={t('message.extraBlock')} payload={block} truncatedLabel={truncated} />)}
         </div>}
         {editor === undefined && referenceLabels.length > 0 && (
@@ -484,8 +517,9 @@ export const ContextMessageNodeView = memo(function ContextMessageNodeView({ nod
 })
 
 /** Automatic compaction keyed Chat renderer. */
-export const CompactionNodeView = memo(function CompactionNodeView({ node, t }: ChatNodeViewProps<'compaction'>) {
-  return <CompactionItem node={node.data} t={t} />
+export const CompactionNodeView = memo(function CompactionNodeView({ node, t, useProjection }: ChatNodeViewProps<'compaction'>) {
+  const actionCards = useProjection('actionCards')
+  return <CompactionItem node={node.data} t={t} hiddenFenceLanguages={actionCards === undefined ? undefined : ACTION_CARD_FENCES} />
 })
 
 /** Correlated retry-chain keyed Chat renderer. */

@@ -623,6 +623,34 @@ describe('subagent catalogs', () => {
     expect(api.callsOf('subagent.list')).toHaveLength(1)
   })
 
+  it('discovers children after parent tool results without child summary or membership frames', async () => {
+    vi.useFakeTimers()
+    try {
+      const api = new FakeApiClient()
+      const manager = new SessionManager(api, fakeRemote(), S1)
+      await manager.refreshSubagents(S1)
+      expect(manager.getListSnapshot().subagentsByParent[S1]?.entries).toEqual([])
+      api.onSubagentList = () => Promise.resolve(ok({ entries: [{
+        kind: 'child', id: S2, mode: 'one-shot', label: 'catalog-only child',
+        activity: 'inactive', hasChildren: false,
+      }], parentAvailable: true }))
+      manager.handleMuxEnvelope({ rpcId: 'result' as never, payload: {
+        type: 'session/event', sessionId: S1,
+        event: { type: 'tool/result', seq: 3, turn: 0, time: 3, data: {} } as never,
+      } })
+      manager.handleMuxEnvelope({ rpcId: 'end' as never, payload: {
+        type: 'session/event', sessionId: S1,
+        event: { type: 'turn/end', seq: 4, turn: 0, time: 4, data: {} } as never,
+      } })
+      await vi.advanceTimersByTimeAsync(50)
+      expect(api.callsOf('subagent.list')).toHaveLength(2)
+      expect(manager.getListSnapshot().items).toEqual([])
+      expect(manager.getListSnapshot().subagentsByParent[S1]?.entries).toMatchObject([
+        { kind: 'child', id: S2, label: 'catalog-only child' },
+      ])
+    } finally { vi.useRealTimers() }
+  })
+
   it('runs one trailing catalog refresh for a membership change coalesced into an in-flight pull', async () => {
     vi.useFakeTimers()
     try {
@@ -797,6 +825,36 @@ describe('remaining branches', () => {
     expect(result).toMatchObject({ ok: false, error: { code: 'workspace-attach-failed' } })
     expect(manager.getListSnapshot().items).toEqual([expect.objectContaining({ sessionId: S1 })])
     expect(manager.getListSnapshot().items[0]).not.toHaveProperty('cwd')
+  })
+
+  it.each(['before', 'after'] as const)('keeps the Host fork checkout when session-added arrives %s the RPC result', async (arrival) => {
+    const api = new FakeApiClient()
+    api.onList = () => Promise.resolve(ok({ items: [{ ...summary(S1), cwd: '/w/source', agentPreset: 'source-preset' }] }))
+    const pending = deferred<Awaited<ReturnType<typeof api.onFork>>>()
+    api.onFork = () => pending.promise
+    const manager = new SessionManager(api, fakeRemote())
+    await manager.refreshList()
+    const added = () => {
+      manager.handleHostEnvelope({
+        rpcId: ok(null).rpcId,
+        payload: {
+          type: 'host/session-added', sessionId: S2, parentSessionId: S1,
+          blank: false, cwd: '/w/independent-child', agentPreset: 'host-preset',
+        },
+      })
+    }
+    const fork = manager.fork({ sessionId: S1 })
+    if (arrival === 'before') added()
+    pending.resolve(ok({ sessionId: S2 }))
+    await expect(fork).resolves.toEqual({ ok: true, value: { sessionId: S2 } })
+    if (arrival === 'after') {
+      expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).not.toHaveProperty('cwd')
+      added()
+    }
+    expect(manager.getListSnapshot().items.find(item => item.sessionId === S2)).toMatchObject({
+      parentSessionId: S1, blank: false, cwd: '/w/independent-child', agentPreset: 'host-preset',
+    })
+    expect(api.callsOf('session.list')).toHaveLength(1)
   })
 
   it('reconciles a fork child published before workspace attachment fails', async () => {

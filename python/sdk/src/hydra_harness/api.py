@@ -5,9 +5,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
-from .client import HarnessClient, HarnessConfig
+from pydantic import ValidationError
+
+from .client import HarnessClient, HarnessConfig, NotificationSubscription, UserQuestionHandler
 from .errors import SdkProtocolError
-from .models import JsonObject, Notification
+from .models import CommandExecution, CommandResult, JsonObject, Notification
 
 
 @dataclass(slots=True)
@@ -33,6 +35,7 @@ class HydraHarnessConfig:
     shutdown_timeout_seconds: float | None = 1.0
     base_url: str | None = None
     api_key: str | None = None
+    on_user_question: UserQuestionHandler | None = None
 
 
 @dataclass(slots=True)
@@ -79,9 +82,11 @@ class HydraHarness:
                 env=env,
                 request_timeout_seconds=self.config.request_timeout_seconds,
                 shutdown_timeout_seconds=self.config.shutdown_timeout_seconds,
+                on_user_question=self.config.on_user_question,
             )
         )
         self._initialized = False
+        self._session_query = False
 
     def __enter__(self) -> "HydraHarness":
         self.start()
@@ -98,17 +103,20 @@ class HydraHarness:
         if self._initialized:
             return
         self._client.start()
-        self._client.initialize(
+        response = self._client.initialize(
             cwd=self._cwd,
             provider=self.config.provider,
             model=self.config.model,
             max_tokens=self.config.max_tokens,
+            capabilities={"sessionQuery": True},
         )
+        self._session_query = response.capabilities is not None and response.capabilities.get("sessionQuery") is True
         self._initialized = True
 
     def close(self) -> None:
         self._client.close()
         self._initialized = False
+        self._session_query = False
 
     def start_session(self, session_id: str | None = None) -> "Session":
         self.start()
@@ -120,8 +128,11 @@ class HydraHarness:
         *,
         session_id: str | None = None,
         on_notification: Callable[[Notification], None] | None = None,
+        time_zone: str | None = None,
     ) -> RunResult:
-        return self.start_session(session_id).run(input, on_notification=on_notification)
+        return self.start_session(session_id).run(
+            input, on_notification=on_notification, time_zone=time_zone
+        )
 
 
 class Session:
@@ -134,6 +145,7 @@ class Session:
         input: str | list[JsonObject],
         *,
         on_notification: Callable[[Notification], None] | None = None,
+        time_zone: str | None = None,
     ) -> RunResult:
         content_blocks = normalize_input(input)
         notifications: list[Notification] = []
@@ -152,12 +164,30 @@ class Session:
                     events.append(event)
 
         with self.harness.client.subscribe_session_notifications(self.id) as subscription:
-            message_id = self.harness.client.session_prompt(
-                self.id,
-                content_blocks,
-                notification_subscription=subscription,
-            )
+            execution = None
+            if self.harness._session_query:
+                query = self.harness.client.session_query(
+                    self.id, content_blocks,
+                    notification_subscription=subscription, time_zone=time_zone,
+                )
+                message_id = query.messageId
+                execution = query.execution
+            else:
+                message_id = self.harness.client.session_prompt(
+                    self.id, content_blocks,
+                    notification_subscription=subscription, time_zone=time_zone,
+                )
 
+            if execution is not None:
+                response, reason = _wait_for_command(subscription, self.id, execution, collect)
+                finish_reason(events)
+                return RunResult(
+                    session_id=self.id, final_response=response, finish_reason=reason,
+                    events=events, notifications=notifications,
+                    session_root=self.harness.config.session_root,
+                )
+
+            assert message_id is not None
             received = False
             while True:
                 notification = subscription.next()
@@ -181,6 +211,50 @@ class Session:
             notifications=notifications,
             session_root=self.harness.config.session_root,
         )
+
+
+def _wait_for_command(
+    subscription: NotificationSubscription,
+    session_id: str,
+    execution: CommandExecution,
+    collect: Callable[[Notification], None],
+) -> tuple[str, str]:
+    started = False
+    done = False
+    while True:
+        notification = subscription.next()
+        payload = notification.payload
+        owned = payload.get("sessionId") == session_id
+        event = payload.get("event") if notification.method == "session.event" and owned else None
+        data = event.get("data") if isinstance(event, dict) else None
+        matching = isinstance(data, dict) and data.get("commandId") == execution.commandId
+        if matching and event.get("type") == "command/run":
+            if started or not isinstance(data.get("name"), str) or not data["name"]:
+                raise SdkProtocolError("matching command/run requires one named command start")
+            started = True
+        if not started:
+            if matching and event.get("type") == "command/done":
+                raise SdkProtocolError("matching command/done preceded command/run")
+            if owned and notification.method == "session.query.completed" and payload.get("commandId") == execution.commandId:
+                raise SdkProtocolError("matching query completion preceded command/run")
+            continue
+        collect(notification)
+        if matching and event.get("type") == "command/done":
+            if done:
+                raise SdkProtocolError("matching command/done was duplicated")
+            try:
+                result = CommandResult.model_validate(data)
+            except ValidationError as exc:
+                raise SdkProtocolError("matching command/done has invalid result fields") from exc
+            if result != execution.result:
+                raise SdkProtocolError("matching command/done differs from the acknowledged result")
+            done = True
+        if owned and notification.method == "session.query.completed" and payload.get("commandId") == execution.commandId:
+            response = payload.get("finalResponse")
+            reason = payload.get("finishReason")
+            if not done or not isinstance(response, str) or not isinstance(reason, str):
+                raise SdkProtocolError("matching query completion requires command/done and string response and finish reason")
+            return response, reason
 
 
 def _is_inbox_receipt(notification: Notification, session_id: str, message_id: str) -> bool:

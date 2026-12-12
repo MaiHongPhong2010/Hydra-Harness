@@ -14,6 +14,8 @@ Account operations save through authorization immediately. Models owns catalogs,
 
 The settings.section owner supplies openSection: it clears navigation search, selects the destination, and focuses its heading. Manage models and Manage accounts navigate without creating or selecting a provider. Account view disposal cancels owned login and quota requests. Authorization failures stay distinguishable from empty inventory and leave model configuration usable.
 
+Models groups chat and generation defaults above a searchable provider directory. The filter matches configured provider names and IDs, leaving an open editor mounted so typing a filter cannot discard its draft. Accounts puts sign-in, inventory, and quota above a separate model catalog section. At narrow widths, the default-model fields and account actions wrap in the same reading order as their keyboard controls.
+
 ## Alternatives considered
 
 - A separate plugin or account configuration store duplicates directory joins and credential invalidation ownership.

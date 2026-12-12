@@ -1,0 +1,19 @@
+{
+  "entries": [
+    "files/<prefix>/<digest>/fixture.bin",
+    "files/<prefix>/<digest>/empty.txt",
+    "media/<image-id>.webp",
+    "session.jsonl",
+    "subagents/export-child/session.jsonl",
+    "subagents/export-grandchild/session.jsonl"
+  ],
+  "head": 200,
+  "command": {
+    "kind": "success",
+    "text": "Session log download requested."
+  },
+  "rootBytesPreserved": true,
+  "descendantWhitespacePreserved": true,
+  "imageBytesPreserved": true,
+  "genericFileBytesPreserved": true
+}

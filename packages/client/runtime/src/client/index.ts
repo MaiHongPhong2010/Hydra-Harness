@@ -11,6 +11,7 @@ import { SlotRegistry } from './slots.ts'
 import { SessionRuntime } from './sessions/service.ts'
 import type { SessionListState } from './sessions/service.ts'
 import { WorkspaceRuntime } from './workspaces/service.ts'
+import { fileResourceProvider } from './workspaces/file-resource.ts'
 import type { ConversationSnapshot } from './sessions/conversation.ts'
 import type { UseProjection } from './sessions/projection-store.ts'
 import { ConversationEventRegistry } from './conversation/event-registry.ts'
@@ -49,6 +50,7 @@ export { createScope } from './agents/scope.ts'
 export type { AgentScopeHandle } from './agents/scope.ts'
 export { DirectoryBrowseError, WorkspaceCreateError, WorkspaceRuntime } from './workspaces/service.ts'
 export { abbreviateHomePath, resolveWorkspacePath } from './workspaces/path.ts'
+export { sessionFileAddress } from './workspaces/file-resource.ts'
 // Contract only: the scope implementation and its Host transport belong to
 // @hydraharness/harness-client-ui-settings (see that package's settings-scope.ts).
 export type {
@@ -56,7 +58,7 @@ export type {
 } from './contract/settings-scope.ts'
 export type { Session } from './sessions/session.ts'
 export type { ISession, ProjectionsFace, SessionFace } from './contract/session.ts'
-export type { AgentContext, ISessions } from './contract/sessions.ts'
+export type { AgentContext, ISessions, SessionReference } from './contract/sessions.ts'
 export type { IWorkspaces } from './contract/workspaces.ts'
 export type {
   SessionBinding, SessionListState, SessionProvideContribution, SessionProvideDescriptor, SessionSummary,
@@ -100,7 +102,7 @@ export type {
 } from './sessions/request-inspection.ts'
 export { PendingWait } from './sessions/pending.ts'
 export type {
-  PendingInteraction, PendingInteractionStatus, PendingKind, PendingPayloads,
+  PendingInteraction, PendingInteractionMap, PendingInteractionStatus, PendingKind, PendingPayloads,
 } from './sessions/pending.ts'
 // Projection value store (push model; see the session-projection subsystem
 // page, docs/subsystems/session-projection.md): host-computed
@@ -155,6 +157,13 @@ declare module '@hydraharness/harness-client-ui-slots' {
 declare module '@hydraharness/cordis' {
   interface Events {
     /**
+     * Append a Creator prompt through the mounted composer owner.
+     * @mode bail
+     * @param request - receiving session and unsent prompt.
+     * @returns true after acceptance; undefined when no composer owns the request.
+     */
+    'workspaces/session-draft'(request: { sessionId: SessionId; prompt: string }): true | undefined
+    /**
      * A slot's definition or registration set changed.
      * @mode emit
      * @param key - the mutated SlotMap key.
@@ -199,6 +208,9 @@ export function apply(ctx: Context): void {
     identity: candidate => sessions.scopeOf(candidate),
   })
   const workspaces = new WorkspaceRuntime(ctx, connection.api, sessions)
+  ctx.inject(['resources'], (scope) => {
+    scope.effect(() => scope.resources.register(fileResourceProvider()), 'runtime: workspace file resource')
+  })
   ctx.effect(
     () => workspaces.startInitialSelection(),
     'runtime: initial Workspace selection',

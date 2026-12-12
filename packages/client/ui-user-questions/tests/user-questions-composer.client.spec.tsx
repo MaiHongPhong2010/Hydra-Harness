@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import type {
   ConversationSnapshot, SessionId, SessionListState, WorkspaceListState,
 } from '@hydraharness/harness-client-runtime/client'
@@ -9,6 +10,7 @@ import type { RpcReceipt } from '@hydraharness/harness-api-remotes/client'
 import { RpcId } from '@hydraharness/harness-client-connection/client'
 import type { SnapshotSelectorHook } from '@hydraharness/harness-client-ui-slots'
 import { PendingQuestion, type QuestionComposerProps } from '../src/client/contract/slots.ts'
+import { QuestionCard } from '../src/client/question-card.ts'
 import { QuestionComposer, parseRecommendedLabel } from '../src/client/QuestionComposer.tsx'
 import { en } from '../src/client/locales.ts'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
@@ -25,6 +27,7 @@ const seatOver = (dict: Record<string, string>, common: Record<string, string>):
  *  the composed props type mandates delivery of the rest (framework hooks are
  *  plain stubs per the client testing discipline). */
 const kit = {
+  useResource: useEmptyResource,
   session: undefined,
   sessionId: SID,
   useSession: (() => { throw new Error('unused') }) as unknown as SnapshotSelectorHook<ConversationSnapshot>,
@@ -389,5 +392,34 @@ describe('parseRecommendedLabel', () => {
     expect(parseRecommendedLabel('稳妥（推荐）')).toEqual({ label: '稳妥', recommended: true })
     expect(parseRecommendedLabel('稳妥 (推荐)')).toEqual({ label: '稳妥', recommended: true })
     expect(parseRecommendedLabel('Plain')).toEqual({ label: 'Plain', recommended: false })
+  })
+})
+
+describe('persistent question panels', () => {
+  function card() {
+    return new QuestionCard(SID, 'persistent-call' as NonNullable<PendingWait<'question'>['payload']['wait']>['callId'],
+      [{ id: 'q', question: 'Choose an option', options: [{ label: 'A' }, { label: 'B' }] }],
+      {} as never, () => () => {})
+  }
+
+  it('preserves selected drafts when closing and reopening the panel', () => {
+    const pending = card()
+    pending.state = 'continued'
+    const view = render(<QuestionComposer matched={pending} interactions={[pending]} {...kit} />)
+    fireEvent.click(screen.getByRole('radio', { name: 'A' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close question panel' }))
+    view.unmount()
+    render(<QuestionComposer matched={pending} interactions={[pending]} {...kit} />)
+    expect(screen.getByRole('radio', { name: 'A' }).getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('renders accepted answers read-only instead of offering another submission', () => {
+    const pending = card()
+    pending.review = [{ id: 'q', selected: ['A'], custom: 'Accepted detail' }]
+    render(<QuestionComposer matched={pending} interactions={[pending]} {...kit} />)
+    expect(screen.getByRole('region', { name: 'Recorded answers' })).toBeTruthy()
+    expect(screen.getByText('Accepted detail')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Submit' })).toBeNull()
+    expect(screen.queryByRole('radio')).toBeNull()
   })
 })

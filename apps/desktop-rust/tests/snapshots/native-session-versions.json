@@ -1,0 +1,15 @@
+{
+  "attempt": 1,
+  "durableRevisionCount": 1,
+  "originalAnswerPreserved": true,
+  "originalHumans": [
+    "original question"
+  ],
+  "referenceContainsBothEditedMessages": true,
+  "restartReceiptEqual": true,
+  "restoredVersionCount": 2,
+  "revisedHumans": [
+    "edited question"
+  ],
+  "sameSession": true
+}

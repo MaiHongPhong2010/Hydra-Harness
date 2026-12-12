@@ -118,6 +118,7 @@ export function QuestionComposer(props: QuestionComposerProps) {
   // select/render dispatch — per-dispatch minting would churn memo identity).
   const question = useMemo(() => new PendingQuestion(props.matched), [props.matched])
   const review = useMemo(() => planReviewOf(question.questions), [question])
+  if (question.card?.review !== undefined) return <QuestionReview pending={question} t={props.t} />
   return review === undefined
     ? <QuestionFlow key={question.key} pending={question} t={props.t} />
     : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} />
@@ -126,7 +127,7 @@ export function QuestionComposer(props: QuestionComposerProps) {
 function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<QuestionComposerProps, 't'>) {
   const questions = pending.questions
   const [index, setIndex] = useState(0)
-  const [drafts, setDrafts] = useState<DraftAnswer[]>(() => questions.map(() => ({
+  const [drafts, setDrafts] = useState<DraftAnswer[]>(() => pending.drafts ?? questions.map(() => ({
     selected: [], custom: '', skipped: false,
   })))
   const [busy, setBusy] = useState<'answer' | 'cancel' | null>(null)
@@ -155,7 +156,12 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
   }
 
   const updateDraft = (update: (current: DraftAnswer) => DraftAnswer): void => {
-    setDrafts(current => current.map((item, itemIndex) => itemIndex === index ? update(item) : item))
+    pending.card?.engage()
+    setDrafts((current) => {
+      const next = current.map((item, itemIndex) => itemIndex === index ? update(item) : item)
+      pending.saveDrafts(next)
+      return next
+    })
     setError(null)
   }
 
@@ -242,6 +248,8 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index
       ? { selected: [], custom: '', skipped: true }
       : item)
+    pending.card?.engage()
+    pending.saveDrafts(nextDrafts)
     setDrafts(nextDrafts)
     setError(null)
     if (index < questions.length - 1) {
@@ -252,7 +260,9 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
   }
 
   return (
-    <div className={css.frame} data-question-key={pending.key}>
+    <div className={css.frame} data-question-key={pending.key}
+      onFocusCapture={() => { pending.card?.focus() }}
+      onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) pending.card?.blur() }}>
       <section
         className={clsx(css.card, minimized && css.cardMinimized)}
         aria-labelledby={`question-${pending.key}-${String(index)}`}
@@ -276,8 +286,8 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
               {minimized ? <IconChevronUpOutline14 /> : <IconChevronDownOutline14 />}
             </button>
             <button
-              type="button" className={css.iconButton} aria-label={t('nav.cancel')}
-              title={t('nav.cancel')}
+              type="button" className={css.iconButton} aria-label={t(pending.card === undefined ? 'nav.cancel' : 'nav.close')}
+              title={t(pending.card === undefined ? 'nav.cancel' : 'nav.close')}
               disabled={busy !== null} onClick={cancelFlow}
             >
               <IconCloseOutline16 />
@@ -285,6 +295,16 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
           </div>
         </header>
 
+        {pending.card === undefined ? null : <div className={clsx(css.progress, css.waitBar)} role="status">
+          {pending.card.state === 'continued' ? t('wait.continued')
+            : pending.card.timed ? <>
+              {pending.card.deadline === undefined ? t('wait.paused')
+                : `${t('wait.remaining')} ${Math.ceil(Math.max(0, pending.card.deadline - Date.now()) / 1000)}s`}
+              <Button variant="outline" onClick={() => { pending.card?.takeTime() }}>{t('wait.takeTime')}</Button>
+              <Button variant="outline" onClick={() => { void pending.card?.continue(true).catch((cause: unknown) => { setError({ text: String(cause) }) }) }}>{t('wait.continue')}</Button>
+            </> : null}
+          {pending.card.error === undefined ? null : <span role="alert">{pending.card.error}</span>}
+        </div>}
         {!minimized && (
           <>
             <div className={css.body} data-question-scroll>
@@ -414,4 +434,25 @@ function QuestionFlow({ pending, t }: { pending: PendingQuestion } & Pick<Questi
       </section>
     </div>
   )
+}
+
+/** Read-only review of the Host's accepted answers. */
+function QuestionReview({ pending, t }: { pending: PendingQuestion } & Pick<QuestionComposerProps, 't'>) {
+  return <div className={css.frame} data-question-key={pending.key}>
+    <section className={css.card} aria-label={t('review.title')}>
+      <header className={css.header}>
+        <h2 className={css.title}>{t('review.title')}</h2>
+        <Button variant="outline" onClick={() => { void pending.cancel() }}>{t('nav.close')}</Button>
+      </header>
+      <div className={clsx(css.body, css.recordBody)}>
+        {pending.questions.map((question) => {
+          const answer = pending.card?.review?.find(item => item.id === question.id)
+          return <div key={question.id}><h3>{question.question}</h3>
+            {[...(answer?.selected ?? []), ...(answer?.custom === undefined ? [] : [answer.custom])]
+              .map((text, i) => <MarkdownText key={i} text={text} />)}
+          </div>
+        })}
+      </div>
+    </section>
+  </div>
 }

@@ -10,7 +10,7 @@ import type {
   ConversationViewDefinition, SessionId, SessionListState,
 } from '@hydraharness/harness-client-runtime/client'
 import { apply as applyLocale, inject as localeInject } from '@hydraharness/harness-client-locale/client'
-import { makeTranslate, stubSettingsScope } from '@hydraharness/harness-client-test-runtime'
+import { makeTranslate, stubSettingsScope, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import {
   WorkflowRunPanel, type WorkflowRunInjected, type WorkflowRunPanelProps,
 } from '../src/client/WorkflowRunPanel.tsx'
@@ -141,22 +141,84 @@ describe('workflow-run Conversation Definition', () => {
     expect(workflowData(value)).toEqual(workflowData(assembler(events)))
   })
 
-  it('shows missing terminal facts as interrupted only after the owning Location closes', () => {
-    const value = assembler([
+  it('keeps background members running across parent Step and completed Turn closure and replay', () => {
+    const events = [
       at(1, 'turn/start', { turn: 1 }),
       at(2, 'step/start', { turn: 1, step: 1 }),
       at(3, 'tool-workflow/run-start', { runId: 'run-1', name: 'audit' }),
       at(4, 'tool-workflow/agent-start', {
         runId: 'run-1', seq: 1, label: 'worker', childId: 'child-1',
       }),
-    ])
+    ]
+    const value = assembler(events)
     expect(workflowData(value)?.status).toBe('running')
-    value.append(at(5, 'step/end', { turn: 1, step: 1 }))
+    const closedStep = at(5, 'step/end', { turn: 1, step: 1 })
+    value.append(closedStep)
     value.flush()
     expect(workflowData(value)).toMatchObject({
-      status: 'interrupted',
-      phases: [{ members: [{ status: 'interrupted' }] }],
+      status: 'running',
+      phases: [{ members: [{ status: 'running' }] }],
     })
+    const closedTurn = at(6, 'turn/end', { turn: 1, reason: { kind: 'completed' } })
+    value.append(closedTurn)
+    value.flush()
+    expect(workflowData(value)).toMatchObject({
+      status: 'running',
+      phases: [{ members: [{ status: 'running' }] }],
+    })
+    expect(workflowData(value)).toEqual(workflowData(assembler([...events, closedStep, closedTurn])))
+    const running = workflowData(value)!
+    const view = render(<WorkflowRunPanel {...panelProps(running)} />)
+    expect(screen.getByRole('button', { name: /^audit/ }).textContent).toContain('Running')
+    expect(screen.getByText('worker').closest('[data-member-status]')?.getAttribute('data-member-status')).toBe('running')
+    const endings = [
+      at(7, 'tool-workflow/agent-end', { runId: 'run-1', seq: 1, outcome: 'completed' }),
+      at(8, 'tool-workflow/run-end', { runId: 'run-1', stopReason: 'completed' }),
+    ]
+    for (const event of endings) value.append(event)
+    value.flush()
+    expect(workflowData(value)).toMatchObject({
+      status: 'completed',
+      phases: [{ members: [{ status: 'completed' }] }],
+    })
+    expect(workflowData(value)).toEqual(workflowData(assembler([...events, closedStep, closedTurn, ...endings])))
+    view.rerender(<WorkflowRunPanel {...panelProps(workflowData(value)!)} />)
+    expect(screen.getByRole('button', { name: /^audit/ }).textContent).toContain('Completed')
+  })
+
+  it('marks only missing endings interrupted after a repaired Turn', () => {
+    const events = completeEvents().slice(0, 6)
+    const ending = at(7, 'turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+    const value = assembler([...events, ending])
+    expect(workflowData(value)).toMatchObject({
+      status: 'interrupted',
+      phases: [
+        { members: [{ status: 'completed' }] },
+        { members: [{ status: 'interrupted' }] },
+      ],
+    })
+    const recordedEnding = at(8, 'tool-workflow/run-end', { runId: 'run-1', stopReason: 'cancelled' })
+    value.append(recordedEnding)
+    value.flush()
+    expect(workflowData(value)?.status).toBe('cancelled')
+    expect(workflowData(value)).toEqual(workflowData(assembler([...events, ending, recordedEnding])))
+  })
+
+  it('preserves completed inherited workflow results across the fork seed boundary', () => {
+    const inherited = completeEvents()
+    const value = assembler(inherited)
+    const before = workflowData(value)
+    const forked = [
+      ...inherited,
+      at(11, 'session/end-seed', {}),
+      at(12, 'turn/start', { turn: 2 }),
+      at(13, 'turn/end', { turn: 2, reason: { kind: 'completed' } }),
+    ]
+    value.replaceWindow(forked, false)
+    value.flush()
+    expect(workflowData(value)).toEqual(before)
+    expect(workflowData(value)?.status).toBe('failed')
+    expect(workflowData(value)).toEqual(workflowData(assembler(forked)))
   })
 
   it('retains a zero-member run as its own completed node', () => {
@@ -196,7 +258,7 @@ describe('workflow-run Conversation Definition', () => {
       at(3, 'tool-workflow/agent-start', {
         runId: 'turn', seq: 1, label: 'open', childId: 'child-1',
       }),
-      at(4, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+      at(4, 'turn/end', { turn: 1, reason: { kind: 'interrupted' } }),
     ])
     expect(workflowData(interruptedTurn)?.status).toBe('interrupted')
   })
@@ -282,6 +344,7 @@ function panelProps(data: WorkflowRunChatData, sessions = listState(), openSessi
   return {
     node: node(data),
     sessionId: PARENT_ID,
+    useResource: useEmptyResource,
     useSessions: selector => selector(sessions),
     useSession: (() => undefined) as WorkflowRunPanelProps['useSession'],
     useProjection: () => undefined,

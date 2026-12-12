@@ -1,0 +1,58 @@
+{
+  "approval": {
+    "anonymousDocument": 401,
+    "headBodyEmpty": true,
+    "anonymousOwnerRoster": 401,
+    "apiOwnerRoster": 403,
+    "apiOwnerDecision": 403,
+    "wrongOrigin": 403,
+    "malformedApplicant": 400,
+    "stateSequence": [
+      "pending",
+      "approved",
+      "collected"
+    ],
+    "codeCharacters": 8,
+    "pollIntervalMs": 100,
+    "idempotentRequest": true,
+    "newCreationThrottled": 429,
+    "conflictingSecret": 429,
+    "wrongSecretState": "expired",
+    "ownerSeesOnlyPending": true,
+    "sourceIpLoopback": true,
+    "firstDecisionWins": true,
+    "approvedRetryCreatesCookie": false,
+    "collectionCookieSecure": true,
+    "collectionCookieIndependent": true,
+    "retryReturnsExactCookie": true,
+    "cancelAfterCollectionReturnsExactCookie": true,
+    "decisionAfterCollection": "unavailable",
+    "qrSlotUnaffected": true,
+    "guestRpcAndHistoryReadable": true,
+    "guestAfterLogout": 401,
+    "ownerAfterGuestLogout": 200,
+    "anonymousOwnerDecision": 401,
+    "ownerUsesDistinctGenerationId": true,
+    "applicantIdDecision": "unavailable"
+  },
+  "terminal": {
+    "pendingCancel": "cancelled",
+    "approvalBeforeCollectCancel": "cancelled",
+    "deny": "denied",
+    "denyThenAllow": "denied",
+    "cancelledDecision": "unavailable",
+    "unknownDecision": "unavailable",
+    "missingApplicantState": "expired",
+    "ownerPendingRows": 0,
+    "cookieMinted": false
+  },
+  "expiry": {
+    "lifetimeMs": 200,
+    "state": "expired",
+    "httpStatus": 200,
+    "cookieMinted": false,
+    "ownerDecision": "unavailable",
+    "ownerPendingRows": 0,
+    "ownerStillAuthenticated": true
+  }
+}

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import type { SessionId, WorkspaceId } from '@hydraharness/harness-client-runtime/client'
+import type { PropsRenderSlots } from '@hydraharness/harness-client-ui-slots'
 import {
   DesktopBrowserPanel,
   DesktopPanelControls,
@@ -37,6 +38,7 @@ function PanelHarness(props: {
   createSideSession: () => Promise<SessionId>
   renderSideChat: (sessionId: SessionId) => ReactNode
   onOpen?: (() => void) | undefined
+  renderSlot?: PropsRenderSlots<'layout.rightTools.actions'>['renderSlot'] | undefined
 }) {
   return (
     <DesktopBrowserPanel
@@ -46,6 +48,7 @@ function PanelHarness(props: {
       renderSideChat={props.renderSideChat}
       renderReview={() => <div data-testid="review-slot" />}
       onOpen={props.onOpen ?? (() => {})}
+      {...props.renderSlot === undefined ? {} : { renderSlot: props.renderSlot }}
     />
   )
 }
@@ -76,6 +79,42 @@ afterEach(() => {
 })
 
 describe('DesktopBrowserPanel', () => {
+  it('seats optional right-tool actions once beside open tools or below the empty guide', () => {
+    window.hydraDesktop = { browser: { setBounds: vi.fn() } }
+    stubPanelObservers()
+    const onMore = vi.fn()
+    const renderSlot: PropsRenderSlots<'layout.rightTools.actions'>['renderSlot'] = (name, owner) => {
+      expect(name).toBe('layout.rightTools.actions')
+      expect(owner).toEqual({})
+      return <button type="button" onClick={onMore}>More tools</button>
+    }
+    const view = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} renderSlot={renderSlot} />)
+    const header = view.getByRole('tablist', { name: 'Right panel tabs' }).parentElement!
+    expect(within(header).getByRole('button', { name: 'More tools' })).toBeTruthy()
+    expect(view.getAllByRole('button', { name: 'More tools' })).toHaveLength(1)
+    fireEvent.click(view.getByRole('button', { name: 'More tools' }))
+    expect(onMore).toHaveBeenCalledOnce()
+    fireEvent.keyDown(view.getByRole('tab', { name: 'Browser' }), { key: 'Delete' })
+    const guide = view.getByText('Choose a panel').parentElement!
+    expect(within(guide).getByRole('button', { name: 'More tools' })).toBeTruthy()
+    expect(view.getAllByRole('button', { name: 'More tools' })).toHaveLength(1)
+    expect(within(header).queryByRole('button', { name: 'More tools' })).toBeNull()
+    fireEvent.click(view.getByRole('button', { name: 'Browser' }))
+    expect(within(header).getByRole('button', { name: 'More tools' })).toBeTruthy()
+  })
+
+  it('does not render right-tool actions in bottom terminal groups or require an occupant', () => {
+    stubPanelObservers()
+    const renderSlot = vi.fn(() => <button type="button">More tools</button>)
+    const view = render(<DesktopBrowserPanel open terminalGroup={1} onOpen={() => {}} renderSlot={renderSlot} />)
+    expect(renderSlot).not.toHaveBeenCalled()
+    expect(view.queryByRole('button', { name: 'More tools' })).toBeNull()
+    view.unmount()
+    const noActions = render(<PanelHarness createSideSession={async () => 'side' as SessionId} renderSideChat={() => null} />)
+    expect(noActions.getByRole('button', { name: 'Files' })).toBeTruthy()
+    expect(noActions.queryByRole('button', { name: 'More tools' })).toBeNull()
+  })
+
   it('opens the native Browser in navigation mode and submits the address through its owned tab', async () => {
     stubPanelObservers()
     const tab = {

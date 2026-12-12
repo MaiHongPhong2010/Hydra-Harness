@@ -1,0 +1,26 @@
+[
+  {
+    "path": "note.txt",
+    "operation": "edit",
+    "status": "modified",
+    "additions": 1,
+    "deletions": 1,
+    "hunks": [{"header": "@@ -1,2 +1,2 @@", "lines": ["-﻿original", "+﻿updated", " second"]}]
+  },
+  {
+    "path": "note.txt",
+    "operation": "edit",
+    "status": "modified",
+    "additions": 1,
+    "deletions": 1,
+    "hunks": [{"header": "@@ -1,2 +1,2 @@", "lines": ["-﻿updated", "+﻿final", " second"]}]
+  },
+  {
+    "path": "generated.txt",
+    "operation": "write",
+    "status": "added",
+    "additions": 1,
+    "deletions": 0,
+    "hunks": [{"header": "@@ -0,0 +1 @@", "lines": ["+generated"]}]
+  }
+]

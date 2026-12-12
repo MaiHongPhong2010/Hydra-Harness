@@ -1,0 +1,6 @@
+{
+  "programValue": {"width": 2, "height": 1, "mediaType": "image/png", "name": "pixel.png", "normalizedPath": "{{sourceCAS}}"},
+  "nestedImage": {"type": "image", "mediaType": "image/png", "width": 2, "height": 1},
+  "modelPreviewSuffix": "; request preview 2x1px. Normalized copy (read-only; may be resized or re-encoded): \"{{sourceCAS}}\" (2x1px, image/png). Source dimensions, format, and byte size may differ. Copy to a writable path ending in .png before editing.",
+  "attachmentAliasesMatch": true
+}

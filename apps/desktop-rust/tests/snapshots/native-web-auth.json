@@ -1,0 +1,51 @@
+{
+  "browser": {
+    "anonymousRoot": 401,
+    "anonymousApi": 401,
+    "anonymousSocket": 401,
+    "loginRedirect": 303,
+    "cleanLocation": "./",
+    "httpOnly": true,
+    "sameSite": "Strict",
+    "hostOnly": true,
+    "maxAgeSeconds": 2592000,
+    "originalAndRenewedCookiesWork": true,
+    "trustedAliasCannotReuseCredential": true,
+    "duplicateCookieRejected": true,
+    "sessionHistoryReadable": true,
+    "foreignLogout": 403,
+    "missingOriginLogout": 403,
+    "logout": 204,
+    "browserSocketClosed": true,
+    "httpStreamClosed": true,
+    "renewalSharesRevocation": true,
+    "anonymousPluginEvents": 401,
+    "indexTokenCannotMintCookie": true
+  },
+  "api": {
+    "connectRedirect": 302,
+    "cleanLocation": "./api/remote.mux",
+    "browserRoot": 401,
+    "originlessMux": true,
+    "duplicateMux": 409,
+    "authenticatedUnaryAndHistory": true,
+    "accountStream": {
+      "type": "item",
+      "accounts": []
+    },
+    "ownerAccessBaseline": {
+      "type": "baseline",
+      "owner": true
+    },
+    "interactionStreamError": "gateway/interactions-forbidden",
+    "cancelSupported": true,
+    "httpAfterSocketClose": 401,
+    "socketAfterClose": 401,
+    "cancelAllowsStreamIdReuse": true
+  },
+  "cli": {
+    "authenticationOptIn": true,
+    "nonLoopbackBindingRejected": true,
+    "credentialsPublished": false
+  }
+}

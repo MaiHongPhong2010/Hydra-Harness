@@ -44,6 +44,7 @@ export const messageDefinition: ConversationNodeDefinition<MessageNode> = {
   match: event => event.type === 'user/message'
     && isAppendSurfaceEvent(event)
     && !isCompactionCheckpoint(event)
+    && event.data.source.kind !== 'user-question-reply'
     ? { id: String(event.data.id), role: 'start' }
     : null,
   start: (_context, match, reader) => {

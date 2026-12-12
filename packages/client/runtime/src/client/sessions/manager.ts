@@ -207,6 +207,22 @@ export class SessionManager {
    * @param address - catalog-derived parent and child ids.
    */
   selectSubagent(address: SubagentAddress): void {
+    this.retainSubagent(address)
+    this.selected = address.childSessionId
+    this.completedNotifications.delete(address.childSessionId)
+    void this.refreshSubagents(address.childSessionId)
+    this.notifier.notifyNow()
+  }
+
+  /**
+   * Bind the exact catalog child transport without changing the current selection.
+   * @param address - healthy direct-parent catalog address.
+   */
+  retainSubagent(address: SubagentAddress): void {
+    const existing = this.addresses.get(address.childSessionId)
+    if (existing !== undefined && (existing.parentSessionId !== address.parentSessionId || existing.mode !== address.mode)) {
+      throw new Error('sessions.retainSubagent: conflicting child address')
+    }
     const catalog = this.catalogs.get(address.parentSessionId)
     const entry = catalog?.entries.find(candidate => candidate.id === address.childSessionId)
     if (entry === undefined || entry.kind !== 'child' || entry.mode !== address.mode) {
@@ -214,10 +230,6 @@ export class SessionManager {
     }
     this.addresses.set(address.childSessionId, address)
     this.sessions.get(address.childSessionId)?.configureSubagent(address, catalog?.parentAvailable ?? false)
-    this.selected = address.childSessionId
-    this.completedNotifications.delete(address.childSessionId)
-    void this.refreshSubagents(address.childSessionId)
-    this.notifier.notifyNow()
   }
 
   /** Clear the selection (the layout falls to the no-session view state). */
@@ -265,8 +277,7 @@ export class SessionManager {
   }
 
   /**
-   * Lazy build: return the existing instance or construct one (no auto-open —
-   * open is triggered by the container's select callback).
+   * Return the resident Session or construct it for a selector or holder to open.
    * @param sessionId - the session to get.
    * @returns the resident instance.
    */
@@ -602,7 +613,8 @@ export class SessionManager {
    * Contract session.fork; on success merge the child into summaries
    * immediately (same synchronous-addressability guarantee as create). The
    * child carries the source's history, so it is never blank; lineage rides
-   * parentSessionId so the list nests it under its source. A child published
+   * parentSessionId so the list nests it under its source. Its cwd is supplied
+   * by the Host because a fork may create an independent checkout. A child published
    * before Workspace attachment fails is also reconciled into the list.
    * @param opts - source session and the optional seq anchoring the cut.
    * @returns the fork result (the child session id).
@@ -611,7 +623,6 @@ export class SessionManager {
     opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number },
   ): Promise<RpcResult<{ sessionId: SessionId }>> {
     try {
-      const source = this.summaries.find(s => s.sessionId === opts.sessionId)
       const { result } = await this.api.sessions.fork({
         sessionId: opts.sessionId,
         ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
@@ -625,7 +636,6 @@ export class SessionManager {
           sessionId: childId, updatedAt: Date.now(), running: false, blank: false,
           parentSessionId: opts.sessionId,
           ...(result.ok && result.value.revision !== undefined ? { revision: result.value.revision } : {}),
-          ...(source?.cwd !== undefined ? { cwd: source.cwd } : {}),
         } })
       }
       return result
@@ -754,6 +764,12 @@ export class SessionManager {
   handleMuxEnvelope(envelope: RpcRequest<MuxFrame>): void {
     const frame = envelope.payload
     if (frame.type === 'stream/error') return // Controller already treats this as stream failure
+    if (frame.type === 'session/event'
+      && (frame.event.type === 'tool/result' || frame.event.type === 'turn/end')
+      && (this.selected === frame.sessionId || this.openCatalogs.has(frame.sessionId))) {
+      // A tool can create catalog children without adding them to session.list.
+      this.scheduleCatalogRefresh(frame.sessionId)
+    }
     if (
       frame.type === 'session/event'
       && frame.event.type === 'user/message'

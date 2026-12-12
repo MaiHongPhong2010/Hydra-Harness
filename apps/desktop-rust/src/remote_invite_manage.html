@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Remote access · Hydra</title>
+<style>
+:root{font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;color:#252924;background:#f5f6f2;color-scheme:light dark}*{box-sizing:border-box}body{margin:0;padding:clamp(24px,6vw,72px) 20px}main{max-width:580px;margin:auto}a{color:inherit;text-underline-offset:4px}h1{font-size:clamp(28px,5vw,36px);line-height:1.2;letter-spacing:-.035em;margin:30px 0 12px;font-weight:650}p{margin:0 0 20px}.muted{color:#61695f}.panel{padding:28px;border:1px solid #dde2d6;border-radius:16px;background:#fff;box-shadow:0 6px 30px #273c1b06}.notice{padding:14px 16px;background:#eef2e9;border-radius:10px;color:#4f5d49;margin-bottom:24px}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}button{font:inherit;line-height:1.25;padding:11px 17px;border:1px solid #d1d9c9;border-radius:9px;background:#fff;color:#303d28;cursor:pointer}button.primary{color:#fff;background:#3d5633;border-color:#3d5633}button:hover:enabled{filter:brightness(.96)}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #91ab79;outline-offset:3px}label{display:block;font-size:13px;font-weight:600;margin:20px 0 7px}input{width:100%;font:13px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;padding:11px 12px;border:1px solid #d1d9c9;border-radius:8px;background:#f9faf7;color:inherit}#invitation{border-top:1px solid #e4e8df;margin-top:24px;padding-top:24px}#qr{display:block;width:min(100%,240px);height:auto;margin:0 auto 18px;border:12px solid #fff;background:#fff;border-radius:10px}#status{margin:18px 0 0;min-height:1.55em}#error{margin:16px 0 0;color:#9b382d}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{color:#e5e9e0;background:#141813}.muted{color:#a9b2a2}.panel{background:#1d231b;border-color:#394333;box-shadow:none}.notice{background:#2a3524;color:#c0d0b4}button{background:#222b1e;color:#dce8d3;border-color:#4a5841}button.primary{background:#aec697;border-color:#aec697;color:#192414}input{background:#151b12;border-color:#4a5841}#invitation{border-color:#394333}#error{color:#ffaaa0}}
+.pairing-panel{margin-top:24px}.pairing-panel h2{font-size:21px;line-height:1.3;margin:0 0 18px}.pairing-request{padding:20px 0;border-top:1px solid #e4e8df}.pairing-request p{margin:0 0 10px;overflow-wrap:anywhere}.pairing-code{font:600 28px/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.12em}.pairing-request .actions{margin:12px 0}.pairing-panel>p[role=status]{margin:18px 0 0}.pairing-panel>p[role=alert]{margin:16px 0 0;color:#9b382d}@media(prefers-color-scheme:dark){.pairing-request{border-color:#394333}.pairing-panel>p[role=alert]{color:#ffaaa0}}
+.device-row{padding:20px 0;border-top:1px solid #e4e8df;overflow-wrap:anywhere}.device-row h3{font-size:16px;line-height:1.4;margin:0 0 8px}.device-row p{margin:0 0 8px}.device-row .actions{margin:12px 0}.device-confirm{padding:14px 16px;background:#eef2e9;border-radius:10px;margin-top:14px}@media(prefers-color-scheme:dark){.device-row{border-color:#394333}.device-confirm{background:#2a3524}}
+.private-panel{margin-top:0;margin-bottom:24px}#login-origin{overflow-wrap:anywhere}
+#share-session{width:100%;min-width:0;font:inherit;padding:10px 12px;border:1px solid #d1d9c9;border-radius:8px;background:#f9faf7;color:inherit}#share-session:focus-visible{outline:3px solid #91ab79;outline-offset:3px}.share-row button{max-width:100%;overflow-wrap:anywhere}@media(prefers-color-scheme:dark){#share-session{background:#151b12;border-color:#4a5841}}
+</style>
+</head>
+<body data-session-sharing="disabled">
+<main>
+<a href="/">← Back to Hydra</a>
+<h1>Remote access</h1>
+<p class="muted">Sign in on another device and manage browser access.</p>
+<section class="panel pairing-panel private-panel" aria-labelledby="private-heading">
+<h2 id="private-heading">Private sign-in link</h2>
+<p class="notice">Anyone with this link can sign in with owner access to this Hydra Host. Share it only with someone you trust. It can be reused until the Host restarts.</p>
+<p class="muted">Copy the address to open Hydra without signing in, or copy a private link to sign in on another browser.</p>
+<p id="login-origin" aria-label="Hydra address">Checking the Hydra address…</p>
+<div class="actions">
+<button id="copy-login-origin" type="button" disabled>Copy address</button>
+<button id="copy-login-url" class="primary" type="button" disabled>Copy sign-in link</button>
+<button id="retry-login-origin" type="button" hidden>Retry address</button>
+</div>
+<p id="private-status" role="status" aria-live="polite">The private link is requested only when you copy it.</p>
+<p id="private-error" role="alert" hidden></p>
+</section>
+<section id="session-sharing" class="panel pairing-panel private-panel" aria-labelledby="sharing-heading" hidden>
+<h2 id="sharing-heading">Share a conversation</h2>
+<p class="notice">Shared links let someone view only the conversation you choose. They cannot send messages or change this Host.</p>
+<label for="share-session">Conversation</label>
+<select id="share-session" data-hydra-control="field" disabled><option value="">Loading conversations…</option></select>
+<div class="actions">
+<button id="create-share" class="primary" type="button" disabled>Create and copy shared link</button>
+<button id="refresh-shares" type="button" disabled>Refresh shared links</button>
+</div>
+<p id="sharing-status" role="status" aria-live="polite">Loading conversations and shared links…</p>
+<p id="sharing-error" role="alert" hidden></p>
+<div id="shares-list"></div>
+</section>
+<section class="panel" aria-label="Sign-in invitation">
+<p class="notice">Signing in grants access to this Hydra Host. Share invitations only with someone you trust.</p>
+<button class="primary" id="create" type="button">Create invitation</button>
+<div id="invitation" hidden>
+<img id="qr" alt="Scan this QR code to open the sign-in invitation" width="240" height="240">
+<p id="expiry" class="muted"></p>
+<label for="link">Invitation link</label>
+<input id="link" type="text" readonly spellcheck="false" autocomplete="off">
+<div class="actions">
+<button id="copy" type="button">Copy link</button>
+<button id="cancel" type="button">Cancel invitation</button>
+</div>
+</div>
+<p id="status" role="status" aria-live="polite">No invitation is active.</p>
+<p id="error" role="alert" hidden></p>
+</section>
+<section class="panel pairing-panel" aria-labelledby="pairing-heading">
+<h2 id="pairing-heading">Browser sign-in requests</h2>
+<p id="pairing-warning" class="notice" hidden>Approving grants this browser access to this Hydra Host. Compare the code below with the code on the browser requesting access.</p>
+<div id="pairing-requests"></div>
+<p id="pairing-status" role="status" aria-live="polite">Checking for browser requests…</p>
+<p id="pairing-error" role="alert" hidden></p>
+<div class="actions"><button id="refresh-pairing" type="button">Refresh requests</button></div>
+</section>
+<section class="panel pairing-panel" aria-labelledby="devices-heading">
+<h2 id="devices-heading">Devices</h2>
+<p class="muted">Review devices connecting to this Hydra Host. Pending browsers need approval in Browser sign-in requests above. Sign out a device you no longer use.</p>
+<p id="devices-recognition" class="notice">Keep the actual Hydra app open in this browser so it can identify this device before managing other devices.</p>
+<div id="devices-list"></div>
+<p id="devices-status" role="status" aria-live="polite">Checking devices…</p>
+<p id="devices-error" role="alert" hidden></p>
+<div class="actions"><button id="refresh-devices" type="button">Refresh devices</button></div>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const create = document.getElementById('create');
+  const copy = document.getElementById('copy');
+  const cancel = document.getElementById('cancel');
+  const invitation = document.getElementById('invitation');
+  const qr = document.getElementById('qr');
+  const link = document.getElementById('link');
+  const expiry = document.getElementById('expiry');
+  const status = document.getElementById('status');
+  const error = document.getElementById('error');
+  const lifetime = new AbortController();
+  let active;
+  let timer;
+  let busy = false;
+
+  const announce = text => { status.textContent = text; };
+  const showError = text => { error.textContent = text; error.hidden = !text; };
+  const setBusy = value => {
+    busy = value;
+    create.disabled = value || active !== undefined;
+    copy.disabled = value;
+    cancel.disabled = value;
+  };
+  const clear = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    active = undefined;
+    link.value = '';
+    qr.removeAttribute('src');
+    expiry.textContent = '';
+    invitation.hidden = true;
+    setBusy(false);
+  };
+  const request = (path, method) => fetch(path, {
+    method, credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+    cache: 'no-store', signal: lifetime.signal,
+  });
+  const canonicalToken = token => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    try {
+      const bytes = atob(token.replace(/-/g, '+').replace(/_/g, '/') + '=');
+      return bytes.length === 32 && btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === token;
+    } catch { return false; }
+  };
+  (() => {
+    if (document.body.dataset.sessionSharing !== 'enabled' || location.protocol !== 'https:') return;
+    const panel = document.getElementById('session-sharing');
+    const select = document.getElementById('share-session');
+    const createShare = document.getElementById('create-share');
+    const refreshShares = document.getElementById('refresh-shares');
+    const sharingStatus = document.getElementById('sharing-status');
+    const sharingError = document.getElementById('sharing-error');
+    const roster = document.getElementById('shares-list');
+    let sharingBusy = false;
+    let sharingAuthorized = true;
+    let listVerified = false;
+    let selectionEpoch = 0;
+    let sessions = new Map();
+    let displayNames = new Map();
+    let rows = [];
+    let uncertain = false;
+    let blockedId;
+    let undelivered;
+    const sharingMessage = text => { sharingError.textContent = text; sharingError.hidden = !text; };
+    const sharingControls = () => {
+      select.disabled = sharingBusy || !sharingAuthorized || sessions.size === 0 || lifetime.signal.aborted;
+      createShare.disabled = select.disabled || !listVerified || !sessions.has(select.value) || uncertain || blockedId !== undefined;
+      refreshShares.disabled = sharingBusy || lifetime.signal.aborted;
+      for (const row of rows) {
+        row.revoke.disabled = sharingBusy || !sharingAuthorized || lifetime.signal.aborted;
+        row.confirm.disabled = row.revoke.disabled;
+        row.keep.disabled = sharingBusy || lifetime.signal.aborted;
+      }
+    };
+    const sharingSignedOut = () => {
+      sharingAuthorized = false;
+      sessions.clear();
+      select.replaceChildren();
+      roster.replaceChildren();
+      rows = [];
+      sharingStatus.textContent = 'Sign in to Hydra again to manage shared links.';
+      sharingMessage('Access to shared links could not be verified.');
+      sharingControls();
+    };
+    const sharingRequest = async (path, body) => {
+      if (lifetime.signal.aborted) throw new Error('Request interrupted');
+      const controller = new AbortController();
+      let timeout;
+      let interrupt;
+      const interrupted = new Promise((resolve, reject) => {
+        interrupt = () => { clearTimeout(timeout); controller.abort(); reject(new Error('Request interrupted')); };
+        lifetime.signal.addEventListener('abort', interrupt, { once: true });
+        timeout = setTimeout(interrupt, 10000);
+      });
+      try {
+        return await Promise.race([
+          (async () => {
+            const response = await fetch(path, {
+              method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+              credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
+            });
+            const value = response.ok && response.status !== 204 ? await response.json() : undefined;
+            if (lifetime.signal.aborted || controller.signal.aborted) throw new Error('Request interrupted');
+            if (response.status === 401 || response.status === 403) sharingSignedOut();
+            return { response, value };
+          })(), interrupted,
+        ]);
+      } finally { clearTimeout(timeout); lifetime.signal.removeEventListener('abort', interrupt); }
+    };
+    const revoke = async id => {
+      const { response } = await sharingRequest('/api/remoteAccess/shares/revoke', { id });
+      if (response.status !== 204) throw new Error('Revocation unavailable');
+      if (blockedId === id) blockedId = undefined;
+    };
+    const revokeRow = async (id, row) => {
+      if (sharingBusy || !sharingAuthorized || lifetime.signal.aborted || !rows.includes(row)) return;
+      sharingBusy = true;
+      sharingControls();
+      sharingMessage('');
+      row.result.textContent = 'Revoking shared access…';
+      try {
+        await revoke(id);
+        if (lifetime.signal.aborted) return;
+        row.element.remove();
+        rows = rows.filter(item => item !== row);
+        sharingStatus.textContent = 'Shared access revoked.';
+        await readSharing(false);
+      } catch {
+        if (!lifetime.signal.aborted && sharingAuthorized) {
+          row.result.textContent = 'Revocation could not be confirmed. Retry or refresh shared links.';
+          row.confirm.textContent = 'Retry revoke';
+          sharingMessage('Shared access may still be active. Refresh or retry to confirm revocation.');
+        }
+      } finally { sharingBusy = false; sharingControls(); }
+    };
+    const renderSharing = value => {
+      const previous = select.value;
+      sessions = new Map(value.sessions.map(item => [item.sessionId, item]));
+      displayNames = new Map();
+      const titleGroups = new Map();
+      for (const item of value.sessions) {
+        const name = item.title || 'Shared conversation';
+        const group = titleGroups.get(name) ?? [];
+        group.push(item.sessionId);
+        titleGroups.set(name, group);
+      }
+      for (const [name, ids] of titleGroups) {
+        let width = 8;
+        const longest = Math.max(...ids.map(id => id.length));
+        while (width < longest && new Set(ids.map(id => id.slice(-width))).size !== ids.length) width += 4;
+        for (const id of ids) displayNames.set(id, ids.length > 1 ? name + ' · ' + id.slice(-width) : name);
+      }
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = sessions.size ? 'Choose a conversation' : 'No conversations available';
+      select.replaceChildren(placeholder);
+      for (const item of value.sessions) {
+        const option = document.createElement('option');
+        option.value = item.sessionId;
+        option.textContent = displayNames.get(item.sessionId);
+        select.append(option);
+      }
+      select.value = sessions.has(previous) ? previous : '';
+      selectionEpoch += 1;
+      roster.replaceChildren();
+      rows = [];
+      if (blockedId !== undefined && !value.shares.some(item => item.id === blockedId)) blockedId = undefined;
+      for (const item of value.shares) {
+        const name = displayNames.get(item.sessionId) || 'Unavailable conversation';
+        const element = document.createElement('article');
+        element.className = 'share-row device-row';
+        const heading = document.createElement('h3');
+        heading.textContent = name;
+        const state = document.createElement('p');
+        state.textContent = item.id === blockedId ? 'Not delivered — revoke this link.'
+          : item.state === 'pending' ? 'Pending — awaiting sign-in.' : 'Redeemed — viewer access granted.';
+        const expiryText = document.createElement('p');
+        expiryText.className = 'muted';
+        expiryText.textContent = item.expiresInMs > 0 ? 'Expires in ' + Math.ceil(item.expiresInMs / 60000) + ' minutes at this refresh.' : 'Expired. Refresh shared links.';
+        const revokeButton = document.createElement('button');
+        revokeButton.type = 'button';
+        revokeButton.textContent = 'Revoke link';
+        revokeButton.setAttribute('aria-label', 'Revoke shared link for ' + name);
+        const confirmation = document.createElement('div');
+        confirmation.className = 'device-confirm';
+        confirmation.hidden = true;
+        const question = document.createElement('p');
+        question.textContent = 'Revoke shared access to ' + name + '? Anyone using this link will lose access.';
+        const actions = document.createElement('div');
+        actions.className = 'actions';
+        const confirm = document.createElement('button');
+        confirm.type = 'button';
+        confirm.textContent = 'Confirm revoke';
+        confirm.setAttribute('aria-label', 'Confirm revoke shared link for ' + name);
+        const keep = document.createElement('button');
+        keep.type = 'button';
+        keep.textContent = 'Keep link';
+        const result = document.createElement('p');
+        result.setAttribute('role', 'status');
+        const row = { element, revoke: revokeButton, confirm, keep, result };
+        revokeButton.addEventListener('click', () => {
+          if (sharingBusy || !sharingAuthorized || lifetime.signal.aborted) return;
+          confirmation.hidden = false;
+          confirm.focus();
+        });
+        keep.addEventListener('click', () => { if (!sharingBusy) { confirmation.hidden = true; revokeButton.focus(); } });
+        confirm.addEventListener('click', () => { if (!confirmation.hidden) void revokeRow(item.id, row); });
+        actions.append(confirm, keep);
+        confirmation.append(question, actions);
+        element.append(heading, state, expiryText, revokeButton, confirmation, result);
+        roster.append(element);
+        rows.push(row);
+      }
+    };
+    const readSharing = async acknowledge => {
+      try {
+        const { response, value } = await sharingRequest('/api/remoteAccess/shares/list', {});
+        if (lifetime.signal.aborted || !sharingAuthorized && [401, 403].includes(response.status)) return false;
+        if (!response.ok || !value || !Array.isArray(value.sessions) || !Array.isArray(value.shares)) throw new Error('Shared links unavailable');
+        const sessionIds = new Set();
+        const shareIds = new Set();
+        for (const item of value.sessions) {
+          if (!item || typeof item.sessionId !== 'string' || !item.sessionId || sessionIds.has(item.sessionId)
+            || typeof item.title !== 'string') throw new Error('Invalid conversation');
+          sessionIds.add(item.sessionId);
+        }
+        for (const item of value.shares) {
+          if (!item || typeof item.id !== 'string' || !item.id || shareIds.has(item.id) || typeof item.sessionId !== 'string'
+            || !['pending', 'redeemed'].includes(item.state) || !Number.isFinite(item.expiresInMs) || item.expiresInMs < 0) throw new Error('Invalid shared link');
+          shareIds.add(item.id);
+        }
+        sharingAuthorized = true;
+        listVerified = true;
+        renderSharing(value);
+        if (acknowledge) uncertain = false;
+        if (blockedId !== undefined) sharingMessage('A link could not be delivered. Revoke it below before creating another link.');
+        return true;
+      } catch {
+        listVerified = false;
+        if (!lifetime.signal.aborted) sharingMessage('Could not refresh shared links. Retry before creating another link.');
+        return false;
+      }
+    };
+    const refreshSharing = async () => {
+      if (sharingBusy || lifetime.signal.aborted) return;
+      sharingBusy = true;
+      sharingControls();
+      sharingMessage('');
+      sharingStatus.textContent = 'Loading conversations and shared links…';
+      try {
+        if (await readSharing(true)) sharingStatus.textContent = sessions.size === 0
+          ? 'No conversations are available. Create a conversation in Hydra first.'
+          : rows.length === 0 ? 'No shared links. Choose a conversation to create one.' : 'Shared links are up to date. Refresh to check sign-in status.';
+        else if (!lifetime.signal.aborted && sharingAuthorized) sharingStatus.textContent = 'Shared links could not be refreshed.';
+      } finally { sharingBusy = false; sharingControls(); }
+    };
+    select.addEventListener('change', () => { selectionEpoch += 1; sharingControls(); });
+    createShare.addEventListener('click', async () => {
+      if (sharingBusy || !sharingAuthorized || !listVerified || uncertain || blockedId !== undefined || !sessions.has(select.value) || lifetime.signal.aborted) return;
+      if (typeof navigator.clipboard?.writeText !== 'function' && !(typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function')) {
+        sharingMessage('Clipboard access is unavailable. Allow clipboard access before creating a shared link.');
+        return;
+      }
+      const sessionId = select.value;
+      const selection = selectionEpoch;
+      let createdId;
+      let transfer;
+      sharingBusy = true;
+      sharingControls();
+      sharingMessage('');
+      sharingStatus.textContent = 'Creating and copying the shared link…';
+      const makeLink = async () => {
+        const { response, value } = await sharingRequest('/api/remoteAccess/shares/create', { sessionId });
+        if (response.status !== 201 || !value || typeof value.id !== 'string' || !value.id) throw new Error('Creation unavailable');
+        createdId = value.id;
+        undelivered = { id: createdId };
+        if (typeof value.url !== 'string') throw new Error('Invalid shared link');
+        const url = new URL(value.url);
+        const token = url.hash.slice(1);
+        const suffix = '/remote-access/shared#' + token;
+        const rawOrigin = value.url.slice(0, -suffix.length);
+        if (url.protocol !== 'https:' || url.origin !== location.origin || url.username || url.password
+          || url.pathname !== '/remote-access/shared' || url.search || !canonicalToken(token) || !value.url.endsWith(suffix)
+          || !/^https:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::[0-9]+)?$/.test(rawOrigin)
+          || select.value !== sessionId || selectionEpoch !== selection || lifetime.signal.aborted) throw new Error('Invalid shared link');
+        return new Blob([value.url], { type: 'text/plain' });
+      };
+      try {
+        transfer = makeLink();
+        // Clipboard refusal can arrive before the creation response is read.
+        void transfer.catch(() => undefined);
+        if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+          await navigator.clipboard.write([new ClipboardItem({ 'text/plain': transfer })]);
+        } else {
+          const text = await (await transfer).text();
+          if (lifetime.signal.aborted) return;
+          await navigator.clipboard.writeText(text);
+        }
+        if (lifetime.signal.aborted) return;
+        undelivered = undefined;
+        sharingStatus.textContent = 'Shared link copied. The recipient can view only the selected conversation.';
+        await readSharing(false);
+      } catch {
+        if (transfer) await transfer.then(() => undefined, () => undefined);
+        if (lifetime.signal.aborted) return;
+        if (createdId !== undefined) {
+          try {
+            await revoke(createdId);
+            undelivered = undefined;
+            if (!lifetime.signal.aborted && sharingAuthorized) {
+              sharingStatus.textContent = 'The link was not copied. Its shared access was revoked.';
+              sharingMessage('Allow clipboard access and try again.');
+            }
+          } catch {
+            blockedId = createdId;
+            undelivered = undefined;
+            if (!lifetime.signal.aborted && sharingAuthorized) {
+              sharingStatus.textContent = 'The link was created but could not be delivered.';
+              sharingMessage('Shared access may still be active. Revoke the undelivered link below before creating another.');
+            }
+          }
+          if (sharingAuthorized) await readSharing(false);
+        } else if (sharingAuthorized) {
+          uncertain = true;
+          sharingStatus.textContent = 'Creation could not be confirmed.';
+          sharingMessage('Refresh shared links and revoke any new pending link before trying again.');
+        }
+      } finally { sharingBusy = false; sharingControls(); }
+    });
+    refreshShares.addEventListener('click', () => { void refreshSharing(); });
+    window.addEventListener('pagehide', () => {
+      if (undelivered) {
+        void fetch('/api/remoteAccess/shares/revoke', {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: undelivered.id }),
+          credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', keepalive: true,
+        }).catch(() => undefined);
+        undelivered = undefined;
+      }
+      sessions.clear();
+      roster.replaceChildren();
+      select.replaceChildren();
+      rows = [];
+      panel.hidden = true;
+      selectionEpoch += 1;
+    }, { once: true });
+    panel.hidden = false;
+    void refreshSharing();
+  })();
+  const originText = document.getElementById('login-origin');
+  const copyOrigin = document.getElementById('copy-login-origin');
+  const copyPrivate = document.getElementById('copy-login-url');
+  const retryOrigin = document.getElementById('retry-login-origin');
+  const privateStatus = document.getElementById('private-status');
+  const privateError = document.getElementById('private-error');
+  let advertisedOrigin;
+  let privateBusy = false;
+  const privateMessage = text => { privateError.textContent = text; privateError.hidden = !text; };
+  const privateControls = () => {
+    copyOrigin.disabled = privateBusy || advertisedOrigin === undefined || lifetime.signal.aborted;
+    copyPrivate.disabled = copyOrigin.disabled;
+    retryOrigin.disabled = privateBusy || lifetime.signal.aborted;
+  };
+  const privateRequest = async path => {
+    const controller = new AbortController();
+    const interrupt = () => controller.abort();
+    lifetime.signal.addEventListener('abort', interrupt, { once: true });
+    const timeout = setTimeout(interrupt, 10000);
+    try {
+      const response = await fetch(path, {
+        method: 'GET', credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+        cache: 'no-store', signal: controller.signal,
+      });
+      if (lifetime.signal.aborted || controller.signal.aborted) throw new Error('Request interrupted');
+      if (response.status === 401 || response.status === 403) {
+        advertisedOrigin = undefined;
+        originText.textContent = 'Sign in to Hydra to retrieve this address.';
+        retryOrigin.hidden = false;
+        throw new Error('Access unavailable');
+      }
+      if (!response.ok) throw new Error('Request unavailable');
+      const value = await response.json();
+      if (lifetime.signal.aborted || controller.signal.aborted) throw new Error('Request interrupted');
+      return value;
+    } finally {
+      clearTimeout(timeout);
+      lifetime.signal.removeEventListener('abort', interrupt);
+    }
+  };
+  const readOrigin = async () => {
+    if (privateBusy || lifetime.signal.aborted) return;
+    privateBusy = true;
+    privateControls();
+    privateMessage('');
+    try {
+      const value = await privateRequest('/api/remoteConnection/loginOrigin');
+      if (!value || typeof value.origin !== 'string'
+        || !/^https:\/\/(?:\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(?::[0-9]+)?$/.test(value.origin)) throw new Error('Invalid address');
+      const url = new URL(value.origin);
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/'
+        || url.search || url.hash) throw new Error('Invalid address');
+      advertisedOrigin = value.origin;
+      originText.textContent = advertisedOrigin;
+      retryOrigin.hidden = true;
+      privateStatus.textContent = 'The private link is requested only when you copy it.';
+    } catch {
+      if (!lifetime.signal.aborted) {
+        advertisedOrigin = undefined;
+        originText.textContent = 'Hydra address unavailable.';
+        retryOrigin.hidden = false;
+        privateMessage('Could not retrieve the Hydra address. Check your sign-in and retry.');
+      }
+    } finally { privateBusy = false; privateControls(); }
+  };
+  copyOrigin.addEventListener('click', async () => {
+    if (privateBusy || advertisedOrigin === undefined || lifetime.signal.aborted) return;
+    privateBusy = true;
+    privateControls();
+    privateMessage('');
+    try {
+      await navigator.clipboard.writeText(advertisedOrigin);
+      if (!lifetime.signal.aborted) privateStatus.textContent = 'Hydra address copied. It contains no sign-in credential.';
+    } catch {
+      if (!lifetime.signal.aborted) privateMessage('The address could not be copied. Select and copy the address above.');
+    } finally { privateBusy = false; privateControls(); }
+  });
+  copyPrivate.addEventListener('click', async () => {
+    if (privateBusy || advertisedOrigin === undefined || lifetime.signal.aborted) return;
+    const expectedOrigin = advertisedOrigin;
+    const expectedAuthority = new URL(expectedOrigin).origin;
+    privateBusy = true;
+    privateControls();
+    privateMessage('');
+    privateStatus.textContent = 'Requesting and copying the private sign-in link…';
+    const freshLink = async () => {
+      const value = await privateRequest('/api/remoteConnection/loginUrl');
+      if (!value || typeof value.url !== 'string') throw new Error('Invalid sign-in link');
+      const url = new URL(value.url);
+      const token = url.searchParams.get('token');
+      if (url.protocol !== 'https:' || url.origin !== expectedAuthority || advertisedOrigin !== expectedOrigin
+        || url.username || url.password || url.pathname !== '/' || url.hash || !canonicalToken(token)
+        || value.url !== expectedOrigin + '/?token=' + token || lifetime.signal.aborted) throw new Error('Invalid sign-in link');
+      return new Blob([value.url], { type: 'text/plain' });
+    };
+    try {
+      if (typeof ClipboardItem === 'function' && typeof navigator.clipboard?.write === 'function') {
+        const transfer = freshLink();
+        // Clipboard permission can be refused before the promised response is read.
+        void transfer.catch(() => undefined);
+        await navigator.clipboard.write([new ClipboardItem({ 'text/plain': transfer })]);
+      } else if (typeof navigator.clipboard?.writeText === 'function') {
+        const blob = await freshLink();
+        const text = await blob.text();
+        if (lifetime.signal.aborted) return;
+        await navigator.clipboard.writeText(text);
+      } else throw new Error('Clipboard unavailable');
+      if (!lifetime.signal.aborted) privateStatus.textContent = 'Private sign-in link copied. It can be reused until the Host restarts.';
+    } catch {
+      if (!lifetime.signal.aborted) {
+        privateStatus.textContent = 'The private sign-in link could not be copied.';
+        privateMessage('Check your sign-in and clipboard permission, then retry. After the Host restarts, copy a new link.');
+      }
+    } finally { privateBusy = false; privateControls(); }
+  });
+  retryOrigin.addEventListener('click', () => { void readOrigin(); });
+  window.addEventListener('pagehide', () => {
+    advertisedOrigin = undefined;
+    privateBusy = false;
+    originText.textContent = '';
+    privateStatus.textContent = '';
+    privateMessage('');
+    copyOrigin.disabled = true;
+    copyPrivate.disabled = true;
+    retryOrigin.disabled = true;
+  }, { once: true });
+  void readOrigin();
+  const validate = value => {
+    if (!value || typeof value !== 'object' || typeof value.id !== 'string' || !value.id || value.id.length > 4096
+      || typeof value.url !== 'string' || !Number.isSafeInteger(value.lifetimeMs) || value.lifetimeMs <= 0
+      || typeof value.qrPng !== 'string' || value.qrPng.length > 2 * 1024 * 1024
+      || !/^[A-Za-z0-9+/]+={0,2}$/.test(value.qrPng)) throw new Error('Invalid invitation');
+    const url = new URL(value.url);
+    if (url.protocol !== 'https:' || url.pathname !== '/' || url.search !== '?login=qr'
+      || url.username || url.password || !canonicalToken(url.hash.slice(1))
+      || !atob(value.qrPng).startsWith('\x89PNG\r\n\x1a\n')) throw new Error('Invalid invitation');
+    return { id: value.id, url: url.href, deadline: Date.now() + value.lifetimeMs, qrPng: value.qrPng };
+  };
+  const terminal = {
+    used: 'The invitation was used. The other device is signed in.',
+    expired: 'This invitation expired. Create another invitation to continue.',
+    cancelled: 'The invitation was cancelled.',
+    replaced: 'This invitation was replaced by another invitation.',
+  };
+  const poll = async () => {
+    const current = active;
+    if (!current || lifetime.signal.aborted) return;
+    try {
+      const response = await request('/api/remoteConnection/loginState?id=' + encodeURIComponent(current.id), 'GET');
+      if (!response.ok) throw new Error('State unavailable');
+      const value = await response.json();
+      if (active !== current || lifetime.signal.aborted) return;
+      if (Object.hasOwn(terminal, value.state)) {
+        const message = terminal[value.state];
+        clear();
+        showError('');
+        announce(message);
+        return;
+      }
+      if (value.state !== 'pending') throw new Error('Invalid invitation state');
+      const seconds = Math.max(0, Math.ceil((current.deadline - Date.now()) / 1000));
+      expiry.textContent = seconds > 0 ? (seconds < 60 ? 'Expires in ' + seconds + ' seconds.'
+        : 'Expires in ' + Math.ceil(seconds / 60) + (seconds > 60 ? ' minutes.' : ' minute.')) : 'Checking invitation expiry…';
+      showError('');
+    } catch {
+      if (lifetime.signal.aborted || active !== current) return;
+      showError('Could not check the invitation. Reconnecting…');
+    }
+    if (active === current && !lifetime.signal.aborted) timer = setTimeout(poll, 1000);
+  };
+  create.addEventListener('click', async () => {
+    if (busy || active || lifetime.signal.aborted) return;
+    setBusy(true);
+    showError('');
+    announce('Creating invitation…');
+    try {
+      const response = await request('/api/remoteConnection/createLogin', 'POST');
+      if (!response.ok) throw new Error('Creation unavailable');
+      const value = validate(await response.json());
+      if (lifetime.signal.aborted) return;
+      active = { id: value.id, url: value.url, deadline: value.deadline };
+      qr.src = 'data:image/png;base64,' + value.qrPng;
+      link.value = value.url;
+      invitation.hidden = false;
+      announce('Scan the QR code or share the link to sign in on another device.');
+      void poll();
+    } catch {
+      if (!lifetime.signal.aborted) {
+        clear();
+        announce('No invitation is active.');
+        showError('Could not create an invitation. Try again.');
+      }
+    } finally { if (!lifetime.signal.aborted) setBusy(false); }
+  });
+  copy.addEventListener('click', async () => {
+    const current = active;
+    if (!current || busy || lifetime.signal.aborted) return;
+    try {
+      await navigator.clipboard.writeText(current.url);
+      if (active === current && !lifetime.signal.aborted) { showError(''); announce('Invitation link copied.'); }
+    } catch {
+      if (active === current && !lifetime.signal.aborted) {
+        link.focus();
+        link.select();
+        showError('Select and copy the invitation link from the field.');
+      }
+    }
+  });
+  cancel.addEventListener('click', async () => {
+    const current = active;
+    if (!current || busy || lifetime.signal.aborted) return;
+    setBusy(true);
+    showError('');
+    try {
+      const response = await request('/api/remoteConnection/cancelLogin?id=' + encodeURIComponent(current.id), 'POST');
+      if (response.status !== 204) throw new Error('Cancellation unavailable');
+      if (active === current && !lifetime.signal.aborted) {
+        clear();
+        announce('The invitation was cancelled.');
+      }
+    } catch {
+      if (active === current && !lifetime.signal.aborted) showError('Could not cancel the invitation. Try again.');
+    } finally { if (!lifetime.signal.aborted) setBusy(false); }
+  });
+  const pairingList = document.getElementById('pairing-requests');
+  const pairingStatus = document.getElementById('pairing-status');
+  const pairingError = document.getElementById('pairing-error');
+  const pairingWarning = document.getElementById('pairing-warning');
+  const pairingRefresh = document.getElementById('refresh-pairing');
+  const pairingRows = new Map();
+  const pairingSettled = new Set();
+  let pairingTimer;
+  let pairingReading = false;
+  let pairingEpoch = 0;
+  let pairingInterval = 1000;
+  let pairingAuthorized = true;
+
+  const pairingMessage = text => {
+    pairingError.textContent = text;
+    pairingError.hidden = !text;
+    pairingRefresh.textContent = text ? 'Retry' : 'Refresh requests';
+  };
+  const pairingRequest = (path, options = {}) => fetch(path, {
+    credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store',
+    signal: AbortSignal.any([lifetime.signal, AbortSignal.timeout(12000)]), ...options,
+  });
+  const signedOut = () => {
+    pairingAuthorized = false;
+    pairingEpoch += 1;
+    clearTimeout(pairingTimer);
+    for (const row of pairingRows.values()) row.element.remove();
+    pairingRows.clear();
+    pairingWarning.hidden = true;
+    pairingStatus.textContent = 'Sign in to Hydra to review browser requests.';
+    pairingMessage('Access could not be verified. Sign in, then retry.');
+  };
+  const sourceAddress = value => {
+    if (value === null) return true;
+    if (typeof value !== 'string' || !value || value.length > 64) return false;
+    if (/^(\d{1,3}\.){3}\d{1,3}$/.test(value)) {
+      return value.split('.').every(part => Number(part) <= 255 && String(Number(part)) === part);
+    }
+    if (!/^[0-9a-f:.]+$/i.test(value) || !value.includes(':')) return false;
+    try { return new URL('http://[' + value + ']/').hostname.startsWith('['); }
+    catch { return false; }
+  };
+  const validatePairing = value => {
+    if (!value || !Array.isArray(value.requests)
+      || !Number.isFinite(value.pollIntervalMs) || value.pollIntervalMs <= 0) throw new Error('Invalid request list');
+    const ids = new Set();
+    for (const item of value.requests) {
+      if (!item || typeof item.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(item.id)
+        || typeof item.code !== 'string' || !/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{8}$/.test(item.code) || !sourceAddress(item.sourceIp)
+        || !Number.isFinite(item.remainingMs) || item.remainingMs < 0 || ids.has(item.id)) throw new Error('Invalid browser request');
+      ids.add(item.id);
+    }
+    return value;
+  };
+  const updatePairingSummary = () => {
+    pairingWarning.hidden = pairingRows.size === 0;
+    if (pairingRows.size === 0) pairingStatus.textContent = 'No browser requests are waiting for approval.';
+    else pairingStatus.textContent = 'Compare the codes before approving a browser.';
+  };
+  const decidePairing = async (id, decision) => {
+    const row = pairingRows.get(id);
+    if (!row || row.busy || !['allow', 'deny'].includes(decision) || !pairingAuthorized || lifetime.signal.aborted) return;
+    row.busy = true;
+    row.decision = decision;
+    row.approve.disabled = true;
+    row.deny.disabled = true;
+    row.retry.hidden = true;
+    row.result.textContent = decision === 'allow' ? 'Approving…' : 'Denying…';
+    pairingEpoch += 1;
+    try {
+      const response = await pairingRequest('/api/remoteConnection/decidePairing', {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, decision }),
+      });
+      if (lifetime.signal.aborted || pairingRows.get(id) !== row) return;
+      if (response.status === 401 || response.status === 403) { signedOut(); return; }
+      if (!response.ok) throw new Error('Decision unavailable');
+      const value = await response.json();
+      if (lifetime.signal.aborted || !pairingAuthorized || pairingRows.get(id) !== row) return;
+      if (!value || !['approved', 'denied', 'unavailable'].includes(value.state)) throw new Error('Invalid decision');
+      pairingSettled.add(id);
+      row.element.remove();
+      pairingRows.delete(id);
+      pairingEpoch += 1;
+      pairingMessage('');
+      updatePairingSummary();
+      pairingStatus.textContent = value.state === 'approved' ? 'Browser access approved.'
+        : value.state === 'denied' ? 'Browser request denied.' : 'This request is no longer available.';
+    } catch {
+      if (lifetime.signal.aborted || !pairingAuthorized || pairingRows.get(id) !== row) return;
+      pairingEpoch += 1;
+      row.result.textContent = 'The response was lost. Retry to confirm the recorded decision.';
+      row.retry.hidden = false;
+    } finally {
+      row.busy = false;
+      if (!lifetime.signal.aborted && pairingAuthorized) schedulePairing();
+    }
+  };
+  const addPairingRow = item => {
+    const element = document.createElement('article');
+    element.className = 'pairing-request';
+    const code = document.createElement('p');
+    code.className = 'pairing-code';
+    const source = document.createElement('p');
+    source.className = 'muted';
+    const remaining = document.createElement('p');
+    remaining.className = 'muted';
+    const result = document.createElement('p');
+    result.setAttribute('role', 'status');
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const approve = document.createElement('button');
+    approve.type = 'button';
+    approve.className = 'primary';
+    approve.textContent = 'Approve';
+    approve.setAttribute('aria-label', 'Approve browser ' + item.code);
+    approve.addEventListener('click', () => { void decidePairing(item.id, 'allow'); });
+    const deny = document.createElement('button');
+    deny.type = 'button';
+    deny.textContent = 'Deny';
+    deny.setAttribute('aria-label', 'Deny browser ' + item.code);
+    deny.addEventListener('click', () => { void decidePairing(item.id, 'deny'); });
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = 'Retry decision';
+    retry.hidden = true;
+    retry.addEventListener('click', () => { void decidePairing(item.id, pairingRows.get(item.id)?.decision); });
+    actions.append(approve, deny, retry);
+    element.append(code, source, remaining, actions, result);
+    pairingList.append(element);
+    const row = { element, code, source, remaining, approve, deny, retry, result, busy: false };
+    pairingRows.set(item.id, row);
+    return row;
+  };
+  const schedulePairing = () => {
+    clearTimeout(pairingTimer);
+    if (pairingAuthorized && !lifetime.signal.aborted) pairingTimer = setTimeout(refreshPairing, pairingInterval);
+  };
+  const refreshPairing = async () => {
+    if (pairingReading || lifetime.signal.aborted) return;
+    clearTimeout(pairingTimer);
+    pairingReading = true;
+    pairingRefresh.disabled = true;
+    const epoch = pairingEpoch;
+    try {
+      const response = await pairingRequest('/api/remoteConnection/pairingRequests', { method: 'GET' });
+      if (lifetime.signal.aborted || epoch !== pairingEpoch) return;
+      if (response.status === 401 || response.status === 403) { signedOut(); return; }
+      if (!response.ok) throw new Error('Requests unavailable');
+      const value = validatePairing(await response.json());
+      if (lifetime.signal.aborted || epoch !== pairingEpoch) return;
+      pairingAuthorized = true;
+      pairingInterval = Math.max(250, Math.min(30000, value.pollIntervalMs));
+      const requests = value.requests.filter(item => item.remainingMs > 0 && !pairingSettled.has(item.id));
+      const ids = new Set(requests.map(item => item.id));
+      for (const [id, row] of pairingRows) if (!ids.has(id)) { row.element.remove(); pairingRows.delete(id); }
+      for (const item of requests) {
+        const row = pairingRows.get(item.id) ?? addPairingRow(item);
+        row.code.textContent = item.code.slice(0, 4) + ' ' + item.code.slice(4);
+        row.source.textContent = item.sourceIp === null ? 'Source address unavailable.' : 'Source address: ' + item.sourceIp;
+        row.remaining.textContent = 'Expires in ' + Math.ceil(item.remainingMs / 1000) + ' seconds.';
+      }
+      pairingMessage('');
+      updatePairingSummary();
+    } catch {
+      if (!lifetime.signal.aborted && epoch === pairingEpoch) pairingMessage('Could not refresh browser requests. Retry.');
+    } finally {
+      pairingReading = false;
+      pairingRefresh.disabled = false;
+      schedulePairing();
+    }
+  };
+  const devicesList = document.getElementById('devices-list');
+  const devicesStatus = document.getElementById('devices-status');
+  const devicesError = document.getElementById('devices-error');
+  const devicesRecognition = document.getElementById('devices-recognition');
+  const devicesRefresh = document.getElementById('refresh-devices');
+  const deviceRows = new Map();
+  const deviceTombstones = new Map();
+  let deviceCurrent = null;
+  let deviceTimer;
+  let deviceEpoch = 0;
+  let deviceReading = false;
+  let deviceMutating = false;
+  let deviceEnabled = true;
+  let deviceInterval = 2000;
+  let deviceFailures = 0;
+  let deviceOutcome = '';
+  const deviceMessage = text => { devicesError.textContent = text; devicesError.hidden = !text; };
+  const devicePending = item => item.states.some(state => state.source === 'dsh/admission' && state.status === 'pending');
+  const deviceName = item => {
+    const kind = item.kind === 'desktop' ? 'Desktop' : item.kind === 'phone' ? 'Phone' : 'Browser';
+    const browser = item.browser?.name;
+    return [browser || kind, item.model || item.platform].filter(Boolean).join(' · ');
+  };
+  const deviceControls = () => {
+    for (const [id, row] of deviceRows) {
+      const own = id === deviceCurrent;
+      const pending = devicePending(row.item);
+      row.signout.hidden = own || pending;
+      row.signout.disabled = deviceMutating || deviceCurrent === null || pending;
+      row.confirm.disabled = deviceMutating || deviceCurrent === null || own || pending;
+      row.keep.disabled = deviceMutating;
+      if (own || deviceCurrent === null || pending) row.confirmation.hidden = true;
+    }
+  };
+  const stopDevices = response => {
+    deviceEnabled = false;
+    deviceCurrent = null;
+    deviceEpoch += 1;
+    clearTimeout(deviceTimer);
+    for (const row of deviceRows.values()) row.element.remove();
+    deviceRows.clear();
+    devicesRecognition.hidden = response.status === 501;
+    devicesStatus.textContent = response.status === 501 ? 'Device management is unavailable on this Host.'
+      : 'Access to devices could not be verified. Open Hydra and sign in again.';
+    deviceMessage('Automatic refresh is paused. Retry after opening Hydra.');
+    devicesRefresh.textContent = 'Retry devices';
+  };
+  const deviceRequest = async (path, body) => {
+    const controller = new AbortController();
+    let timeout;
+    let interrupt;
+    const interrupted = new Promise((resolve, reject) => {
+      interrupt = () => { clearTimeout(timeout); controller.abort(); reject(new Error('Device request interrupted')); };
+      lifetime.signal.addEventListener('abort', interrupt, { once: true });
+      timeout = setTimeout(interrupt, 10000);
+    });
+    try {
+      return await Promise.race([
+        (async () => {
+          const response = await fetch(path, {
+            method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+            credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal,
+          });
+          return { response, value: response.ok ? await response.json() : undefined };
+        })(), interrupted,
+      ]);
+    } finally { clearTimeout(timeout); lifetime.signal.removeEventListener('abort', interrupt); }
+  };
+  const validateDevices = value => {
+    if (!value || typeof value.hostId !== 'string' || !value.hostId
+      || (value.currentDeviceId !== null && typeof value.currentDeviceId !== 'string')
+      || !Array.isArray(value.devices) || !Number.isSafeInteger(value.pollIntervalMs) || value.pollIntervalMs <= 0
+      || value.pollIntervalMs > 2147483647) throw new Error('Invalid device list');
+    const ids = new Set();
+    for (const item of value.devices) {
+      if (!item || typeof item.id !== 'string' || !item.id || ids.has(item.id) || typeof item.kind !== 'string'
+        || typeof item.secure !== 'boolean' || !Array.isArray(item.states)
+        || !item.states.every(state => state && typeof state.source === 'string' && typeof state.status === 'string')
+        || (item.lastLoginAt !== undefined && (!Number.isSafeInteger(item.lastLoginAt) || item.lastLoginAt < 0 || item.lastLoginAt > 8640000000000000))
+        || ['platform', 'platformVersion', 'model'].some(key => item[key] !== undefined && typeof item[key] !== 'string')
+        || (item.browser !== undefined && (!item.browser || typeof item.browser.name !== 'string'
+          || (item.browser.version !== undefined && typeof item.browser.version !== 'string')))) throw new Error('Invalid device');
+      ids.add(item.id);
+    }
+    if (value.currentDeviceId !== null && !ids.has(value.currentDeviceId)) throw new Error('Current device missing');
+    return value;
+  };
+  const scheduleDevices = delay => {
+    clearTimeout(deviceTimer);
+    if (deviceEnabled && !deviceMutating && !lifetime.signal.aborted) deviceTimer = setTimeout(refreshDevices, delay);
+  };
+  const signOutDevice = async id => {
+    const row = deviceRows.get(id);
+    if (!row || devicePending(row.item) || deviceMutating || deviceCurrent === null || id === deviceCurrent || !deviceEnabled || lifetime.signal.aborted) return;
+    deviceMutating = true;
+    deviceEpoch += 1;
+    clearTimeout(deviceTimer);
+    deviceControls();
+    row.result.textContent = 'Signing out…';
+    deviceOutcome = '';
+    try {
+      const { response, value } = await deviceRequest('/api/deviceHub/requestLogout', { deviceId: id });
+      if (lifetime.signal.aborted || !deviceEnabled || deviceRows.get(id) !== row) return;
+      if ([401, 403, 501].includes(response.status)) { stopDevices(response); return; }
+      if (!response.ok || !value || !['completed', 'rejected'].includes(value.status)
+        || (value.reason !== undefined && typeof value.reason !== 'string')) throw new Error('Invalid sign-out result');
+      deviceEpoch += 1;
+      deviceMessage('');
+      if (value.status === 'completed') {
+        deviceTombstones.set(id, row.item.lastLoginAt ?? 0);
+        row.element.remove();
+        deviceRows.delete(id);
+        deviceOutcome = 'Sign-out completed for ' + row.name + '.';
+        devicesStatus.textContent = deviceOutcome;
+      } else {
+        row.confirmation.hidden = true;
+        row.result.textContent = value.reason === 'not-found' ? 'This device is no longer available. Refresh the device list.'
+          : value.reason === 'no-known-issuer' ? 'No sign-in issuer could sign out this device.'
+          : 'Sign-out was rejected' + (value.reason ? ': ' + value.reason : '.') ;
+      }
+    } catch {
+      if (!lifetime.signal.aborted && deviceEnabled && deviceRows.get(id) === row) {
+        row.result.textContent = 'Sign-out could not be confirmed. Retry to check the result.';
+        deviceOutcome = 'Sign-out could not be confirmed for ' + row.name + '. Refresh to check its access.';
+        devicesStatus.textContent = deviceOutcome;
+        row.confirm.textContent = 'Retry sign out';
+      }
+    } finally {
+      deviceMutating = false;
+      deviceControls();
+      if (deviceEnabled && !lifetime.signal.aborted) { deviceEpoch += 1; void refreshDevices(); }
+    }
+  };
+  const addDevice = item => {
+    const element = document.createElement('article');
+    element.className = 'device-row';
+    const heading = document.createElement('h3');
+    const presence = document.createElement('p');
+    const recent = document.createElement('p');
+    recent.className = 'muted';
+    const profile = document.createElement('p');
+    profile.className = 'muted';
+    const signout = document.createElement('button');
+    signout.type = 'button';
+    signout.textContent = 'Sign out';
+    const confirmation = document.createElement('div');
+    confirmation.className = 'device-confirm';
+    confirmation.hidden = true;
+    const question = document.createElement('p');
+    const actions = document.createElement('div');
+    actions.className = 'actions';
+    const confirm = document.createElement('button');
+    confirm.type = 'button';
+    confirm.textContent = 'Confirm sign out';
+    const keep = document.createElement('button');
+    keep.type = 'button';
+    keep.textContent = 'Keep signed in';
+    const result = document.createElement('p');
+    result.setAttribute('role', 'status');
+    signout.addEventListener('click', () => {
+      const current = deviceRows.get(item.id);
+      if (!current || devicePending(current.item) || deviceCurrent === null || item.id === deviceCurrent || deviceMutating || !deviceEnabled) return;
+      confirmation.hidden = false;
+      confirm.textContent = 'Confirm sign out';
+      confirm.focus();
+    });
+    keep.addEventListener('click', () => { if (!deviceMutating) { confirmation.hidden = true; signout.focus(); } });
+    confirm.addEventListener('click', () => { if (!confirmation.hidden) void signOutDevice(item.id); });
+    actions.append(confirm, keep);
+    confirmation.append(question, actions);
+    element.append(heading, presence, recent, profile, signout, confirmation, result);
+    const row = { element, heading, presence, recent, profile, signout, confirmation, question, confirm, keep, result, item };
+    deviceRows.set(item.id, row);
+    return row;
+  };
+  const refreshDevices = async () => {
+    if (deviceReading || deviceMutating || !deviceEnabled || lifetime.signal.aborted) return;
+    deviceReading = true;
+    devicesRefresh.disabled = true;
+    clearTimeout(deviceTimer);
+    const epoch = deviceEpoch;
+    let nextDelay;
+    try {
+      const { response, value: received } = await deviceRequest('/api/deviceHub/list', {});
+      if (lifetime.signal.aborted || epoch !== deviceEpoch || !deviceEnabled) return;
+      if ([401, 403, 501].includes(response.status)) { stopDevices(response); return; }
+      if (!response.ok) throw new Error('Device list unavailable');
+      const value = validateDevices(received);
+      deviceCurrent = value.currentDeviceId;
+      deviceInterval = value.pollIntervalMs;
+      deviceFailures = 0;
+      nextDelay = deviceInterval;
+      devicesRecognition.hidden = deviceCurrent !== null;
+      const ids = new Set(value.devices.map(item => item.id));
+      for (const id of deviceTombstones.keys()) if (!ids.has(id)) deviceTombstones.delete(id);
+      const visible = value.devices.filter(item => {
+        const previous = deviceTombstones.get(item.id);
+        if (previous === undefined) return true;
+        if ((item.lastLoginAt ?? 0) > previous) { deviceTombstones.delete(item.id); return true; }
+        return false;
+      });
+      const visibleIds = new Set(visible.map(item => item.id));
+      for (const [id, row] of deviceRows) if (!visibleIds.has(id)) { row.element.remove(); deviceRows.delete(id); }
+      visible.sort((a, b) => Number(b.id === deviceCurrent) - Number(a.id === deviceCurrent)
+        || (b.lastLoginAt ?? 0) - (a.lastLoginAt ?? 0) || deviceName(a).localeCompare(deviceName(b)));
+      for (const item of visible) {
+        const row = deviceRows.get(item.id) ?? addDevice(item);
+        row.item = item;
+        row.name = deviceName(item);
+        row.heading.textContent = row.name + (item.id === deviceCurrent ? ' — This device' : '');
+        const pending = devicePending(item);
+        row.presence.textContent = pending ? 'Pairing' : item.states.some(state => state.status === 'live') ? 'Online'
+          : item.states.some(state => state.status === 'disconnected') ? 'Disconnected' : 'Waiting';
+        row.recent.textContent = pending ? 'Not signed in yet.' : item.lastLoginAt === undefined ? 'Recent sign-in unavailable.'
+          : 'Signed in ' + new Date(item.lastLoginAt).toLocaleString();
+        row.profile.textContent = [item.browser?.version, item.platformVersion].filter(Boolean).join(' · ');
+        row.profile.hidden = !row.profile.textContent;
+        row.signout.setAttribute('aria-label', 'Sign out ' + row.name);
+        row.question.textContent = 'Sign out ' + row.name + '? This ends its access to this Hydra Host.';
+        row.confirm.setAttribute('aria-label', 'Confirm sign out ' + row.name);
+        devicesList.append(row.element);
+      }
+      deviceControls();
+      deviceMessage('');
+      devicesRefresh.textContent = 'Refresh devices';
+      devicesStatus.textContent = deviceOutcome || (visible.length === 0 ? 'No devices are connected or awaiting approval.' : 'Devices are up to date.');
+    } catch {
+      if (!lifetime.signal.aborted && epoch === deviceEpoch && deviceEnabled) {
+        deviceFailures += 1;
+        deviceMessage(deviceFailures <= 3 ? 'Could not refresh devices. Reconnecting…' : 'Could not refresh devices. Automatic refresh is paused. Retry.');
+        devicesRefresh.textContent = 'Retry devices';
+        if (deviceFailures <= 3) nextDelay = Math.min(10000, 2000 * 2 ** (deviceFailures - 1));
+      }
+    } finally {
+      deviceReading = false;
+      devicesRefresh.disabled = false;
+      if (epoch !== deviceEpoch && deviceEnabled) nextDelay = deviceInterval;
+      if (nextDelay !== undefined) scheduleDevices(nextDelay);
+    }
+  };
+  devicesRefresh.addEventListener('click', () => { deviceEnabled = true; deviceFailures = 0; void refreshDevices(); });
+  window.addEventListener('pagehide', () => { clearTimeout(deviceTimer); deviceEpoch += 1; });
+  void refreshDevices();
+  pairingRefresh.addEventListener('click', () => { pairingAuthorized = true; void refreshPairing(); });
+  void refreshPairing();
+  window.addEventListener('pagehide', () => {
+    lifetime.abort(); clear(); clearTimeout(pairingTimer); pairingEpoch += 1;
+  }, { once: true });
+})();
+</script>
+</body>
+</html>

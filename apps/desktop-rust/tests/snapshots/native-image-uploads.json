@@ -1,0 +1,36 @@
+{
+  "stagedImage": {
+    "attachmentId": "sha256:e68bb6828d842a6c845223b2966aef7c28134491c003f940020e17ee8b06391d",
+    "name": "staged.png",
+    "mediaType": "image/webp",
+    "bytes": 44,
+    "width": 1,
+    "height": 1
+  },
+  "inlineDimensions": [
+    2,
+    1
+  ],
+  "realChunkedUpload": true,
+  "combinedInlineAndStagedOrder": true,
+  "canonicalImageReferencesOnly": true,
+  "modelPixelsPreserved": true,
+  "uploadRefusals": [
+    "UNSUPPORTED_IMAGE_TYPE",
+    "IMAGE_TYPE_MISMATCH",
+    "INVALID_IMAGE",
+    "INVALID_IMAGE",
+    "IMAGE_TOO_LARGE"
+  ],
+  "combinedCountLimit": "TOO_MANY_IMAGES",
+  "foreignReceipt": "FILE_NOT_STAGED",
+  "pendingReceipt": "FILE_RECEIPT_IN_USE",
+  "removedAndConsumedReceipt": "FILE_NOT_STAGED",
+  "unboundReceiptExpires": true,
+  "modalityGatePreservesReceipt": true,
+  "restartUnchanged": true,
+  "nativeModules": 61,
+  "sameRegistry": true,
+  "imageUploads": true,
+  "normalizedBytesInAttachmentAndExport": true
+}

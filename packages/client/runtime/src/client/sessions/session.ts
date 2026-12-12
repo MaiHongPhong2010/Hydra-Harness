@@ -18,7 +18,7 @@ import type {
   ChatSnapshot, ComposerPhase, ConversationSnapshot, OpenState, PromptError,
 } from './conversation.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './conversation.ts'
-import type { PendingInteraction } from './pending.ts'
+import type { HostPendingInteraction, PendingInteraction } from './pending.ts'
 import { PendingWait } from './pending.ts'
 import { Notifier } from './notifier.ts'
 import type { RemoteResult } from '@hydraharness/harness-typert-protocol'
@@ -79,7 +79,8 @@ export class Session implements SessionFace {
    *  passes drop all writes once the generation moves on. */
   private openGeneration = 0
   private loadingOlder = false
-  private pending = new Map<string, PendingInteraction>()
+  private pending = new Map<string, HostPendingInteraction>()
+  private readonly publishedInteractions = new Map<string, { interaction: PendingInteraction }>()
   private pendingRev = 0
   private pendingCache: { rev: number; value: PendingInteraction[] } | null = null
   /** Authoritative stream-only inbox snapshot; pending work never hits history. */
@@ -599,16 +600,35 @@ export class Session implements SessionFace {
     this.scheduleConversation(this.conversation.rebuildRegistry())
   }
 
+  /**
+   * Publish one feature-owned composer interaction until its disposer runs.
+   * @param interaction - stable carrier belonging to this session.
+   * @returns identity-fenced withdrawal; a replacement with the same key survives.
+   */
+  publishInteraction(interaction: PendingInteraction): () => void {
+    if (interaction.sessionId !== this.sessionId) throw new Error('interaction belongs to another session')
+    const publication = { interaction }
+    this.publishedInteractions.set(interaction.key, publication)
+    this.pendingRev++
+    this.notifier.markDirty()
+    return () => {
+      if (this.publishedInteractions.get(interaction.key) !== publication) return
+      this.publishedInteractions.delete(interaction.key)
+      this.pendingRev++
+      this.notifier.markDirty()
+    }
+  }
+
   // ---- Private ----
 
   /** Requested-frame arrival: the wait enters the pending map under its own key. */
-  private mint(wait: PendingInteraction): void {
+  private mint(wait: HostPendingInteraction): void {
     this.pending.set(wait.key, wait)
     this.pendingRev++
   }
 
   /** Authoritative resolved-frame settlement: mark, then drop from the pending map. */
-  private settle(wait: PendingInteraction): void {
+  private settle(wait: HostPendingInteraction): void {
     wait.markSettled()
     this.pending.delete(wait.key)
     this.pendingRev++
@@ -754,7 +774,10 @@ export class Session implements SessionFace {
 
   private buildSnapshot(): ConversationSnapshot {
     if (this.pendingCache === null || this.pendingCache.rev !== this.pendingRev) {
-      this.pendingCache = { rev: this.pendingRev, value: [...this.pending.values()] }
+      this.pendingCache = {
+        rev: this.pendingRev,
+        value: [...this.pending.values(), ...[...this.publishedInteractions.values()].map(item => item.interaction)],
+      }
     }
     const chat = (this.conversation.snapshot('chat') as ChatSnapshot | undefined) ?? EMPTY_CHAT_SNAPSHOT
     const legacy = chat.legacy

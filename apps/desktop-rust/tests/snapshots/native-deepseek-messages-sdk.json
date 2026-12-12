@@ -1,0 +1,160 @@
+{
+  "finalResponse": "Native SDK delivery OK",
+  "presented": {
+    "callId": "sdk-deliverable-call",
+    "files": [
+      {
+        "description": "SDK report",
+        "path": "{{report}}"
+      }
+    ],
+    "turn": 1
+  },
+  "assistantBlocks": [
+    {
+      "text": "Check the deliverable.",
+      "type": "reasoning"
+    },
+    {
+      "text": "Before the tool.",
+      "type": "text"
+    },
+    {
+      "arguments": "{\"files\": [{\"path\": \"report.txt\", \"description\": \"SDK report\"}]}",
+      "id": "sdk-deliverable-call",
+      "name": "present",
+      "type": "tool-call"
+    },
+    {
+      "text": "After the tool.",
+      "type": "text"
+    }
+  ],
+  "source": {
+    "kind": "model",
+    "provider": "deepseek-official",
+    "model": "fixture-text",
+    "replayState": {
+      "blocks": [
+        {
+          "signature": "sdk-thinking-signature",
+          "type": "reasoning"
+        },
+        {
+          "type": "text"
+        },
+        {
+          "type": "tool-call"
+        },
+        {
+          "type": "text"
+        }
+      ],
+      "response": {
+        "kind": "deepseek-messages",
+        "model": "fixture-text",
+        "scope": "{{scope}}",
+        "version": 1
+      }
+    }
+  },
+  "eventOrder": [
+    "agent/inbox/spliced",
+    "turn/start",
+    "memory/policy",
+    "agent/inbox/spliced",
+    "step/start",
+    "user/message",
+    "session/title",
+    "user/message",
+    "request/header",
+    "request/context",
+    "llm/call-start",
+    "assistant/chunk",
+    "llm/call-first-output",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "llm/call-end",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/message",
+    "tool/call",
+    "tool/result",
+    "deliverables/presented",
+    "step/end",
+    "step/start",
+    "llm/call-start",
+    "assistant/chunk",
+    "llm/call-first-output",
+    "assistant/chunk",
+    "assistant/chunk",
+    "llm/call-end",
+    "assistant/chunk",
+    "assistant/chunk",
+    "assistant/message",
+    "step/end",
+    "turn/end"
+  ],
+  "notificationOrder": [
+    "session.event:agent/inbox/spliced",
+    "session.status:running",
+    "session.event:turn/start",
+    "session.event:memory/policy",
+    "session.event:agent/inbox/spliced",
+    "session.event:step/start",
+    "session.event:user/message",
+    "session.event:session/title",
+    "session.event:user/message",
+    "session.event:request/header",
+    "session.event:request/context",
+    "session.event:llm/call-start",
+    "session.event:assistant/chunk",
+    "session.event:llm/call-first-output",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:llm/call-end",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/message",
+    "session.event:tool/call",
+    "session.event:tool/result",
+    "session.event:deliverables/presented",
+    "session.event:step/end",
+    "session.event:step/start",
+    "session.event:llm/call-start",
+    "session.event:assistant/chunk",
+    "session.event:llm/call-first-output",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:llm/call-end",
+    "session.event:assistant/chunk",
+    "session.event:assistant/chunk",
+    "session.event:assistant/message",
+    "session.event:step/end",
+    "session.event:turn/end",
+    "session.status:idle"
+  ],
+  "sameDurableEvent": true
+}

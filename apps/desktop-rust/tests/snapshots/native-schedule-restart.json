@@ -1,0 +1,8 @@
+{
+  "targetKind": "session",
+  "status": "ended",
+  "prompt": "SCHEDULE_AFTER_RESTART",
+  "reservedTargetReused": true,
+  "messageSource": { "kind": "schedule" },
+  "deliveries": 1
+}

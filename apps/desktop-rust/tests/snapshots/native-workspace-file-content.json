@@ -1,0 +1,39 @@
+{
+  "content": {
+    "pages": [
+      { "absolutePath": "$ROOT/sample.txt", "version": "$VERSION", "bytes": 24, "offset": 1, "text": "first\n", "lines": 2, "eof": false },
+      { "absolutePath": "$ROOT/sample.txt", "version": "$VERSION", "bytes": 24, "offset": 3, "text": "Việt 🙂\nlast", "lines": 2, "eof": true },
+      { "absolutePath": "$ROOT/sample.txt", "version": "$VERSION", "bytes": 24, "offset": 5, "text": "", "lines": 0, "eof": true }
+    ],
+    "binary": [0, 255, 128, 10, 42, 77],
+    "window": [255, 128, 10],
+    "emptyAtEof": true,
+    "baseFile": true,
+    "rangeBeyondCompleteCap": true,
+    "refused": [
+      { "case": "nul", "code": "workspace-file/not-text" },
+      { "case": "invalid-utf8", "code": "workspace-file/not-text" },
+      { "case": "complete-cap", "code": "workspace-file/too-large" },
+      { "case": "window-cap", "code": "workspace-file/too-large" },
+      { "case": "missing", "code": "workspace-file/not-found" },
+      { "case": "sibling-scope", "code": "workspace-file/access-denied" },
+      { "case": "traversal", "code": "workspace-file/access-denied" }
+    ],
+    "invalidQueries": 7,
+    "transportRefusal": 403,
+    "coldReadsEqual": true,
+    "historyUnchanged": true,
+    "resourceModelCalls": 0
+  },
+  "directory": {
+    "initial": { "path": "folder", "entries": [{ "name": "a.txt", "type": "file", "size": 5 }, { "name": "nested", "type": "directory" }], "truncated": false },
+    "renamed": { "path": "folder", "entries": [{ "name": "nested", "type": "directory" }, { "name": "renamed.txt", "type": "file", "size": 5 }], "truncated": false },
+    "snapshotFirst": true,
+    "directRenameChangesVersion": true,
+    "nestedChangesSilent": true,
+    "missingThenRecreated": true,
+    "noAgentActivation": true,
+    "registryUnchanged": true
+  },
+  "searchUnavailable": { "code": "workspace-file/search-failed", "readText": "readable", "listAvailable": true, "modelCalls": 0 }
+}

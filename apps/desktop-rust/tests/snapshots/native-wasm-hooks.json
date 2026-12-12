@@ -1,0 +1,13 @@
+{
+  "hooks": [
+    ["direct-deny", "todo_write", "denied"],
+    ["code-root-deny", "run_code", "denied"],
+    ["code-nested-deny", "run_code", "passed"],
+    ["code-nested-deny:code:1", "todo_write", "denied"],
+    ["replaced-artifact", "todo_write", "failed"],
+    ["disabled-mid-step", "todo_write", "failed"],
+    ["enabled-mid-step", "todo_write", "denied"],
+    ["allowed", "todo_write", "passed"]
+  ],
+  "writes": ["Allowed task"]
+}

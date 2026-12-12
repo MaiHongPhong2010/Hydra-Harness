@@ -55,8 +55,8 @@ export function uniqueRepoFiles(
 }
 
 /**
- * Scan regex matches line by line and return the normalized matches rejected by
- * a caller predicate.
+ * Scan local paths line by line. Paths within HTTP(S) URLs belong to the
+ * destination site. Local paths on the same line still require validation.
  * @param root - absolute repository root used for violation paths.
  * @param absPath - absolute text-file path to scan.
  * @param pattern - global regex matched independently against each line.
@@ -78,6 +78,7 @@ export function findReferenceViolations(
     const line = lines[i]
     if (line === undefined) continue
     for (const match of line.matchAll(pattern)) {
+      if (/https?:\/\/[^\s<>"'`()[\]]+\/$/i.test(line.slice(0, match.index))) continue
       const ref = normalize(match[0])
       if (isViolation(ref)) out.push({ file, line: i + 1, ref })
     }

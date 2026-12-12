@@ -1,0 +1,42 @@
+[
+  {
+    "case": "success",
+    "selectionDeferred": true,
+    "summaryUsesPreviousModel": true,
+    "destinationActivated": true,
+    "summaryBeforeDestination": true,
+    "previousHeaderPreserved": false,
+    "queuedPromptRecovered": false,
+    "restartUnchanged": true
+  },
+  {
+    "case": "empty-summary",
+    "selectionDeferred": true,
+    "summaryUsesPreviousModel": true,
+    "destinationActivated": false,
+    "summaryBeforeDestination": false,
+    "previousHeaderPreserved": true,
+    "queuedPromptRecovered": true,
+    "restartUnchanged": true
+  },
+  {
+    "case": "oversized-summary",
+    "selectionDeferred": true,
+    "summaryUsesPreviousModel": true,
+    "destinationActivated": false,
+    "summaryBeforeDestination": false,
+    "previousHeaderPreserved": true,
+    "queuedPromptRecovered": true,
+    "restartUnchanged": true
+  },
+  {
+    "case": "no-safe-range",
+    "selectionDeferred": true,
+    "summaryUsesPreviousModel": false,
+    "destinationActivated": false,
+    "summaryBeforeDestination": false,
+    "previousHeaderPreserved": true,
+    "queuedPromptRecovered": true,
+    "restartUnchanged": true
+  }
+]

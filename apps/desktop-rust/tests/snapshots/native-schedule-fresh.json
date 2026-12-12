@@ -1,0 +1,7 @@
+{
+  "targetKind": "new",
+  "distinctRootSessions": true,
+  "simultaneousModelRequests": 2,
+  "separateHistories": true,
+  "deliveries": 2
+}

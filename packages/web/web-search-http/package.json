@@ -1,9 +1,9 @@
 {
   "name": "@hydraharness/harness-web-search-http",
-  "description": "Serper and configurable JSON HTTP search providers",
+  "description": "Built-in and configurable JSON HTTP search providers",
   "hydra": {
     "plugin": {
-      "application": "Search through Serper or a configured JSON HTTP search endpoint."
+      "application": "Search through Serper, Firecrawl, TinyFish, or a custom HTTP endpoint."
     }
   },
   "version": "0.1.1-rc.12",

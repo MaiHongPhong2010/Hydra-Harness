@@ -8,25 +8,89 @@
  * under the dark theme. */
 
 .section {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 20px;
+  min-width: 0;
   max-width: 720px;
   color: var(--dsw-alias-label-primary);
 }
 
 .title {
   margin: 0;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 500;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 
+.pageHeader,
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.pageHeader {
+  align-items: flex-start;
+}
+
+.headingCopy {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.sectionHeading {
+  margin: 0;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+
+.settingsCard,
+.providerDirectory,
 .providerGroup {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+}
+
+.settingsCard {
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-panel);
+}
+
+.providerSearch {
+  width: min(100%, 230px);
+}
+
+.inlineField {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.inlineField select {
+  max-width: 100%;
+}
+
+.sectionHeader > .modelCatalogActions {
+  display: flex;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
+.providerGroup {
   padding-top: 16px;
 }
 
@@ -57,8 +121,7 @@
 
 .rows {
   list-style: none;
-  /* Extra air between the title/intro block and the first provider card. */
-  margin: 12px 0 0;
+  margin: 0;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -80,13 +143,45 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
 }
 
 .rowIdentity {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex: 1 1 200px;
+  flex-wrap: wrap;
+  gap: 4px 10px;
   min-width: 0;
+}
+
+.rowLabel {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.routeName,
+.credentialStatus {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.credentialStatus {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.emptyState {
+  margin: 0;
+  padding: 12px;
+  color: var(--dsw-alias-label-secondary);
+  background: var(--dsw-alias-bg-module-platform);
+  border-radius: var(--dsw-radius-panel);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .rowName {
@@ -131,6 +226,7 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex-wrap: wrap;
   margin-left: auto;
 }
 
@@ -326,9 +422,6 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: min(40vh, 360px);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }
 
 .accountToolbar {
@@ -363,7 +456,7 @@
 .accountRow {
   align-items: stretch;
   flex-direction: column;
-  padding: 8px;
+  padding: 10px 12px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-module-platform);
@@ -396,7 +489,8 @@
 }
 
 .accountControls {
-  flex: none;
+  flex-wrap: wrap;
+  min-width: 0;
   margin-left: auto;
 }
 
@@ -429,6 +523,32 @@
   max-width: 100%;
   flex-direction: column;
   gap: 4px;
+}
+
+.deepseekDetails {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.deepseekIdentity,
+.deepseekWallets {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.deepseekWallets {
+  font-variant-numeric: tabular-nums;
+}
+
+.deepseekDetailActions {
+  grid-column: 1 / -1;
+  margin-left: 0;
 }
 
 .usageGroup h4,
@@ -657,6 +777,26 @@
   gap: 8px;
   padding-bottom: 12px;
   border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.settingsCard > .generationModels:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.generationChoices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 205px), 1fr));
+  gap: 12px;
+}
+
+.generationChoices > * {
+  min-width: 0;
+}
+
+@container (max-width: 420px) {
+  .settingsCard { padding: 12px; }
+  .pageHeader > .headingCopy { flex-basis: 100%; }
 }
 
 .modelCatalogHeading {

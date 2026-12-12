@@ -50,6 +50,7 @@ export function apply(ctx: ClientContext): void {
         'sidebar.workspaces': { kind: 'single', scope: 'root' },
         'sidebar.settings': { kind: 'single', scope: 'root' },
         'sidebar.footer.action': { kind: 'list', scope: 'root' },
+        'sidebar.entry.actions': { kind: 'single', scope: 'root' },
       },
       inject: injectProps,
     }, SidebarRoot),

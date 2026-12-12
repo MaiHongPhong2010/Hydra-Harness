@@ -1,0 +1,15 @@
+{
+  "activations": ["started subagent reviewer", "started subagent reviewer/checker", "started subagent executor"],
+  "members": [
+    { "name": "executor", "status": "running", "description": "Independent executor" },
+    { "name": "lead", "status": "running", "description": "root agent" },
+    { "name": "reviewer", "status": "running", "description": "Review coordinator" },
+    { "name": "reviewer/checker", "status": "running", "description": "Deep checker" }
+  ],
+  "unknownCode": "AGENT_NOT_FOUND",
+  "coldSource": { "kind": "agent-message", "form": "relay", "senderSessionId": "$EXECUTOR" },
+  "replySource": { "kind": "agent-message", "form": "relay", "senderSessionId": "$CHECKER" },
+  "wait": { "timedOut": false },
+  "creatorHeaderPreserved": true,
+  "namedDescriptorCount": 1
+}

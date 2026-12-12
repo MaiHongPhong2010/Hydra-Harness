@@ -21,10 +21,16 @@ import type {} from '@hydraharness/harness-settings/types'
 import { SettingsSchemaService } from './schema.ts'
 import { SettingsScopeBinder } from './settings-scope.ts'
 import { SettingsDescribeMirror } from './settings-mirror.ts'
+import { SettingsNavigationService } from './settings-navigation.ts'
+
+export type {
+  SettingsNavigationService, SettingsNavigationDestination, SettingsNavigationRequest,
+  SettingsNavigationAvailability, SettingsNavigationSource,
+} from './settings-navigation.ts'
 
 export type {
   SettingsGeneralItemOwnerProps, SettingsHeaderOwnerProps, SettingsOnboardingOwnerProps,
-  SettingsPluginsTabOwnerProps, SettingsSectionOwnerProps, SettingsTriggerOwnerProps,
+  SettingsPluginsTabOwnerProps, SettingsSectionOwnerProps, SettingsTriggerOwnerProps, SettingsLauncherNotificationsOwnerProps,
 } from './contract/slots.ts'
 export type { SettingsScopeController, SettingsScopeBinder, SettingsSelectionSnapshot } from './settings-scope.ts'
 export type { SettingsSchemaService } from './schema.ts'
@@ -54,6 +60,7 @@ export function apply(ctx: ClientContext): void {
     connection.isLoopback ? 'host' : 'memory',
   )
   const binder = new SettingsScopeBinder(ctx, { mirror, schema })
+  new SettingsNavigationService(ctx, binder)
   ctx.effect(() => {
     const disposers = [
       (ctx.get('remote') as ClientContext['remote']).$on('settings/document-updated', () => { binder.refresh() }),

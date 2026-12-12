@@ -1,0 +1,8 @@
+{
+  "plugin": "hydra-native:cli-accounts",
+  "sections": ["fixture-vendor:cli"],
+  "snapshotsBeforeRestart": 1,
+  "snapshotsAfterRestart": 1,
+  "turns": 2,
+  "privateArgumentsVisible": false
+}

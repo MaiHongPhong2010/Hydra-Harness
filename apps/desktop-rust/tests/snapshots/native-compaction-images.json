@@ -1,0 +1,30 @@
+[
+  {
+    "case": "vision-retained",
+    "summaryModel": "summary-text",
+    "summaryImageRef": "[image omitted because this model accepts text only; attachment sha256:e68bb682]",
+    "summaryWireImages": 0,
+    "offloadsBefore": 0,
+    "offloadsAfter": 0,
+    "oldSourceShadowed": true,
+    "recentSourceRetained": true,
+    "sourceRowsUnchanged": true,
+    "retainedImageWire": "exact-original",
+    "attachmentBytesUnchanged": true,
+    "historyUnchangedAfterRestart": true
+  },
+  {
+    "case": "already-offloaded",
+    "summaryModel": "summary-text",
+    "summaryImageRef": "[image omitted because this model accepts text only; attachment sha256:e68bb682]",
+    "summaryWireImages": 0,
+    "offloadsBefore": 2,
+    "offloadsAfter": 2,
+    "oldSourceShadowed": true,
+    "recentSourceRetained": true,
+    "sourceRowsUnchanged": true,
+    "retainedImageWire": "previously-offloaded",
+    "attachmentBytesUnchanged": true,
+    "historyUnchangedAfterRestart": true
+  }
+]

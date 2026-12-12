@@ -1,0 +1,11 @@
+[
+  { "api": "openai-completions", "stream": "complete", "reason": "completed", "streamedText": "Chào 🌍\nDòng hai.", "completeText": "Chào 🌍\nDòng hai." },
+  { "api": "openai-completions", "stream": "error", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null },
+  { "api": "openai-completions", "stream": "incomplete", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null },
+  { "api": "openai-responses", "stream": "complete", "reason": "completed", "streamedText": "Chào 🌍\nDòng hai.", "completeText": "Chào 🌍\nDòng hai." },
+  { "api": "openai-responses", "stream": "error", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null },
+  { "api": "openai-responses", "stream": "incomplete", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null },
+  { "api": "anthropic-messages", "stream": "complete", "reason": "completed", "streamedText": "Chào 🌍\nDòng hai.", "completeText": "Chào 🌍\nDòng hai." },
+  { "api": "anthropic-messages", "stream": "error", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null },
+  { "api": "anthropic-messages", "stream": "incomplete", "reason": "error", "streamedText": "Chào 🌍\nDòng hai.", "completeText": null }
+]

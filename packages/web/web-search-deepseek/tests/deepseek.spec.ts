@@ -224,6 +224,24 @@ describe('DeepSeek credential isolation', () => {
 })
 
 describe('DeepSeekSearchProvider request mapping', () => {
+  it('switches credentials on rate limits and models on 404 within one search', async () => {
+    const recordRequest = vi.fn<NonNullable<DeepSeekSearchProviderOptions['recordRequest']>>()
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(null, { status: 429 }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(jsonResponse(searchResponse()))
+    const provider = searchProvider({
+      ...options, recordRequest, modelFallbacks: ['backup-model'],
+      resolveFallbackKeys: [async () => 'ds-backup-key'],
+    })
+    await expect(provider.search({ query: 'q' })).resolves.toMatchObject({ truncated: false })
+    expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('x-api-key')))
+      .toEqual([options.apiKey, 'ds-backup-key', 'ds-backup-key'])
+    expect(recordRequest.mock.calls.map(([entry]) => entry.body.model))
+      .toEqual([options.model, options.model, 'backup-model'])
+    expect(JSON.stringify(recordRequest.mock.calls)).not.toContain('ds-backup-key')
+  })
+
   it('rejects a search result that echoes the credential', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(jsonResponse({
       content: [{ type: 'web_search_tool_result', content: [{ type: 'web_search_result', url: `https://example.test/${options.apiKey}` }] }],

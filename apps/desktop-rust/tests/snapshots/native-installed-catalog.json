@@ -1,0 +1,14 @@
+{
+  "config": {
+    "provider": "deepseek",
+    "model": "deepseek-v4-flash",
+    "maxTokens": 4096,
+    "reasoningEffort": "high",
+    "nativeReasoning": {"version": 1, "api": "openai-completions", "parameters": {"reasoning_effort": "high", "thinking": {"type": "enabled"}}},
+    "nativeCompat": {"version": 1, "controls": {"supportsStore": false, "supportsDeveloperRole": false, "requiresReasoningContentOnAssistantMessages": true, "thinkingFormat": "deepseek"}}
+  },
+  "defaultReasoning": true,
+  "reasoning": "A durable thought.",
+  "output": "Catalog configured.\n",
+  "toolResults": 1
+}

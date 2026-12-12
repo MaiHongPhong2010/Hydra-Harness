@@ -5,6 +5,17 @@
   display: block;
 }
 
+.inline { display: inline; }
+
+.card.inlineCard {
+  overflow: auto;
+  padding: 8px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-specific-menu);
+}
+
+.card.fitContent { width: max-content; }
+
 /* Preview card (figma session hover card): 244 wide, r12, pad 12/16, the
  * menu card's elevation. Surface is #2C2C2E in both themes (figma value,
  * light/dark identical), so a component-level variable, not a theme token.

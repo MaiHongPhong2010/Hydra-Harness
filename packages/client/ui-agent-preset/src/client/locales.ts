@@ -17,6 +17,9 @@ export type AgentPresetSettingsKey =
   | 'openLocation' | 'showLocation' | 'revealedPathLabel'
   | 'idRequired' | 'idInvalid' | 'idTaken'
   | 'deleteTitle' | 'deleteDescription' | 'deleteConfirm' | 'deleting'
+  | 'entrySidebar' | 'entryConversation' | 'entryRightTools' | 'entryBrowse' | 'entryCreate'
+  | 'entrySidebarPrompt' | 'entryConversationPrompt' | 'entryRightToolsPrompt'
+  | 'entryBrowseFailed' | 'entryCreateFailed'
 
 /** English copy. */
 export const en: Record<AgentPresetSettingsKey, string> = {
@@ -83,6 +86,16 @@ export const en: Record<AgentPresetSettingsKey, string> = {
     'The preset directory is deleted. Sessions already running on it keep working; new sessions cannot select it.',
   deleteConfirm: 'Delete',
   deleting: 'Deleting…',
+  entrySidebar: 'More',
+  entryConversation: 'More conversation views',
+  entryRightTools: 'More tools',
+  entryBrowse: 'Browse other plugins',
+  entryCreate: 'Create your plugin',
+  entrySidebarPrompt: 'Help me create a Hydra plugin that adds an entry to the left sidebar.',
+  entryConversationPrompt: 'Help me create a Hydra plugin that adds a view to the conversation tabs.',
+  entryRightToolsPrompt: 'Help me create a Hydra plugin that adds a tool to the right sidebar.',
+  entryBrowseFailed: 'Could not open the Plugins list.',
+  entryCreateFailed: 'Could not prepare a Creator draft.',
 }
 
 /** Preset roster fields needed to resolve Web display copy. */

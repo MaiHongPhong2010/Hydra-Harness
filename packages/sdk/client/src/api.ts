@@ -1,7 +1,7 @@
 /**
  * High-level run API over {@link HarnessClient}: `HydraHarness` owns one
- * runtime subprocess across many sessions; `HarnessSession.run` sends a
- * prompt and settles when the whole agent next becomes idle.
+ * runtime subprocess across many sessions; `HarnessSession.run` observes
+ * prompt activity through idle or a negotiated native command completion.
  * Mirrors the Python SDK's `HydraHarness`/`Session` pair.
  *
  * @module @hydraharness/harness-sdk-client/api
@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import type { SessionEvent } from '@hydraharness/harness-session'
 import { HarnessClient, isRecord, SdkProtocolError } from './client.ts'
-import type { ContentBlock, HydraHarnessOptions, HarnessClientOptions, HarnessNotification, RunResult } from './types.ts'
+import type { ContentBlock, SdkPromptContentBlock, HydraHarnessOptions, HarnessClientOptions, HarnessNotification, RunResult } from './types.ts'
 
 /**
  * Reusable SDK for running Hydra harness agent turns in a runtime
@@ -31,8 +31,8 @@ export class HydraHarness implements AsyncDisposable {
 
   /** @param options - runtime launch spec plus the session route (cwd/provider/model). */
   constructor(options: HydraHarnessOptions) {
-    this.launch = options.launch
-    this.clientInstance = new HarnessClient(options.launch)
+    this.launch = { ...options.launch, ...options.onUserQuestion === undefined ? {} : { onUserQuestion: options.onUserQuestion } }
+    this.clientInstance = new HarnessClient(this.launch)
     // Absolute before the handshake: the child spawns relative to THIS
     // process's cwd, but the wire cwd is resolved again inside the child — a
     // relative value would double-resolve (e.g. `worker` → `worker/worker`).
@@ -65,6 +65,7 @@ export class HydraHarness implements AsyncDisposable {
         this.clientInstance.start()
         await this.clientInstance.initialize({
           cwd: this.cwd,
+          capabilities: { sessionQuery: true },
           ...this.provider === undefined ? {} : { provider: this.provider },
           ...this.model === undefined ? {} : { model: this.model },
           ...this.maxTokens === undefined ? {} : { maxTokens: this.maxTokens },
@@ -90,12 +91,12 @@ export class HydraHarness implements AsyncDisposable {
   }
 
   /**
-   * Run one prompt on a fresh (or named) session.
-   * @param input - prompt text, or content blocks sent verbatim.
+   * Run one prompt or negotiated native command on a fresh (or named) session.
+   * @param input - prompt text or SDK content blocks, including inline raster images.
    * @param options - optional session id and per-notification observer.
    * @returns the owned activity interval.
    */
-  run(input: string | ContentBlock[], options?: RunOptions): Promise<RunResult> {
+  run(input: string | SdkPromptContentBlock[], options?: RunOptions): Promise<RunResult> {
     return this.session(options?.sessionId).run(input, options)
   }
 
@@ -118,12 +119,14 @@ export class HydraHarness implements AsyncDisposable {
   }
 }
 
-/** Per-run options: target session and streaming observer. */
+/** Per-run options: target session, user time zone, and streaming observer. */
 export interface RunOptions {
   /** Session id to run on; omitted mints a fresh session per call. */
   sessionId?: string
   /** Observer invoked with every notification for this session tree, in wire order. */
   onNotification?: (notification: HarnessNotification) => void
+  /** User zone for this prompt: UTC or IANA Area/Location. Omitted, the native runtime samples its process zone. */
+  timeZone?: string
 }
 
 /**
@@ -137,18 +140,19 @@ export class HarnessSession {
   constructor(readonly harness: HydraHarness, readonly id: string) {}
 
   /**
-   * Queue one prompt, then observe the whole session through its next idle.
-   * @param input - prompt text, or content blocks sent verbatim.
+   * Observe a prompt through idle or a native command through its identified completion.
+   * @param input - prompt text or SDK content blocks, including inline raster images.
    * @param options - optional per-notification observer.
    * @returns the owned activity interval; rejects on transport loss, timeout,
    * or a protocol error.
    */
-  async run(input: string | ContentBlock[], options?: Pick<RunOptions, 'onNotification'>): Promise<RunResult> {
+  async run(input: string | SdkPromptContentBlock[], options?: Pick<RunOptions, 'onNotification' | 'timeZone'>): Promise<RunResult> {
     await this.harness.start()
     const client = this.harness.client
     const contentBlocks = normalizeInput(input)
     const events: SessionEvent[] = []
     const notifications: HarnessNotification[] = []
+    let commandResponse: { finalResponse: string; finishReason: string } | undefined
 
     const subscription = client.subscribeSessionTree(this.id)
     const collect = (notification: HarnessNotification): void => {
@@ -166,17 +170,34 @@ export class HarnessSession {
       options?.onNotification?.(notification)
     }
     try {
-      const messageId = await client.prompt(this.id, contentBlocks)
+      const zone = options?.timeZone === undefined ? undefined : { timeZone: options.timeZone }
+      const receipt = client.supportsSessionQuery
+        ? await client.query(this.id, contentBlocks, zone)
+        : { kind: 'prompt' as const, messageId: await client.prompt(this.id, contentBlocks, zone) }
       let received = false
+      let commandDone = false
       while (true) {
         const notification = await subscription.next()
         if (!received) {
           if (notification.method !== 'session.event'
             || notification.params.sessionId !== this.id
-            || !isInboxReceipt(notification.params.event, messageId)) continue
+            || !(receipt.kind === 'prompt'
+              ? isInboxReceipt(notification.params.event, receipt.messageId)
+              : isCommandEvent(notification.params.event, 'command/run', receipt.execution.commandId))) continue
           received = true
         }
         collect(notification)
+        if (receipt.kind === 'command') {
+          if (notification.method === 'session.event' && notification.params.sessionId === this.id
+            && isCommandEvent(notification.params.event, 'command/done', receipt.execution.commandId)) commandDone = true
+          if (notification.method !== 'session.query.completed' || notification.params.sessionId !== this.id
+            || notification.params.commandId !== receipt.execution.commandId) continue
+          if (!commandDone || typeof notification.params.finalResponse !== 'string' || typeof notification.params.finishReason !== 'string') {
+            throw new SdkProtocolError(`session.query.completed carried no ordered command result: ${JSON.stringify(notification)}`)
+          }
+          commandResponse = { finalResponse: notification.params.finalResponse, finishReason: notification.params.finishReason }
+          break
+        }
         if (notification.method === 'session.status'
           && notification.params.sessionId === this.id
           && notification.params.status === 'idle') break
@@ -187,7 +208,8 @@ export class HarnessSession {
 
     return {
       sessionId: this.id,
-      finalResponse: finalResponse(events),
+      finalResponse: commandResponse?.finalResponse ?? finalResponse(events),
+      finishReason: commandResponse?.finishReason ?? finalTurnReason(events),
       events,
       notifications,
     }
@@ -199,7 +221,7 @@ export class HarnessSession {
  * @param input - prompt text or content blocks.
  * @returns the content blocks to send.
  */
-export function normalizeInput(input: string | ContentBlock[]): ContentBlock[] {
+export function normalizeInput(input: string | SdkPromptContentBlock[]): SdkPromptContentBlock[] {
   return typeof input === 'string' ? [{ type: 'text', text: input }] : input
 }
 
@@ -226,6 +248,21 @@ function isInboxReceipt(value: unknown, messageId: string): boolean {
   if (!isRecord(value) || value.type !== 'agent/inbox/spliced' || !isRecord(value.data)) return false
   const inserted = value.data.inserted
   return Array.isArray(inserted) && inserted.some(message => isRecord(message) && message.id === messageId)
+}
+
+function isCommandEvent(value: unknown, type: string, commandId: string): boolean {
+  return isRecord(value) && value.type === type && isRecord(value.data) && value.data.commandId === commandId
+}
+
+function finalTurnReason(events: SessionEvent[]): string | null {
+  for (let index = events.length - 1; index >= 0; index--) {
+    const event = events[index]
+    if (event?.type !== 'turn/end') continue
+    const data: unknown = event.data
+    const reason: unknown = isRecord(data) ? data.reason : undefined
+    return isRecord(reason) && typeof reason.kind === 'string' ? reason.kind : null
+  }
+  return null
 }
 
 /**

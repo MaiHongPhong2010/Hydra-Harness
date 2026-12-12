@@ -99,6 +99,8 @@ export interface ToolRowProps {
    * over the expanded body. Absent = no affordance.
    */
   inspect?: (() => void) | undefined
+  /** Activate a feature-owned panel instead of expanding raw input/output. */
+  onActivate?: (() => boolean) | undefined
 }
 
 /** Leading-slot state substitution: the tool icon yields to the terminal state
@@ -145,6 +147,7 @@ export function ToolRow({
   filePath,
   onOpenFile,
   inspect,
+  onActivate,
 }: ToolRowProps) {
   const [expanded, setExpanded] = useState(false)
   const terminalBody = terminal ?? null
@@ -172,6 +175,7 @@ export function ToolRow({
   // The failure line is error prose, not the path: no open-file affordance.
   const fileLink = filePath !== undefined && onOpenFile !== undefined && failureLine === null
   const toggleExpand = () => {
+    if (onActivate?.() === true) return
     setExpanded(v => !v)
   }
   const openFile = (event: MouseEvent<HTMLButtonElement>) => {
@@ -202,7 +206,7 @@ export function ToolRow({
         icon={leadingFor(state, icon)}
         title={title}
         open={open}
-        expandable={expandable}
+        expandable={expandable || onActivate !== undefined}
         expandOnRowClick
         keepContentWhenOpen
         onToggle={toggleExpand}

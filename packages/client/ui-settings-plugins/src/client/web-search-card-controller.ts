@@ -11,6 +11,11 @@ export const WEB_SEARCH_NS = 'web-search'
 /** A provider's configuration values; credentials are never included. */
 export type WebSearchSettings = Record<string, unknown>
 
+const BACKUP_KEY_PREFIX = 'HYDRA_WEB_SEARCH_FALLBACK_'
+
+interface FallbackKeyDraft { ref: string; value: string; stored: boolean }
+interface FallbackDraft { rows: FallbackKeyDraft[]; removed: string[] }
+
 interface ProviderForm {
   descriptor: WebSearchProviderDescriptor
   scope: SettingsScope<WebSearchSettings>
@@ -18,6 +23,7 @@ interface ProviderForm {
   credential: { ref: string; configured: boolean; writable: boolean }
   saveRef?: string
   credentialRead: number
+  fallback?: FallbackDraft
 }
 
 /** Complete, secret-free configuration metadata and local write-only credential draft. */
@@ -33,6 +39,7 @@ export interface WebSearchCardState extends CardShell {
   apiKey: CardFieldState
   apiKeyConfigured: boolean
   apiKeyWritable: boolean
+  fallbackKeys?: readonly FallbackKeyDraft[]
   authentication: string
   testing: boolean
   connectionStatus: string
@@ -44,6 +51,9 @@ export interface WebSearchCardFace {
   edit: (field: string, text: string) => void
   editProvider: (field: string, text: string) => void
   removeKey: () => void
+  addFallbackKey: () => void
+  editFallbackKey: (ref: string, value: string) => void
+  removeFallbackKey: (ref: string) => void
   save: () => void
   discard: () => void
   testConnection: () => void
@@ -62,6 +72,7 @@ export class WebSearchCardController {
   private connectionStatus = ''
   private generation = 0
   private disposed = false
+  private fallbackFailed = false
   private readonly disposers: Array<() => void> = []
 
   constructor(
@@ -85,19 +96,23 @@ export class WebSearchCardController {
     const shells = [this.global.shell(), ...[...this.providers.values()].map(item => item.form.shell())]
     const fields = Object.fromEntries(['maxQueries', 'maxResults', 'timeoutMs'].map(key => [key, this.global.field(key)]))
     const providerFields: Record<string, CardFieldState> = {}
+    const fallbackDrafts = [...this.providers.values()].flatMap(provider => provider.fallback ? [provider.fallback] : [])
+    const fallbackKeys = selected === undefined ? undefined : this.fallbackRows(selected)
     for (const field of selected?.descriptor.fields ?? []) {
       /* v8 ignore next -- fields are iterated only when their selected provider exists. */
       providerFields[field.key] = selected?.form.field(field.key) as CardFieldState
     }
     return {
-      ...this.global.shell(), dirty: shells.some(shell => shell.dirty), invalid: shells.some(shell => shell.invalid),
-      failed: shells.some(shell => shell.failed), saving: this.saving,
+      ...this.global.shell(), dirty: shells.some(shell => shell.dirty) || fallbackDrafts.length > 0,
+      invalid: shells.some(shell => shell.invalid) || fallbackDrafts.some(draft => draft.rows.some(row => !row.stored && row.value.trim() === '')),
+      failed: shells.some(shell => shell.failed) || this.fallbackFailed, saving: this.saving,
       loading: this.loading, loadFailed: this.loadFailed,
       providers: [...this.providers.values()].map(item => item.descriptor),
       provider: this.global.field('provider').text, enabled: this.global.field('enabled').text === 'true',
       fields, providerFields, controls: selected?.descriptor.fields ?? [],
       apiKey: selected?.form.field('apiKey') ?? { text: '', overridden: false, invalid: false },
       apiKeyConfigured: selected?.credential.configured ?? false, apiKeyWritable: selected?.credential.writable ?? false,
+      ...fallbackKeys === undefined ? {} : { fallbackKeys: fallbackKeys.map(row => ({ ...row })) },
       authentication: selected?.descriptor.fields.some(field => field.key === 'auth') ? selected.form.field('auth').text : 'key',
       testing: this.testing, connectionStatus: this.connectionStatus,
     }
@@ -116,7 +131,11 @@ export class WebSearchCardController {
       for (const descriptor of response.result.value.providers) {
         if (this.providers.has(descriptor.id)) continue
         const scope = this.bind(descriptor.settingsNs)
-        const form = new CardForm(scope, descriptor.fields.map(field => field.kind === 'number' ? numberField(field.key) : {
+        const form = new CardForm(scope, descriptor.fields.map(field => field.kind === 'number' ? numberField(field.key) : field.key === 'modelFallbacks' ? {
+          field: field.key,
+          format: value => Array.isArray(value) ? value.join(', ') : '',
+          parse: text => ({ kind: 'set', value: [...new Set(text.split(',').map(model => model.trim()).filter(Boolean))] }),
+        } : {
           field: field.key, format: value => typeof value === 'string' ? value : '',
           parse: text => ({ kind: 'set', value: text.trim() }),
         }), [{
@@ -139,6 +158,48 @@ export class WebSearchCardController {
   private credentialRef(provider: ProviderForm): string {
     return provider.descriptor.fields.some(field => field.key === 'apiKeyEnv')
       ? provider.form.field('apiKeyEnv').text || provider.descriptor.credentialRef : provider.descriptor.credentialRef
+  }
+
+  private fallbackRows(provider: ProviderForm): FallbackKeyDraft[] | undefined {
+    const refs = provider.scope.getSnapshot().value?.apiKeyFallbackEnvs
+    if (!Array.isArray(refs)) return undefined
+    return provider.fallback?.rows ?? refs.filter((ref): ref is string => typeof ref === 'string')
+      .map(ref => ({ ref, value: '', stored: true }))
+  }
+
+  private editFallback(change: (draft: FallbackDraft) => void): void {
+    const provider = this.selected()
+    if (this.saving || provider === undefined) return
+    const rows = this.fallbackRows(provider)
+    if (rows === undefined) return
+    provider.fallback ??= { rows, removed: [] }
+    change(provider.fallback)
+    this.fallbackFailed = false
+    this.changed()
+  }
+
+  private async saveFallback(provider: ProviderForm): Promise<boolean> {
+    const draft = provider.fallback
+    if (draft === undefined) return true
+    for (const row of draft.rows) {
+      if (row.value.trim() === '') continue
+      const result = await this.api.credentials.set({ ref: row.ref, value: row.value.trim() })
+      if (!result.result.ok) return false
+      row.value = ''
+      row.stored = true
+    }
+    const refs = draft.rows.map(row => row.ref)
+    if (JSON.stringify(provider.scope.getSnapshot().value?.apiKeyFallbackEnvs) !== JSON.stringify(refs)) {
+      await provider.scope.set('apiKeyFallbackEnvs', refs)
+      const user = provider.scope.getSnapshot().user as WebSearchSettings | undefined
+      if (JSON.stringify(user?.apiKeyFallbackEnvs) !== JSON.stringify(refs)) return false
+    }
+    for (const ref of draft.removed) {
+      const result = await this.api.credentials.unset({ ref })
+      if (!result.result.ok) return false
+    }
+    delete provider.fallback
+    return true
   }
 
   private async readCredential(provider: ProviderForm): Promise<void> {
@@ -174,6 +235,7 @@ export class WebSearchCardController {
   private async save(): Promise<void> {
     if (this.saving || this.projection().invalid) return
     this.saving = true
+    this.fallbackFailed = false
     this.changed()
     const globalWrite = this.global.prepareSave()
     const writes = [...this.providers.values()].map((provider) => {
@@ -184,8 +246,14 @@ export class WebSearchCardController {
       for (const { provider, run } of writes) {
         await run()
         if (provider.form.shell().failed) return
+        if (!await this.saveFallback(provider)) {
+          this.fallbackFailed = true
+          return
+        }
       }
       await globalWrite()
+    } catch {
+      this.fallbackFailed = true
     } finally {
       for (const { provider } of writes) delete provider.saveRef
       this.saving = false
@@ -242,11 +310,31 @@ export class WebSearchCardController {
         this.changed()
       },
       removeKey: () => { this.selected()?.form.actions().resetField('apiKey'); this.changed() },
+      addFallbackKey: () => { this.editFallback((draft) => {
+        const ref = BACKUP_KEY_PREFIX + crypto.randomUUID().replaceAll('-', '_').toUpperCase()
+        draft.rows.push({ ref, value: '', stored: false })
+      }) },
+      editFallbackKey: (ref, value) => { this.editFallback((draft) => {
+        const row = draft.rows.find(item => item.ref === ref)
+        if (row !== undefined) row.value = value
+      }) },
+      removeFallbackKey: (ref) => { this.editFallback((draft) => {
+        const row = draft.rows.find(item => item.ref === ref)
+        if (row?.stored && /^HYDRA_WEB_SEARCH_FALLBACK_[A-F0-9]{8}(?:_[A-F0-9]{4}){3}_[A-F0-9]{12}$/.test(ref)) {
+          draft.removed.push(ref)
+        }
+        draft.rows = draft.rows.filter(item => item.ref !== ref)
+      }) },
       save: () => { void this.save() },
       discard: () => {
         if (this.saving) return
         this.global.actions().discard()
-        for (const provider of this.providers.values()) { provider.form.actions().discard(); void this.readCredential(provider) }
+        for (const provider of this.providers.values()) {
+          delete provider.fallback
+          provider.form.actions().discard()
+          void this.readCredential(provider)
+        }
+        this.fallbackFailed = false
         this.changed()
       },
       testConnection: () => { void this.testConnection() },

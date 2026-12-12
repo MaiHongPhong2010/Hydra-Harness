@@ -1,5 +1,9 @@
 # @hydraharness/harness-client-ui-layout
 
+The optional single root slot `layout.rightTools.actions` seats actions below the desktop right-panel guide while no tab is open, and beside its Files, Browser, Terminal and Review controls while a tab is open. It has no owner parameters and is not mounted in bottom terminal groups or the ordinary browser-only layout. The contributing plugin owns its controls and menu behavior.
+
+**Open beside** displays an addressed agent conversation in a resizable right-panel tab on Web and Desktop without changing the primary conversation or its draft. Repeated opens select the existing tab. Each tab holds its session resource until explicitly closed; hiding the panel preserves it. Tab addresses are transient and do not reopen after reload. Desktop Full view is suspended while these tabs exist and resumes when the final tab closes.
+
 On Windows Rust Desktop, **General → Agent environment** displays the active Host, the saved launch choice, and readiness of installed WSL runtimes. The launcher applies the saved choice after clean shutdown and restart.
 
 Settings → Browser groups the global Browsing, Downloads, and Uploads policies in one three-column Browser permissions card. The controls persist through the existing Host settings scope and use a single column on narrow screens. Browser history access and existing site managers keep their independent controls.
@@ -9,6 +13,12 @@ Shell plugin: three-column AppFrame (drag handles and concession chain) plus the
 Electron adds a desktop-only top bar inside the titlebar overlay. Back and Forward buttons, Sidebar, and File, Edit, View, and Help menus use the shared `Menu` and `Tooltip` primitives with keyboard-operable triggers; actions route through the existing session, workspace, and panel services. The trailing section seats the panel controls (Expand right panel, Toggle bottom terminal, and Toggle right panel) across the full window width; Electron environment variables reserve the native caption width and height across window sizes and renderer zoom levels. The preload exposes only the allowlisted native actions needed for editing, zoom, fullscreen, close, and help, and keeps native symbols synchronized with the resolved Hydra theme while the transparent overlay lets renderer masks cover the controls area. Unsupported ChatGPT-only entries are omitted.
 
 The Rust desktop shell accepts New Chat, Toggle Sidebar, and Toggle Bottom Panel from its native menus. These actions reuse the same workspace and panel handlers as the titlebar. Native View actions use the same open handlers as the Browser, Files and Terminal shortcuts. Terminal follows the saved placement preference. The top row reserves space for the panel buttons above Review in its normal and expanded layouts.
+
+When the native Browser exposes saved Agent logins, **Restore Agent login** loads a chooser for the current chat. **Apply** closes that chat's Agent tabs and switches to the selected saved login or its current chat profile. Logins claimed by another chat are unavailable. Failed writes preserve the selection for retry, and changing chats discards pending recovery choices and replies.
+
+On native Windows, **Open in Browser** in the Files context menu previews workspace HTML, PDFs, and supported images. Chat file links use the same preview. Opening a file normally in Files still follows the editor or destination preference.
+
+Ordinary web links in chat open in the embedded Browser when it is available. Account sign-in opens through its explicit system browser action.
 
 When the Electron preload exposes the embedded browser, this desktop feature owner contributes the Browser Settings section and declares `settings.browser.item`, where the built-in Web Search configuration card contributes. The section persists Browser control, URL destinations, annotation screenshots, downloads, navigation, uploads, history access, and Full CDP opt-in under `browser-electron`; accepted Host snapshots configure the desktop controller, while `BrowserSessionService` remains the authority for Host-side control, upload, and history policies. Full CDP stays locked when the effective native capability denies it and requires native confirmation before an opt-in is persisted.
 

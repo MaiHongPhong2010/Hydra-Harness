@@ -1,5 +1,5 @@
 /** Trusted controls for pages hosted in separate native webviews. */
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import {
   IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconPlusOutline16, IconRefreshOutline14, IconSearchOutline16, Menu,
@@ -40,6 +40,11 @@ interface Bookmark {
   favicon?: string
 }
 
+interface AgentProfiles {
+  profiles: { id: string; modifiedAt?: number | null; selected: boolean; claimed: boolean }[]
+  selected: string | null
+}
+
 type Request = { kind: 'state' | 'new' }
   | { kind: 'select' | 'close' | 'duplicate' | 'closeOthers' | 'closeRight' | 'back' | 'forward' | 'reload'; tab: number }
   | { kind: 'navigate'; tab: number; url: string }
@@ -55,6 +60,17 @@ interface NativeBrowserNavigation {
   /** Bind Agent actions to the conversation displayed by this window. */
   bindSession?(session: string | null): Promise<void>
   /**
+   * Read saved Agent logins for the natively bound current chat.
+   * @returns opaque profile IDs, availability and the current selection without cookie values.
+   */
+  agentProfiles?(): Promise<AgentProfiles>
+  /**
+   * Switch the current chat's Agent login after closing its Agent tabs.
+   * @param profile - an available saved login ID, or null for the current chat profile.
+   * @returns the acknowledged selection and refreshed profile availability.
+   */
+  selectAgentProfile?(profile: string | null): Promise<AgentProfiles>
+  /**
    * Read or change tabs belonging to this window.
    * @param request - requested user browser action.
    * @returns the current tab inventory and navigation state.
@@ -66,6 +82,8 @@ interface NativeBrowserNavigation {
    * @returns whether a tab opened in this window.
    */
   openLink(url: string): Promise<boolean>
+  /** Open a supported workspace file in an isolated preview tab. */
+  openFile?: (path: string, root: string) => Promise<boolean>
   /** Track keyboard focus in the shell-rendered Browser controls. */
   setControlsFocus(focused: boolean): Promise<void>
   /** Position or hide the native page. */
@@ -124,6 +142,13 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const [findText, setFindText] = useState('')
   const [error, setError] = useState<string>()
   const [tabMenu, setTabMenu] = useState<{ tab: number; button: HTMLButtonElement; point?: DOMRect }>()
+  const [agentProfiles, setAgentProfiles] = useState<AgentProfiles>()
+  const [profileDraft, setProfileDraft] = useState<string | null>(null)
+  const [profilesOpen, setProfilesOpen] = useState(false)
+  const [profileBusy, setProfileBusy] = useState<'load' | 'apply'>()
+  const [profileError, setProfileError] = useState<string>()
+  const profileOperation = useRef({ generation: 0, ready: false, busy: false })
+  const profileField = useId()
   const editing = useRef(false)
   const pane = useRef<HTMLDivElement>(null)
   const field = useRef<HTMLInputElement>(null)
@@ -138,9 +163,82 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
   const findTab = findOpen && active && tab?.url && !tab.loading && !tab.loadFailed ? tab.id : undefined
   const query = findText.trim()
   const matches = tab?.find?.query === query ? tab.find : null
+  const profileUnavailable = profileDraft !== null && !agentProfiles?.profiles.some(profile =>
+    profile.id === profileDraft && (!profile.claimed || profile.selected))
   const matchLabel = query === '' ? '0/0' : matches === null ? '…'
     : matches.count === 0 ? '0/0' : matches.limited ? `${matches.count}+ matches`
       : matches.index === null ? `${matches.count} matches` : `${matches.index}/${matches.count}`
+
+  useEffect(() => {
+    const reset = () => {
+      profileOperation.current.generation += 1
+      profileOperation.current.ready = false
+      profileOperation.current.busy = false
+      setAgentProfiles(undefined)
+      setProfileDraft(null)
+      setProfilesOpen(false)
+      setProfileBusy(undefined)
+      setProfileError(undefined)
+    }
+    reset()
+    window.addEventListener('hydra:browser-agent-session-changed', reset)
+    return () => {
+      profileOperation.current.generation += 1
+      profileOperation.current.ready = false
+      window.removeEventListener('hydra:browser-agent-session-changed', reset)
+    }
+  }, [api])
+
+  const loadAgentProfiles = async () => {
+    if (!api.agentProfiles || profileOperation.current.busy) return
+    const generation = ++profileOperation.current.generation
+    profileOperation.current.busy = true
+    profileOperation.current.ready = false
+    setProfileBusy('load')
+    setProfileError(undefined)
+    setProfilesOpen(true)
+    try {
+      const profiles = await api.agentProfiles()
+      if (generation !== profileOperation.current.generation) return
+      setAgentProfiles(profiles)
+      setProfileDraft(profiles.selected)
+      profileOperation.current.ready = true
+      setProfilesOpen(profiles.profiles.length > 0)
+    } catch (reason: unknown) {
+      if (generation === profileOperation.current.generation) setProfileError(String(reason))
+    } finally {
+      if (generation === profileOperation.current.generation) {
+        profileOperation.current.busy = false
+        setProfileBusy(undefined)
+      }
+    }
+  }
+
+  const applyAgentProfile = async () => {
+    if (!api.selectAgentProfile || !profileOperation.current.ready || profileOperation.current.busy) return
+    const candidate = agentProfiles?.profiles.find(profile => profile.id === profileDraft)
+    if (profileDraft !== null && (!candidate || candidate.claimed && !candidate.selected)) return
+    const generation = ++profileOperation.current.generation
+    profileOperation.current.busy = true
+    setProfileBusy('apply')
+    setProfileError(undefined)
+    try {
+      const profiles = await api.selectAgentProfile(profileDraft)
+      if (generation !== profileOperation.current.generation) return
+      setAgentProfiles(profiles)
+      setProfileDraft(profiles.selected)
+      setProfilesOpen(profiles.profiles.length > 0)
+      const snapshot = await api.request({ kind: 'state' })
+      if (generation === profileOperation.current.generation) setState(snapshot)
+    } catch (reason: unknown) {
+      if (generation === profileOperation.current.generation) setProfileError(String(reason))
+    } finally {
+      if (generation === profileOperation.current.generation) {
+        profileOperation.current.busy = false
+        setProfileBusy(undefined)
+      }
+    }
+  }
 
   useEffect(() => {
     if (!active || api.basicNavigation) return
@@ -437,6 +535,36 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
           disabled={tab.zoomPercent >= 300} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'in' }) }}>+</button>
       </div>}
     </form>
+    {api.agentProfiles && api.selectAgentProfile
+      && (agentProfiles === undefined || agentProfiles.profiles.length > 0) && <div className={css.labToolbar}>
+      <button type="button" data-hydra-control="action" aria-expanded={profilesOpen} aria-controls={`${profileField}-chooser`}
+        disabled={profileBusy !== undefined} onClick={() => {
+          if (profilesOpen) setProfilesOpen(false)
+          else void loadAgentProfiles()
+        }}>Restore Agent login</button>
+    </div>}
+    {profilesOpen && <form id={`${profileField}-chooser`} className={css.labDialog} aria-label="Restore Agent login"
+      onSubmit={(event) => { event.preventDefault(); void applyAgentProfile() }}>
+      <p id={`${profileField}-help`}>Choose a saved Agent login. Applying closes the Agent tabs for this chat.</p>
+      {agentProfiles !== undefined && <label className={css.agentProfileField} htmlFor={profileField}>
+        Agent login
+        <select id={profileField} data-hydra-control="compact" aria-describedby={`${profileField}-help`}
+          value={profileDraft ?? ''} disabled={profileBusy !== undefined}
+          onChange={(event) => { setProfileDraft(event.currentTarget.value || null); setProfileError(undefined) }}>
+          <option value="">Current chat profile</option>
+          {agentProfiles.profiles.map((profile, index) => <option key={profile.id} value={profile.id}
+            disabled={profile.claimed && !profile.selected}>
+            {`Saved login ${index + 1}${profile.modifiedAt == null ? '' : ` – ${new Date(profile.modifiedAt).toLocaleDateString()}`}${profile.claimed && !profile.selected ? ' — In use by another chat' : ''}`}
+          </option>)}
+        </select>
+      </label>}
+      {profileBusy !== undefined && <span role="status">{profileBusy === 'load' ? 'Loading saved logins…' : 'Applying login…'}</span>}
+      {profileError !== undefined && <div className={css.panelError} role="alert">{profileError}</div>}
+      <div className={css.labDialogActions}>
+        <button type="button" disabled={profileBusy !== undefined} onClick={() => { setProfilesOpen(false) }}>Cancel</button>
+        <button type="submit" disabled={profileBusy !== undefined || agentProfiles === undefined || profileUnavailable || profileDraft === agentProfiles.selected}>Apply</button>
+      </div>
+    </form>}
     {bookmarks.length > 0 && <div className={css.nativeBookmarks} role="group" aria-label="Browser bookmarks">
       {bookmarks.map(bookmark => <div key={bookmark.id} className={css.nativeBookmark}>
         <button className={css.bookmarkLabel} type="button" title={bookmark.url} disabled={tab === undefined}

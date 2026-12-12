@@ -1,0 +1,94 @@
+.bar {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 36px;
+  padding-left: 12px;
+  gap: 4px;
+  color: var(--dsw-alias-fg-primary);
+  background: var(--dsw-specific-sidebar-fill);
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+  box-sizing: border-box;
+  user-select: none;
+  z-index: 5;
+}
+
+.title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-secondary);
+  margin-right: 4px;
+}
+
+.menus,
+.panels,
+.windowControls {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+
+.drag {
+  flex: 1;
+  align-self: stretch;
+  min-width: 12px;
+}
+
+.menuTrigger,
+.windowButton {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: default;
+}
+
+.menuTrigger {
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+}
+
+.windowButton {
+  width: 44px;
+  align-self: stretch;
+}
+
+.windowControls { height: 100%; }
+
+.windowButton svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1;
+}
+
+.menuTrigger:hover,
+.menuTrigger[aria-expanded='true'],
+.windowButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.close:hover { color: var(--dsw-alias-state-error-primary); }
+
+.menuTrigger:focus-visible,
+.windowButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-width: 480px) {
+  .bar { padding-left: 8px; gap: 2px; }
+  .title { margin-right: 0; }
+  .menuTrigger { padding: 0 6px; }
+  .windowButton { width: 36px; }
+}

@@ -1,5 +1,5 @@
 /**
- * Global permission default and per-session results applying it to open chats.
+ * Default permissions for a Settings document and results from global broadcasts.
  */
 
 import { useEffect, useState } from 'react'
@@ -43,6 +43,7 @@ export type PermissionRowProps =
  */
 export function PermissionRow({ load, select, reset, usePermission, fullAccess = false, t }: PermissionRowProps) {
   const state = usePermission(snapshot => snapshot)
+  const workspace = state.workspace === true
   const [open, setOpen] = useState(false)
   const [confirmingFullAccess, setConfirmingFullAccess] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
@@ -66,14 +67,16 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
   const optionLabel = (option: PermissionSettingsState['options'][number]): string =>
     displayPermissionPreset(option.id, option.label, t)
   const label = selected !== undefined ? optionLabel(selected) : (busy ? t('loading') : t('unavailable'))
-  const description: string = state.error ?? t('description')
+  const description = state.error ?? (fullAccess
+    ? t(workspace ? 'workspace.full' : 'full.description')
+    : t(workspace ? 'workspace.description' : 'description'))
 
   return (
     <>
       <div className={css.row}>
         <div className={css.rowText}>
           <div className={css.title}>{t(fullAccess ? 'full.title' : 'title')}</div>
-          <div className={css.desc} role={state.error === null ? undefined : 'alert'}>{fullAccess && state.error === null ? t('full.description') : description}</div>
+          <div className={css.desc} role={state.error === null ? undefined : 'alert'}>{description}</div>
           {state.status === 'saving' && <div role="status">{t('saving')}</div>}
         </div>
         {fullAccess ? <Switch checked={state.currentValue === FULL_ACCESS_PRESET}
@@ -128,7 +131,7 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
       <RiskConfirmation
         open={confirmingFullAccess}
         title={t('confirm.title')}
-        description={t('confirm.description')}
+        description={t(workspace ? 'workspace.confirm' : 'confirm.description')}
         acknowledgeLabel={t('confirm.acknowledge')}
         cancelLabel={t('confirm.cancel')}
         confirmLabel={t('confirm.enable')}

@@ -1,0 +1,26 @@
+{
+  "dispatch": {
+    "compact": {"finishReason": "completed", "text": "No compactable history yet."},
+    "prompts": [
+      {"text": "Ordinary query.", "kind": "prompt"},
+      {"text": "/unknown-sdk-command keep as text", "kind": "prompt"},
+      {"text": "/permission", "kind": "prompt"},
+      {"text": "/compact unexpected-argument", "kind": "prompt"}
+    ],
+    "multiTextRefusal": -32603,
+    "commands": [
+      {"line": "/permission read-only", "kind": "success", "finishReason": "completed", "text": "preset read-only"},
+      {"line": "/permission invalid", "kind": "error", "finishReason": "error", "text": "unknown preset \"invalid\""},
+      {"line": "\u3000/权限\u00a0workspace-write\u3000", "kind": "success", "finishReason": "completed", "text": "preset workspace-write"}
+    ]
+  },
+  "plan": {
+    "completion": {"finalResponse": "The reference plan is ready.", "finishReason": "completed"},
+    "refusal": {"finalResponse": "Attachments cannot accompany /plan off.", "finishReason": "error"}
+  },
+  "goal": {
+    "roundsStarted": 2,
+    "finalResponse": "Both goal rounds and the final wrapup are verified.",
+    "finishReason": "completed"
+  }
+}

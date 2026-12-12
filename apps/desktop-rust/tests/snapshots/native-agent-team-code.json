@@ -1,0 +1,14 @@
+{
+  "sdk": {
+    "names": ["team_task_create","team_task_get","team_task_list","team_task_update"],
+    "created": {"id":"task-1","revision":1,"subject":"PTC task","description":"Use the shared SDK board.","status":"pending","blockedBy":[],"writeScopes":[],"ready":true,"writeScopeWarnings":[]},
+    "listed": {"tasks":[{"id":"task-1","revision":1,"subject":"PTC task","description":"Use the shared SDK board.","status":"pending","blockedBy":[],"writeScopes":[],"ready":true,"writeScopeWarnings":[]}]},
+    "read": {"id":"task-1","revision":1,"subject":"PTC task","description":"Use the shared SDK board.","status":"pending","blockedBy":[],"writeScopes":[],"ready":true,"writeScopeWarnings":[]},
+    "claimed": {"id":"task-1","revision":2,"subject":"PTC task","description":"Use the shared SDK board.","status":"in_progress","owner":"lead","blockedBy":[],"writeScopes":[],"ready":false,"writeScopeWarnings":[]}
+  },
+  "disabledSdkNames": [],
+  "board": {
+    "enabled":false,
+    "tasks":[{"id":"task-1","revision":2,"subject":"PTC task","description":"Use the shared SDK board.","status":"in_progress","ownerId":"$LEAD","ownerName":"lead","blockedBy":[],"writeScopes":[],"ready":false,"writeScopeWarnings":[]}]
+  }
+}

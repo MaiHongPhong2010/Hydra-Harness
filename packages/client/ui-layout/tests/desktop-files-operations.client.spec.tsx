@@ -39,6 +39,22 @@ afterEach(() => {
 })
 
 describe('Files operations', () => {
+  it('opens an HTML file in Browser from its context menu and still opens its source on click', async () => {
+    const { files, entries } = filesFixture()
+    const report = `${root}\\report.html`
+    entries.set(root, [{ name: 'report.html', path: report, directory: false }])
+    const open = vi.fn(async () => true)
+    const view = render(<DesktopFilesPanel workspaceId="workspace" active focusSearch={1} onOpenBrowser={open} />)
+    const row = await view.findByRole('button', { name: 'report.html' })
+    fireEvent.contextMenu(row)
+    fireEvent.click(view.getByRole('menuitem', { name: 'Open in Browser' }))
+    expect(open).toHaveBeenCalledWith(report, root)
+    expect(files.read).not.toHaveBeenCalled()
+    fireEvent.click(row)
+    await view.findByRole('textbox', { name: 'Editor for report.html' })
+    expect(files.read).toHaveBeenCalledWith(report, 'workspace')
+  })
+
   it('creates in the context-menu folder even when another directory is selected', async () => {
     const { files } = filesFixture()
     const view = render(<DesktopFilesPanel workspaceId="workspace" active focusSearch={1} />)

@@ -169,6 +169,16 @@ export class InputMachine {
    */
   dispatch(ev: InputEvent): readonly InputEffect[] {
     switch (ev.type) {
+      case 'draft-hydrated': {
+        if (this.phase !== 'plain') return []
+        this.adopt(ev.draft)
+        this.occurrences = []
+        this.log = []
+        this.redoStack = []
+        this.typingRun = undefined
+        this.paste = undefined
+        return []
+      }
       case 'draft-changed': return this.onDraftChanged(ev.draft, ev.editRange)
       case 'begin-command': return this.onBeginCommand(ev.claim, ev.span)
       case 'insert-ref': return this.onInsertRef(ev.reference, ev.span)

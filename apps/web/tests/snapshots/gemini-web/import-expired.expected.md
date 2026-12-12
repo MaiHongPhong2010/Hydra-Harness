@@ -2,6 +2,9 @@
   - navigation:
     - text: Settings
     - searchbox "Search settings"
+    - combobox "Settings scope":
+      - option "Global settings" [selected]
+      - option "workspace"
     - button "General":
       - img
       - text: General
@@ -31,38 +34,44 @@
   - button "Close":
     - img
     - text: Close
-  - heading "Accounts" [level=2]
-  - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
-  - button "Manage models"
-  - text: Provider
-  - combobox "Provider":
-    - option "ChatGPT"
-    - option "Google"
-    - option "Claude"
-    - option "xAI"
-    - option "Kimi Code"
-    - option "Cursor"
-    - option "Kiro"
-    - option "Gemini Web" [selected]
-  - button "Fetch models"
-  - paragraph:
-    - link "Read the full cookie-copy guide":
-      - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
-  - text: Sign-in method
-  - combobox "Sign-in method":
-    - option "Connect Gemini Web"
-    - option "Import Cookies" [selected]
-  - button "Import Cookies"
-  - text: Accounts 1 account
-  - paragraph: Connect one Gemini account in the separate Hydra browser or import its cookies. The browser closes after sign-in. Images and videos use your Gemini Web account access; model listing does not confirm remaining quota.
-  - list "Accounts":
-    - listitem:
-      - text: fixture@example.test
-      - button "Hide usage for fixture@example.test" [expanded]: Usage
-      - button "Refresh usage for fixture@example.test": ↻
-      - button "Remove fixture@example.test": Remove
-      - text: Usage unavailable from provider
-  - text: 1–1 of 1
-  - status:
-    - paragraph: "Gemini bootstrap: RECONNECT_REQUIRED (HTTP 403)"
-  - alert: authorization failed
+  - banner:
+    - heading "Accounts" [level=2]
+    - paragraph: Connect accounts, view usage, and fetch models. Account changes save immediately; model changes save with Apply.
+    - button "Manage models"
+  - region "Connected accounts":
+    - heading "Connected accounts" [level=3]
+    - text: Provider
+    - combobox "Provider":
+      - option "ChatGPT"
+      - option "Google"
+      - option "Claude"
+      - option "xAI"
+      - option "Kimi Code"
+      - option "Cursor"
+      - option "Kiro"
+      - option "Gemini Web" [selected]
+    - paragraph:
+      - link "Read the full cookie-copy guide":
+        - /url: https://maihongphong1902.github.io/Hydra-Harness/guide/providers#import-gemini-web-cookies
+    - text: Sign-in method
+    - combobox "Sign-in method":
+      - option "Connect Gemini Web"
+      - option "Import Cookies" [selected]
+    - button "Import Cookies"
+    - text: Accounts 1 account
+    - paragraph: Connect one Gemini account in the separate Hydra browser or import its cookies. The browser closes after sign-in. Images and videos use your Gemini Web account access; model listing does not confirm remaining quota.
+    - list "Accounts":
+      - listitem:
+        - text: fixture@example.test
+        - button "Hide usage for fixture@example.test" [expanded]: Usage
+        - button "Refresh usage for fixture@example.test": ↻
+        - button "Remove fixture@example.test": Remove
+        - text: Usage unavailable from provider
+    - text: 1–1 of 1
+    - status:
+      - paragraph: "Gemini bootstrap: RECONNECT_REQUIRED (HTTP 403)"
+    - alert: authorization failed
+  - region "Model catalog":
+    - heading "Model catalog" [level=3]
+    - paragraph: Fetch available models for this provider, then review and apply the selection.
+    - button "Fetch models"

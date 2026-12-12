@@ -1,0 +1,15 @@
+{
+  "event": "image/offload",
+  "targets": [{"imageIndexes":[0]}],
+  "logicalStep": 1,
+  "physicalRequests": 4,
+  "llmRetries": 0,
+  "placeholderTemplate": "[image omitted to fit request image limits; \"pixel.png\" (ATTACHMENT_ID). No local normalized image path is available; ask the user to attach it again if needed.]",
+  "rawImageUnchanged": true,
+  "sameOmissionAfterLaterTurn": true,
+  "largerBudgetDoesNotRestore": true,
+  "restartWithExecutorDisabled": true,
+  "forkPreservesDecision": true,
+  "originalBytesReadable": true,
+  "disabledNewImage": {"physicalRequests":0,"decisions":0,"code":"IMAGE_OFFLOAD_REQUIRED"}
+}

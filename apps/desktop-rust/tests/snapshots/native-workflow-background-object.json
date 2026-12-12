@@ -1,0 +1,10 @@
+{
+  "schema": { "type": "object", "properties": { "value": { "type": "integer" } }, "required": ["value"], "additionalProperties": false },
+  "result": "workflow \"object-review\" completed (1 agent).\nReturn value:\n{\n  \"value\": 7\n}",
+  "records": [
+    { "type": "tool-workflow/run-start", "data": { "runId": "$RUN", "name": "object-review" } },
+    { "type": "tool-workflow/agent-start", "data": { "runId": "$RUN", "seq": 1, "label": "object-review", "childId": "$CHILD_1" } },
+    { "type": "tool-workflow/agent-end", "data": { "runId": "$RUN", "seq": 1, "outcome": "completed" } },
+    { "type": "tool-workflow/run-end", "data": { "runId": "$RUN", "stopReason": "completed" } }
+  ]
+}

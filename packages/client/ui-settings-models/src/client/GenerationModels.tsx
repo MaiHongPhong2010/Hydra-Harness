@@ -95,7 +95,7 @@ export function GenerationModels({ namespace, defaultNamespace, catalogRevision,
             onClick={() => { setAttempt(value => value + 1) }}>{t('refreshModels')}</button>
         </div>
         <p className={styles['advancedHint']}>{t('generationModelsHint')}</p>
-        {fields.map(field => (
+        <div className={styles['generationChoices']}>{fields.map(field => (
           <label key={field} className={styles['field']}>
             <span className={styles['fieldLabel']}>{t(field)}</span>
             <select data-hydra-control="field" className={styles['input']} aria-label={t(field)}
@@ -115,7 +115,7 @@ export function GenerationModels({ namespace, defaultNamespace, catalogRevision,
               </optgroup>)}
             </select>
           </label>
-        ))}
+        ))}</div>
         {catalogFailure !== undefined && <p className={styles['error']} role="alert">{catalogFailure}</p>}
         {failure !== undefined && <p className={styles['error']} role="alert">{failure}</p>}
         {draft !== undefined && <EditorFooter t={t} busy={busy} submitDisabled={readOnly || busy || loading || unavailable}

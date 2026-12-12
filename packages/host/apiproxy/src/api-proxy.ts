@@ -151,6 +151,9 @@ const MESSAGE_TYPES = new Set(['user/message', 'assistant/message'])
 
 /** Validate one prompt as a batch before publishing any durable image object. */
 async function durablePromptContent(ctx: Context, content: readonly PromptContentPart[]): Promise<ContentBlock[]> {
+  if (content.some(part => part.type === 'file')) {
+    throw new AttachmentError('This host does not support file upload receipts.', 'ATTACHMENT_FILES_UNSUPPORTED')
+  }
   if (content.every(part => part.type === 'text')) {
     return content.map(part => ({ type: 'text', text: part.text }))
   }

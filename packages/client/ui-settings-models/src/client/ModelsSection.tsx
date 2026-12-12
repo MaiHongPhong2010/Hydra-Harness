@@ -13,7 +13,7 @@ import { isManagedFallbackRef } from './FallbackKeysEditor.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { GenerationModels } from './GenerationModels.tsx'
 import {
-  deriveKeyRef, messageOf, protocolChoices, providerAccountKey,
+  deriveKeyRef, messageOf, protocolChoices, providerAccountKey, providerModelsEditable,
 } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -258,6 +258,7 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
+  const [providerSearch, setProviderSearch] = useState('')
 
   const announceSaved = (target: ProviderIdentity): void => {
     // Announced only once the refreshed directory is in the snapshot the
@@ -336,256 +337,279 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
   const protocols = protocolChoices(state.namespaces.get('llm-pi-ai'), schema)
   const generationNamespace = state.namespaces.get('llm-pi-ai')
   const catalogRevision = JSON.stringify([...state.namespaces].map(([ns, view]) => [ns, view.revision]))
+  const query = providerSearch.trim().toLowerCase()
+  const loading = state.status !== 'ready' && state.rows.length === 0
+  const notice = workspace ? t('workspaceModelHint') : loading ? t('modelsLoading') : undefined
 
   return (
     <div className={styles['section']}>
-      <h2 className={styles['title']}>{t('title')}</h2>
-      <p className={styles['intro']}>{t('intro')}</p>
-      {workspace
-        ? <p className={styles['notice']}>{t('workspaceModelHint')}</p>
+      <header className={styles['pageHeader']}>
+        <div className={styles['headingCopy']}>
+          <h2 className={styles['title']}>{t('title')}</h2>
+          <p className={styles['intro']}>{t('intro')}</p>
+        </div>
+      </header>
+      {notice !== undefined
+        ? <p className={styles['notice']} role={workspace ? undefined : 'status'}>{notice}</p>
         : <>
-          {(generationNamespace !== undefined || state.namespaces.has('agent-default-model')) && <GenerationModels
-            namespace={generationNamespace} defaultNamespace={state.namespaces.get('agent-default-model')} schema={schema} api={api} readOnly={!state.writable}
-            catalogRevision={catalogRevision}
-            onSaved={(view) => { injected.acceptSettings?.(view); return controller.load() }} t={t} />}
-          <section className={styles['providerGroup']} aria-label={t('decisionModel')}>
-            <h3 className={styles['title']}>{t('decisionModel')}</h3>
-            {decisionCount > 0 ? renderSlot('settings.models.decision', {
-              readOnly: !state.writable, credentials: state.credentials,
-              openSection: injected.openSection ?? (() => {}),
-            }) : <>
-              <label className={styles['field']}>
-                <span className={styles['fieldLabel']}>{t('decisionModel')}</span>
-                <select data-hydra-control="field" className={styles['input']} disabled aria-label={t('decisionModel')} value="off">
-                  <option value="off">{t('decisionOff')}</option>
-                </select>
-              </label>
-              <p className={styles['advancedHint']}>{t('decisionUnavailable')}</p>
-              <Button variant="outline" onClick={() => { injected.openSection?.('plugins') }}>{t('managePlugins')}</Button>
-            </>}
-          </section>
           {!state.writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
-          {savedIdentity === undefined
-            ? null
-            : (
-              <p className={styles['savedNotice']} role="status" aria-live="polite">
-                {providerCopy(t('savedProvider'), savedIdentity)}
-              </p>
-            )}
-          {(['apiKeys', 'accountLogin'] as const).map((group) => {
-            const accountGroup = group === 'accountLogin'
-            const rows = state.rows.filter(row =>
-              (providerAccountKey(row.entry.settingsNs, row.entry.provider) !== undefined) === accountGroup)
-            if (accountGroup && rows.length === 0) return null
-            const configured = rows.filter(row => row.configured)
-            const selectable = rows.filter(row =>
-              (!row.configured && row.entry.settingsNs !== '') || row.entry.provider === editing?.provider)
-            const addTarget = adding && rows.some(row => row.entry.provider === editing?.provider) ? editing : undefined
-            const addNamespace = addTarget === undefined ? undefined : state.namespaces.get(addTarget.settingsNs)
-            const showAdd = addTarget !== undefined || (adding === group && editing === undefined)
-            return (
-              <section key={group} className={styles['providerGroup']} aria-label={t(group)}>
-                <h3 className={styles['title']}>{t(group)}</h3>
-                <p className={styles['intro']}>{t(accountGroup ? 'accountLoginHint' : 'apiKeysHint')}</p>
-                {accountGroup ? <Button variant="outline" onClick={() => { injected.openSection?.('accounts') }}>{t('manageAccounts')}</Button> : null}
-                {accountGroup && rows.some(row => row.accountCount === undefined) && state.credentialError !== null
-                  ? <p className={styles['error']} role="alert">{state.credentialError}</p> : null}
-                <ul className={styles['rows']}>
-                  {configured.map((row) => {
-                    const target = targetOf(row)
-                    const namespace = state.namespaces.get(target.settingsNs)
-                    /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
-                    if (namespace === undefined) return null
-                    const open = !adding && editing?.provider === row.entry.provider
-                    const credentialConfigured = row.accountCount === undefined
-                      ? row.credential?.configured === true
-                        || Object.values(row.fallbackCredentials).some(state => state?.configured === true)
-                      : row.accountCount > 0
-                    const credentialMissing = row.accountCount === undefined
-                      ? !credentialConfigured && (row.credential?.configured === false
-                    || Object.values(row.fallbackCredentials).some(state => state?.configured === false))
-                      : row.accountCount === 0
-                    const configuredLabel = t(row.accountCount === undefined ? 'credentialConfigured' : 'accountConfigured')
-                    const missingLabel = t(row.accountCount === undefined ? 'credentialMissing' : 'accountMissing')
-                    return (
-                      <li key={row.entry.provider} className={styles['rowCard']}>
-                        <div className={styles['rowHead']}>
-                          <span className={styles['rowIdentity']}>
-                            <span className={styles['rowName']}>{row.entry.displayName}</span>
-                            {/* Only the adapter can tell a hand-declared route from a
-                            shipped one it also has a stored profile for, so the tag
-                            follows its answer and stays off when it gives none. */}
-                            {row.entry.declared === true
-                              ? <span className={styles['rowTag']}>{t('customTag')}</span>
-                              : null}
-                            {credentialConfigured
-                              ? (
-                                <span
-                                  className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`}
-                                  role="img"
-                                  aria-label={configuredLabel}
-                                  title={configuredLabel}
-                                />
-                              )
-                              : credentialMissing
+          {(generationNamespace !== undefined || state.namespaces.has('agent-default-model')) && (
+            <section className={styles['settingsCard']} aria-label={t('modelDefaults')}>
+              <h3 className={styles['sectionHeading']}>{t('modelDefaults')}</h3>
+              <GenerationModels
+                namespace={generationNamespace} defaultNamespace={state.namespaces.get('agent-default-model')}
+                schema={schema} api={api} readOnly={!state.writable} catalogRevision={catalogRevision}
+                onSaved={(view) => { injected.acceptSettings?.(view); return controller.load() }} t={t} />
+            </section>
+          )}
+          <section className={styles['providerDirectory']} aria-label={t('providerCatalogs')}>
+            <header className={styles['sectionHeader']}>
+              <h3 className={styles['sectionHeading']}>{t('providerCatalogs')}</h3>
+              <input type="search" data-hydra-control="compact" className={styles['providerSearch']}
+                aria-label={t('providerSearch')} placeholder={t('providerSearch')} value={providerSearch}
+                onChange={(event) => { setProviderSearch(event.currentTarget.value) }} />
+            </header>
+            {savedIdentity === undefined
+              ? null
+              : (
+                <p className={styles['savedNotice']} role="status" aria-live="polite">
+                  {providerCopy(t('savedProvider'), savedIdentity)}
+                </p>
+              )}
+            {(['apiKeys', 'accountLogin'] as const).map((group) => {
+              const accountGroup = group === 'accountLogin'
+              const rows = state.rows.filter(row =>
+                (providerAccountKey(row.entry.settingsNs, row.entry.provider) !== undefined) === accountGroup)
+              if (accountGroup && rows.length === 0) return null
+              const configured = rows.filter(row => row.configured)
+              const shown = configured.filter(({ entry }) => entry.provider === editing?.provider
+                || `${entry.displayName} ${entry.provider}`.toLowerCase().includes(query))
+              const selectable = rows.filter(row =>
+                (!row.configured && row.entry.settingsNs !== '') || row.entry.provider === editing?.provider)
+              const addTarget = adding && rows.some(row => row.entry.provider === editing?.provider) ? editing : undefined
+              const addNamespace = addTarget === undefined ? undefined : state.namespaces.get(addTarget.settingsNs)
+              const showAdd = addTarget !== undefined || (adding === group && editing === undefined)
+              return (
+                <section key={group} className={styles['providerGroup']} aria-label={t(group)}>
+                  <header className={styles['sectionHeader']}>
+                    <div className={styles['headingCopy']}>
+                      <h4 className={styles['sectionHeading']}>{t(group)}</h4>
+                      <p className={styles['advancedHint']}>{t(accountGroup ? 'accountLoginHint' : 'apiKeysHint')}</p>
+                    </div>
+                    {accountGroup ? <Button size="sm" variant="outline" onClick={() => { injected.openSection?.('accounts') }}>
+                      {t('manageAccounts')}
+                    </Button> : null}
+                  </header>
+                  {accountGroup && rows.some(row => row.accountCount === undefined) && state.credentialError !== null
+                    ? <p className={styles['error']} role="alert">{state.credentialError}</p> : null}
+                  {shown.length === 0 ? <p className={styles['emptyState']} role="status">
+                    {t(configured.length === 0 ? 'providerEmpty' : 'providerNoMatches')}
+                  </p> : <ul className={styles['rows']}>
+                    {shown.map((row) => {
+                      const target = targetOf(row)
+                      const namespace = state.namespaces.get(target.settingsNs)
+                      /* v8 ignore next -- the join marks a row configured only when its namespace resolved */
+                      if (namespace === undefined) return null
+                      const editable = !accountGroup || providerModelsEditable(namespace, target.settingsPath, schema)
+                      const open = editable && !adding && editing?.provider === row.entry.provider
+                      const credentialConfigured = row.accountCount === undefined
+                        ? row.credential?.configured === true
+                          || Object.values(row.fallbackCredentials).some(state => state?.configured === true)
+                        : row.accountCount > 0
+                      const credentialMissing = row.accountCount === undefined
+                        ? !credentialConfigured && (row.credential?.configured === false
+                      || Object.values(row.fallbackCredentials).some(state => state?.configured === false))
+                        : row.accountCount === 0
+                      const configuredLabel = t(row.accountCount === undefined ? 'credentialConfigured' : 'accountConfigured')
+                      const missingLabel = t(row.accountCount === undefined ? 'credentialMissing' : 'accountMissing')
+                      return (
+                        <li key={row.entry.provider} className={styles['rowCard']}>
+                          <div className={styles['rowHead']}>
+                            <span className={styles['rowIdentity']}>
+                              <span className={styles['rowLabel']}>
+                                <span className={styles['rowName']}>{row.entry.displayName}</span>
+                                {row.entry.provider !== row.entry.displayName && <span className={styles['routeName']}>{row.entry.provider}</span>}
+                              </span>
+                              {/* Only the adapter can tell a hand-declared route from a
+                              shipped one it also has a stored profile for, so the tag
+                              follows its answer and stays off when it gives none. */}
+                              {row.entry.declared === true
+                                ? <span className={styles['rowTag']}>{t('customTag')}</span>
+                                : null}
+                              {credentialConfigured || credentialMissing ? (
+                                <span className={styles['credentialStatus']}>
+                                  <span className={`${styles['credentialDot']} ${styles[credentialConfigured ? 'credentialDotConfigured' : 'credentialDotMissing']}`}
+                                    role="img" aria-label={credentialConfigured ? configuredLabel : missingLabel}
+                                    title={credentialConfigured ? configuredLabel : missingLabel} />
+                                  <span aria-hidden="true">{credentialConfigured ? configuredLabel : missingLabel}</span>
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className={styles['rowActions']}>
+                              {editable ? <button
+                                type="button"
+                                className={styles['secondaryButton']}
+                                aria-label={providerCopy(t('editProvider'), target)}
+                                aria-expanded={open}
+                                onClick={() => {
+                                  setSavedTarget(undefined)
+                                  // One card at a time: leaving `declaring` set would show
+                                  // the create card beside this editor, and closing either
+                                  // one discards the other's draft.
+                                  setDeclaring(false)
+                                  setAdding(false)
+                                  setEditing(open ? undefined : target)
+                                }}
+                              >
+                                {t('edit')}
+                              </button> : null}
+                              {row.removable
                                 ? (
-                                  <span
-                                    className={`${styles['credentialDot']} ${styles['credentialDotMissing']}`}
-                                    role="img"
-                                    aria-label={missingLabel}
-                                    title={missingLabel}
-                                  />
+                                  <button
+                                    type="button"
+                                    className={styles['dangerButton']}
+                                    aria-label={providerCopy(t('removeProvider'), target)}
+                                    disabled={!state.writable}
+                                    onClick={() => {
+                                      if (editing?.provider === target.provider && editing.settingsNs === target.settingsNs) {
+                                        setEditing(undefined)
+                                        setAdding(false)
+                                      }
+                                      setSavedTarget(undefined)
+                                      setDeleteFailure(undefined)
+                                      setDeleteTarget(target)
+                                    }}
+                                  >
+                                    {t('remove')}
+                                  </button>
                                 )
                                 : null}
-                          </span>
-                          <span className={styles['rowActions']}>
-                            <button
-                              type="button"
-                              className={styles['secondaryButton']}
-                              aria-label={providerCopy(t('editProvider'), target)}
-                              onClick={() => {
-                                setSavedTarget(undefined)
-                                // One card at a time: leaving `declaring` set would show
-                                // the create card beside this editor, and closing either
-                                // one discards the other's draft.
-                                setDeclaring(false)
-                                setAdding(false)
-                                setEditing(open ? undefined : target)
-                              }}
-                            >
-                              {t('edit')}
-                            </button>
-                            {row.removable
-                              ? (
-                                <button
-                                  type="button"
-                                  className={styles['dangerButton']}
-                                  aria-label={providerCopy(t('removeProvider'), target)}
-                                  disabled={!state.writable}
-                                  onClick={() => {
-                                    if (editing?.provider === target.provider && editing.settingsNs === target.settingsNs) {
-                                      setEditing(undefined)
-                                      setAdding(false)
-                                    }
-                                    setSavedTarget(undefined)
-                                    setDeleteFailure(undefined)
-                                    setDeleteTarget(target)
-                                  }}
-                                >
-                                  {t('remove')}
-                                </button>
-                              )
-                              : null}
-                          </span>
-                        </div>
-                        {open
-                          ? renderProviderEditor({
-                            target,
-                            namespace,
-                            schema,
-                            api,
-                            t,
-                            readOnly: !state.writable,
-                            onClose: (changed) => { closeEditor(changed, target) },
-                          })
-                          : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-                <div className={styles['addBlock']}>
-                  {showAdd
-                    ? (
-                      <div className={styles['addCard']}>
-                        <div className={styles['field']}>
-                          <span className={styles['fieldLabel']}>{t('provider')}</span>
-                          <select data-hydra-control="field"
-                            className={styles['input']}
-                            value={addTarget?.provider ?? ''}
-                            aria-label={t('provider')}
-                            onChange={(event) => {
-                              const row = selectable.find(candidate => candidate.entry.provider === event.target.value)
-                              /* v8 ignore next -- the select only lists addable rows */
-                              if (row === undefined) return
-                              setEditing(targetOf(row))
-                            }}
-                          >
-                            {selectable.map(row => (
-                              <option key={row.entry.provider} value={row.entry.provider}>{row.entry.displayName}</option>
-                            ))}
-                            {addTarget === undefined ? <option value="" disabled>{t('provider')}</option> : null}
-                          </select>
-                        </div>
-                        {addTarget !== undefined && addNamespace !== undefined ? <ProviderEditor
-                          key={addTarget.provider}
-                          provider={addTarget.provider}
-                          displayName={addTarget.displayName}
-                          hideTitle
-                          namespace={addNamespace}
-                          schema={schema}
-                          settingsPath={addTarget.settingsPath}
-                          api={api}
-                          t={t}
-                          readOnly={!state.writable}
-                          onClose={(changed) => { closeEditor(changed, addTarget) }}
-                        /> : null}
-                      </div>
-                    )
-                    : declaring && !accountGroup
+                            </span>
+                          </div>
+                          {open
+                            ? renderProviderEditor({
+                              target,
+                              namespace,
+                              schema,
+                              api,
+                              t,
+                              readOnly: !state.writable,
+                              onClose: (changed) => { closeEditor(changed, target) },
+                            })
+                            : null}
+                        </li>
+                      )
+                    })}
+                  </ul>}
+                  <div className={styles['addBlock']}>
+                    {showAdd
                       ? (
                         <div className={styles['addCard']}>
-                          <CustomProviderCard
-                            taken={state.rows.map(row => row.entry.provider)}
-                            protocols={protocols}
-                            /* v8 ignore next -- the card only opens from a button disabled without this namespace */
-                            revision={state.namespaces.get('llm-pi-ai')?.revision ?? 0}
+                          <div className={styles['field']}>
+                            <span className={styles['fieldLabel']}>{t('provider')}</span>
+                            <select data-hydra-control="field"
+                              className={styles['input']}
+                              value={addTarget?.provider ?? ''}
+                              aria-label={t('provider')}
+                              onChange={(event) => {
+                                const row = selectable.find(candidate => candidate.entry.provider === event.target.value)
+                                /* v8 ignore next -- the select only lists addable rows */
+                                if (row === undefined) return
+                                setEditing(targetOf(row))
+                              }}
+                            >
+                              {selectable.map(row => (
+                                <option key={row.entry.provider} value={row.entry.provider}>{row.entry.displayName}</option>
+                              ))}
+                              {addTarget === undefined ? <option value="" disabled>{t('provider')}</option> : null}
+                            </select>
+                          </div>
+                          {addTarget !== undefined && addNamespace !== undefined ? <ProviderEditor
+                            key={addTarget.provider}
+                            provider={addTarget.provider}
+                            displayName={addTarget.displayName}
+                            hideTitle
+                            namespace={addNamespace}
+                            schema={schema}
+                            settingsPath={addTarget.settingsPath}
                             api={api}
                             t={t}
                             readOnly={!state.writable}
-                            onClose={(changed) => {
-                              setDeclaring(false)
-                              if (changed) void controller.load()
-                            }}
-                          />
+                            onClose={(changed) => { closeEditor(changed, addTarget) }}
+                          /> : null}
                         </div>
                       )
-                      : (
-                        <div className={styles['addActions']}>
-                          <button
-                            type="button"
-                            className={styles['addButton']}
-                            disabled={(selectable.length === 0) || !state.writable}
-                            onClick={() => {
-                              setSavedTarget(undefined)
-                              setDeclaring(false)
-                              setAdding(group)
-                              setEditing(undefined)
-                            }}
-                          >
-                            {/* Same glyph as the composer's attach button. */}
-                            <IconPlusOutline16 size={14} />
-                            {t('add')}
-                          </button>
-                          {accountGroup ? null : <button
-                            type="button"
-                            className={styles['addButton']}
-                            disabled={protocols.length === 0 || !state.writable}
-                            onClick={() => {
-                              setSavedTarget(undefined)
-                              setAdding(false)
-                              setEditing(undefined)
-                              setDeclaring(true)
-                            }}
-                          >
-                            <IconPlusOutline16 size={14} />
-                            {t('customAdd')}
-                          </button>}
-                        </div>
-                      )}
-                </div>
-              </section>
-            )
-          })}
+                      : declaring && !accountGroup
+                        ? (
+                          <div className={styles['addCard']}>
+                            <CustomProviderCard
+                              taken={state.rows.map(row => row.entry.provider)}
+                              protocols={protocols}
+                              /* v8 ignore next -- the card only opens from a button disabled without this namespace */
+                              revision={state.namespaces.get('llm-pi-ai')?.revision ?? 0}
+                              api={api}
+                              t={t}
+                              readOnly={!state.writable}
+                              onClose={(changed) => {
+                                setDeclaring(false)
+                                if (changed) void controller.load()
+                              }}
+                            />
+                          </div>
+                        )
+                        : (
+                          <div className={styles['addActions']}>
+                            <button
+                              type="button"
+                              className={styles['addButton']}
+                              disabled={(selectable.length === 0) || !state.writable}
+                              onClick={() => {
+                                setSavedTarget(undefined)
+                                setDeclaring(false)
+                                setAdding(group)
+                                setEditing(undefined)
+                              }}
+                            >
+                              {/* Same glyph as the composer's attach button. */}
+                              <IconPlusOutline16 size={14} />
+                              {t('add')}
+                            </button>
+                            {accountGroup ? null : <button
+                              type="button"
+                              className={styles['addButton']}
+                              disabled={protocols.length === 0 || !state.writable}
+                              onClick={() => {
+                                setSavedTarget(undefined)
+                                setAdding(false)
+                                setEditing(undefined)
+                                setDeclaring(true)
+                              }}
+                            >
+                              <IconPlusOutline16 size={14} />
+                              {t('customAdd')}
+                            </button>}
+                          </div>
+                        )}
+                  </div>
+                </section>
+              )
+            })}
+          </section>
+          <section className={styles['settingsCard']} aria-label={t('decisionModel')}>
+            <h3 className={styles['sectionHeading']}>{t('decisionModel')}</h3>
+            {decisionCount > 0 ? renderSlot('settings.models.decision', {
+              readOnly: !state.writable, credentials: state.credentials,
+              openSection: injected.openSection ?? (() => {}),
+            }) : <div className={styles['sectionHeader']}>
+              <div className={styles['headingCopy']}>
+                <p className={styles['advancedHint']}>{t('decisionUnavailable')}</p>
+                <select data-hydra-control="compact" className={styles['input']} disabled aria-label={t('decisionModel')} value="off">
+                  <option value="off">{t('decisionOff')}</option>
+                </select>
+              </div>
+              <Button size="sm" variant="outline" onClick={() => { injected.openSection?.('plugins') }}>{t('managePlugins')}</Button>
+            </div>}
+          </section>
           <Modal
             open={deleteTarget !== undefined}
             onClose={closeDelete}

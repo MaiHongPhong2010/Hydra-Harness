@@ -23,6 +23,7 @@ export const en = {
   'loading.aria': 'Loading subagents',
   'load.error': 'Unable to load subagents',
   'retry': 'Retry',
+  'open.aside': 'Open {label} beside',
   'mode.oneShot': 'one-shot',
   'mode.continuable': 'continuable',
   'activity.running': 'running',

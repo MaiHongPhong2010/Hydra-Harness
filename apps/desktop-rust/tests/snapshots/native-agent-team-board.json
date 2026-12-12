@@ -1,0 +1,27 @@
+{
+  "tools": ["team_task_create", "team_task_list", "team_task_get", "team_task_update"],
+  "initial": {"enabled": false, "tasks": []},
+  "created": [
+    {"id":"task-1","revision":1,"subject":"Design","description":"Implement the shared design.","status":"pending","blockedBy":[],"writeScopes":["src"],"ready":true,"writeScopeWarnings":[]},
+    {"id":"task-2","revision":1,"subject":"Tests","description":"Verify the shared design.","status":"pending","blockedBy":["task-1"],"writeScopes":["tests"],"ready":false,"writeScopeWarnings":[]}
+  ],
+  "blockedCode": "TEAM_TASK_BLOCKED",
+  "casWinnerCount": 1,
+  "staleCode": "TEAM_TASK_STALE_REVISION",
+  "unauthorizedCode": "TEAM_TASK_UNAUTHORIZED",
+  "cycleCode": "TEAM_TASK_DEPENDENCY_CYCLE",
+  "finalBoard": {
+    "enabled": true,
+    "tasks": [
+      {"id":"task-1","revision":5,"subject":"Design","description":"Implement the shared design.","status":"completed","ownerId":"$REVIEWER","ownerName":"reviewer","blockedBy":[],"writeScopes":["src"],"ready":false,"writeScopeWarnings":[]},
+      {"id":"task-2","revision":1,"subject":"Tests","description":"Verify the shared design.","status":"pending","blockedBy":["task-1"],"writeScopes":["tests"],"ready":true,"writeScopeWarnings":[]}
+    ]
+  },
+  "taskOneRevisions": [1,2,3,4,5],
+  "modeTransitions": [true,false,true],
+  "forkInitial": {"enabled":false,"tasks":[]},
+  "forkBoard": {
+    "enabled":true,
+    "tasks":[{"id":"task-1","revision":1,"subject":"Fork-only task","description":"Do not populate the parent Team.","status":"pending","blockedBy":[],"writeScopes":[],"ready":true,"writeScopeWarnings":[]}]
+  }
+}

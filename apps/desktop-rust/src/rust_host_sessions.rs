@@ -2,9 +2,11 @@
 
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{cmp::Reverse, fs, io, num::NonZeroUsize, path::Path};
+use std::{cmp::Reverse, collections::BTreeSet, fs, io, num::NonZeroUsize, path::Path};
 
 use super::{
+    agent_presets,
+    attachments::{self, MediaReference},
     session_events,
     session_log::{Header, Store, MAX_SAFE_INTEGER},
 };
@@ -16,7 +18,7 @@ const BLANK_PROBE_BYTES: u64 = 1024;
 #[serde(rename_all = "camelCase")]
 pub(super) struct HistoryRequest {
     pub session_id: String,
-    before_seq: Option<u64>,
+    pub before_seq: Option<u64>,
     max_messages: Option<NonZeroUsize>,
 }
 
@@ -35,22 +37,33 @@ impl HistoryRequest {
 }
 
 pub(super) fn list(profile: &Path) -> io::Result<Value> {
-    listing(profile, false)
+    listing(profile, false, |header| header.cwd.is_some())
 }
 
 pub(super) fn list_owned(profile: &Path) -> io::Result<Value> {
-    listing(profile, true)
+    listing(profile, true, |header| header.cwd.is_some())
 }
 
-fn listing(profile: &Path, owned: bool) -> io::Result<Value> {
+/// Read list metadata only for sessions selected by the calling scope.
+pub(super) fn list_owned_for(profile: &Path, sessions: &BTreeSet<String>) -> io::Result<Value> {
+    listing(profile, true, |header| sessions.contains(&header.id))
+}
+
+/// Include sessions with and without a workspace for the owner sharing picker.
+pub(super) fn list_shareable(profile: &Path) -> io::Result<Value> {
+    listing(profile, true, |_| true)
+}
+
+fn listing(profile: &Path, owned: bool, include: impl Fn(&Header) -> bool) -> io::Result<Value> {
     let store = Store::open(profile)?;
     let cache = projection_cache(profile);
     let mut summaries = Vec::new();
     for artifact in store.artifacts(None)? {
         let header = &artifact.header;
-        let Some(cwd) = header.cwd.as_deref() else {
+        if !include(header) {
             continue;
-        };
+        }
+        let cwd = header.cwd.as_deref();
         let checkpoint = checkpoint_for(&cache, header);
         let metadata = checkpoint
             .and_then(|record| cache_row(record, "sessionListMetadata", 2))
@@ -63,10 +76,15 @@ fn listing(profile: &Path, owned: bool) -> io::Result<Value> {
                             .is_some_and(|n| n <= MAX_SAFE_INTEGER))
             });
         let proven_visible = metadata.is_some_and(|value| value["blank"] == false);
-        let probe = (owned || (!proven_visible && artifact.size <= BLANK_PROBE_BYTES))
-            .then(|| store.read(&artifact).ok())
-            .flatten();
-        let probed = probe.as_deref().map(|events| {
+        let probe = if owned {
+            store.read_owned(&artifact).ok()
+        } else if !proven_visible && artifact.size <= BLANK_PROBE_BYTES {
+            store.read_only(&artifact).ok()
+        } else {
+            None
+        };
+        let probe_events = probe.as_ref().map(|log| log.events.as_slice());
+        let probed = probe_events.map(|events| {
             let blank = !events.iter().any(|event| event["type"] == "turn/start");
             let prompt = events
                 .iter()
@@ -90,7 +108,11 @@ fn listing(profile: &Path, owned: bool) -> io::Result<Value> {
         if let Some(origin) = &header.origin {
             item["origin"] = json!(origin)
         }
-        if let Some(preset) = &header.agent_preset {
+        let preset = match probe_events {
+            Some(events) => agent_presets::effective(header, events).ok().flatten(),
+            None => header.agent_preset.as_deref(),
+        };
+        if let Some(preset) = preset {
             item["agentPreset"] = json!(preset)
         }
         if let Some(version) = metadata
@@ -113,6 +135,26 @@ fn listing(profile: &Path, owned: bool) -> io::Result<Value> {
         {
             item["projections"] = json!({"asOfSeq":title["seq"],"values":{"title":title["val"]}});
         }
+        if let Some(log) = probe.as_ref() {
+            let versions = session_events::version_state(&log.events)?;
+            if versions["versions"]
+                .as_array()
+                .is_some_and(|versions| versions.len() > 1)
+            {
+                item["versionState"] = versions;
+            }
+            if let Some(revision) = session_events::selected(&log.events)?
+                .into_iter()
+                .rev()
+                .find(|event| {
+                    event["type"] == "session/revision" && event["data"]["sessionId"] == header.id
+                })
+            {
+                item["revision"] = revision["data"].clone();
+            }
+            let values = log.context.projections();
+            item["projections"] = json!({"asOfSeq":log.events.len() as i64-1,"values":values});
+        }
         summaries.push((updated, item));
     }
     summaries.sort_by_key(|(updated, _)| Reverse(*updated));
@@ -120,24 +162,102 @@ fn listing(profile: &Path, owned: bool) -> io::Result<Value> {
     Ok(json!({"items":items}))
 }
 
-pub(super) fn history(profile: &Path, request: &HistoryRequest) -> io::Result<Option<Value>> {
-    let store = Store::open(profile)?;
-    let Some(artifact) = store
-        .artifacts(Some(&request.session_id))?
-        .into_iter()
-        .find(|log| log.header.cwd.is_some())
-    else {
+pub(super) fn history(
+    profile: &Path,
+    request: &HistoryRequest,
+    owned: bool,
+    preparation: super::request_image::Config,
+    action_cards: bool,
+) -> io::Result<Option<Value>> {
+    let Some(log) = inspected(profile, &request.session_id, owned)? else {
         return Ok(None);
     };
-    let events = store.read(&artifact)?;
-    session_events::page(
+    let events = &log.events;
+    let mut history = session_events::page(
         &events,
         request.before_seq,
         request
             .max_messages
             .map_or(DEFAULT_MAX_MESSAGES, NonZeroUsize::get),
-    )
-    .map(Some)
+    )?;
+    if request.before_seq.is_none() {
+        if !history["projections"].is_object() {
+            history["projections"] = json!({"asOfSeq":events.len() as i64-1,"values":{}});
+        }
+        history["projections"]["values"]
+            .as_object_mut()
+            .unwrap()
+            .extend(log.context.projections().as_object().unwrap().clone());
+        if action_cards {
+            history["projections"]["values"]["actionCards"] = log.context.action_cards.projection();
+        }
+    }
+    if owned && request.before_seq.is_none() {
+        add_image_limits(&mut history, events.len() as i64 - 1, preparation);
+        if !log.subagent {
+            history["projections"]["values"]["fileUploads"] = json!(true);
+            history["projections"]["values"]["imageUploads"] = json!(true);
+        }
+        history["projections"]["values"]["permissions"] =
+            super::policy::Policy::fold(&events, super::policy::Preset::composition_default())
+                .projection();
+    }
+    Ok(Some(history))
+}
+
+pub(super) fn add_image_limits(
+    history: &mut Value,
+    seq: i64,
+    preparation: super::request_image::Config,
+) {
+    history["projections"]["asOfSeq"] = json!(seq);
+    history["projections"]["values"]["imageLimits"] = attachments::limits(preparation);
+}
+
+pub(super) enum AttachmentRead {
+    MissingSession,
+    Unreferenced,
+    Found(Result<MediaReference, attachments::Error>),
+}
+
+pub(super) fn attachment(
+    profile: &Path,
+    session: &str,
+    attachment_id: &str,
+    owned: bool,
+) -> io::Result<AttachmentRead> {
+    let Some(events) = transcript(profile, session, owned)? else {
+        return Ok(AttachmentRead::MissingSession);
+    };
+    let Some(reference) = attachments::referenced_media(&events, attachment_id) else {
+        return Ok(AttachmentRead::Unreferenced);
+    };
+    Ok(AttachmentRead::Found(MediaReference::from_value(reference)))
+}
+
+fn transcript(profile: &Path, session: &str, owned: bool) -> io::Result<Option<Vec<Value>>> {
+    Ok(inspected(profile, session, owned)?.map(|log| log.events))
+}
+
+fn inspected(
+    profile: &Path,
+    session: &str,
+    owned: bool,
+) -> io::Result<Option<super::session_log::StoredTranscript>> {
+    let store = Store::open(profile)?;
+    let Some(artifact) = store
+        .artifacts(Some(session))?
+        .into_iter()
+        .find(|log| log.header.cwd.is_some())
+    else {
+        return Ok(None);
+    };
+    let events = if owned {
+        store.read_owned(&artifact)?
+    } else {
+        store.read_only(&artifact)?
+    };
+    Ok(Some(events))
 }
 
 fn projection_cache(profile: &Path) -> Value {

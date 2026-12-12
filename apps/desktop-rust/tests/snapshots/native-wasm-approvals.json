@@ -1,0 +1,6 @@
+[
+  ["reject", true, "User rejected the tool call"],
+  ["approved", false, "{\"value\":\"WASM fixture\"}"],
+  ["replaced-artifact", true, "WASM component digest differs from the approved manifest"],
+  ["revoked-manifest", true, "WASM plugin changed. Search for the tool again."]
+]

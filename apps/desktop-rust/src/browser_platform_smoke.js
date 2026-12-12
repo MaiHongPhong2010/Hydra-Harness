@@ -1,4 +1,4 @@
-(async (fixture, cookiePhase, nativeHost = false, hidden = false) => {
+(async (fixture, cookiePhase, nativeHost = false, hidden = false, _workspace, isMac = false) => {
   const marker = 'browser-platform-smoke'
   const finish = (outcome, detail = '') =>
     location.replace('/?' + new URLSearchParams({ [marker]: outcome, detail }))
@@ -77,8 +77,18 @@
       if (address()) return true
       window.dispatchEvent(new CustomEvent('hydra:open-desktop-panel', { detail: 'browser' }))
       return false
-    })
+    }, () => ': ' + JSON.stringify({
+      address: document.querySelector('input[aria-label="Browser address"]') ? 'disabled' : 'missing',
+      dialog: document.querySelector('[role="dialog"][aria-modal="true"]')?.getAttribute('aria-label'),
+      error: document.querySelector('[role="alert"]')?.textContent?.slice(0, 160),
+    }))
     const snapshot = () => api.request({ kind: 'state' })
+    if (!agentCookieSmoke) {
+      const state = await snapshot()
+      if (state.tabs.length !== 1 || state.tabs[0].id !== state.active || state.tabs[0].url !== '') {
+        throw new Error('Expected one active blank tab before the first navigation')
+      }
+    }
     if (agentCookieSmoke) {
       const sessionId = owner.searchParams.get('session')
       await api.bindSession(sessionId)
@@ -295,15 +305,18 @@
     await click('Close browser tab Hydra fixture first')
     if ((await snapshot()).tabs.length !== 1) throw new Error('the closed Browser tab survived')
 
-    const channel = new BroadcastChannel('hydra-browser-smoke-popout')
+    const channel = isMac ? null : new BroadcastChannel('hydra-browser-smoke-popout')
+    let popout
+    const receivePopout = event => { popout = isMac ? event.detail : event.data }
     try {
-      let popout
-      channel.addEventListener('message', event => { popout = event.data }, { once: true })
+      if (isMac) window.addEventListener('hydra-browser-smoke-popout', receivePopout, { once: true })
+      else channel.addEventListener('message', receivePopout, { once: true })
       await window.hydraOpenSessionWindow(await createSession())
       await until('pop-out Browser tab', () => popout)
       if (!popout.tab || popout.tab === firstTab) throw new Error(popout.error ?? 'the pop-out reused a main-window tab')
     } finally {
-      channel.close()
+      if (isMac) window.removeEventListener('hydra-browser-smoke-popout', receivePopout)
+      else channel.close()
     }
     if (cookiePhase === 'write') {
       const persisted = new URL(first)

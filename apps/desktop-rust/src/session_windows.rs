@@ -11,6 +11,51 @@ use crate::terminal_ipc;
 use serde_json::json;
 
 static NEXT_WINDOW: AtomicU64 = AtomicU64::new(1);
+#[cfg(any(target_os = "macos", test))]
+const BROWSER_SMOKE_REPORT: &str = "browser-popout-smoke-report";
+
+#[cfg(any(target_os = "macos", test))]
+fn browser_smoke_report(request: &Url, destination: &Url) -> Option<serde_json::Value> {
+    let mut base = destination.clone();
+    base.set_query(None);
+    let mut report = None;
+    for (name, value) in destination.query_pairs() {
+        if name == BROWSER_SMOKE_REPORT {
+            if report.is_some() || value.len() > 16 * 1024 {
+                return None;
+            }
+            report = Some(serde_json::from_str::<serde_json::Value>(&value).ok()?);
+        } else {
+            base.query_pairs_mut().append_pair(&name, &value);
+        }
+    }
+    if base != *request {
+        return None;
+    }
+    let report = report?;
+    let fields = report.as_object()?;
+    let valid = if let Some(error) = fields.get("error") {
+        fields.len() == 1 && error.is_string()
+    } else {
+        fields.len() == 3
+            && fields.get("tab").and_then(serde_json::Value::as_u64)
+                .is_some_and(|tab| tab > 0 && tab <= u32::MAX.into())
+            && fields.get("downloads").is_some_and(serde_json::Value::is_array)
+            && fields.get("bookmarks").is_some_and(serde_json::Value::is_array)
+    };
+    valid.then_some(report)
+}
+
+#[cfg(target_os = "macos")]
+fn relay_browser_smoke_report(app: &AppHandle<Wry>, request: &Url, destination: &Url) -> Result<(), String> {
+    let report = browser_smoke_report(request, destination).ok_or("invalid pop-out Browser smoke report")?;
+    let main = app.get_webview_window("main").ok_or("main Browser smoke window is missing")?;
+    if !trusted(&main, host_url(app)) {
+        return Err("main Browser smoke window is not on the owned Host".into());
+    }
+    main.eval(format!("window.dispatchEvent(new CustomEvent('hydra-browser-smoke-popout', {{ detail: {report} }}));"))
+        .map_err(|error| error.to_string())
+}
 
 pub struct SessionWindows {
     root: Url,
@@ -212,6 +257,8 @@ fn build(
     let origin = root.origin();
     let popup_app = app.clone();
     let popup_root = root.clone();
+    #[cfg(target_os = "macos")]
+    let browser_smoke_relay = (app.state::<SessionWindows>().browser_smoke, app.clone(), request.clone());
     // A related empty WebView lets the platform complete a browser popup itself.
     let related = features.is_some();
     let initial = if related { "about:blank".parse().unwrap() } else { request.clone() };
@@ -224,6 +271,14 @@ fn build(
             .initialization_script(bridge(app, root))
             .initialization_script(terminal_ipc::bridge(&root.origin().ascii_serialization()))
             .on_navigation(move |destination| {
+                #[cfg(target_os = "macos")]
+                if browser_smoke_relay.0 && destination.query_pairs().any(|(name, _)| name == BROWSER_SMOKE_REPORT) {
+                    if let Err(error) = relay_browser_smoke_report(&browser_smoke_relay.1, &browser_smoke_relay.2, destination) {
+                        eprintln!("hydra desktop: pop-out Browser smoke report failed: {error}");
+                        browser_smoke_relay.1.exit(1);
+                    }
+                    return false;
+                }
                 (related && destination.as_str() == "about:blank") || destination.origin() == origin
             })
             .on_new_window(move |url, features| route(&popup_app, &popup_root, url, features, smoke));
@@ -297,10 +352,17 @@ fn build(
             }
         });
     } else if app.state::<SessionWindows>().browser_smoke {
-        builder = builder.on_page_load(move |window, info| {
-            if info.event() == PageLoadEvent::Finished && info.url() == &request {
-                let _ = window.eval(r#"(async () => {
-                    const channel = new BroadcastChannel('hydra-browser-smoke-popout');
+        #[cfg(target_os = "macos")]
+        let report = format!(r#"const report = value => {{
+            const target = new URL({request:?});
+            target.searchParams.append({BROWSER_SMOKE_REPORT:?}, JSON.stringify(value));
+            location.replace(target.href);
+        }};"#, request = request.as_str());
+        #[cfg(not(target_os = "macos"))]
+        let report = "const channel = new BroadcastChannel('hydra-browser-smoke-popout');
+            const report = value => { try { channel.postMessage(value); } finally { channel.close(); } };".to_owned();
+        let script = r#"(async () => {
+                    __REPORT__
                     try {
                         const browser = window.hydraBrowser;
                         if ((await browser.request({ kind: 'state' })).tabs.length !== 0) {
@@ -310,11 +372,17 @@ fn build(
                         if (snapshot.tabs.length !== 1) throw new Error('pop-out could not create its own tab');
                         const downloads = browser.basicNavigation ? [] : await browser.downloads();
                         const bookmarks = browser.basicNavigation ? [] : await browser.bookmarks();
-                        channel.postMessage({ tab: snapshot.active, downloads: downloads.map(entry => entry.id), bookmarks: bookmarks.map(entry => entry.id) });
+                        report({ tab: snapshot.active, downloads: downloads.map(entry => entry.id), bookmarks: bookmarks.map(entry => entry.id) });
                     } catch (error) {
-                        channel.postMessage({ error: String(error.message ?? error) });
-                    } finally { channel.close(); }
-                })()"#);
+                        report({ error: String(error.message ?? error) });
+                    }
+                })()"#.replace("__REPORT__", &report);
+        builder = builder.on_page_load(move |window, info| {
+            if info.event() == PageLoadEvent::Finished && info.url() == &request {
+                if let Err(error) = window.eval(&script) {
+                    eprintln!("hydra desktop: cannot run pop-out Browser smoke: {error}");
+                    window.app_handle().exit(1);
+                }
             }
         });
     }
@@ -363,6 +431,36 @@ pub(crate) fn use_webview_profile<'a, M: Manager<Wry>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_smoke_reports_require_the_exact_popout_and_typed_outcome() {
+        let request = Url::parse("http://127.0.0.1:54321/?session=session-fixture").unwrap();
+        let success = json!({"tab":2,"downloads":[],"bookmarks":[]});
+        let report_url = |value: &serde_json::Value| {
+            let mut url = request.clone();
+            url.query_pairs_mut().append_pair(BROWSER_SMOKE_REPORT, &value.to_string());
+            url
+        };
+        assert_eq!(browser_smoke_report(&request, &report_url(&success)), Some(success.clone()));
+        let failure = json!({"error":"pop-out tab failed"});
+        assert_eq!(browser_smoke_report(&request, &report_url(&failure)), Some(failure));
+        for value in [json!({"error":false}), json!({"tab":"2","downloads":[],"bookmarks":[]}),
+            json!({"tab":0,"downloads":[],"bookmarks":[]}), json!({"tab":u64::from(u32::MAX)+1,"downloads":[],"bookmarks":[]}),
+            json!({"tab":2,"error":"mixed","downloads":[],"bookmarks":[]}), json!({"tab":2}), json!(null)] {
+            assert!(browser_smoke_report(&request, &report_url(&value)).is_none(), "{value}");
+        }
+        let mut duplicate = report_url(&success);
+        duplicate.query_pairs_mut().append_pair(BROWSER_SMOKE_REPORT, &success.to_string());
+        assert!(browser_smoke_report(&request, &duplicate).is_none());
+        let mut foreign = report_url(&success);
+        foreign.set_port(Some(54322)).unwrap();
+        assert!(browser_smoke_report(&request, &foreign).is_none());
+        let mut other_session = report_url(&success);
+        other_session.set_query(None);
+        other_session.query_pairs_mut().append_pair("session", "other").append_pair(BROWSER_SMOKE_REPORT, &success.to_string());
+        assert!(browser_smoke_report(&request, &other_session).is_none());
+        assert!(browser_smoke_report(&request, &report_url(&json!({"error":"x".repeat(16*1024)}))).is_none());
+    }
 
     #[test]
     fn accepts_only_one_session_on_the_owned_host() {

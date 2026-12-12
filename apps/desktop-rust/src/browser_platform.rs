@@ -248,6 +248,8 @@ struct Tabs {
 struct Signals {
     title: RefCell<String>,
     loading: Cell<bool>,
+    #[cfg(target_os = "macos")]
+    committed: Cell<bool>,
     blocked_host: Cell<bool>,
     blocked_host_request: Cell<bool>,
     document: Cell<u32>,
@@ -263,6 +265,18 @@ struct Page {
     _agent_context: Option<WebContext>,
     #[cfg(all(windows, feature = "rust-host"))]
     preview: Option<file_preview::Preview>,
+}
+
+impl Page {
+    fn url(&self) -> Result<String, wry::Error> {
+        // WKWebView has no URL until didCommitNavigation, which Wry reports as Started.
+        #[cfg(target_os = "macos")]
+        if !self.signals.committed.get() {
+            return Ok(String::new());
+        }
+        let url = self.view.url()?;
+        Ok(if url == "about:blank" { String::new() } else { url })
+    }
 }
 
 enum PageMode<'a> {
@@ -428,6 +442,8 @@ impl Tabs {
             .with_on_page_load_handler(move |event, _| {
                 loading.loading.set(matches!(event, PageLoadEvent::Started));
                 if matches!(event, PageLoadEvent::Started) {
+                    #[cfg(target_os = "macos")]
+                    loading.committed.set(true);
                     loading.document.set(NEXT_DOCUMENT.fetch_add(1, Ordering::Relaxed));
                 }
             });
@@ -487,9 +503,8 @@ impl Tabs {
 
     fn snapshot(&self, window: &WebviewWindow) -> Result<Value, Box<dyn std::error::Error>> {
         let rows = self.pages.iter().filter(|page| self.is_visible(page)).map(|page| {
-            let url = page.view.url()?;
             Ok(json!({
-                "id": page.id, "url": if url == "about:blank" { "" } else { &url },
+                "id": page.id, "url": page.url()?,
                 "title": page.signals.title.borrow().as_str(),
                 "loading": page.signals.loading.get(), "loadFailed": false,
                 "zoomPercent": 100, "muted": false, "playingAudio": false,
@@ -591,7 +606,7 @@ impl Tabs {
                     self.sync_visibility(window)?;
                     return self.snapshot(window);
                 }
-                let url = browser.address(&self.view(tab)?.url()?).ok();
+                let url = browser.address(&self.pages[self.index(tab)?].url()?).ok();
                 self.add(window, browser, url, PageMode::Web)?;
             }
             Request::CloseOthers { tab } => {

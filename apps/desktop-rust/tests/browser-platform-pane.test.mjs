@@ -1,0 +1,71 @@
+// Exercise the injected pane readiness and initial native tab checks without a GUI.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { test } from 'node:test'
+import { runInNewContext } from 'node:vm'
+
+const source = readFileSync(new URL('../src/browser_platform_smoke.js', import.meta.url), 'utf8')
+function between(start, end) {
+  const from = source.indexOf(start)
+  const to = source.indexOf(end, from)
+  assert.ok(from >= 0 && to > from)
+  return source.slice(from, to)
+}
+const until = between('  const until = async', '  let serial =')
+const address = source.split('\n').find(line => line.includes('  const address = () =>'))
+assert.ok(address)
+const pane = between("    await until('Browser pane',", '    if (agentCookieSmoke) {')
+
+function fixture(state, disabled = false) {
+  const calls = []
+  const field = {}
+  const completion = runInNewContext('(async () => {\n' + until + '\n' + address + '\n' + pane + '\n})()', {
+    nativeHost: false,
+    agentCookieSmoke: false,
+    api: { request: async (request) => { calls.push({ kind: request.kind }); return state } },
+    document: {
+      querySelectorAll: (selector) => {
+        assert.equal(selector, '[role="dialog"][aria-modal="true"]')
+        return []
+      },
+      querySelector: (selector) => {
+        if (selector === 'input[aria-label="Browser address"]:not(:disabled)') return disabled ? null : field
+        if (selector === 'input[aria-label="Browser address"]') return field
+        return null
+      },
+    },
+    window: { dispatchEvent: (event) => { calls.push({ type: event.type, detail: event.detail }) } },
+    CustomEvent: class {
+      constructor(type, options) { this.type = type; this.detail = options.detail }
+    },
+    setTimeout: callback => queueMicrotask(callback),
+  })
+  return { completion, calls }
+}
+
+test('accepts an enabled pane with exactly one active blank tab before navigation', async () => {
+  const f = fixture({ active: 7, tabs: [{ id: 7, url: '' }] })
+  await f.completion
+  assert.deepEqual(f.calls, [{ kind: 'state' }])
+})
+
+for (const [label, state] of [
+  ['missing tabs', { active: null, tabs: [] }],
+  ['foreign active tab', { active: 9, tabs: [{ id: 7, url: '' }] }],
+  ['no active tab', { active: null, tabs: [{ id: 7, url: '' }] }],
+  ['nonblank initial page', { active: 7, tabs: [{ id: 7, url: 'https://foreign.invalid/' }] }],
+  ['multiple initial tabs', { active: 7, tabs: [{ id: 7, url: '' }, { id: 8, url: '' }] }],
+]) {
+  test('rejects ' + label + ' before navigation', async () => {
+    const f = fixture(state)
+    await assert.rejects(f.completion, /Expected one active blank tab before the first navigation/u)
+    assert.deepEqual(f.calls, [{ kind: 'state' }])
+  })
+}
+
+test('rejects a permanently disabled address field with diagnostics before inspecting tabs', async () => {
+  const f = fixture({ active: 7, tabs: [{ id: 7, url: '' }] }, true)
+  await assert.rejects(f.completion, /Browser pane did not become ready: .*"address":"disabled"/u)
+  assert.equal(f.calls.length, 160)
+  assert.ok(f.calls.every(call => call.type === 'hydra:open-desktop-panel' && call.detail === 'browser'))
+})

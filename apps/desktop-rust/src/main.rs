@@ -308,7 +308,7 @@ fn open_window(
             ), success)
         }
         #[cfg(any(windows, target_os = "macos"))]
-        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {}, {}, {});",
+        (Some(WindowSmoke::Browser), _) => ("browser-platform-smoke", format!("{}({}, {}, {}, {}, {}, {});",
             if env::var("HYDRA_DESKTOP_BROWSER_COOKIE_PHASE").as_deref() == Ok("cef-agent") {
                 include_str!("browser_cef_smoke.js")
             } else {
@@ -319,6 +319,7 @@ fn open_window(
             node_cli.is_none(),
             env::var("HYDRA_DESKTOP_BROWSER_SMOKE_HIDDEN").as_deref() == Ok("1"),
             serde_json::to_string(&env::var("HYDRA_DESKTOP_BROWSER_FIXTURE_WORKSPACE").ok())?,
+            cfg!(target_os = "macos"),
         ), "native Browser pane navigated isolated tabs"),
         #[cfg(windows)]
         (Some(WindowSmoke::SharedTexture), _) => ("texture-smoke", include_str!("shared_texture_smoke.js").to_owned(), ""),

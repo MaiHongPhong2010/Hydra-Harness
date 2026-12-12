@@ -22,7 +22,7 @@ The [bridge tests](../../../../apps/desktop-rust/tests/build-native-package.test
 
 ## Consequences
 
-Native changes can extend the required check to the slowest Desktop target and the Windows package test. An unrelated change avoids both native workflows. The intermediate worker archive expires after three days. A later rerun may require rebuilding its producer. The package and fixture receipts remain available for seven days.
+Native changes can extend the required check to the slowest Desktop target and the Windows package test. An unrelated change avoids both native workflows. Desktop jobs allow 90 minutes for a cold build, the HTTP suite and both sets of package checks. Each individual smoke retains its own deadline. The intermediate worker archive expires after three days. A later rerun may require rebuilding its producer. The package and fixture receipts remain available for seven days.
 
 ## Verification
 

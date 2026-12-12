@@ -1,7 +1,7 @@
 $ErrorActionPreference = 'Stop'
 $packScript = Join-Path $PSScriptRoot '../pack-preview.ps1'
 $fixture = [IO.Directory]::CreateTempSubdirectory('hydra-pack-').FullName
-$realTar = (Get-Command tar.exe -CommandType Application).Source
+$realTar = (Get-Command tar.exe -CommandType Application | Select-Object -First 1).Source
 $failArchive = $false
 
 function npm.cmd {

@@ -86,8 +86,8 @@
     }
     const save = async (path, content) => {
       await click('Save', editor())
-      await until('save committed', async () => (await api.read(path, workspaceId)).content === content
-        && !editor()?.querySelector('[aria-label="Unsaved changes"]'))
+      await until('save committed', () => editor()?.querySelector('[aria-label="Unsaved changes"]') === null)
+      require((await api.read(path, workspaceId)).content === content, 'saved content differs for ' + relative(path))
     }
     const rename = async (name, target) => {
       await contextAction(name, 'Rename')

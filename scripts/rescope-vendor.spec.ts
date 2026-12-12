@@ -5,10 +5,46 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { exactEditState } from './rescope-vendor.ts'
+import { exactEditState, rewriteVendorNames } from './rescope-vendor.ts'
 
 const ANCHOR = '\n## Sync procedure'
 const INSERTED = `\n15. **rescope**: one log entry.\n${ANCHOR}`
+const PRESET = 'cor' + 'dis'
+
+describe('rewriteVendorNames', () => {
+  const snapshot = 'apps/desktop-rust/tests/snapshots/native-fixture.json'
+
+  it.each(['presets', 'sameDirectoryAcrossPresets', 'presetRegistryShared', 'sameAccountAcrossPresets'])('preserves the %s preset roster and rewrites package references', (field) => {
+    const source = `"${field}": [\n  "${PRESET}"\n],\n"module": "${PRESET}"\n`
+    expect(rewriteVendorNames(source, snapshot).text)
+      .toBe(`"${field}": [\n  "${PRESET}"\n],\n"module": "@hydraharness/${PRESET}"\n`)
+  })
+
+  it('preserves preset fields and counts without exempting package subpaths', () => {
+    const source = `"preset": "${PRESET}",\n"effectivePresets": {\n  "${PRESET}": 0\n},\n"module": "${PRESET}/internal"`
+    expect(rewriteVendorNames(source, snapshot).text)
+      .toBe(source.replace(`"${PRESET}/internal"`, `"@hydraharness/${PRESET}/internal"`))
+    expect(rewriteVendorNames(`"preset": "${PRESET}"`, 'package.json').text)
+      .toBe(`"preset": "@hydraharness/${PRESET}"`)
+  })
+
+  it('rewrites module references on either side of an inline preset roster', () => {
+    const source = `"before": "${PRESET}", "presets": ["${PRESET}"], "after": "${PRESET}"`
+    expect(rewriteVendorNames(source, snapshot).text)
+      .toBe(`"before": "@hydraharness/${PRESET}", "presets": ["${PRESET}"], "after": "@hydraharness/${PRESET}"`)
+  })
+
+  it.each([
+    'packages/client/runtime/src/client/workspaces/service.ts',
+    'packages/client/runtime/tests/creator-draft.client.spec.ts',
+  ])('preserves agentPreset values while rewriting imports in %s', (file) => {
+    const source = `import { Context } from '${PRESET}'\nselect({ agentPreset: '${PRESET}' })\nexpect(session.agentPreset).toBe('${PRESET}')\n`
+    expect(rewriteVendorNames(source, file).text)
+      .toBe(source.replace(`from '${PRESET}'`, `from '@hydraharness/${PRESET}'`))
+    expect(rewriteVendorNames(`agentPreset: '${PRESET}'`, 'other.ts').text)
+      .toBe(`agentPreset: '@hydraharness/${PRESET}'`)
+  })
+})
 
 describe('exactEditState', () => {
   it('classifies an insertion by its target form, so a duplicate is invalid', () => {

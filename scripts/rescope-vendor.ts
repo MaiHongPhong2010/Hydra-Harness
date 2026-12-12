@@ -495,11 +495,28 @@ function skipped(file: string, pattern: Pattern): boolean {
   return GENERIC_SKIPS.some(skip => skip.file === file && skip.upstream.includes(pattern.upstream))
 }
 
-function rewriteLine(line: string, file: string, all: readonly Pattern[]): string {
+const PRESET_CONTAINER = new RegExp(
+  '"(?:presets|sameDirectoryAcrossPresets|presetRegistryShared|sameAccountAcrossPresets|effectivePresets)"\\s*:\\s*[[{]',
+)
+
+function rewriteLine(line: string, file: string, all: readonly Pattern[], presetContainer: boolean): string {
   let out = line
   for (const pattern of all) {
     if (skipped(file, pattern)) continue
-    out = out.replace(pattern.token, (_match, quote: string, subpath: string) => `${quote}${pattern.to}${subpath}${quote}`)
+    out = out.replace(pattern.token, (match: string, quote: string, subpath: string, offset: number) => {
+      if (pattern.upstream === 'cordis' && subpath === '') {
+        const prefix = out.slice(0, offset)
+        const nativeSnapshot = /^apps\/desktop-rust\/tests\/snapshots\/native-[^/]+\.json$/.test(file)
+        const opened = PRESET_CONTAINER.exec(prefix)
+        const containerPrefix = opened ? prefix.slice(opened.index + opened[0].length) : prefix
+        const insidePresets = (presetContainer || opened !== null) && !/[\]}]/.test(containerPrefix)
+        if (nativeSnapshot && (insidePresets || /"preset"\s*:\s*$/.test(prefix))) return match
+        const presetClient = file === 'packages/client/runtime/src/client/workspaces/service.ts'
+          || file === 'packages/client/runtime/tests/creator-draft.client.spec.ts'
+        if (presetClient && /(?:\bagentPreset:\s*|\.agentPreset\)\.toBe\()$/.test(prefix)) return match
+      }
+      return `${quote}${pattern.to}${subpath}${quote}`
+    })
     out = out.replace(pattern.yamlName, (_match, prefix: string, suffix: string) => `${prefix}${pattern.to}${suffix}`)
   }
   return out
@@ -515,11 +532,21 @@ function rewriteLine(line: string, file: string, all: readonly Pattern[]): strin
  * prose is a record of what was true when it was written, and the same spelling
  * can mean something else entirely — the Python SDK's `cordis` option, or the
  * unvendored `@cordisjs/plugin-http`.
+ * Native snapshots retain preset identifiers in preset fields and arrays.
+ * @param text - Complete file contents.
+ * @param file - Repository-relative path using forward slashes.
+ * @param reverse - Whether to restore upstream package names.
+ * @returns Rewritten contents and the number of changed lines.
  */
+export function rewriteVendorNames(text: string, file: string, reverse = false): { text: string; lines: number } {
+  return rewrite(text, file, patterns(reverse))
+}
+
 function rewrite(text: string, file: string, all: readonly Pattern[]): { text: string; lines: number } {
   const markdown = file.endsWith('.md')
   const prose = markdown && file.startsWith('docs/')
   let insideFence = false
+  let presetContainer = false
   let lines = 0
   const out = text.split('\n').map((line) => {
     if (markdown) {
@@ -529,7 +556,10 @@ function rewrite(text: string, file: string, all: readonly Pattern[]): { text: s
       }
       if (!insideFence && !prose) return line
     }
-    const next = rewriteLine(line, file, all)
+    const next = rewriteLine(line, file, all, presetContainer)
+    const opened = PRESET_CONTAINER.exec(line)
+    if (opened) presetContainer = true
+    if (presetContainer && /[\]}]/.test(opened ? line.slice(opened.index + opened[0].length) : line)) presetContainer = false
     if (next !== line) lines += 1
     return next
   })

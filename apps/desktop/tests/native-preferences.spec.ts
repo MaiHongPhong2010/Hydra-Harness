@@ -1,7 +1,8 @@
 import { createRequire } from 'node:module'
 import { describe, expect, it, vi } from 'vitest'
 
-const { createNativePreferences } = createRequire(import.meta.url)('../native-preferences.cjs') as {
+const require = createRequire(import.meta.url)
+const { createNativePreferences }: {
   createNativePreferences: (options: object) => {
     configure(value: object): { popoutHotkey: string }
     terminalShell(): string
@@ -10,7 +11,7 @@ const { createNativePreferences } = createRequire(import.meta.url)('../native-pr
     notify(value: object): { delivered: boolean } | Promise<{ delivered: boolean }>
     dispose(): void
   }
-}
+} = require('../native-preferences.cjs')
 
 function bench() {
   const register = vi.fn(() => true)

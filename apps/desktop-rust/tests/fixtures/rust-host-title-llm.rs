@@ -475,17 +475,25 @@ async fn title_deadline_keeps_fallback_and_does_not_retry_on_later_first_prompt_
         "<title>Title deadline</title>",
     )
     .unwrap();
-    configure(profile.path(), false, json!({"timeoutMs":100}));
+    // The title deadline includes durable request logging and catalog resolution before HTTP.
+    // Leave time to reach the model, then withhold its reply to exercise stream cancellation.
+    let timeout_ms = 2_000_u64;
+    configure(profile.path(), false, json!({"timeoutMs":timeout_ms}));
     let (endpoint, mut calls) = start_model().await;
     let (child, origin) = start_host(profile.path(), web.path(), &endpoint).await;
     let id = "title-deadline";
     create(&origin, web.path(), id).await;
     let mut mux = socket(&origin, "events.mux").await;
+    let started = std::time::Instant::now();
     submit(&origin, id, "Keep the fallback after timeout").await;
     let (main, title) = pair(&mut calls).await;
     main.answer("The main request completes.").await;
     ended(&mut mux).await;
     timeout(WAIT, title.response.closed()).await.unwrap();
+    assert!(
+        started.elapsed() >= Duration::from_millis(timeout_ms),
+        "the Host cancelled the pending title before its configured deadline"
+    );
     drop(title);
     let events = wait_events(&origin, id, |events| {
         events.iter().any(|event| {

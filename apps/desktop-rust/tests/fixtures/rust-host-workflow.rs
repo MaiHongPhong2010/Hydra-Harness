@@ -320,6 +320,11 @@ async fn completed_workflow_workers_reap_without_overwriting_their_durable_resul
 #[tokio::test]
 async fn standard_workflow_runs_two_live_children_and_commits_ordered_foreground_result() {
     let profile = tempfile::tempdir().unwrap();
+    // The fixture holds both replies until both calls arrive. CPU-based defaults can serialize them.
+    private_document(
+        &profile.path().join("settings.yaml"),
+        &json!({"workflow-ptc":{"maxConcurrentAgents":2}}).to_string(),
+    );
     let web = tempfile::tempdir().unwrap();
     let (endpoint, mut calls) = start_model().await;
     let session = "native-workflow-parallel";

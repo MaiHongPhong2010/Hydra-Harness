@@ -9,10 +9,10 @@ import type { TypertContext } from '@hydraharness/harness-typert-protocol'
 import type { MaybeSnapshotSelectorHook, SnapshotSelectorHook } from '@hydraharness/harness-client-ui-slots'
 import { SlotRegistry } from './slots.ts'
 import { SessionRuntime } from './sessions/service.ts'
-import type { SessionListState } from './sessions/service.ts'
+import type { SessionListState } from './contract/session-list.ts'
 import { WorkspaceRuntime } from './workspaces/service.ts'
 import { fileResourceProvider } from './workspaces/file-resource.ts'
-import type { ConversationSnapshot } from './sessions/conversation.ts'
+import type { ConversationSnapshot } from './contract/conversation-snapshot.ts'
 import type { UseProjection } from './sessions/projection-store.ts'
 import { ConversationEventRegistry } from './conversation/event-registry.ts'
 import { ConversationViewRegistry } from './conversation/view-registry.ts'
@@ -58,15 +58,14 @@ export type {
 } from './contract/settings-scope.ts'
 export type { Session } from './sessions/session.ts'
 export type { ISession, ProjectionsFace, SessionFace } from './contract/session.ts'
-export type { AgentContext, ISessions, SessionReference } from './contract/sessions.ts'
-export type { IWorkspaces } from './contract/workspaces.ts'
 export type {
-  SessionBinding, SessionListState, SessionProvideContribution, SessionProvideDescriptor, SessionSummary,
-} from './sessions/service.ts'
-export type { SessionListPhase, SessionSearchResultItem, SubagentCatalogSnapshot } from './sessions/manager.ts'
+  AgentContext, ISessions, SessionBinding, SessionProvideContribution, SessionProvideDescriptor, SessionReference,
+} from './contract/sessions.ts'
+export type {
+  SessionListPhase, SessionListState, SessionSearchResultItem, SessionSummary, SubagentCatalogSnapshot,
+} from './contract/session-list.ts'
+export type { IWorkspaces, WorkspaceListPhase, WorkspaceListState } from './contract/workspaces.ts'
 export type { SubagentAddress, JobView } from '@hydraharness/harness-client-connection/client'
-export type { WorkspaceListPhase } from './workspaces/manager.ts'
-export type { WorkspaceListState } from './workspaces/service.ts'
 export type {
   DirectoryEntry, DirectoryListing, WorkspaceId, WorkspaceView,
 } from '@hydraharness/harness-client-connection/client'
@@ -83,7 +82,7 @@ export type {
   LegacyConversationSlice, PartialAssistant, RunningToolCall,
   SteeringMessageNode, TodoItem, ToolCallBlock, ToolResultNode, TurnErrorNode, TurnMaxTokensNode,
   UnknownSurfaceNode, UserMessageNode,
-} from './sessions/conversation.ts'
+} from './contract/conversation-snapshot.ts'
 export {
   EMPTY_CHAT_SNAPSHOT, EMPTY_CONVERSATION_VIEWS, toAssistantBlock, toAssistantBlocks,
 } from './sessions/conversation.ts'
@@ -96,14 +95,14 @@ export type {
 } from './sessions/conversation-context.ts'
 export type {
   ContextProvenanceView, ContextRole, KnownContextForm,
-} from './sessions/context-provenance.ts'
+} from './contract/context-provenance.ts'
 export type {
   ConversationPromptSnapshot, RequestInspectionSnapshot, RequestPromptChange, RequestView,
 } from './sessions/request-inspection.ts'
-export { PendingWait } from './sessions/pending.ts'
+export { PendingWait } from './contract/pending.ts'
 export type {
   PendingInteraction, PendingInteractionMap, PendingInteractionStatus, PendingKind, PendingPayloads,
-} from './sessions/pending.ts'
+} from './contract/pending.ts'
 // Projection value store (push model; see the session-projection subsystem
 // page, docs/subsystems/session-projection.md): host-computed
 // whole values per key; domains ship projection support with zero client code.
@@ -150,7 +149,7 @@ declare module '@hydraharness/harness-client-ui-slots' {
   interface GlobalStandardProps {
     useSessions: SnapshotSelectorHook<SessionListState>
     /** Selector hook over real Workspaces and their independent baseline lifecycle. */
-    useWorkspaces: SnapshotSelectorHook<import('./workspaces/service.ts').WorkspaceListState>
+    useWorkspaces: SnapshotSelectorHook<import('./contract/workspaces.ts').WorkspaceListState>
   }
 }
 

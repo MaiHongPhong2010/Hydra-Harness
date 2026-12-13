@@ -18,12 +18,7 @@
 import { Context as CordisContext } from '@hydraharness/cordis'
 import type { Context, Fiber } from '@hydraharness/cordis'
 import type { SessionId } from '@hydraharness/harness-api-remotes/client'
-import type { TypertClientRemote, TypertRemoteScopeApi } from '@hydraharness/harness-typert-protocol'
-
-/** Client Cordis Context carrying one Agent identity and its scoped Remote namespaces. */
-export type AgentContext = Omit<Context, 'remote'> & {
-  readonly remote: TypertClientRemote & TypertRemoteScopeApi<'agent'>
-}
+import type { AgentContext } from '../contract/sessions.ts'
 
 /** Context tag written by {@link createScope}. */
 const kScope = Symbol('hydra.client.scope')

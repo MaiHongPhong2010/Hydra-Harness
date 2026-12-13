@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { RpcId, SessionId } from '@hydraharness/harness-api-remotes/client'
-import { PendingWait } from '../src/client/sessions/pending.ts'
+import { PendingWait } from '../src/client/contract/pending.ts'
 import { Session } from '../src/client/sessions/session.ts'
 import { FakeApiClient, fakeRemote } from './fake-api.client.ts'
 

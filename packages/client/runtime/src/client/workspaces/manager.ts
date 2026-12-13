@@ -4,11 +4,9 @@ import type {
   HostFrame, IApiClient, RpcError, RpcRequest, RpcResult, SessionId, WorkspaceId, WorkspaceView,
 } from '@hydraharness/harness-api-remotes/client'
 import { transportError } from '@hydraharness/harness-host-apiproxy/api'
+import type { WorkspaceListPhase } from '../contract/workspaces.ts'
 import { Notifier } from '../sessions/notifier.ts'
 import { Workspace, type WorkspaceCreateInput } from './workspace.ts'
-
-/** Monotone workspace-list arrival lifecycle. */
-export type WorkspaceListPhase = 'pending' | 'ready'
 
 /** Immutable workspace-list snapshot. */
 export interface WorkspaceListSnapshot {

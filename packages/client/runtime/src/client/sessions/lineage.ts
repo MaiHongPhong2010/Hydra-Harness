@@ -4,7 +4,7 @@
 
 import type { ConversationRevision, SessionVersionState, SessionId, SessionSummary } from '@hydraharness/harness-api-remotes/client'
 import type { SessionProjectionMap } from '@hydraharness/harness-session-projection/types'
-import type { PendingInteractionStatus } from './pending.ts'
+import type { PendingInteractionStatus } from '../contract/pending.ts'
 
 /** Host list summary enriched with the latest mux-projected durable title. */
 export interface TitledSessionSummary extends SessionSummary {

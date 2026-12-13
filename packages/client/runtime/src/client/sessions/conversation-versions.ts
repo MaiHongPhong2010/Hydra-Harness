@@ -1,7 +1,7 @@
 /** Pure grouping of prompt revisions into one navigable conversation. */
 import type { SessionId } from '@hydraharness/harness-api-remotes/client'
 import type { SessionVersionId } from '@hydraharness/harness-session/types'
-import type { SessionListState, SessionSummary } from './service.ts'
+import type { SessionListState, SessionSummary } from '../contract/session-list.ts'
 
 /** A stored transcript path, with its selection state and owning session. */
 export type ConversationVersion = Omit<SessionSummary, 'id'> & { id: SessionId | SessionVersionId; selected?: boolean }

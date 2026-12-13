@@ -5,7 +5,7 @@
  * @module @hydraharness/harness-client-runtime/client/sessions/subagent-lineage
  */
 import type { SessionId } from '@hydraharness/harness-api-remotes/client'
-import type { SessionSummary } from './service.ts'
+import type { SessionSummary } from '../contract/session-list.ts'
 
 /** Descendant counts projected for one possible parent session. */
 export interface SubagentDescendantSummary {

@@ -13,16 +13,46 @@ import type {
 } from '@hydraharness/harness-api-remotes/client'
 import type { PromptRevisionRequest } from '@hydraharness/harness-host-apiproxy/api'
 import type { HostObservable, SessionMaybeProvideInfo, SessionProvideInfo } from '@hydraharness/harness-client-ui-slots'
-import type { AgentContext } from '../agents/scope.ts'
-import type { SessionSearchResultItem } from '../sessions/manager.ts'
-import type {
-  SessionBinding, SessionListState, SessionProvideDescriptor,
-} from '../sessions/service.ts'
-import type { PendingInteraction } from '../sessions/pending.ts'
+import type { TypertClientRemote, TypertRemoteScopeApi } from '@hydraharness/harness-typert-protocol'
+import type { PendingInteraction } from './pending.ts'
+import type { SessionListState, SessionSearchResultItem } from './session-list.ts'
 import type { SessionFace } from './session.ts'
 import type { ObservableSnapshot } from './store.ts'
 
-export type { AgentContext } from '../agents/scope.ts'
+/** Client Cordis Context carrying one Agent identity and its scoped Remote namespaces. */
+export type AgentContext = Omit<Context, 'remote'> & {
+  readonly remote: TypertClientRemote & TypertRemoteScopeApi<'agent'>
+}
+
+/** Session assembly handle for SessionProvider/inject factories (identity-stable per session). */
+export interface SessionBinding {
+  readonly sessionId: SessionId
+  /** The outward session face only — feature code never sees the concrete class. */
+  readonly session: SessionFace
+  readonly ctx: AgentContext
+}
+
+/** One plugin's per-session standard-props contribution (see {@link ISessions.provide}). */
+export interface SessionProvideContribution {
+  /** Bare observable sources, keyed by hook base name ('input' → useInput). */
+  hooks?: Record<string, HostObservable<unknown>>
+  /** Stable plain members (action callbacks etc.), spread into standard props verbatim. */
+  props?: Record<string, unknown>
+}
+
+/**
+ * Static declaration plus per-session resolver for one standard-kit
+ * contribution. The declared names let the renderer construct the same hook
+ * and prop surface while no session is current.
+ */
+export interface SessionProvideDescriptor {
+  /** Hook base names (`input` becomes `useInput`). */
+  hooks?: readonly string[]
+  /** Plain standard-prop names. */
+  props?: readonly string[]
+  /** Resolve every declared member for one definite session. */
+  resolve(binding: SessionBinding): SessionProvideContribution
+}
 
 /** An independently held session; releasing it never changes current selection. */
 export interface SessionReference {

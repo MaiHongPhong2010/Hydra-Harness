@@ -16,10 +16,10 @@ import type { ConversationRuntime } from './conversation-assembler.ts'
 import type { ConversationEventInput, ConversationPublication } from '../contract/conversation.ts'
 import type {
   ChatSnapshot, ComposerPhase, ConversationSnapshot, OpenState, PromptError,
-} from './conversation.ts'
+} from '../contract/conversation-snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './conversation.ts'
-import type { HostPendingInteraction, PendingInteraction } from './pending.ts'
-import { PendingWait } from './pending.ts'
+import type { HostPendingInteraction, PendingInteraction } from '../contract/pending.ts'
+import { PendingWait } from '../contract/pending.ts'
 import { Notifier } from './notifier.ts'
 import type { RemoteResult } from '@hydraharness/harness-typert-protocol'
 import type { SessionRemotes } from './remotes.ts'

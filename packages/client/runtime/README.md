@@ -16,6 +16,8 @@ The callback returns one synchronous disposer or an iterable of disposers. A gen
 
 ## Workspace and Session lists
 
+The [session directory](src/client/contract/session-list.ts), [session bindings](src/client/contract/sessions.ts), [conversation snapshots](src/client/contract/conversation-snapshot.ts) and [workspace list](src/client/contract/workspaces.ts) define the data shared with the renderer. Session and Workspace managers own publication and lifecycle.
+
 `sessions.retain(address, { signal })` opens a listed session or an exact catalog child without changing current selection. Each returned `SessionReference` owns one independently releasable holder; `release()` is idempotent and abort releases only that holder. Retained child scopes survive list pruning until their last holder releases, and a current selection or another holder continues to keep its own scope alive. Child addresses must match the authoritative direct parent's catalog and continuation mode; retention never falls back to ordinary session transport for a rejected child address.
 
 The browser event `subagentchat/open(address)` asks the layout to open a conversation resource in its secondary chat panel. The address carries the exact Session scope and follows the same resource authorization as a retained conversation.

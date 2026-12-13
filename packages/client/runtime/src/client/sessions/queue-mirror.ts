@@ -1,7 +1,7 @@
 import type { ContentBlock } from '@hydraharness/harness-llm/types'
 import type { MuxFrame } from '@hydraharness/harness-api-remotes/client'
 import type { SessionEvent } from '@hydraharness/harness-session/types'
-import type { QueuedMessage } from './conversation.ts'
+import type { QueuedMessage } from '../contract/conversation-snapshot.ts'
 
 const QUEUE_PREVIEW_CHARS = 200
 

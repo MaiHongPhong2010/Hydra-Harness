@@ -3,7 +3,7 @@
 // block-level immutability (a delta only swaps that block's reference).
 
 import type { StreamChunk } from '@hydraharness/harness-llm/types'
-import type { AssistantBlock, PartialAssistant } from './conversation.ts'
+import type { AssistantBlock, PartialAssistant } from '../contract/conversation-snapshot.ts'
 import { toAssistantBlock } from './conversation.ts'
 
 /**

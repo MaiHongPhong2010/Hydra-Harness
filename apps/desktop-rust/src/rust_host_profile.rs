@@ -67,6 +67,7 @@ pub(super) enum Namespace {
     Authorization,
     AccountProviders,
     Compaction,
+    Mutations,
     Pruner,
     Repeat,
     Goal,
@@ -125,7 +126,7 @@ pub(super) enum Namespace {
 }
 
 impl Namespace {
-    pub const PUBLIC: [Self; 54] = [
+    pub const PUBLIC: [Self; 55] = [
         Self::DefaultModel,
         Self::Onboarding,
         Self::Providers,
@@ -135,6 +136,7 @@ impl Namespace {
         Self::Authorization,
         Self::AccountProviders,
         Self::Compaction,
+        Self::Mutations,
         Self::Pruner,
         Self::Speed,
         Self::DeepSeek,
@@ -181,7 +183,7 @@ impl Namespace {
         Self::RequestImage,
         Self::AgentTeam,
     ];
-    const ALL: [Self; 75] = [
+    const ALL: [Self; 76] = [
         Self::Shell,
         Self::Jobs,
         Self::ToolJobs,
@@ -195,6 +197,7 @@ impl Namespace {
         Self::Authorization,
         Self::AccountProviders,
         Self::Compaction,
+        Self::Mutations,
         Self::Pruner,
         Self::DefaultModel,
         Self::Onboarding,
@@ -347,6 +350,7 @@ impl Namespace {
             Self::Authorization => "authorization",
             Self::AccountProviders => super::chatgpt::NAMESPACE,
             Self::Compaction => super::compaction::NAMESPACE,
+            Self::Mutations => super::mutations::NAMESPACE,
             Self::Pruner => super::pruner::NAMESPACE,
             Self::AgentPresets => agent_presets::NAMESPACE,
             Self::DefaultModel => "agent-default-model",
@@ -463,6 +467,7 @@ impl Namespace {
             Self::Authorization => super::oauth_chatgpt::schema(),
             Self::AccountProviders => super::chatgpt::schema(),
             Self::Compaction => super::compaction::Config::schema(),
+            Self::Mutations => super::mutations::Config::schema(),
             Self::Pruner => super::pruner::Config::schema(),
             Self::AgentPresets => json!({"default":{"type":"string"}}),
             Self::DefaultModel => {
@@ -558,6 +563,7 @@ impl Namespace {
             Self::Speed => json!({"tier":"standard"}),
             Self::Authorization => json!({"chatgpt":super::oauth_chatgpt::Config::default()}),
             Self::Compaction => super::compaction::Config::defaults(),
+            Self::Mutations => super::mutations::Config::defaults(),
             Self::Pruner => super::pruner::Config::defaults(),
             Self::AgentPresets => json!({"default":"standard"}),
             Self::DefaultModel => json!(default_model),
@@ -803,6 +809,9 @@ impl Namespace {
         }
         if self == Self::DeepSeek {
             return super::deepseek::Config::resolve(&Value::Object(raw.clone())).map_err(invalid);
+        }
+        if self == Self::Mutations {
+            return super::mutations::Config::resolve(&Value::Object(raw.clone()));
         }
         if self == Self::Pruner {
             super::pruner::Config::parse(&Value::Object(raw.clone()))?;
@@ -1109,6 +1118,7 @@ pub(super) struct Snapshot {
     authorization: Section,
     account_providers: Section,
     compaction: Section,
+    mutations: Section,
     pruner: Section,
     repeat_guard: Section,
     goal: Section,
@@ -1228,6 +1238,7 @@ impl Snapshot {
             Namespace::Authorization => &self.authorization,
             Namespace::AccountProviders => &self.account_providers,
             Namespace::Compaction => &self.compaction,
+            Namespace::Mutations => &self.mutations,
             Namespace::Pruner => &self.pruner,
             Namespace::AgentPresets => &self.agent_presets,
             Namespace::DefaultModel => &self.default_model,
@@ -1292,6 +1303,10 @@ impl Snapshot {
     pub fn compaction(&self) -> super::compaction::Config {
         super::compaction::Config::parse(&Value::Object(self.compaction.raw.clone()))
             .expect("validated compaction settings")
+    }
+
+    pub fn mutations(&self) -> super::mutations::Config {
+        super::mutations::Config::parse(&self.mutations.value).expect("validated mutation settings")
     }
 
     pub fn pruner(&self) -> super::pruner::Config {
@@ -1630,6 +1645,7 @@ impl Observed {
             (&self.value.request_image, &mut next.request_image),
             (&self.value.speed, &mut next.speed),
             (&self.value.compaction, &mut next.compaction),
+            (&self.value.mutations, &mut next.mutations),
             (&self.value.pruner, &mut next.pruner),
             (&self.value.agent_presets, &mut next.agent_presets),
             (&self.value.default_model, &mut next.default_model),
@@ -2186,6 +2202,7 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
     let mut authorization = Section::default();
     let mut account_providers = Section::default();
     let mut compaction = Section::default();
+    let mut mutations = Section::default();
     let mut pruner = Section::default();
     let mut repeat_guard = Section::default();
     let mut goal = Section::default();
@@ -2256,6 +2273,7 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
                 (Namespace::Authorization, &mut authorization),
                 (Namespace::AccountProviders, &mut account_providers),
                 (Namespace::Compaction, &mut compaction),
+                (Namespace::Mutations, &mut mutations),
                 (Namespace::Pruner, &mut pruner),
                 (Namespace::Repeat, &mut repeat_guard),
                 (Namespace::Goal, &mut goal),
@@ -2359,6 +2377,7 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
     authorization.value = Namespace::Authorization.resolve(&authorization.raw, base)?;
     account_providers.value = Namespace::AccountProviders.resolve(&account_providers.raw, base)?;
     compaction.value = Namespace::Compaction.resolve(&compaction.raw, base)?;
+    mutations.value = Namespace::Mutations.resolve(&mutations.raw, base)?;
     pruner.value = Namespace::Pruner.resolve(&pruner.raw, base)?;
     repeat_guard.value = Namespace::Repeat.resolve(&repeat_guard.raw, base)?;
     goal.value = Namespace::Goal.resolve(&goal.raw, base)?;
@@ -2436,6 +2455,7 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
         authorization,
         account_providers,
         compaction,
+        mutations,
         pruner,
         repeat_guard,
         goal,
@@ -2897,7 +2917,7 @@ mod tests {
     fn optional_consumer_namespaces_validate_privately_and_capture_agent_bounds() {
         let base = Selection::new("fixture", "model");
         let public_names = Namespace::PUBLIC.map(|namespace| namespace.name());
-        assert_eq!(public_names.len(), 54);
+        assert_eq!(public_names.len(), 55);
         assert_eq!(
             public_names.into_iter().collect::<std::collections::BTreeSet<_>>().len(),
             public_names.len()

@@ -488,7 +488,7 @@ async fn workspace_trust_controls_initial_policy_and_tools_confine_mutations() {
     assert!(edited[1].contains("1: one"));
     assert_eq!(
         edited[2],
-        "The file note.txt has been updated successfully."
+        "The file note.txt has been updated successfully.\nVerified by reading back the saved bytes."
     );
     assert_eq!(edited[3], "path is outside the workspace");
     assert_eq!(edited[4], "workspace tools require a file with one link");

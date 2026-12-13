@@ -206,6 +206,87 @@ async fn changing_workspace_tools_complete_twenty_nine_steps_and_replay_the_enti
 }
 
 #[tokio::test]
+async fn mutations_recheck_files_keep_a_full_read_and_replay_tool_results() {
+    let profile = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let (endpoint, mut calls) = start_model().await;
+    let path = work.path().join("items.txt");
+    let initial = (1..=80)
+        .map(|n| format!("item {n:03}\n"))
+        .collect::<String>();
+    fs::write(&path, &initial).unwrap();
+    let (child, origin) = start(profile.path(), work.path(), &endpoint).await;
+    let mut host = socket(&origin, "events.host").await;
+    let session = "observed-results";
+    create(&origin, work.path(), session).await;
+    submit(&origin, session, "Verify changes to items.txt", "queue").await;
+    let mut call = next(&mut calls).await;
+    let read = json!({"file_path":"items.txt"});
+    invoke(&call, "first", "read", read.clone()).await;
+    call = next(&mut calls).await;
+    assert!(result(&call).contains("item 080"));
+    invoke(&call, "same", "read", read.clone()).await;
+    call = next(&mut calls).await;
+    let same = result(&call).to_owned();
+    fs::write(&path, initial.replace("item 040", "outside")).unwrap();
+    invoke(
+        &call,
+        "stale",
+        "edit",
+        json!({"file_path":"items.txt","old_string":"item 040","new_string":"wrong"}),
+    )
+    .await;
+    call = next(&mut calls).await;
+    assert!(result(&call).contains("Read the current file version"));
+    invoke(&call, "external", "read", read.clone()).await;
+    call = next(&mut calls).await;
+    let external = result(&call).to_owned();
+    invoke(
+        &call,
+        "edit",
+        "edit",
+        json!({"file_path":"items.txt","old_string":"outside","new_string":"changed"}),
+    )
+    .await;
+    call = next(&mut calls).await;
+    let saved = result(&call).to_owned();
+    invoke(
+        &call,
+        "forced",
+        "read",
+        json!({"file_path":"items.txt","full":true}),
+    )
+    .await;
+    call = next(&mut calls).await;
+    let actual = json!({"same":same,"external":external,"saved":saved,
+        "complete":result(&call).contains("1: item 001") && result(&call).contains("40: changed") && result(&call).contains("80: item 080")});
+    call.answer("Checked.").await;
+    idle(&mut host, session).await;
+    let before = history(&origin, session).await;
+    let kinds: Vec<_> = before
+        .iter()
+        .filter(|e| e["type"] == "tool/result")
+        .map(|e| e["data"]["meta"]["mutation"]["kind"].clone())
+        .collect();
+    assert_eq!(
+        json!(kinds),
+        json!(["full", "unchanged", null, "delta", "verified", "full"])
+    );
+    assert_eq!(
+        fs::read_to_string(path).unwrap(),
+        initial.replace("item 040", "changed")
+    );
+    drop(host);
+    stop(child).await;
+    let (restart, origin) = start(profile.path(), work.path(), &endpoint).await;
+    assert_eq!(history(&origin, session).await, before);
+    stop(restart).await;
+    let expected: Value =
+        serde_json::from_str(include_str!("../snapshots/native-mutations.json")).unwrap();
+    assert_eq!(actual, expected);
+}
+
+#[tokio::test]
 async fn queued_human_and_steering_survive_cancellation_after_the_ninth_real_tool() {
     let profile = tempfile::tempdir().unwrap();
     let work = tempfile::tempdir().unwrap();

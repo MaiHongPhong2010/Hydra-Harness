@@ -79,6 +79,8 @@ struct Read {
     file_path: String,
     offset: Option<usize>,
     limit: Option<usize>,
+    #[serde(default, rename = "full")]
+    _full: bool,
 }
 
 impl Read {

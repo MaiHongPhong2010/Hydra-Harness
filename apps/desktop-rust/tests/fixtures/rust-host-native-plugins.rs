@@ -118,9 +118,9 @@ async fn native_plugin_inventory_persists_the_next_start_and_gates_real_tool_dis
     let initial = control(&origin, LIST, json!({})).await;
     assert_eq!(initial["ok"], true, "{initial}");
     let rows = initial["value"]["entries"].as_array().unwrap();
-    assert_eq!(rows.len(), 61);
+    assert_eq!(rows.len(), 62);
     assert_eq!(
-        rows[18..]
+        rows[19..]
             .iter()
             .map(|row| row["entryId"].as_str().unwrap())
             .collect::<Vec<_>>(),
@@ -186,6 +186,7 @@ async fn native_plugin_inventory_persists_the_next_start_and_gates_real_tool_dis
         "hydra-native:personalization",
         "hydra-native:agent-instructions",
         "hydra-native:subagents",
+        "hydra-native:mutations",
         "hydra-native:ralph",
         "hydra-native:research-policy",
         "hydra-native:suggested-prompts",

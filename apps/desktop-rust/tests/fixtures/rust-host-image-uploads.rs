@@ -297,7 +297,7 @@ async fn raw_streamed_images_share_receipt_authority_inline_admission_and_durabl
         .iter()
         .map(|entry| entry["moduleName"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 61);
+    assert_eq!(names.len(), 62);
     assert_eq!(inventory["entries"].as_array().unwrap().len(), names.len());
     assert!(names.contains("hydra-native:ralph"));
     assert!(names.contains("hydra-native:lsp"));

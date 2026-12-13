@@ -1,0 +1,6 @@
+{
+  "same": "Fresh result identical to step 1, call first.",
+  "external": "Changes from step 1, call first (output lines): keep 42, remove 1, insert 1, keep last 42.\n40: outside\n",
+  "saved": "The file items.txt has been updated successfully.\nVerified by reading back the saved bytes.",
+  "complete": true
+}

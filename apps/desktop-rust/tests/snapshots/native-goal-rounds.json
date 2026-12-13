@@ -128,7 +128,7 @@
           {
             "content": [
               {
-                "text": "<path>goal-result.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>",
+                "text": "<path>goal-result.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes.",
                 "type": "text"
               }
             ],
@@ -142,6 +142,11 @@
         "source": {
           "callId": "goal-write",
           "kind": "tool"
+        }
+      },
+      "meta": {
+        "mutation": {
+          "kind": "verified"
         }
       },
       "step": 1,

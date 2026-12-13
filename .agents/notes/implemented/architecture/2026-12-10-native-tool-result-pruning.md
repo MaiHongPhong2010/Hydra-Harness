@@ -16,6 +16,8 @@ Each shadow-price record and cited replacement share a synced Writer append unde
 
 Pressure remeasures through the existing meter and skips auxiliary I/O when safe. Overflow retains its independent budget and can retry after committed pruning even if a later summary fails or no older balanced range remains. Cancellation prevents that retry. Idle `/compact` retains its own summary transaction. The [canonical pressure/recovery decision](2026-07-10-after-call-compaction-pressure-and-overflow-recovery.md), [surface decision](2026-06-18-session-surface.md), [projection shadow-price decision](../bug-fix/2026-08-06-token-surface-unpriced-replace-compatibility.md) and [native meter decision](2026-12-10-native-token-usage-and-context-meter.md) retain independent responsibilities.
 
+With [native tool observations](2026-12-13-native-agent-mutations.md) enabled, the pruner protects referenced baselines and can leave earlier results intact when newer replacements cover the measured deficit.
+
 ## Alternatives considered
 
 **Prune every result immediately.** Below-pressure calls lose useful output and invalidate warm prefixes without a demonstrated capacity need.

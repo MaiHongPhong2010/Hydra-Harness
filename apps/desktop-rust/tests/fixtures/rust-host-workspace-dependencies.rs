@@ -132,7 +132,7 @@ async fn inventory(origin: &str) -> Vec<String> {
         .iter()
         .map(|row| row["entryId"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(names.len(), 61);
+    assert_eq!(names.len(), 62);
     assert_eq!(
         names
             .iter()

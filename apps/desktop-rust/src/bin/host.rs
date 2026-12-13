@@ -268,6 +268,8 @@ mod profile_format;
 mod profile_inspect;
 #[path = "../rust_host_provider_auth.rs"]
 mod provider_auth;
+#[path = "../rust_host_mutations.rs"]
+mod mutations;
 #[path = "../rust_host_pruner.rs"]
 mod pruner;
 #[path = "../rust_host_reasoning.rs"]

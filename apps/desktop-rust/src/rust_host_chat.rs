@@ -4909,7 +4909,13 @@ impl Chat {
         if initial.total_tokens < threshold || *cancel.borrow() {
             return Ok(Some(model));
         }
-        self.prune_context(id, &driver.writer, cancel).await?;
+        self.prune_context(
+            id,
+            &driver.writer,
+            cancel,
+            Some(initial.total_tokens - threshold + 1),
+        )
+        .await?;
         let answered = driver
             .writer
             .lock()
@@ -4974,6 +4980,7 @@ impl Chat {
         id: &str,
         writer: &Arc<Mutex<Writer>>,
         cancel: &watch::Receiver<bool>,
+        needed: Option<u64>,
     ) -> io::Result<()> {
         if !self.native_plugins.enabled(NativePlugin::Pruner) || *cancel.borrow() {
             return Ok(());
@@ -5000,7 +5007,16 @@ impl Chat {
         if *cancel.borrow() {
             return Ok(());
         }
-        let replacements = config.replacements(&writer.lock().unwrap().context)?;
+        let mut replacements = config.replacements(&writer.lock().unwrap().context)?;
+        if let Some(needed) = needed {
+            if self.native_plugins.enabled(NativePlugin::Mutations)
+                && self
+                    .settings
+                    .read_snapshot(|settings| settings.mutations().preserve_prefix)
+            {
+                super::pruner::Replacement::preserve_prefix(&mut replacements, needed);
+            }
+        }
         for replacement in replacements {
             if *cancel.borrow() {
                 break;
@@ -5074,10 +5090,12 @@ impl Chat {
             && self.file_access(id).await.is_some();
         model.normalized_image_access = model.deepseek.is_some() && model.images && local && header_image_access(&header);
         model.normalized_file_access = local && header_file_access(&header);
-        if self.compaction_total_tokens(&driver.writer, &model).await? < threshold {
+        let total = self.compaction_total_tokens(&driver.writer, &model).await?;
+        if total < threshold {
             return Ok(());
         }
-        self.prune_context(id, &driver.writer, cancel).await?;
+        self.prune_context(id, &driver.writer, cancel, Some(total - threshold + 1))
+            .await?;
         for _ in 0..=policy.retries {
             let plan = {
                 let (context, measurement) = self
@@ -5154,7 +5172,7 @@ impl Chat {
         if *retries >= policy.overflow_retries {
             return Ok(false);
         }
-        self.prune_context(id, &driver.writer, cancel).await?;
+        self.prune_context(id, &driver.writer, cancel, None).await?;
         if *cancel.borrow() {
             return Ok(false);
         }
@@ -5914,7 +5932,16 @@ impl Chat {
             );
         model.normalized_file_access = matches!(offered.resolve("read"), Some(Tool::File(fs_tools::Tool::Read)))
             && writer.lock().unwrap().context.has_files();
+        let mutations = self
+            .native_plugins
+            .enabled(NativePlugin::Mutations)
+            .then(|| settings.mutations());
         let mut tools = offered.schemas();
+        if let Some(config) = &mutations {
+            for schema in &mut tools {
+                config.describe(schema);
+            }
+        }
         let mut code_names = Vec::new();
         let code_instruction = mode.code().then(|| {
             let nested_tools = tools
@@ -5941,7 +5968,11 @@ impl Chat {
                         .is_some_and(Tool::direct_in_code)
                 });
             }
-            tools.push(code::schema());
+            let mut schema = code::schema();
+            if let Some(config) = &mutations {
+                config.describe(&mut schema);
+            }
+            tools.push(schema);
             instruction
         });
         let direct = |name: &str| {
@@ -6412,7 +6443,7 @@ impl Chat {
                     };
                     let submitting = matches!(invocation.tool, Some(Tool::WorkflowOutput));
                     let loading_skill = matches!(invocation.tool, Some(Tool::Skill(skills::Tool::Load)));
-                    let (mut result_rows, change, _value) = if captured_output {
+                    let (mut result_rows, change, result_value) = if captured_output {
                         (
                             vec![invocation
                                 .refused(&coordinates, "Structured output already recorded")],
@@ -6436,6 +6467,25 @@ impl Chat {
                         Box::pin(self.tool_rows(&coordinates, driver, &offered, invocation, cancel))
                             .await?
                     };
+                    if let (Some(config), Some(tool), Some(result)) = (
+                        mutations.as_ref(),
+                        direct(name),
+                        result_rows
+                            .iter_mut()
+                            .rev()
+                            .find(|row| row.0 == "tool/result"),
+                    ) {
+                        let log = driver.writer.lock().unwrap();
+                        super::mutations::observe(
+                            config,
+                            log.context.nodes(),
+                            tool,
+                            name,
+                            arguments,
+                            result_value.as_ref(),
+                            &mut result.1,
+                        );
+                    }
                     let skill_loaded = loading_skill
                         && result_rows.last().is_some_and(|row| {
                             row.0 == "tool/result" && row.1["message"]["content"][0]["isError"] == false

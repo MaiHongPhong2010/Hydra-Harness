@@ -27,6 +27,7 @@ pub(super) enum Id {
     Retry,
     Compaction,
     Pruner,
+    Mutations,
     Calls,
     DeepSeek,
     DeepSeekAccount,
@@ -80,7 +81,7 @@ pub(super) enum Id {
 }
 
 impl Id {
-    pub const ALL: [Self; 62] = [
+    pub const ALL: [Self; 63] = [
         Self::Runtime,
         Self::Shell,
         Self::Jobs,
@@ -93,6 +94,7 @@ impl Id {
         Self::Retry,
         Self::Compaction,
         Self::Pruner,
+        Self::Mutations,
         Self::Calls,
         Self::DeepSeek,
         Self::DeepSeekAccount,
@@ -192,6 +194,7 @@ impl Id {
             Self::Retry => "hydra-native:llm-retry",
             Self::Compaction => "hydra-native:compaction",
             Self::Pruner => "hydra-native:tool-result-pruner",
+            Self::Mutations => "hydra-native:mutations",
             Self::Calls => "hydra-native:model-call-log",
             Self::DeepSeek => "hydra-native:deepseek",
             Self::DeepSeekAccount => "hydra-native:deepseek-account",
@@ -241,6 +244,7 @@ impl Id {
             Self::MediaTools => &[super::media::NAMESPACE],
             Self::Compaction => &[super::compaction::NAMESPACE],
             Self::Pruner => &[super::pruner::NAMESPACE],
+            Self::Mutations => &[super::mutations::NAMESPACE],
             Self::DeepSeek => &[super::deepseek::NAMESPACE],
             Self::DeepSeekAccount => &[
                 super::authorization::deepseek_account::NAMESPACE,
@@ -389,6 +393,7 @@ impl Id {
             Self::Retry => "Recover failed model requests with their provider's retry policy.",
             Self::Compaction => "Compact older conversation history and recover context overflow.",
             Self::Pruner => "Reduce text-heavy tool results before context compaction.",
+            Self::Mutations => "Verify file writes and reuse matching observations within a turn.",
             Self::Calls => "Record model-call purpose, timing, usage and requested tool names.",
             Self::DeepSeek => "Run the dedicated DeepSeek model provider.",
             Self::DeepSeekAccount => {
@@ -744,7 +749,7 @@ mod web_reload_tests {
             "hydra-native:desktop-product-telemetry",
             "hydra-native:product-analytics",
         ];
-        for (desktop, pipe, count) in [(false, false, 61), (true, false, 61), (true, true, 62)] {
+        for (desktop, pipe, count) in [(false, false, 62), (true, false, 62), (true, true, 63)] {
             let profile = tempfile::tempdir().unwrap();
             let settings =
                 Settings::open(profile.path(), Selection::new("fixture", "model")).unwrap();
@@ -956,6 +961,14 @@ mod image_offload_tests {
         let enabled = Map::from_iter([(Id::SessionControl.module().into(), Value::Bool(true))]);
         assert!(desired_module(&enabled, Id::SessionControl.module()));
         validate(&enabled).unwrap();
+    }
+
+    #[test]
+    fn mutations_default_to_active_and_respect_an_explicit_opt_out() {
+        assert!(desired(&Map::new(), Id::Mutations));
+        let disabled = Map::from_iter([(Id::Mutations.module().into(), Value::Bool(false))]);
+        validate(&disabled).unwrap();
+        assert!(!desired(&disabled, Id::Mutations));
     }
 
     #[test]

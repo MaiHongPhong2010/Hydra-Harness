@@ -42,11 +42,11 @@
   "writeResults": [
     "Read the current file version before modifying it.",
     "<path>note.txt</path>\n<type>file</type>\n<content>\n1: one\n2: two\n</content>\nTotal lines: 2.",
-    "The file note.txt has been updated successfully.",
+    "The file note.txt has been updated successfully.\nVerified by reading back the saved bytes.",
     "path is outside the workspace",
     "workspace tools require a file with one link",
     "linked directory rejected",
-    "<path>generated.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+    "<path>generated.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
   ],
   "writeTools": [
     "todo_write",

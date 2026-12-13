@@ -107,6 +107,10 @@ impl Config {
             .iter()
             .filter(|node| node.event["type"] == "tool/result")
             .collect();
+        let referenced: std::collections::HashSet<_> = candidates
+            .iter()
+            .filter_map(|node| node.event["data"]["meta"]["mutation"]["baseSeq"].as_u64())
+            .collect();
         let mut latest = HashMap::new();
         for node in &candidates {
             if let Some(tab) = browser_tab(&node.event) {
@@ -115,6 +119,9 @@ impl Config {
         }
         let mut replacements = Vec::new();
         for node in candidates {
+            if referenced.contains(&node.seq()) {
+                continue;
+            }
             let event = &node.event;
             let result = &event["data"]["message"]["content"][0];
             let failed = event["data"].get("error").is_some() || result["isError"] == true;
@@ -145,6 +152,20 @@ pub(super) struct Replacement {
     data: Value,
 }
 impl Replacement {
+    /// Retain as much of the initial request as possible when a suffix alone relieves pressure.
+    pub fn preserve_prefix(replacements: &mut Vec<Self>, needed: u64) {
+        let mut saved = 0u64;
+        for i in (0..replacements.len()).rev() {
+            let candidate = &replacements[i];
+            let cost = super::context::estimate_message(&candidate.data["message"]);
+            saved = saved.saturating_add(candidate.tokens.saturating_sub(cost));
+            if saved >= needed {
+                replacements.drain(..i);
+                return;
+            }
+        }
+    }
+
     pub fn rows(self) -> Vec<(&'static str, Value, Value)> {
         vec![
             (
@@ -176,6 +197,23 @@ fn browser_tab(event: &Value) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mutation_pruning_preserves_the_longest_affordable_prefix() {
+        let mut candidates: Vec<_> = (1..=3)
+            .map(|seq| Replacement {
+                seq,
+                tokens: 104,
+                data: json!({"message":{"content":[]}}),
+            })
+            .collect();
+        Replacement::preserve_prefix(&mut candidates, 350);
+        assert_eq!(candidates.len(), 3);
+        Replacement::preserve_prefix(&mut candidates, 101);
+        assert_eq!(candidates[0].seq, 2);
+        Replacement::preserve_prefix(&mut candidates, 100);
+        assert_eq!(candidates[0].seq, 3);
+    }
 
     #[test]
     fn deepseek_default_threshold_preserves_exact_budget_and_prunes_unicode_code_points() {

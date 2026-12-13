@@ -47,7 +47,7 @@
       },
       "callId": "write-01",
       "name": "write",
-      "result": "<path>item-01.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-01.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -64,7 +64,7 @@
       },
       "callId": "write-02",
       "name": "write",
-      "result": "<path>item-02.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-02.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -81,7 +81,7 @@
       },
       "callId": "write-03",
       "name": "write",
-      "result": "<path>item-03.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-03.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -98,7 +98,7 @@
       },
       "callId": "write-04",
       "name": "write",
-      "result": "<path>item-04.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-04.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -115,7 +115,7 @@
       },
       "callId": "write-05",
       "name": "write",
-      "result": "<path>item-05.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-05.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -132,7 +132,7 @@
       },
       "callId": "write-06",
       "name": "write",
-      "result": "<path>item-06.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-06.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -149,7 +149,7 @@
       },
       "callId": "write-07",
       "name": "write",
-      "result": "<path>item-07.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-07.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -166,7 +166,7 @@
       },
       "callId": "write-08",
       "name": "write",
-      "result": "<path>item-08.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-08.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -183,7 +183,7 @@
       },
       "callId": "write-09",
       "name": "write",
-      "result": "<path>item-09.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-09.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -200,7 +200,7 @@
       },
       "callId": "write-10",
       "name": "write",
-      "result": "<path>item-10.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-10.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -217,7 +217,7 @@
       },
       "callId": "write-11",
       "name": "write",
-      "result": "<path>item-11.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-11.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -234,7 +234,7 @@
       },
       "callId": "write-12",
       "name": "write",
-      "result": "<path>item-12.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-12.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -251,7 +251,7 @@
       },
       "callId": "write-13",
       "name": "write",
-      "result": "<path>item-13.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-13.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {
@@ -268,7 +268,7 @@
       },
       "callId": "write-14",
       "name": "write",
-      "result": "<path>item-14.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>"
+      "result": "<path>item-14.txt</path>\n<type>file</type>\n<content>\nCreated file\n</content>\nVerified by reading back the saved bytes."
     },
     {
       "arguments": {

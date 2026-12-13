@@ -418,7 +418,19 @@ impl Context {
         } else {
             self.deepseek_timeline.replace_surface(first, last);
         }
+        let removed: HashSet<_> = self.nodes[first..=last]
+            .iter()
+            .filter(|n| n.event["data"]["meta"]["mutation"]["kind"] == "full")
+            .map(Node::seq)
+            .collect();
         self.nodes.splice(first..=last, [node]);
+        if !removed.is_empty() {
+            for retained in &mut self.nodes[first + 1..] {
+                let before = retained.tokens;
+                super::mutations::restore(retained, &removed)?;
+                self.surface_tokens = self.surface_tokens - before + retained.tokens;
+            }
+        }
         self.generation = self
             .generation
             .checked_add(1)
@@ -1362,6 +1374,59 @@ mod measurement_tests {
             event["surfaceOp"] = surface;
         }
         context.fold(&event, None, false).unwrap();
+    }
+
+    #[test]
+    fn mutation_references_restore_the_full_result_on_baseline_replacement() {
+        use super::super::{fs_tools, mutations, tools};
+        let mut context = Context::default();
+        let original = "first line\n".repeat(180);
+        let read = tools::Tool::File(fs_tools::Tool::Read);
+        let config = mutations::Config::default();
+        for seq in 1..=2 {
+            let mut data = json!({"turn":1,"step":seq,"message":{"role":"user","content":[{
+                "type":"tool-result","toolCallId":format!("read-{seq}"),"isError":false,
+                "content":[{"type":"text","text":original}]
+            }]}});
+            mutations::observe(
+                &config,
+                context.nodes(),
+                read,
+                "read",
+                r#"{"file_path":"a"}"#,
+                None,
+                &mut data,
+            );
+            fold(
+                &mut context,
+                seq,
+                "tool/result",
+                data,
+                Some(json!("append")),
+            );
+        }
+        let reference = &context.nodes()[1].event["data"]["meta"]["mutation"];
+        assert_eq!(reference["kind"], "unchanged");
+        assert_eq!(reference["baseSeq"], 1);
+        let mut bad = context.nodes()[1].clone();
+        Arc::make_mut(&mut bad.event)["data"]["meta"]["mutation"]["original"] = json!("corrupt");
+        assert!(mutations::restore(&mut bad, &HashSet::from([1])).is_err());
+        fold(
+            &mut context,
+            3,
+            "tool/result",
+            json!({"turn":1,"step":1,"message":{"role":"user","content":[]}}),
+            Some(json!({"op":"replace","start":1,"end":1})),
+        );
+        let restored = &context.nodes()[1].event["data"];
+        assert_eq!(
+            restored["message"]["content"][0]["content"][0]["text"],
+            original
+        );
+        assert_eq!(
+            context.surface_tokens,
+            context.nodes().iter().map(|n| n.tokens).sum::<u64>()
+        );
     }
 
     fn answered() -> Context {

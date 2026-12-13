@@ -37,6 +37,27 @@ struct Connections {
     by_session: HashMap<String, Arc<Connection>>,
     replies: HashMap<Uuid, (String, async_mpsc::Sender<Value>)>,
     callbacks: HashMap<Uuid, Callback>,
+    previews: HashMap<Uuid, tokio::sync::oneshot::Sender<Value>>,
+}
+
+struct PendingPreview<'a>(&'a Desktop, Uuid);
+
+impl Drop for PendingPreview<'_> {
+    fn drop(&mut self) {
+        if self
+            .0
+            .connections
+            .lock()
+            .unwrap()
+            .previews
+            .remove(&self.1)
+            .is_some()
+        {
+            let _ = self
+                .0
+                .send(json!({"type":"hydra-preview-cancel","connectionId":self.1}));
+        }
+    }
 }
 
 struct Connection {
@@ -190,6 +211,18 @@ impl Desktop {
             return;
         }
         let mut connections = self.connections.lock().unwrap();
+        if let Some(tx) = connections.previews.remove(&id) {
+            drop(connections);
+            if message["type"] == "hydra-browser-line" {
+                if let Some(line) = message["line"]
+                    .as_str()
+                    .and_then(|line| serde_json::from_str(line).ok())
+                {
+                    let _ = tx.send(line);
+                }
+            }
+            return;
+        }
         let Some((_, sender)) = connections.replies.get(&id) else {
             return;
         };
@@ -321,6 +354,49 @@ impl Desktop {
             self.disconnect(id)?;
         }
         Ok(id.is_some())
+    }
+
+    /// A check owns no Agent tab and must never change a session's active Browser connection.
+    pub async fn check_preview(
+        &self,
+        root: &std::path::Path,
+        path: &std::path::Path,
+        config: super::deliverables::Config,
+        cancel: &watch::Receiver<bool>,
+    ) -> io::Result<()> {
+        if *cancel.borrow() {
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "Tool call canceled",
+            ));
+        }
+        let id = Uuid::new_v4();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.connections.lock().unwrap().previews.insert(id, tx);
+        let _pending = PendingPreview(self, id);
+        self.send(
+            json!({"type":"hydra-preview-check","connectionId":id,"root":root,"path":path,
+            "timeoutMs":config.preview_timeout_ms,"settleMs":config.preview_settle_ms}),
+        )
+        .map_err(io::Error::other)?;
+        let mut stop = cancel.clone();
+        let timeout = Duration::from_millis(config.preview_timeout_ms);
+        let line = tokio::select! {
+            biased;
+            _ = stop.wait_for(|canceled| *canceled) => {
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "Tool call canceled"));
+            },
+            reply = tokio::time::timeout(timeout, rx) => reply
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut,"Hydra Preview timed out before rendering."))?
+                .map_err(|_| io::Error::other("Hydra Preview disconnected."))?,
+        };
+        if line["ok"] == true {
+            return Ok(());
+        }
+        let reason = line["error"]
+            .as_str()
+            .unwrap_or("Desktop could not check the document.");
+        Err(io::Error::other(format!("Hydra Preview failed for {}. {reason} Check script loading, console errors and rendered content. Fix the file and retry present.",path.display())))
     }
 
     pub async fn call(
@@ -493,6 +569,61 @@ mod tests {
         assert_eq!(received.load(Ordering::Relaxed), 1);
         let next = desktop.listen("session-a", |_| Arc::new(|_| {})).unwrap();
         assert_ne!(next, id);
+    }
+
+    #[tokio::test]
+    async fn preview_checks_are_isolated_from_active_tabs_and_retired_on_abort() {
+        let (desktop, frames) = desktop();
+        let tab = desktop.listen("chat", |_| Arc::new(|_| {})).unwrap();
+        let (cancel, signal) = watch::channel(false);
+        let config = super::super::deliverables::Config::parse(
+            &super::super::deliverables::Config::defaults(),
+        )
+        .unwrap();
+        let launch = || {
+            let desktop = desktop.clone();
+            let signal = signal.clone();
+            tokio::spawn(async move {
+                desktop
+                    .check_preview("site".as_ref(), "site/index.html".as_ref(), config, &signal)
+                    .await
+            })
+        };
+        let next = || browser_wire::decode(TOKEN, &frames.try_recv().unwrap()).unwrap();
+        for ok in [false, true] {
+            let check = launch();
+            tokio::task::yield_now().await;
+            let request = next();
+            assert_eq!(request["type"], "hydra-preview-check");
+            assert_ne!(request["connectionId"], json!(tab));
+            desktop.receive(
+                json!({"type":"hydra-browser-line","connectionId":request["connectionId"],
+                "line":json!({"ok":ok,"error":"Script error"}).to_string()}),
+            );
+            assert_eq!(check.await.unwrap().is_ok(), ok);
+            assert!(desktop.connections.lock().unwrap().previews.is_empty());
+        }
+        for abort in [true, false] {
+            let check = launch();
+            tokio::task::yield_now().await;
+            let request = next();
+            if abort {
+                check.abort();
+                assert!(check.await.is_err());
+            } else {
+                cancel.send(true).unwrap();
+                assert_eq!(
+                    check.await.unwrap().unwrap_err().kind(),
+                    io::ErrorKind::Interrupted
+                );
+            }
+            assert_eq!(
+                next(),
+                json!({"type":"hydra-preview-cancel","connectionId":request["connectionId"]})
+            );
+            assert!(desktop.connections.lock().unwrap().previews.is_empty());
+        }
+        assert_eq!(desktop.listen("chat", |_| panic!()).unwrap(), tab);
     }
 
     struct ListenerOwner {

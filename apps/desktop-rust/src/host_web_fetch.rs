@@ -87,7 +87,7 @@ pub fn public_address(address: IpAddr) -> bool {
     }
 }
 
-async fn client(
+pub(super) async fn client(
     url: &Url,
     origins: &[String],
     deadline: Instant,

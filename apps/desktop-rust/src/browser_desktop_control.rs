@@ -29,7 +29,11 @@ pub(crate) fn install(app: &AppHandle, port: Port) {
                 break;
             }
         }
-        let _ = app.run_on_main_thread(crate::shared_texture::disconnect);
+        let _ = app.run_on_main_thread(|| {
+            #[cfg(feature = "rust-host")]
+            super::preview_check::close_all();
+            crate::shared_texture::disconnect();
+        });
     });
 }
 
@@ -100,6 +104,10 @@ fn session_window(app: &AppHandle, session: &str) -> Option<WebviewWindow> {
 }
 
 fn receive(app: &AppHandle, replies: &Replies, frame: Value) {
+    #[cfg(feature = "rust-host")]
+    if super::preview_check::receive(app, replies, &frame) {
+        return;
+    }
     if frame["type"].as_str().is_some_and(|kind| kind.starts_with("hydra-texture-")) {
         crate::shared_texture::receive(app, replies, frame);
         return;

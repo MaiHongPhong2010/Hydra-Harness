@@ -509,6 +509,16 @@ Minimal selects a persistent terminal from the same Shell provider. Its `command
 
 Standard, PTC and Cordis select the same `present` tool. It records existing regular workspace files and optional descriptions for the closing turn. Relative paths resolve in the session workspace, and `tool-present.maxFiles` defaults to eight. File opening resolves the saved session event and file index, then checks the current workspace file before handing it to the local desktop. Opening uses the platform default application. Authored presets can select the native `hydra-native:deliverables` consumer or the DeepSeek `@deepseek-ai/dsh-tool-present` declaration.
 
+#### HTML delivery and Windows Preview
+
+For HTML, `present` checks declared scripts, stylesheets and images before recording the batch. Keep trusted local assets in the HTML directory or its subdirectories. Windows Preview runs inline JavaScript and local scripts. It blocks arbitrary network requests, remote stylesheets and remote images.
+
+External scripts require Agent review for each HTML file, including scripts on familiar CDNs. In `scriptReviews`, supply every direct public HTTPS script URL, including module dependencies, with `decision` set to `inspect`. This requires Browser access and HTTP `web_fetch`. Inspection downloads without execution or delivery. In a later step of the same turn, use `allow` with each returned `sha256` and a specific `reason` only after checking the publisher, version, purpose and risks. Use `deny` or `uncertain` to refuse the batch. Pattern counts cannot establish safety. Preview reuses the approved bytes for that path and HTML content. Use trusted local dependencies for portable offline files.
+
+When Browser is available, `present` checks startup in an isolated WebView2 child under the session's Browser permissions. It reports loading errors, script failures and blank visible 2D or WebGL canvases for repair. The check cannot verify visual quality, later interactions, WebGPU or worker drawing. Without Browser, the Host checks local declarations only. Code Mode returns `preview.rendered` for HTML deliveries. See the [Preview decision](../../.agents/notes/implemented/bug-fix/2026-12-13-native-html-preview.md).
+
+The `tool-present` settings `maxPreviewScripts` and `maxPreviewScriptBytes` default to eight scripts and 4 MiB each, with a 32 MiB total. The default `previewTimeoutMs` is 15000 for each inspection batch or page startup. The positive `previewSettleMs` defaults to 900 and must be below that timeout.
+
 ### Agent presets
 
 The writable preview offers **Standard mode** for direct tool calls, **Chat** for conversation with optional Web tools, **PTC mode** for Code Mode, **Minimal mode** for a persistent shell and `read_image`, and **Creator mode** for the Cordis preset. Choose a preset on the new-chat screen or pass `agentPreset` to `session.create`. A blank session's selection is saved immediately, including across a restart before the first prompt. After the Host admits the first prompt, the session keeps its preset ID. The preset viewer displays its `agent.cordis.yml` composition.

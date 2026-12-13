@@ -1,0 +1,63 @@
+{
+  "surfaces": [
+    {
+      "preset": "standard",
+      "mode": "direct",
+      "previewGuidance": true,
+      "rejectedUnsafeRemoteScript": true,
+      "mixedBatchPublishesNothing": true,
+      "repairUsesWorkspaceWrite": true,
+      "deliveredFiles": [
+        "report.txt",
+        "tree-standard-offline.html"
+      ],
+      "declarations": 1,
+      "sourceContentsNotRead": true,
+      "reviewGuidance": true,
+      "unreviewedCdnRejected": true,
+      "unreviewedCdnPublishesNothing": true
+    },
+    {
+      "preset": "cordis",
+      "mode": "direct",
+      "previewGuidance": true,
+      "rejectedUnsafeRemoteScript": true,
+      "mixedBatchPublishesNothing": true,
+      "repairUsesWorkspaceWrite": true,
+      "deliveredFiles": [
+        "report.txt",
+        "tree-cordis-offline.html"
+      ],
+      "declarations": 1,
+      "sourceContentsNotRead": true,
+      "reviewGuidance": true,
+      "unreviewedCdnRejected": true,
+      "unreviewedCdnPublishesNothing": true
+    },
+    {
+      "preset": "code",
+      "mode": "code",
+      "previewGuidance": true,
+      "rejectedUnsafeRemoteScript": true,
+      "mixedBatchPublishesNothing": true,
+      "repairUsesWorkspaceWrite": true,
+      "deliveredFiles": [
+        "report.txt",
+        "tree-code-offline.html"
+      ],
+      "declarations": 1,
+      "sourceContentsNotRead": true,
+      "reviewGuidance": true,
+      "unreviewedCdnRejected": true,
+      "unreviewedCdnPublishesNothing": true
+    }
+  ],
+  "restartReplaysExactEvents": true,
+  "scriptReviewDecisions": [
+    "inspect",
+    "allow",
+    "deny",
+    "uncertain"
+  ],
+  "scriptReviewsOptional": true
+}

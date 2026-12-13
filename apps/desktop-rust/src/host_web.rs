@@ -10,10 +10,13 @@ mod formatter;
 mod http;
 #[path = "host_web_search.rs"]
 mod search;
+#[path = "host_web_preview_script.rs"]
+mod preview_script;
 
 use super::credentials::CredentialSnapshot;
 pub use config::{defaults, schema, validate, Config};
 pub use formatter::FormatterRuntime;
+pub use preview_script::inspect_preview_script;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{

@@ -8,6 +8,8 @@ pub mod browser_wire;
 pub mod files;
 #[cfg(any(feature = "desktop", feature = "rust-host"))]
 pub mod native_installation;
+#[cfg(feature = "rust-host")]
+pub mod preview_assets;
 #[cfg(all(windows, any(feature = "desktop", feature = "rust-host")))]
 pub mod shared_texture_d3d;
 #[cfg(any(feature = "desktop", feature = "rust-host"))]

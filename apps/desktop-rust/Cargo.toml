@@ -9,7 +9,7 @@ default-run = "hydra-desktop-rust"
 default = []
 desktop = ["dep:getrandom", "dep:dunce", "dep:tauri", "dep:tauri-build", "terminal", "dep:reqwest", "dep:serde", "dep:serde_json", "dep:sha2", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:rustix", "dep:gtk", "dep:javascriptcore", "dep:webkit2gtk", "dep:ashpd", "dep:futures-util", "dep:soup3", "dep:tauri-plugin-global-shortcut", "dep:tokio", "dep:windows-sys", "dep:windows", "dep:webview2-com", "dep:base64", "dep:rfd", "dep:dispatch2", "dep:objc2", "dep:objc2-app-kit", "dep:block2", "dep:objc2-foundation", "dep:objc2-user-notifications", "dep:objc2-service-management", "dep:winreg", "dep:uuid", "dep:wry"]
 terminal = ["dep:portable-pty"]
-rust-host = ["dep:chrono", "dep:chrono-tz", "dep:iana-time-zone", "dep:rrule", "dep:zip", "dep:brotli", "dep:flate2", "dep:tar", "dep:encoding_rs", "dep:regex", "dep:dragonbox_ecma", "dep:httpdate", "dep:base64", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:clap", "dep:futures-util", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:image", "dep:libwebp-sys", "dep:moxcms", "dep:zune-core", "dep:zune-jpeg", "dep:oxc", "dep:process-wrap", "dep:qrcode", "dep:reqwest", "dep:ring", "dep:rmcp", "dep:rquickjs", "dep:rustix", "dep:semver", "dep:serde", "dep:serde_json", "dep:sha1", "dep:sha2", "dep:similar", "dep:time", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite", "tokio-tungstenite/connect", "tokio-tungstenite/native-tls", "dep:toml", "dep:unicode-general-category", "dep:unicode-normalization", "dep:unicode-segmentation", "dep:uuid", "dep:wasmtime", "dep:windows-sys", "dep:windows", "dep:yaml-edit", "dep:yaml-rust2", "dep:zstd", "reqwest/native-tls-no-alpn", "tokio/macros", "tokio/net", "tokio/rt"]
+rust-host = ["dep:html5ever", "dep:chrono", "dep:chrono-tz", "dep:iana-time-zone", "dep:rrule", "dep:zip", "dep:brotli", "dep:flate2", "dep:tar", "dep:encoding_rs", "dep:regex", "dep:dragonbox_ecma", "dep:httpdate", "dep:base64", "dep:cap-std", "dep:cap-fs-ext", "dep:cap-tempfile", "dep:clap", "dep:futures-util", "dep:http-body-util", "dep:hyper", "dep:hyper-util", "dep:image", "dep:libwebp-sys", "dep:moxcms", "dep:zune-core", "dep:zune-jpeg", "dep:oxc", "dep:process-wrap", "dep:qrcode", "dep:reqwest", "dep:ring", "dep:rmcp", "dep:rquickjs", "dep:rustix", "dep:semver", "dep:serde", "dep:serde_json", "dep:sha1", "dep:sha2", "dep:similar", "dep:time", "dep:tokio", "dep:tokio-rustls", "dep:tokio-tungstenite", "tokio-tungstenite/connect", "tokio-tungstenite/native-tls", "dep:toml", "dep:unicode-general-category", "dep:unicode-normalization", "dep:unicode-segmentation", "dep:uuid", "dep:wasmtime", "dep:windows-sys", "dep:windows", "dep:yaml-edit", "dep:yaml-rust2", "dep:zstd", "reqwest/native-tls-no-alpn", "tokio/macros", "tokio/net", "tokio/rt"]
 
 [[bin]]
 name = "hydra-desktop-rust"
@@ -26,6 +26,7 @@ path = "tests/rust-host-http.rs"
 required-features = ["rust-host"]
 
 [dependencies]
+html5ever = { version = "0.40.1", optional = true }
 chrono = { version = "0.4.45", default-features = false, features = ["std"], optional = true }
 chrono-tz = { version = "0.10.4", optional = true }
 iana-time-zone = { version = "0.1.65", optional = true }

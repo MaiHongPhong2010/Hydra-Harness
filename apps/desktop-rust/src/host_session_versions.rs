@@ -700,6 +700,7 @@ impl Chat {
             skill_inputs: Vec::new(),
             tools: Registry::default(),
             call_ids: prior_call_ids(&source.events),
+            preview_inspection: Mutex::new(None),
             wait_reported: Mutex::new(subagent_wait::Reported::default()),
         };
         {

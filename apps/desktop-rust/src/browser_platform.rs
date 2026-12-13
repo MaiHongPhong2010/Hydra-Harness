@@ -27,6 +27,9 @@ mod agent;
 #[cfg(all(windows, feature = "rust-host"))]
 #[path = "browser_file_preview.rs"]
 mod file_preview;
+#[cfg(all(windows, feature = "rust-host"))]
+#[path = "browser_preview_check.rs"]
+mod preview_check;
 
 #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
 #[path = "browser_cef.rs"]
@@ -151,6 +154,8 @@ pub(crate) fn bridge(app: &AppHandle, origin: &str) -> String {
 }
 
 pub(crate) fn forget_window(label: &str) {
+    #[cfg(all(windows, feature = "rust-host"))]
+    preview_check::forget_window(label);
     #[cfg(windows)]
     control::forget_window(label);
     let removed = WINDOWS.with_borrow_mut(|windows| windows.remove(label));
@@ -158,6 +163,8 @@ pub(crate) fn forget_window(label: &str) {
 }
 
 pub(crate) fn close_all() {
+    #[cfg(all(windows, feature = "rust-host"))]
+    preview_check::close_all();
     let windows = WINDOWS.with_borrow_mut(std::mem::take);
     drop(windows);
     #[cfg(all(windows, target_arch = "x86_64", feature = "rust-host"))]
@@ -302,11 +309,17 @@ fn allowed(url: &Url, host: &Url, fixture: Option<&Url>) -> bool {
 }
 
 #[cfg(windows)]
-fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>, preview: Option<Url>) -> windows::core::Result<()> {
+fn protect_host_requests(
+    view: &WebView,
+    host: Url,
+    signals: Rc<Signals>,
+    preview: Option<Url>,
+    #[cfg(feature = "rust-host")] reviewed: Option<file_preview::Preview>,
+) -> windows::core::Result<()> {
     use webview2_com::{
         Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
-            ICoreWebView2_22,
+            ICoreWebView2_22, ICoreWebView2WebResourceResponse,
         },
         WebResourceRequestedEventHandler, take_pwstr,
     };
@@ -324,16 +337,52 @@ fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>, previe
         browser.add_WebResourceRequested(
             &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()); };
+                if let Some(preview) = &preview {
+                    // Install denial before parsing so failed checks cannot fall through to the network.
+                    let forbidden = environment.CreateWebResourceResponse(
+                        None, 403, w!("Forbidden"), w!("Cache-Control: no-store"),
+                    )?;
+                    args.SetResponse(&forbidden)?;
+                    let accepted = (|| -> windows::core::Result<bool> {
+                        let request = args.Request()?;
+                        let mut address = PWSTR::null();
+                        request.Uri(&mut address)?;
+                        let Ok(url) = Url::parse(&take_pwstr(address)) else { return Ok(false); };
+                        if host_destination(&url, &host) || url.scheme() == "file" {
+                            return Ok(false);
+                        }
+                        if url.origin() == preview.origin() || matches!(url.scheme(), "data" | "blob") {
+                            args.SetResponse(None::<&ICoreWebView2WebResourceResponse>)?;
+                            return Ok(true);
+                        }
+                        #[cfg(feature = "rust-host")]
+                        if let Some(bytes) = reviewed.as_ref().and_then(|preview| preview.script(&url)) {
+                            use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT;
+                            use windows::Win32::UI::Shell::SHCreateMemStream;
+                            let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
+                            let mut method = PWSTR::null();
+                            args.ResourceContext(&mut context)?;
+                            request.Method(&mut method)?;
+                            if context != COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT || take_pwstr(method) != "GET" {
+                                return Ok(false);
+                            }
+                            let Some(stream) = SHCreateMemStream(Some(bytes)) else { return Ok(false); };
+                            let response = environment.CreateWebResourceResponse(
+                                &stream, 200, w!("OK"),
+                                w!("Content-Type: text/javascript; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer"),
+                            )?;
+                            args.SetResponse(&response)?;
+                            return Ok(true);
+                        }
+                        Ok(false)
+                    })().unwrap_or(false);
+                    if !accepted { signals.blocked_host_request.set(true); }
+                    return Ok(());
+                }
                 let mut address = PWSTR::null();
                 args.Request()?.Uri(&mut address)?;
                 let address = take_pwstr(address);
-                let blocked = Url::parse(&address).is_ok_and(|url| {
-                    if let Some(preview) = &preview {
-                        return url.scheme() == "file" || (matches!(url.scheme(), "http" | "https")
-                            && url.origin() != preview.origin());
-                    }
-                    host_destination(&url, &host)
-                });
+                let blocked = Url::parse(&address).is_ok_and(|url| host_destination(&url, &host));
                 if blocked {
                     let response = environment.CreateWebResourceResponse(
                         None, 403, w!("Forbidden"), w!("Cache-Control: no-store"),
@@ -349,6 +398,13 @@ fn protect_host_requests(view: &WebView, host: Url, signals: Rc<Signals>, previe
 }
 
 impl Browser {
+    #[cfg(all(windows, feature = "rust-host"))]
+    fn preview_profile(&self) -> Result<&Path, &'static str> {
+        self.profile.parent().and_then(Path::parent)
+            .filter(|path| path.is_absolute())
+            .ok_or("The native Preview profile is unavailable")
+    }
+
     fn address(&self, input: &str) -> Result<Url, &'static str> {
         let url = crate::browser_address::parse(input)?;
         allowed(&url, &self.host, self.fixture.as_ref())
@@ -427,7 +483,8 @@ impl Tabs {
                     return false;
                 };
                 if let Some(preview) = &navigation_preview {
-                    return url.origin() == preview.origin();
+                    return url.origin() == preview.origin() && url.path() == preview.path()
+                        && url.query() == preview.query();
                 }
                 if host_destination(&url, &host) {
                     blocked.blocked_host.set(true);
@@ -452,7 +509,8 @@ impl Tabs {
         let view = builder.build_as_child(window)
             .map_err(|error| error.to_string())?;
         #[cfg(windows)]
-        protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals), preview_url)
+        protect_host_requests(&view, browser.host.clone(), Rc::clone(&signals), preview_url,
+            #[cfg(feature = "rust-host")] preview.clone())
             .map_err(|error| error.to_string())?;
         if let Some(url) = url {
             signals.loading.set(true);
@@ -601,7 +659,8 @@ impl Tabs {
             Request::Duplicate { tab } => {
                 #[cfg(all(windows, feature = "rust-host"))]
                 if let Some(preview) = self.pages[self.index(tab)?].preview.clone() {
-                    let url = self.view(tab)?.url()?.parse::<Url>()?;
+                    let preview = preview.reopen(browser.preview_profile()?)?;
+                    let url = preview.url.clone();
                     self.add(window, browser, Some(url), PageMode::Preview(preview))?;
                     self.sync_visibility(window)?;
                     return self.snapshot(window);
@@ -632,7 +691,23 @@ impl Tabs {
             }
             Request::Back { tab } => { self.require_manual(tab)?; self.view(tab)?.go_back()?; }
             Request::Forward { tab } => { self.require_manual(tab)?; self.view(tab)?.go_forward()?; }
-            Request::Reload { tab } => { self.require_manual(tab)?; self.view(tab)?.reload()?; }
+            Request::Reload { tab } => {
+                self.require_manual(tab)?;
+                #[cfg(all(windows, feature = "rust-host"))]
+                if let Some(preview) = self.pages[self.index(tab)?].preview.clone() {
+                    let preview = preview.reopen(browser.preview_profile()?)?;
+                    let active = self.active;
+                    let index = self.index(tab)?;
+                    self.add(window, browser, Some(preview.url.clone()), PageMode::Preview(preview))?;
+                    let mut replacement = self.pages.pop().expect("newly created Preview tab");
+                    replacement.id = tab;
+                    self.pages[index] = replacement;
+                    self.active = active;
+                    self.sync_visibility(window)?;
+                    return self.snapshot(window);
+                }
+                self.view(tab)?.reload()?;
+            }
             #[cfg(windows)]
             Request::BindSession { session } => {
                 self.session = session.filter(|id| session_windows::valid_session_id(id));
@@ -687,7 +762,8 @@ pub async fn native_browser(
         if !browser.recovery || !file_preview::document(&path) {
             return Ok(Value::Null);
         }
-        let preview = tauri::async_runtime::spawn_blocking(move || file_preview::Preview::open(root, &path))
+        let profile = browser.preview_profile()?.to_owned();
+        let preview = tauri::async_runtime::spawn_blocking(move || file_preview::Preview::open(root, &path, &profile))
             .await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
         if !session_windows::trusted(&window, &browser.host) {
             return Err("Browser controls are unavailable to this window".into());

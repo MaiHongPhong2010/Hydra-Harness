@@ -448,3 +448,227 @@ async fn nested_ptc_present_commits_before_enclosing_program_failure() {
         "Observed nested present transcript: {observed:#}"
     );
 }
+
+#[tokio::test]
+async fn present_html_preview_rejects_unsafe_remote_scripts_then_delivers_repaired_files() {
+    const UNREAD_HTML: &str = "PRESENT_PREVIEW_UNREAD_HTML";
+    const BROKEN: &str = "<!doctype html><title>PRESENT_PREVIEW_UNREAD_HTML</title><script src=\"https://example.invalid/private.js\"></script><main>Tree preview</main>";
+    const UNREVIEWED_CDN: &str = "<!doctype html><title>PRESENT_PREVIEW_UNREAD_HTML</title><script src=\"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js\"></script><main>Tree preview</main>";
+    const REPAIRED: &str = "<!doctype html><title>Offline tree</title><main id=\"tree\">Tree preview</main><script>document.getElementById('tree').textContent='Offline tree ready';</script>";
+    let profile = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("index.html"), "<title>HTML Preview</title>").unwrap();
+    fs::write(work.path().join("report.txt"), PRIVATE_CONTENT).unwrap();
+    fs::write(work.path().join("unreviewed.html"), UNREVIEWED_CDN).unwrap();
+    let (endpoint, mut calls) = start_model().await;
+    let (child, origin) = start_host(profile.path(), work.path(), &endpoint).await;
+    let mut saved = Vec::new();
+    let mut transcript = Vec::new();
+    let mut review_schema = None;
+    for preset in ["standard", "cordis", "code"] {
+        fs::write(work.path().join("tree.html"), BROKEN).unwrap();
+        let id = format!("present-preview-{preset}");
+        let nested = preset == "code";
+        create(&origin, work.path(), &id, preset).await;
+        submit(
+            &origin,
+            &id,
+            "Deliver the report and HTML preview. Repair any preview errors before delivery.",
+        )
+        .await;
+        let first = next(&mut calls).await;
+        no_contents(&first);
+        assert!(!first.payload.to_string().contains(UNREAD_HTML));
+        let systems: Vec<_> = first.payload["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|message| message["role"] == "system")
+            .filter_map(|message| message["content"].as_str())
+            .collect();
+        let guidance = systems.iter().any(|text| text.contains("Hydra Preview"));
+        assert!(guidance, "{preset} must receive the Preview requirements");
+        let review_guidance = systems.iter().any(|text| text.contains("scriptReviews"));
+        assert!(review_guidance, "{preset} must receive the script review requirements");
+        assert_eq!(names(&first).contains(&"present"), !nested);
+        let schema = if nested {
+            let schemas: Value = systems
+                .iter()
+                .filter_map(|text| text.split_once("Available tools:\n").map(|(_, tools)| tools))
+                .find_map(|text| {
+                    serde_json::Deserializer::from_str(text)
+                        .into_iter::<Value>()
+                        .next()
+                        .and_then(Result::ok)
+                })
+                .expect("Code Mode must describe its nested tool schemas");
+            schemas.as_array().unwrap().iter()
+                .find(|schema| schema["name"] == "present").unwrap().clone()
+        } else {
+            first.payload["tools"].as_array().unwrap().iter()
+                .find(|tool| tool["function"]["name"] == "present").unwrap()["function"].clone()
+        };
+        let parameters = &schema["parameters"];
+        assert!(!parameters["required"].as_array().unwrap().contains(&json!("scriptReviews")));
+        let reviews = &parameters["properties"]["scriptReviews"];
+        assert_eq!(reviews["type"], "array");
+        let fields = &reviews["items"]["properties"];
+        assert_eq!(fields["decision"]["enum"], json!(["inspect", "allow", "deny", "uncertain"]));
+        for field in ["url", "sha256", "reason"] {
+            assert_eq!(fields[field]["type"], "string", "{preset} review field {field}");
+        }
+        if let Some(expected) = &review_schema {
+            assert_eq!(reviews, expected, "review schemas must match across presets");
+        } else {
+            review_schema = Some(reviews.clone());
+        }
+        let cdn_id = format!("{id}-unreviewed-cdn");
+        let cdn_files = json!({"files":[{"path":"report.txt"},{"path":"unreviewed.html"}]});
+        let (name, arguments) = if nested {
+            (
+                "run_code",
+                json!({"code":format!("return await tools.present({cdn_files});"),"description":"Check delivery of an unreviewed CDN script"}),
+            )
+        } else {
+            ("present", cdn_files)
+        };
+        mcp::tool_call(&first, &cdn_id, name, arguments).await;
+        let cdn_rejected = next(&mut calls).await;
+        no_contents(&cdn_rejected);
+        assert!(!cdn_rejected.payload.to_string().contains(UNREAD_HTML));
+        let cdn_diagnostic = result(&cdn_rejected, &cdn_id);
+        assert!(cdn_diagnostic.contains("Hydra Preview"), "{cdn_diagnostic}");
+        assert!(cdn_diagnostic.contains("scriptReviews"), "{cdn_diagnostic}");
+        let cdn_rows = history(&origin, &id).await;
+        assert!(declarations(&cdn_rows).is_empty());
+        assert_eq!(tool_result(&cdn_rows, &cdn_id)["data"]["message"]["content"][0]["isError"], true);
+        assert!(!cdn_rows.iter().any(|row| {
+            matches!(row["type"].as_str(), Some("tool/call" | "tool/code-dispatch"))
+                && matches!(row["data"]["name"].as_str(), Some("web_fetch" | "web_preview_script"))
+        }));
+        assert_eq!(fs::read_to_string(work.path().join("unreviewed.html")).unwrap(), UNREVIEWED_CDN);
+        let reject_id = format!("{id}-reject");
+        let files = json!({"files":[{"path":"report.txt"},{"path":"tree.html"}]});
+        let (name, arguments) = if nested {
+            (
+                "run_code",
+                json!({"code":format!("return await tools.present({files});"),"description":"Deliver the report and HTML preview"}),
+            )
+        } else {
+            ("present", files.clone())
+        };
+        mcp::tool_call(&cdn_rejected, &reject_id, name, arguments).await;
+        let rejected = next(&mut calls).await;
+        no_contents(&rejected);
+        assert!(!rejected.payload.to_string().contains(UNREAD_HTML));
+        let diagnostic = result(&rejected, &reject_id);
+        assert!(diagnostic.contains("Preview"), "{diagnostic}");
+        assert!(diagnostic.to_ascii_lowercase().contains("script"), "{diagnostic}");
+        let rejected_rows = history(&origin, &id).await;
+        assert!(declarations(&rejected_rows).is_empty());
+        assert_eq!(
+            tool_result(&rejected_rows, &reject_id)["data"]["message"]["content"][0]["isError"],
+            true
+        );
+        if nested {
+            let dispatch = rejected_rows
+                .iter()
+                .find(|row| {
+                    row["type"] == "tool/code-dispatch"
+                        && row["data"]["rootCallId"] == reject_id
+                        && row["data"]["name"] == "present"
+                })
+                .expect("nested rejection must be logged by the shared present consumer");
+            assert_eq!(dispatch["data"]["isError"], true);
+        }
+        assert_eq!(fs::read_to_string(work.path().join("tree.html")).unwrap(), BROKEN);
+        assert_eq!(
+            fs::read_to_string(work.path().join("report.txt")).unwrap(),
+            PRIVATE_CONTENT
+        );
+        let repair_id = format!("{id}-repair");
+        let repaired_path = format!("tree-{preset}-offline.html");
+        let repair = json!({"file_path":repaired_path,"content":REPAIRED});
+        let (name, arguments) = if nested {
+            (
+                "run_code",
+                json!({"code":format!("return await tools.write({repair});"),"description":"Make the HTML preview self-contained"}),
+            )
+        } else {
+            ("write", repair)
+        };
+        mcp::tool_call(&rejected, &repair_id, name, arguments).await;
+        let repaired = next(&mut calls).await;
+        no_contents(&repaired);
+        assert!(!repaired.payload.to_string().contains(UNREAD_HTML));
+        assert_eq!(fs::read_to_string(work.path().join(&repaired_path)).unwrap(), REPAIRED);
+        assert_eq!(fs::read_to_string(work.path().join("tree.html")).unwrap(), BROKEN);
+        let repair_rows = history(&origin, &id).await;
+        assert_eq!(
+            tool_result(&repair_rows, &repair_id)["data"]["message"]["content"][0]["isError"],
+            false
+        );
+        assert!(declarations(&repair_rows).is_empty());
+        let success_id = format!("{id}-success");
+        let files = json!({"files":[{"path":"report.txt"},{"path":repaired_path}]});
+        let (name, arguments) = if nested {
+            (
+                "run_code",
+                json!({"code":format!("return await tools.present({files});"),"description":"Deliver the repaired HTML preview and report"}),
+            )
+        } else {
+            ("present", files)
+        };
+        mcp::tool_call(&repaired, &success_id, name, arguments).await;
+        let delivered = next(&mut calls).await;
+        no_contents(&delivered);
+        assert!(!delivered.payload.to_string().contains(UNREAD_HTML));
+        let delivered_rows = history(&origin, &id).await;
+        assert_eq!(
+            tool_result(&delivered_rows, &success_id)["data"]["message"]["content"][0]["isError"],
+            false
+        );
+        let events = declarations(&delivered_rows);
+        assert_eq!(events.len(), 1);
+        let paths = events[0]["data"]["files"].as_array().unwrap();
+        assert_eq!(paths.len(), 2);
+        same_file(&paths[0]["path"], &work.path().join("report.txt"));
+        same_file(&paths[1]["path"], &work.path().join(&repaired_path));
+        if nested {
+            let value: Value = serde_json::from_str(result(&delivered, &success_id)).unwrap();
+            assert_eq!(value["files"], events[0]["data"]["files"]);
+            assert_eq!(value["preview"]["rendered"], false);
+        } else {
+            assert!(result(&delivered, &success_id).starts_with("Presented "));
+            assert!(result(&delivered, &success_id).contains("Rendering was not verified"));
+            assert_eq!(events[0]["data"]["callId"], success_id);
+        }
+        delivered.answer("The repaired HTML preview and report are ready.").await;
+        let rows = completed(&origin, &id).await;
+        assert_eq!(declarations(&rows), events);
+        assert!(!json!(rows).to_string().contains(PRIVATE_CONTENT));
+        assert!(!json!(rows).to_string().contains(UNREAD_HTML));
+        transcript.push(json!({
+            "preset":preset,"mode":if nested {"code"} else {"direct"},
+            "previewGuidance":guidance,"reviewGuidance":review_guidance,
+            "unreviewedCdnRejected":true,"unreviewedCdnPublishesNothing":declarations(&cdn_rows).is_empty(),
+            "rejectedUnsafeRemoteScript":true,
+            "mixedBatchPublishesNothing":declarations(&rejected_rows).is_empty(),
+            "repairUsesWorkspaceWrite":true,"deliveredFiles":["report.txt",repaired_path],
+            "declarations":events.len(),"sourceContentsNotRead":true
+        }));
+        saved.push((id, rows));
+    }
+    stop(child).await;
+    let (child, reopened) = start_host(profile.path(), work.path(), &endpoint).await;
+    for (id, rows) in &saved {
+        assert_eq!(history(&reopened, id).await, *rows);
+    }
+    stop(child).await;
+    let observed = json!({"surfaces":transcript,
+        "scriptReviewDecisions":review_schema.unwrap()["items"]["properties"]["decision"]["enum"],
+        "scriptReviewsOptional":true,"restartReplaysExactEvents":true});
+    let expected: Value =
+        serde_json::from_str(include_str!("../snapshots/native-present-preview.json")).unwrap();
+    assert_eq!(observed, expected, "Observed HTML preview transcript: {observed:#}");
+}

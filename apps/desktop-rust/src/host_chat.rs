@@ -4201,6 +4201,7 @@ impl Chat {
             activity.cancel.subscribe()
         };
         driver.turn += 1;
+        *driver.preview_inspection.lock().unwrap() = None;
         driver.tools.start_turn();
         let mut rows = vec![row("turn/start", json!({"turn":driver.turn}))];
         rows.extend(
@@ -6103,6 +6104,11 @@ impl Chat {
         } else if browser && !browser_child {
             instructions.push(("browser", browser::MODEL_INSTRUCTION));
         }
+        let preview_guidance = matches!(offered.resolve(super::deliverables::NAME), Some(Tool::Present(_)))
+            .then(super::deliverables::guidance);
+        if let Some(instruction) = &preview_guidance {
+            instructions.push(("html-preview", instruction.as_str()));
+        }
         if let Some(instruction) = &code_instruction {
             instructions.push(("workflow-code", instruction));
         }
@@ -6910,13 +6916,19 @@ impl Chat {
         }
         if let Some(Tool::Present(config)) = tool {
             let output = self
-                .present_files(step.session, config, arguments, cancel)
+                .present_files(step.session, config, arguments, cancel, offered, driver, call)
                 .await;
             return Ok(match output {
                 Ok(output) if !*cancel.borrow() => {
                     let result =
                         tool_result(step.turn, step.number, call, seq, &output.text, false);
-                    let value = json!({"turn":step.turn,"files":output.files});
+                    if let Some(inspection) = output.inspection {
+                        return Ok((vec![result], None, Some(inspection)));
+                    }
+                    let mut value = json!({"turn":step.turn,"files":output.files});
+                    if !output.html.is_empty() {
+                        value["preview"] = json!({"rendered":output.rendered});
+                    }
                     let declaration = row(
                         super::deliverables::EVENT,
                         json!({
@@ -7966,6 +7978,9 @@ impl Chat {
         config: super::deliverables::Config,
         arguments: &str,
         cancel: &watch::Receiver<bool>,
+        offered: &Offered,
+        driver: &Driver,
+        call: &str,
     ) -> io::Result<super::deliverables::Output> {
         let _disk = self.disk.lock().await;
         let cwd = self
@@ -7974,17 +7989,66 @@ impl Chat {
         let profile = self.profile.clone();
         let profile_owner = Arc::clone(&self.owner);
         let use_cwd = self.surface != Surface::Web;
-        let id = id.to_owned();
+        let session = id.to_owned();
         let arguments = arguments.to_owned();
-        let cancel = cancel.clone();
-        tokio::task::spawn_blocking(move || {
+        let stop = cancel.clone();
+        let mut output = tokio::task::spawn_blocking(move || {
             let _owner = profile_owner;
-            let root = fs_tools::session_root(&profile, &id, &cwd, use_cwd)?
+            let root = fs_tools::session_root(&profile, &session, &cwd, use_cwd)?
                 .ok_or_else(|| io::Error::other("Session has no accessible workspace root"))?;
-            super::deliverables::declare(root, config, &arguments, &cancel)
+            super::deliverables::declare(root, config, &arguments, &stop)
         })
         .await
-        .map_err(io::Error::other)?
+        .map_err(io::Error::other)??;
+        drop(_disk);
+        if output.html.is_empty() {
+            return Ok(output);
+        }
+        let mut review = output.review.take();
+        if let Some(plan) = review.take_if(|plan| plan.refusing()) {
+            plan.apply(&output.html[0], &self.profile, config, &driver.preview_inspection, driver.step_seq, cancel).await?;
+            return Err(io::Error::other("Hydra Preview: Agent refused or could not verify a script. No delivery. Remove that dependency or use a verified alternative."));
+        }
+        let desktop = self.browser.as_deref().filter(|_| matches!(offered.resolve("browser_navigate"), Some(Tool::Browser(_))));
+        let Some(desktop) = desktop else {
+            if review.is_some() {
+                return Err(io::Error::other("Hydra Preview script review requires Desktop Browser access."));
+            }
+            output.text.push_str("\nHydra Preview checked declared resources only. Rendering was not verified.");
+            return Ok(output);
+        };
+        let inspecting = review.as_ref().is_some_and(|plan| plan.inspecting());
+        if inspecting && (!matches!(offered.resolve("web_fetch"), Some(Tool::Web(_)))
+            || !self.native_plugins.enabled(NativePlugin::HttpFetch)) {
+            return Err(io::Error::other("Hydra Preview script inspection requires the enabled HTTP web_fetch tool."));
+        }
+        match self.browser_permission().await? {
+            browser::Permission::Block => return Err(io::Error::other("Hydra Preview is blocked by Browser permissions.")),
+            browser::Permission::Ask if !self.session_policy(id).may_browse_automatically() => {
+                let question = if inspecting {
+                    "Allow Hydra Preview to download the specified public HTTPS scripts for Agent inspection without running them?"
+                } else {
+                    "Allow Hydra Preview to run this HTML and its approved scripts in an isolated browser?"
+                };
+                self.browser_consent(id, &driver.writer, super::deliverables::NAME, question, call, cancel)
+                    .await.map_err(io::Error::other)?;
+            }
+            _ => {}
+        }
+        if let Some(plan) = review {
+            if let Some(inspection) = plan.apply(&output.html[0], &self.profile, config,
+                &driver.preview_inspection, driver.step_seq, cancel).await? {
+                output.text = inspection.to_string();
+                output.inspection = Some(inspection);
+                return Ok(output);
+            }
+        }
+        for document in &output.html {
+            desktop.check_preview(&output.root, &document.path, config, cancel).await?;
+        }
+        output.rendered = true;
+        output.text.push_str("\nHydra Preview checked page startup and resource loading.");
+        Ok(output)
     }
 
     async fn file_call(
@@ -8746,6 +8810,7 @@ struct Driver {
     skill_inputs: Vec<String>,
     tools: Registry,
     call_ids: HashSet<String>,
+    preview_inspection: Mutex<Option<super::deliverables::Inspection>>,
     wait_reported: Mutex<subagent_wait::Reported>,
 }
 
@@ -8884,6 +8949,7 @@ fn admit(
                 skill_inputs: Vec::new(),
                 tools: Registry::default(),
                 call_ids: prior_call_ids(&prior),
+                preview_inspection: Mutex::new(None),
                 wait_reported: Mutex::new(subagent_wait::Reported::default()),
             },
             selected,
@@ -8944,6 +9010,7 @@ fn admit(
             skill_inputs: Vec::new(),
             tools: Registry::default(),
             call_ids: HashSet::new(),
+            preview_inspection: Mutex::new(None),
             wait_reported: Mutex::new(subagent_wait::Reported::default()),
         },
         selected,

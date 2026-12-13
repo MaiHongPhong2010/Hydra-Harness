@@ -1,0 +1,41 @@
+.versionBadge {
+  padding: 2px 6px;
+  border-radius: var(--dsw-radius-control);
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 11px;
+  line-height: 16px;
+  font-weight: 400;
+}
+
+.versionBadge[data-viewing] {
+  color: var(--dsw-alias-brand-primary);
+}
+
+.versionTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.versionOption {
+  display: grid;
+  gap: 6px;
+  width: min(260px, calc(100vw - 76px));
+  white-space: normal;
+}
+
+.editError {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.versionDetail {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}

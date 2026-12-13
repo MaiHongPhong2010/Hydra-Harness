@@ -10,7 +10,7 @@ import type { UseProjection } from '@hydraharness/harness-client-runtime/client'
 import type {} from '@hydraharness/harness-token-meter/client'
 import { Tooltip } from '@hydraharness/harness-client-ui-primitives'
 import type { ComposerBarProps } from '../contract/slots.ts'
-import { contextOccupancy, formatTokens } from '../chat/StatsLine.tsx'
+import { contextOccupancy, formatTokens } from '../contract/context-usage.ts'
 import css from './ContextMeter.module.css'
 
 /** Ring geometry: 14px viewBox, 2px stroke. */

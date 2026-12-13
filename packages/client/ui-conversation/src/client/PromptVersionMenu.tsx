@@ -3,8 +3,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { SessionId, ConversationVersion } from '@hydraharness/harness-client-runtime/client'
 import type { SessionVersionId } from '@hydraharness/harness-session/types'
 import { Menu } from '@hydraharness/harness-client-ui-primitives'
-import type { ChatViewSlotProps } from '../contract/slots.ts'
-import css from './MessageItem.module.css'
+import type { ChatViewSlotProps } from './contract/slots.ts'
+import css from './PromptVersionMenu.module.css'
 
 /**
  * Pick a stored transcript without submitting a prompt or changing files.

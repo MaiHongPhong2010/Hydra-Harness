@@ -4,7 +4,7 @@ import type {
   ConversationTurnDataMap, LegacyConversationSlice, PartialAssistant, RunningToolCall,
   ToolCallBlock, TurnLocation,
 } from '@hydraharness/harness-client-runtime/client'
-import { deriveTurnMetrics } from '../src/client/chat/turn-metrics.ts'
+import { deriveTurnMetrics } from '../src/client/contract/turn-metrics.ts'
 
 const EMPTY: readonly never[] = []
 

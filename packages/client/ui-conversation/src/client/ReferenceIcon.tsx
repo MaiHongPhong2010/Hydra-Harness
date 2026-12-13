@@ -3,15 +3,7 @@ import {
   IconBrowseOutline16, IconFolderClose16,
 } from '@hydraharness/harness-client-ui-primitives'
 
-/** Reference domains with distinct composer and transcript glyphs. */
-export type ReferenceIconKind = 'session' | 'file' | 'folder'
-
-/** Props shared by inline reference glyphs. */
-export interface ReferenceIconProps {
-  kind: ReferenceIconKind
-  size?: number
-  className?: string | undefined
-}
+import type { ReferenceIconProps } from './contract/reference-icon.ts'
 
 /**
  * Render the icon that identifies one inline reference domain.

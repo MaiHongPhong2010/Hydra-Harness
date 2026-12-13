@@ -5,8 +5,8 @@ import clsx from 'clsx'
 import type { SessionId, SessionListState, SessionSummary } from '@hydraharness/harness-client-runtime/client'
 import { conversationVersions } from '@hydraharness/harness-client-runtime/client'
 import { IconChevronDownOutline14, IconChevronLeftOutline14, IconChevronRightOutline14 } from '@hydraharness/harness-client-ui-primitives'
-import { PromptVersionMenu } from '../chat/PromptVersionMenu.tsx'
-import { useVersionNavigation } from '../chat/useVersionNavigation.ts'
+import { PromptVersionMenu } from '../PromptVersionMenu.tsx'
+import { useVersionNavigation } from '../useVersionNavigation.ts'
 import type {
   ConversationSessionHeaderSlotProps, ConversationSessionSlotProps,
 } from '../contract/slots.ts'

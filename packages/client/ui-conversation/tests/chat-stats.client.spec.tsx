@@ -11,7 +11,8 @@ import { EMPTY_CONVERSATION_VIEWS } from '@hydraharness/harness-client-runtime/c
 import { bindSnapshotSelector } from '@hydraharness/harness-client-test-runtime'
 import { makeTranslate } from '@hydraharness/harness-client-test-runtime'
 import { en as commonEn } from '@hydraharness/harness-client-locale/src/locales/en.ts'
-import { StatsLine, contextOccupancy, deriveStats, formatDuration, formatTokens, type StatsLineProps } from '../src/client/chat/StatsLine.tsx'
+import { StatsLine, deriveStats, formatDuration, type StatsLineProps } from '../src/client/chat/StatsLine.tsx'
+import { contextOccupancy, formatTokens } from '../src/client/contract/context-usage.ts'
 import { en } from '../src/client/locales.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
 

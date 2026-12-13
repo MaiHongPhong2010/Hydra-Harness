@@ -4,7 +4,7 @@ use super::*;
 use crate::{action_card_plugins, action_cards};
 use serde_json::Map;
 
-#[path = "rust_host_creator_runtime.rs"]
+#[path = "host_creator_runtime.rs"]
 mod creator_runtime;
 
 #[derive(Deserialize)]

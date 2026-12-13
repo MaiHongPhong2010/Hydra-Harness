@@ -1,6 +1,6 @@
 //! Canonical Obsidian graph tools over authenticated, identity-verified MCP operations.
 
-#[path = "rust_host_knowledge_graph.rs"]
+#[path = "host_knowledge_graph.rs"]
 mod graph;
 
 use reqwest::{header, redirect, Url};

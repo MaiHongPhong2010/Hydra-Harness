@@ -12,7 +12,7 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-#[path = "rust_host_fs_image.rs"]
+#[path = "host_fs_image.rs"]
 mod image_read;
 pub(super) use image_read::{read_image_in, ImageRead, ImageReadError};
 

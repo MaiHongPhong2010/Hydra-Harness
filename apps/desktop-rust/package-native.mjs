@@ -11,7 +11,7 @@ const MAX_INDEX_BYTES = 4 * 1024 * 1024
 const SURFACES = 'native-surfaces.json'
 const PICKERS = { native: '@hydraharness/harness-client-ui-directory-picker-native', browse: '@hydraharness/harness-client-ui-directory-picker-browse' }
 const LICENSES = [
-  ['native-web-formatter.txt', fileURLToPath(new URL('./src/rust_host_web_formatter.licenses.txt', import.meta.url))],
+  ['native-web-formatter.txt', fileURLToPath(new URL('./src/host_web_formatter.licenses.txt', import.meta.url))],
   ['native-image-codecs.txt', fileURLToPath(new URL('./licenses/native-image-codecs.txt', import.meta.url))],
   ['native-web-auth.txt', fileURLToPath(new URL('./licenses/native-web-auth.txt', import.meta.url))],
 ]

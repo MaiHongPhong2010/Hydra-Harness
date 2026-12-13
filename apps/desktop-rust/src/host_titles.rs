@@ -14,7 +14,7 @@ use std::{
 pub(super) const NAMESPACE: &str = "session-title";
 
 #[cfg(test)]
-#[path = "rust_host_titles_inherited_tests.rs"]
+#[path = "host_titles_inherited_tests.rs"]
 mod inherited_tests;
 
 #[derive(Clone)]

@@ -7,7 +7,7 @@ use std::io;
 
 use super::{context, session_events, session_log::MAX_SAFE_INTEGER};
 
-#[path = "rust_host_session_worktrees.rs"]
+#[path = "host_session_worktrees.rs"]
 mod worktrees;
 pub(super) use worktrees::checkout;
 

@@ -12,7 +12,7 @@ use tokio::{io::AsyncWriteExt, process::ChildStdin, sync::watch};
 
 use super::{office_tools, process};
 
-#[path = "rust_host_office_geometry.rs"]
+#[path = "host_office_geometry.rs"]
 mod geometry;
 
 const MAX_PROTOCOL_BYTES: usize = 40 * 1024 * 1024;

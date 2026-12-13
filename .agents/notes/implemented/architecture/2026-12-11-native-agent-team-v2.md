@@ -8,11 +8,11 @@ Named subagents need one shared board that survives a turn, a Host restart and A
 
 ## Decision
 
-The [board](../../../../apps/desktop-rust/src/rust_host_agent_team.rs) derives Team identity from the physical root Session header. `team/mode` records the saved Team selection. `team/task` v2 records each complete task revision under that root ID. The writer folds committed Team records into its context. Root forks use their own IDs and apply the new-root default after the inherited prefix. Conversation version selection leaves the root board intact.
+The [board](../../../../apps/desktop-rust/src/host_agent_team.rs) derives Team identity from the physical root Session header. `team/mode` records the saved Team selection. `team/task` v2 records each complete task revision under that root ID. The writer folds committed Team records into its context. Root forks use their own IDs and apply the new-root default after the inherited prefix. Conversation version selection leaves the root board intact.
 
 The [Node experimental Team packages](2026-08-18-experimental-agent-teams-packages.md) retain their separate release exclusion. Their historical roster and mailbox entries remain readable in Rust.
 
-The [native Team runtime](../../../../apps/desktop-rust/src/rust_host_agent_team_runtime.rs) uses the existing public subagent tree to resolve the exact caller, root and assignee. Mode changes and task mutations hold the Host disk lock through writer append. Creating and editing a task first prepares the next snapshot from the committed board. Failed writes leave the prepared snapshot unapplied. CAS compares the latest committed revision while the transaction owns the lock.
+The [native Team runtime](../../../../apps/desktop-rust/src/host_agent_team_runtime.rs) uses the existing public subagent tree to resolve the exact caller, root and assignee. Mode changes and task mutations hold the Host disk lock through writer append. Creating and editing a task first prepares the next snapshot from the committed board. Failed writes leave the prepared snapshot unapplied. CAS compares the latest committed revision while the transaction owns the lock.
 
 Model tools check mode when they start. Subsequent steps select permitted Team schemas from the one native provider for either direct presentation or PTC. The Web client consumes the committed board and changes mode through root Session RPC. Membership and messaging are supplied by the existing subagent runtime.
 

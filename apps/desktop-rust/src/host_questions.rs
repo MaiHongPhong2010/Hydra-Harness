@@ -4,7 +4,7 @@ use super::*;
 use serde::Serialize;
 use std::time::Duration;
 
-#[path = "rust_host_timed_question_wait.rs"]
+#[path = "host_timed_question_wait.rs"]
 mod timed_wait;
 pub(crate) use timed_wait::TimedQuestionClaim;
 use timed_wait::TimedWait;

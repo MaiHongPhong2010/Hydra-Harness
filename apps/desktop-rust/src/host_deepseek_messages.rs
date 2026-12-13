@@ -23,7 +23,7 @@ const REPLAY: &str = "deepseek-messages";
 const TOOL_CHANGES_BETA: &str = "mid-conversation-tool-changes-2026-07-01";
 
 #[cfg(test)]
-#[path = "rust_host_deepseek_extension_transport_tests.rs"]
+#[path = "host_deepseek_extension_transport_tests.rs"]
 mod extension_transport_tests;
 
 pub(super) async fn send(

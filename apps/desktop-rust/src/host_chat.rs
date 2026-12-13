@@ -48,73 +48,73 @@ use super::{
 const CHANNEL_FRAMES: usize = 512;
 const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 
-#[path = "rust_host_browser_callbacks.rs"]
+#[path = "host_browser_callbacks.rs"]
 mod browser_callbacks;
-#[path = "rust_host_browser_pageagent.rs"]
+#[path = "host_browser_pageagent.rs"]
 mod browser_pageagent;
-#[path = "rust_host_browser_delegation.rs"]
+#[path = "host_browser_delegation.rs"]
 mod browser_delegation;
-#[path = "rust_host_agent_preset_runtime.rs"]
+#[path = "host_agent_preset_runtime.rs"]
 mod agent_preset_runtime;
-#[path = "rust_host_action_cards_runtime.rs"]
+#[path = "host_action_cards_runtime.rs"]
 mod action_cards_runtime;
-#[path = "rust_host_agent_team_runtime.rs"]
+#[path = "host_agent_team_runtime.rs"]
 pub(super) mod agent_team_runtime;
-#[path = "rust_host_cordis_runtime.rs"]
+#[path = "host_cordis_runtime.rs"]
 mod cordis_runtime;
-#[path = "rust_host_deepseek_account_runtime.rs"]
+#[path = "host_deepseek_account_runtime.rs"]
 mod deepseek_account_runtime;
-#[path = "rust_host_feedback.rs"]
+#[path = "host_feedback.rs"]
 pub(super) mod feedback_runtime;
-#[path = "rust_host_file_uploads.rs"]
+#[path = "host_file_uploads.rs"]
 mod file_uploads;
-#[path = "rust_host_goal_runtime.rs"]
+#[path = "host_goal_runtime.rs"]
 mod goal_runtime;
-#[path = "rust_host_job_notifications.rs"]
+#[path = "host_job_notifications.rs"]
 mod job_notifications;
-#[path = "rust_host_native_plugin_reload.rs"]
+#[path = "host_native_plugin_reload.rs"]
 mod native_plugin_reload;
-#[path = "rust_host_persistent_shell_runtime.rs"]
+#[path = "host_persistent_shell_runtime.rs"]
 mod persistent_shell_runtime;
-#[path = "rust_host_personalization_runtime.rs"]
+#[path = "host_personalization_runtime.rs"]
 mod personalization_runtime;
-#[path = "rust_host_plan.rs"]
+#[path = "host_plan.rs"]
 pub(super) mod plan;
-#[path = "rust_host_questions.rs"]
+#[path = "host_questions.rs"]
 pub(super) mod questions;
-#[path = "rust_host_question_replies.rs"]
+#[path = "host_question_replies.rs"]
 mod question_replies;
-#[path = "rust_host_schedule_runtime.rs"]
+#[path = "host_schedule_runtime.rs"]
 pub(super) mod schedule_runtime;
-#[path = "rust_host_session_control_runtime.rs"]
+#[path = "host_session_control_runtime.rs"]
 mod session_control_runtime;
-#[path = "rust_host_session_management.rs"]
+#[path = "host_session_management.rs"]
 mod session_management;
-#[path = "rust_host_session_versions.rs"]
+#[path = "host_session_versions.rs"]
 mod session_versions;
-#[path = "rust_host_subagent_runtime.rs"]
+#[path = "host_subagent_runtime.rs"]
 mod subagent_runtime;
-#[path = "rust_host_subagent_wait.rs"]
+#[path = "host_subagent_wait.rs"]
 mod subagent_wait;
-#[path = "rust_host_suggestion_runtime.rs"]
+#[path = "host_suggestion_runtime.rs"]
 mod suggestion_runtime;
-#[path = "rust_host_title_jobs.rs"]
+#[path = "host_title_jobs.rs"]
 mod title_jobs;
-#[path = "rust_host_web_runtime.rs"]
+#[path = "host_web_runtime.rs"]
 mod web_runtime;
-#[path = "rust_host_workspace_files_runtime.rs"]
+#[path = "host_workspace_files_runtime.rs"]
 mod workspace_files_runtime;
-#[path = "rust_host_working_directory_runtime.rs"]
+#[path = "host_working_directory_runtime.rs"]
 mod working_directory_runtime;
-#[path = "rust_host_cli_account_context.rs"]
+#[path = "host_cli_account_context.rs"]
 mod cli_account_context;
-#[path = "rust_host_deepseek_import_runtime.rs"]
+#[path = "host_deepseek_import_runtime.rs"]
 pub(super) mod deepseek_import_runtime;
-#[path = "rust_host_office_runtime.rs"]
+#[path = "host_office_runtime.rs"]
 mod office_runtime;
-#[path = "rust_host_workflow_runtime.rs"]
+#[path = "host_workflow_runtime.rs"]
 mod workflow_runtime;
-#[path = "rust_host_research_runtime.rs"]
+#[path = "host_research_runtime.rs"]
 mod research_runtime;
 
 pub(super) struct Chat {

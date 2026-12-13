@@ -8,9 +8,9 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-#[path = "rust_host_schedule_cron.rs"]
+#[path = "host_schedule_cron.rs"]
 mod cron;
-#[path = "rust_host_schedule_rrule.rs"]
+#[path = "host_schedule_rrule.rs"]
 mod recurrence;
 
 const MAX_SAFE: u64 = 9_007_199_254_740_991;

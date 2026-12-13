@@ -8,7 +8,7 @@ The native Host shares the Web command composer and Plan review UI with the Cord
 
 ## Decision
 
-The [native Plan module](../../../../apps/desktop-rust/src/rust_host_plan.rs) folds command selections and `plan/mode` events into the Writer's selected conversation context. A command between turns commits immediately and places its switch notice in the durable inbox. A selection during an open turn stays pending until the next accepted step. The step's mode record, switch notice and entered messages share one append. A failed append preserves the pending selection for another attempt.
+The [native Plan module](../../../../apps/desktop-rust/src/host_plan.rs) folds command selections and `plan/mode` events into the Writer's selected conversation context. A command between turns commits immediately and places its switch notice in the durable inbox. A selection during an open turn stays pending until the next accepted step. The step's mode record, switch notice and entered messages share one append. A failed append preserves the pending selection for another attempt.
 
 The model request reads committed Plan state. A pending command cannot alter the policy or tool schemas of a retry within the current step. The exit tool becomes available after the first committed Plan entry and stays available for that selected conversation history. The deployment's validated `plan-mode.section` supplies guidance, while a status sentence names the current mode. Sandbox permissions retain their independent enforcement.
 

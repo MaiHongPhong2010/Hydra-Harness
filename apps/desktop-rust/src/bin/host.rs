@@ -1,404 +1,404 @@
 //! Native Host preview for validating startup and serving the packaged Web UI.
 
-#[path = "../rust_host_account_pool.rs"]
+#[path = "../host_account_pool.rs"]
 mod account_pool;
-#[path = "../rust_host_accounts.rs"]
+#[path = "../host_accounts.rs"]
 mod accounts;
-#[path = "../rust_host_acp.rs"]
+#[path = "../host_acp.rs"]
 mod acp;
-#[path = "../rust_host_agent_presets.rs"]
+#[path = "../host_agent_presets.rs"]
 mod agent_presets;
-#[path = "../rust_host_agent_team.rs"]
+#[path = "../host_agent_team.rs"]
 mod agent_team;
-#[path = "../rust_host_agent_team_tools.rs"]
+#[path = "../host_agent_team_tools.rs"]
 mod agent_team_tools;
-#[path = "../rust_host_anthropic.rs"]
+#[path = "../host_anthropic.rs"]
 mod anthropic;
-#[path = "../rust_host_ask_user_config.rs"]
+#[path = "../host_ask_user_config.rs"]
 mod ask_user_config;
-#[path = "../rust_host_attachments.rs"]
+#[path = "../host_attachments.rs"]
 mod attachments;
-#[path = "../rust_host_authorization.rs"]
+#[path = "../host_authorization.rs"]
 mod authorization;
-#[path = "../rust_host_browser.rs"]
+#[path = "../host_browser.rs"]
 mod browser;
-#[path = "../rust_host_browser_pipe.rs"]
+#[path = "../host_browser_pipe.rs"]
 mod browser_pipe;
-#[path = "../rust_host_call_log.rs"]
+#[path = "../host_call_log.rs"]
 mod call_log;
-#[path = "../rust_host_catalog.rs"]
+#[path = "../host_catalog.rs"]
 mod catalog;
-#[path = "../rust_host_device_hub.rs"]
+#[path = "../host_device_hub.rs"]
 mod device_hub;
-#[path = "../rust_host_device_hub_http.rs"]
+#[path = "../host_device_hub_http.rs"]
 mod device_hub_http;
-#[path = "../rust_host_chat.rs"]
+#[path = "../host_chat.rs"]
 mod chat;
-#[path = "../rust_host_chatgpt.rs"]
+#[path = "../host_chatgpt.rs"]
 mod chatgpt;
-#[path = "../rust_host_cli.rs"]
+#[path = "../host_cli.rs"]
 mod cli;
-#[path = "../rust_host_cli_account_config.rs"]
+#[path = "../host_cli_account_config.rs"]
 mod cli_account_config;
-#[path = "../rust_host_cli_account_executor.rs"]
+#[path = "../host_cli_account_executor.rs"]
 mod cli_account_executor;
-#[path = "../rust_host_cli_accounts.rs"]
+#[path = "../host_cli_accounts.rs"]
 mod cli_accounts;
-#[path = "../rust_host_creation_bundle_artifact.rs"]
+#[path = "../host_creation_bundle_artifact.rs"]
 mod creation_bundle_artifact;
-#[path = "../rust_host_creation_bundle_entries.rs"]
+#[path = "../host_creation_bundle_entries.rs"]
 mod creation_bundle_entries;
-#[path = "../rust_host_creation_bundle_manifest.rs"]
+#[path = "../host_creation_bundle_manifest.rs"]
 mod creation_bundle_manifest;
-#[path = "../rust_host_creation_bundle_stage.rs"]
+#[path = "../host_creation_bundle_stage.rs"]
 mod creation_bundle_stage;
-#[path = "../rust_host_creation_bundle_write.rs"]
+#[path = "../host_creation_bundle_write.rs"]
 mod creation_bundle_write;
-#[path = "../rust_host_creation_client.rs"]
+#[path = "../host_creation_client.rs"]
 mod creation_client;
-#[path = "../rust_host_creation_client_entry.rs"]
+#[path = "../host_creation_client_entry.rs"]
 mod creation_client_entry;
-#[path = "../rust_host_creation_card.rs"]
+#[path = "../host_creation_card.rs"]
 mod creation_card;
-#[path = "../rust_host_local_watch_http.rs"]
+#[path = "../host_local_watch_http.rs"]
 mod local_watch_http;
-#[path = "../rust_host_web_auth.rs"]
+#[path = "../host_web_auth.rs"]
 mod web_auth;
-#[path = "../rust_host_web_auth_api.rs"]
+#[path = "../host_web_auth_api.rs"]
 mod web_auth_api;
-#[path = "../rust_host_web_auth_http.rs"]
+#[path = "../host_web_auth_http.rs"]
 mod web_auth_http;
-#[path = "../rust_host_web_tls.rs"]
+#[path = "../host_web_tls.rs"]
 mod web_tls;
-#[path = "../rust_host_remote_invite.rs"]
+#[path = "../host_remote_invite.rs"]
 mod remote_invite;
-#[path = "../rust_host_remote_pairing_http.rs"]
+#[path = "../host_remote_pairing_http.rs"]
 mod remote_pairing_http;
-#[path = "../rust_host_remote_pairings.rs"]
+#[path = "../host_remote_pairings.rs"]
 mod remote_pairings;
-#[path = "../rust_host_remote_tickets.rs"]
+#[path = "../host_remote_tickets.rs"]
 mod remote_tickets;
-#[path = "../rust_host_remote_access.rs"]
+#[path = "../host_remote_access.rs"]
 mod remote_access;
-#[path = "../rust_host_remote_access_http.rs"]
+#[path = "../host_remote_access_http.rs"]
 mod remote_access_http;
-#[path = "../rust_host_remote_access_shares.rs"]
+#[path = "../host_remote_access_shares.rs"]
 mod remote_access_shares;
-#[path = "../rust_host_remote_access_stream.rs"]
+#[path = "../host_remote_access_stream.rs"]
 mod remote_access_stream;
-#[path = "../rust_host_client_bundle_revisions.rs"]
+#[path = "../host_client_bundle_revisions.rs"]
 mod client_bundle_revisions;
-#[path = "../rust_host_plugin_graph_http.rs"]
+#[path = "../host_plugin_graph_http.rs"]
 mod plugin_graph_http;
-#[path = "../rust_host_feishu_account.rs"]
+#[path = "../host_feishu_account.rs"]
 mod feishu_account;
-#[path = "../rust_host_feishu_install.rs"]
+#[path = "../host_feishu_install.rs"]
 mod feishu_install;
-#[path = "../rust_host_wecom_account.rs"]
+#[path = "../host_wecom_account.rs"]
 mod wecom_account;
-#[path = "../rust_host_wecom_guides.rs"]
+#[path = "../host_wecom_guides.rs"]
 mod wecom_guides;
-#[path = "../rust_host_code.rs"]
+#[path = "../host_code.rs"]
 mod code;
-#[path = "../rust_host_code_images.rs"]
+#[path = "../host_code_images.rs"]
 mod code_images;
-#[path = "../rust_host_codex.rs"]
+#[path = "../host_codex.rs"]
 mod codex;
-#[path = "../rust_host_compaction.rs"]
+#[path = "../host_compaction.rs"]
 mod compaction;
-#[path = "../rust_host_compat.rs"]
+#[path = "../host_compat.rs"]
 mod compat;
-#[path = "../rust_host_composition.rs"]
+#[path = "../host_composition.rs"]
 mod composition;
-#[path = "../rust_host_composition_runtime.rs"]
+#[path = "../host_composition_runtime.rs"]
 mod composition_runtime;
-#[path = "../rust_host_context.rs"]
+#[path = "../host_context.rs"]
 mod context;
-#[path = "../rust_host_cordis_tools.rs"]
+#[path = "../host_cordis_tools.rs"]
 mod cordis_tools;
-#[path = "../rust_host_credentials.rs"]
+#[path = "../host_credentials.rs"]
 mod credentials;
-#[path = "../rust_host_deepseek.rs"]
+#[path = "../host_deepseek.rs"]
 mod deepseek;
-#[path = "../rust_host_deepseek_account_catalog.rs"]
+#[path = "../host_deepseek_account_catalog.rs"]
 mod deepseek_account_catalog;
-#[path = "../rust_host_deepseek_api_extensions.rs"]
+#[path = "../host_deepseek_api_extensions.rs"]
 mod deepseek_api_extensions;
-#[path = "../rust_host_deepseek_files.rs"]
+#[path = "../host_deepseek_files.rs"]
 mod deepseek_files;
-#[path = "../rust_host_deepseek_import.rs"]
+#[path = "../host_deepseek_import.rs"]
 mod deepseek_import;
-#[path = "../rust_host_deepseek_import_archive.rs"]
+#[path = "../host_deepseek_import_archive.rs"]
 mod deepseek_import_archive;
-#[path = "../rust_host_deepseek_import_convert.rs"]
+#[path = "../host_deepseek_import_convert.rs"]
 mod deepseek_import_convert;
-#[path = "../rust_host_deepseek_import_http.rs"]
+#[path = "../host_deepseek_import_http.rs"]
 mod deepseek_import_http;
-#[path = "../rust_host_deepseek_messages.rs"]
+#[path = "../host_deepseek_messages.rs"]
 mod deepseek_messages;
-#[path = "../rust_host_deepseek_messages_stream.rs"]
+#[path = "../host_deepseek_messages_stream.rs"]
 mod deepseek_messages_stream;
-#[path = "../rust_host_deepseek_timeline.rs"]
+#[path = "../host_deepseek_timeline.rs"]
 mod deepseek_timeline;
-#[path = "../rust_host_deepseek_tool_updates.rs"]
+#[path = "../host_deepseek_tool_updates.rs"]
 mod deepseek_tool_updates;
-#[path = "../rust_host_deliverables.rs"]
+#[path = "../host_deliverables.rs"]
 mod deliverables;
-#[path = "../rust_host_deliverables_open.rs"]
+#[path = "../host_deliverables_open.rs"]
 mod deliverables_open;
-#[path = "../rust_host_discovery.rs"]
+#[path = "../host_discovery.rs"]
 mod discovery;
-#[path = "../rust_host_documents.rs"]
+#[path = "../host_documents.rs"]
 mod documents;
-#[path = "../rust_host_downlink.rs"]
+#[path = "../host_downlink.rs"]
 mod downlink;
-#[path = "../rust_host_external.rs"]
+#[path = "../host_external.rs"]
 mod external;
-#[path = "../rust_host_external_policy.rs"]
+#[path = "../host_external_policy.rs"]
 mod external_policy;
-#[path = "../rust_host_file_store.rs"]
+#[path = "../host_file_store.rs"]
 mod file_store;
-#[path = "../rust_host_fs.rs"]
+#[path = "../host_fs.rs"]
 mod fs_tools;
-#[path = "../rust_host_gemini_web_auth.rs"]
+#[path = "../host_gemini_web_auth.rs"]
 mod gemini_web_auth;
-#[path = "../rust_host_git_review.rs"]
+#[path = "../host_git_review.rs"]
 mod git_review;
-#[path = "../rust_host_goal_tools.rs"]
+#[path = "../host_goal_tools.rs"]
 mod goal_tools;
-#[path = "../rust_host_goals.rs"]
+#[path = "../host_goals.rs"]
 mod goals;
-#[path = "../rust_host_headless.rs"]
+#[path = "../host_headless.rs"]
 mod headless;
-#[path = "../rust_host_host_actions.rs"]
+#[path = "../host_host_actions.rs"]
 mod host_actions;
-#[path = "../rust_host_image_access.rs"]
+#[path = "../host_image_access.rs"]
 mod image_access;
-#[path = "../rust_host_image_codec.rs"]
+#[path = "../host_image_codec.rs"]
 mod image_codec;
-#[path = "../rust_host_image_normalization.rs"]
+#[path = "../host_image_normalization.rs"]
 mod image_normalization;
-#[path = "../rust_host_image_offload.rs"]
+#[path = "../host_image_offload.rs"]
 mod image_offload;
-#[path = "../rust_host_imported.rs"]
+#[path = "../host_imported.rs"]
 mod imported;
-#[path = "../rust_host_imported_content.rs"]
+#[path = "../host_imported_content.rs"]
 mod imported_content;
-#[path = "../rust_host_inbox.rs"]
+#[path = "../host_inbox.rs"]
 mod inbox;
-#[path = "../rust_host_inspection.rs"]
+#[path = "../host_inspection.rs"]
 mod inspection;
-#[path = "../rust_host_instruction_context.rs"]
+#[path = "../host_instruction_context.rs"]
 mod instruction_context;
-#[path = "../rust_host_jobs.rs"]
+#[path = "../host_jobs.rs"]
 mod jobs;
-#[path = "../rust_host_jsonrpc.rs"]
+#[path = "../host_jsonrpc.rs"]
 mod jsonrpc;
-#[path = "../rust_host_knowledge.rs"]
+#[path = "../host_knowledge.rs"]
 mod knowledge;
-#[path = "../rust_host_mcp.rs"]
+#[path = "../host_mcp.rs"]
 mod mcp;
-#[path = "../rust_host_mcp_config.rs"]
+#[path = "../host_mcp_config.rs"]
 mod mcp_config;
-#[path = "../rust_host_mcp_connectors.rs"]
+#[path = "../host_mcp_connectors.rs"]
 mod mcp_connectors;
-#[path = "../rust_host_mcp_resources.rs"]
+#[path = "../host_mcp_resources.rs"]
 mod mcp_resources;
-#[path = "../rust_host_mcp_result.rs"]
+#[path = "../host_mcp_result.rs"]
 mod mcp_result;
-#[path = "../rust_host_media.rs"]
+#[path = "../host_media.rs"]
 mod media;
-#[path = "../rust_host_media_gemini_web.rs"]
+#[path = "../host_media_gemini_web.rs"]
 mod media_gemini_web;
-#[path = "../rust_host_media_presentation.rs"]
+#[path = "../host_media_presentation.rs"]
 mod media_presentation;
-#[path = "../rust_host_media_routes.rs"]
+#[path = "../host_media_routes.rs"]
 mod media_routes;
-#[path = "../rust_host_migration.rs"]
+#[path = "../host_migration.rs"]
 mod migration;
-#[path = "../rust_host_migration_yaml.rs"]
+#[path = "../host_migration_yaml.rs"]
 mod migration_yaml;
-#[path = "../rust_host_model.rs"]
+#[path = "../host_model.rs"]
 mod model;
-#[path = "../rust_host_model_sse.rs"]
+#[path = "../host_model_sse.rs"]
 mod model_sse;
-#[path = "../rust_host_model_defaults.rs"]
+#[path = "../host_model_defaults.rs"]
 mod model_defaults;
-#[path = "../rust_host_model_failure.rs"]
+#[path = "../host_model_failure.rs"]
 mod model_failure;
-#[path = "../rust_host_native_plugins.rs"]
+#[path = "../host_native_plugins.rs"]
 mod native_plugins;
-#[path = "../rust_host_office_config.rs"]
+#[path = "../host_office_config.rs"]
 mod office_config;
-#[path = "../rust_host_office_engine.rs"]
+#[path = "../host_office_engine.rs"]
 mod office_engine;
-#[path = "../rust_host_office_poppler.rs"]
+#[path = "../host_office_poppler.rs"]
 mod office_poppler;
-#[path = "../rust_host_office_skill.rs"]
+#[path = "../host_office_skill.rs"]
 mod office_skill;
-#[path = "../rust_host_office_storage.rs"]
+#[path = "../host_office_storage.rs"]
 mod office_storage;
-#[path = "../rust_host_office_tools.rs"]
+#[path = "../host_office_tools.rs"]
 mod office_tools;
-#[path = "../rust_host_native_surfaces.rs"]
+#[path = "../host_native_surfaces.rs"]
 mod native_surfaces;
-#[path = "../rust_host_oauth_chatgpt.rs"]
+#[path = "../host_oauth_chatgpt.rs"]
 mod oauth_chatgpt;
-#[path = "../rust_host_persistent_shell.rs"]
+#[path = "../host_persistent_shell.rs"]
 mod persistent_shell;
-#[path = "../rust_host_persona.rs"]
+#[path = "../host_persona.rs"]
 mod persona;
-#[path = "../rust_host_personalization.rs"]
+#[path = "../host_personalization.rs"]
 mod personalization;
-#[path = "../rust_host_pi_ai_image_policy.rs"]
+#[path = "../host_pi_ai_image_policy.rs"]
 mod pi_ai_image_policy;
-#[path = "../rust_host_pi_ai_images.rs"]
+#[path = "../host_pi_ai_images.rs"]
 mod pi_ai_images;
-#[path = "../rust_host_plugin_bundles.rs"]
+#[path = "../host_plugin_bundles.rs"]
 mod plugin_bundles;
-#[path = "../rust_host_policy.rs"]
+#[path = "../host_policy.rs"]
 mod policy;
-#[path = "../rust_host_process.rs"]
+#[path = "../host_process.rs"]
 mod process;
-#[path = "../rust_host_profile.rs"]
+#[path = "../host_profile.rs"]
 mod profile;
-#[path = "../rust_host_profile_format.rs"]
+#[path = "../host_profile_format.rs"]
 mod profile_format;
-#[path = "../rust_host_profile_inspect.rs"]
+#[path = "../host_profile_inspect.rs"]
 mod profile_inspect;
-#[path = "../rust_host_provider_auth.rs"]
+#[path = "../host_provider_auth.rs"]
 mod provider_auth;
-#[path = "../rust_host_mutations.rs"]
+#[path = "../host_mutations.rs"]
 mod mutations;
-#[path = "../rust_host_pruner.rs"]
+#[path = "../host_pruner.rs"]
 mod pruner;
-#[path = "../rust_host_reasoning.rs"]
+#[path = "../host_reasoning.rs"]
 mod reasoning;
-#[path = "../rust_host_repeat_guard.rs"]
+#[path = "../host_repeat_guard.rs"]
 mod repeat_guard;
-#[path = "../rust_host_request_image.rs"]
+#[path = "../host_request_image.rs"]
 mod request_image;
-#[path = "../rust_host_responses.rs"]
+#[path = "../host_responses.rs"]
 mod responses;
-#[path = "../rust_host_retry.rs"]
+#[path = "../host_retry.rs"]
 mod retry;
-#[path = "../rust_host_review.rs"]
+#[path = "../host_review.rs"]
 mod review;
-#[path = "../rust_host_sandbox.rs"]
+#[path = "../host_sandbox.rs"]
 mod sandbox;
-#[path = "../rust_host_schedule_config.rs"]
+#[path = "../host_schedule_config.rs"]
 mod schedule_config;
-#[path = "../rust_host_schedule_store.rs"]
+#[path = "../host_schedule_store.rs"]
 mod schedule_store;
-#[path = "../rust_host_schedule_timing.rs"]
+#[path = "../host_schedule_timing.rs"]
 mod schedule_timing;
-#[path = "../rust_host_schedule_tools.rs"]
+#[path = "../host_schedule_tools.rs"]
 mod schedule_tools;
-#[path = "../rust_host_service_tier.rs"]
+#[path = "../host_service_tier.rs"]
 mod service_tier;
-#[path = "../rust_host_session_branches.rs"]
+#[path = "../host_session_branches.rs"]
 mod session_branches;
-#[path = "../rust_host_session_control.rs"]
+#[path = "../host_session_control.rs"]
 mod session_control;
-#[path = "../rust_host_action_card_fence.rs"]
+#[path = "../host_action_card_fence.rs"]
 mod action_card_fence;
-#[path = "../rust_host_action_card_plugins.rs"]
+#[path = "../host_action_card_plugins.rs"]
 mod action_card_plugins;
-#[path = "../rust_host_action_cards.rs"]
+#[path = "../host_action_cards.rs"]
 mod action_cards;
-#[path = "../rust_host_session_events.rs"]
+#[path = "../host_session_events.rs"]
 mod session_events;
-#[path = "../rust_host_session_export.rs"]
+#[path = "../host_session_export.rs"]
 mod session_export;
-#[path = "../rust_host_session_log.rs"]
+#[path = "../host_session_log.rs"]
 mod session_log;
 #[cfg(windows)]
-#[path = "../rust_host_shared_texture.rs"]
+#[path = "../host_shared_texture.rs"]
 mod shared_texture;
 #[cfg(windows)]
-#[path = "../rust_host_shared_texture_smoke.rs"]
+#[path = "../host_shared_texture_smoke.rs"]
 mod shared_texture_smoke;
-#[path = "../rust_host_session_queries.rs"]
+#[path = "../host_session_queries.rs"]
 mod session_queries;
-#[path = "../rust_host_sessions.rs"]
+#[path = "../host_sessions.rs"]
 mod sessions;
-#[path = "../rust_host_settings_document.rs"]
+#[path = "../host_settings_document.rs"]
 mod settings_document;
-#[path = "../rust_host_shell.rs"]
+#[path = "../host_shell.rs"]
 mod shell;
-#[path = "../rust_host_shell_presentation.rs"]
+#[path = "../host_shell_presentation.rs"]
 mod shell_presentation;
-#[path = "../rust_host_shell_sandbox.rs"]
+#[path = "../host_shell_sandbox.rs"]
 mod shell_sandbox;
-#[path = "../rust_host_skills.rs"]
+#[path = "../host_skills.rs"]
 mod skills;
-#[path = "../rust_host_stdio.rs"]
+#[path = "../host_stdio.rs"]
 mod stdio;
-#[path = "../rust_host_subagents.rs"]
+#[path = "../host_subagents.rs"]
 mod subagents;
-#[path = "../rust_host_suggestions.rs"]
+#[path = "../host_suggestions.rs"]
 mod suggestions;
-#[path = "../rust_host_time_context.rs"]
+#[path = "../host_time_context.rs"]
 mod time_context;
-#[path = "../rust_host_latest_reminder.rs"]
+#[path = "../host_latest_reminder.rs"]
 mod latest_reminder;
-#[path = "../rust_host_time_zones.rs"]
+#[path = "../host_time_zones.rs"]
 mod time_zones;
-#[path = "../rust_host_title_llm.rs"]
+#[path = "../host_title_llm.rs"]
 mod title_llm;
-#[path = "../rust_host_titles.rs"]
+#[path = "../host_titles.rs"]
 mod titles;
-#[path = "../rust_host_todo.rs"]
+#[path = "../host_todo.rs"]
 mod todo;
-#[path = "../rust_host_token_meter.rs"]
+#[path = "../host_token_meter.rs"]
 mod token_meter;
-#[path = "../rust_host_tools.rs"]
+#[path = "../host_tools.rs"]
 mod tools;
-#[path = "../rust_host_user_question_projection.rs"]
+#[path = "../host_user_question_projection.rs"]
 mod user_question_projection;
-#[path = "../rust_host_usage.rs"]
+#[path = "../host_usage.rs"]
 mod usage;
-#[path = "../rust_host_version_tools.rs"]
+#[path = "../host_version_tools.rs"]
 mod version_tools;
-#[path = "../rust_host_wasm.rs"]
+#[path = "../host_wasm.rs"]
 mod wasm;
-#[path = "../rust_host_web.rs"]
+#[path = "../host_web.rs"]
 mod web;
-#[path = "../rust_host_workflow_contract.rs"]
+#[path = "../host_workflow_contract.rs"]
 mod workflow_contract;
-#[path = "../rust_host_lsp.rs"]
+#[path = "../host_lsp.rs"]
 mod lsp;
-#[path = "../rust_host_lsp_stdio.rs"]
+#[path = "../host_lsp_stdio.rs"]
 mod lsp_stdio;
-#[path = "../rust_host_ralph.rs"]
+#[path = "../host_ralph.rs"]
 mod ralph;
-#[path = "../rust_host_research.rs"]
+#[path = "../host_research.rs"]
 mod research;
-#[path = "../rust_host_workflow_projection.rs"]
+#[path = "../host_workflow_projection.rs"]
 mod workflow_projection;
-#[path = "../rust_host_workflow_structured.rs"]
+#[path = "../host_workflow_structured.rs"]
 mod workflow_structured;
-#[path = "../rust_host_workflow_worker.rs"]
+#[path = "../host_workflow_worker.rs"]
 mod workflow_worker;
-#[path = "../rust_host_workspace.rs"]
+#[path = "../host_workspace.rs"]
 mod workspace;
-#[path = "../rust_host_workspace_files.rs"]
+#[path = "../host_workspace_files.rs"]
 mod workspace_files;
-#[path = "../rust_host_workspace_file_content.rs"]
+#[path = "../host_workspace_file_content.rs"]
 mod workspace_file_content;
-#[path = "../rust_host_workspace_file_directory.rs"]
+#[path = "../host_workspace_file_directory.rs"]
 mod workspace_file_directory;
-#[path = "../rust_host_workspace_file_search.rs"]
+#[path = "../host_workspace_file_search.rs"]
 mod workspace_file_search;
-#[path = "../rust_host_workspace_dependencies.rs"]
+#[path = "../host_workspace_dependencies.rs"]
 mod workspace_dependencies;
-#[path = "../rust_host_workspace_dependencies_install.rs"]
+#[path = "../host_workspace_dependencies_install.rs"]
 mod workspace_dependencies_install;
-#[path = "../rust_host_workspace_dependencies_tool.rs"]
+#[path = "../host_workspace_dependencies_tool.rs"]
 mod workspace_dependencies_tool;
-#[path = "../rust_host_workspace_config.rs"]
+#[path = "../host_workspace_config.rs"]
 mod workspace_config;
-#[path = "../rust_host_working_directory.rs"]
+#[path = "../host_working_directory.rs"]
 mod working_directory;
 
 mod vocabulary {

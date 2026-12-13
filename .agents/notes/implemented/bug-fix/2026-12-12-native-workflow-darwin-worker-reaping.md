@@ -8,7 +8,7 @@ A Workflow worker can exit between its completion check and process-group kill. 
 
 ## Decision
 
-The [Workflow worker](../../../../apps/desktop-rust/src/rust_host_workflow_worker.rs) permits one macOS-specific reconciliation after a refused kill. It captures the original positive process-group ID, allows at most one second for the owned child to be reaped, and independently probes that group without sending a signal. Only `EPERM` followed by successful reaping and `ESRCH` from the group probe counts as completed cleanup. Missing identity, an existing group, another probe failure or an unsuccessful wait retains the failure. Other platforms retain their existing cleanup rules.
+The [Workflow worker](../../../../apps/desktop-rust/src/host_workflow_worker.rs) permits one macOS-specific reconciliation after a refused kill. It captures the original positive process-group ID, allows at most one second for the owned child to be reaped, and independently probes that group without sending a signal. Only `EPERM` followed by successful reaping and `ESRCH` from the group probe counts as completed cleanup. Missing identity, an existing group, another probe failure or an unsuccessful wait retains the failure. Other platforms retain their existing cleanup rules.
 
 ## Alternatives considered
 

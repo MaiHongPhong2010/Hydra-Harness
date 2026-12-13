@@ -10,7 +10,7 @@ Blank-chat suggestions need permitted data and the selected model without a conv
 
 ## Decision
 
-The [preparer](../../../../apps/desktop-rust/src/rust_host_suggestions.rs) bounds source bytes and results. Opt-in [Chat maintenance](../../../../apps/desktop-rust/src/rust_host_suggestion_runtime.rs) reads authorized project prefixes, logs exact input before dispatch, retains ordinary reasoning and records separate results. The live Agent caches success or failure until Refresh; restart regenerates. Diagnostic purpose is `auxiliary`.
+The [preparer](../../../../apps/desktop-rust/src/host_suggestions.rs) bounds source bytes and results. Opt-in [Chat maintenance](../../../../apps/desktop-rust/src/host_suggestion_runtime.rs) reads authorized project prefixes, logs exact input before dispatch, retains ordinary reasoning and records separate results. The live Agent caches success or failure until Refresh; restart regenerates. Diagnostic purpose is `auxiliary`.
 
 The [canonical provider](../../../../packages/interaction/suggested-prompts/README.md) retains consent, source and draft-only authority.
 

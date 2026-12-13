@@ -9,7 +9,7 @@ use std::{
 };
 use yaml_rust2::{Yaml, YamlLoader};
 
-#[path = "rust_host_agent_preset_storage.rs"]
+#[path = "host_agent_preset_storage.rs"]
 mod storage;
 
 use super::{

@@ -33,13 +33,13 @@ use tokio::{
 };
 use super::mcp_connectors::{self, ToolLoading};
 
-#[path = "rust_host_mcp_resource_runtime.rs"]
+#[path = "host_mcp_resource_runtime.rs"]
 mod resource_runtime;
-#[path = "rust_host_mcp_oauth.rs"]
+#[path = "host_mcp_oauth.rs"]
 pub(super) mod oauth;
-#[path = "rust_host_mcp_oauth_protocol.rs"]
+#[path = "host_mcp_oauth_protocol.rs"]
 mod oauth_protocol;
-#[path = "rust_host_mcp_oauth_transport.rs"]
+#[path = "host_mcp_oauth_transport.rs"]
 mod oauth_transport;
 
 const MAX_MATCHES: usize = 6;

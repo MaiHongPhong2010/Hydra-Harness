@@ -20,7 +20,7 @@
     "@mixmark-io/domino": "2.2.0"
   },
   "inputs": {
-    "apps/desktop-rust/build-rust-host-web-formatter.mjs": "5b11e14e153ea1c4016b49f3de3981e29c563dfdc21e791350e1be41323ee3aa",
+    "apps/desktop-rust/build-rust-host-web-formatter.mjs": "dbe60203032300b12850f462cd83d45363c5501a43ab911b45b8a733cbedfa79",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/lib/turndown-plugin-gfm.cjs.js": "6406c82dff8fb44042be5032f2a8ead9a7d6d63a1f4482a9e7e6bd24e5fefff8",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/LICENSE": "a055e3a15db4b4cbb5af381230eba085603126d7d5d8c4dae45ee85b877a9729",
     "node_modules/.pnpm/@joplin+turndown-plugin-gfm@1.0.67/node_modules/@joplin/turndown-plugin-gfm/package.json": "9c74da9b66e197dae3ecea88dc39f29514fc6f20304ddb8f150f01400d3dea79",

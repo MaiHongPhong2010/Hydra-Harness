@@ -69,5 +69,5 @@ pub(super) fn worker_main() -> io::Result<u8> {
 }
 
 #[cfg(windows)]
-#[path = "rust_host_sandbox_windows.rs"]
+#[path = "host_sandbox_windows.rs"]
 mod windows;

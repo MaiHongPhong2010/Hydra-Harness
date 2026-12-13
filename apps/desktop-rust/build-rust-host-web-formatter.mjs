@@ -8,9 +8,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)))
 const generator = fileURLToPath(import.meta.url)
-const resource = join(root, 'apps/desktop-rust/src/rust_host_web_formatter.js')
-const receipt = join(root, 'apps/desktop-rust/src/rust_host_web_formatter.manifest.json')
-const licenses = join(root, 'apps/desktop-rust/src/rust_host_web_formatter.licenses.txt')
+const resource = join(root, 'apps/desktop-rust/src/host_web_formatter.js')
+const receipt = join(root, 'apps/desktop-rust/src/host_web_formatter.manifest.json')
+const licenses = join(root, 'apps/desktop-rust/src/host_web_formatter.licenses.txt')
 const canonical = join(root, 'packages/web/tool-web/src/fetch.ts')
 const declarations = [
   'turndown', 'renderTableCell', 'isTableHeadingRow', 'tableBorder', 'MAX_CONVERSION_DEPTH',

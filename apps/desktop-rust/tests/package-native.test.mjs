@@ -146,7 +146,7 @@ test('packages both Rust executables and all browser assets in a relocatable Nod
   assert.deepEqual((await fs.readdir(f.output)).sort(), [basename(f.desktop), basename(f.host), 'hydra-native.json', 'web-dist', 'licenses'].sort())
   assert.deepEqual((await fs.readdir(join(f.output, 'licenses'))).sort(), ['native-image-codecs.txt', 'native-web-auth.txt', 'native-web-formatter.txt'])
   assert.deepEqual(await fs.readFile(join(f.output, 'licenses/native-web-formatter.txt')),
-    await fs.readFile(new URL('../src/rust_host_web_formatter.licenses.txt', import.meta.url)))
+    await fs.readFile(new URL('../src/host_web_formatter.licenses.txt', import.meta.url)))
   assert.deepEqual(await fs.readFile(join(f.output, 'licenses/native-image-codecs.txt')),
     await fs.readFile(new URL('../licenses/native-image-codecs.txt', import.meta.url)))
   assert.deepEqual(await fs.readFile(join(f.output, 'licenses/native-web-auth.txt')),

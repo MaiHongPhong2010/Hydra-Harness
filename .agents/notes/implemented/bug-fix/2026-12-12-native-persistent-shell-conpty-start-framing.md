@@ -8,7 +8,7 @@ ConPTY can append ANSI erase commands between a persistent shell's complete priv
 
 ## Decision
 
-The [persistent shell capture reader](../../../../apps/desktop-rust/src/rust_host_persistent_shell.rs) accepts the exact expected start marker followed by LF, CRLF, or one recognized erase command followed by CRLF: `ESC[K`, `ESC[0K`, or `ESC[nX`. The erase-character count uses canonical positive decimal digits from 1 through 32767, the maximum supported terminal dimension. Its pending buffer retains the longest complete ending across arbitrary chunk splits. Marker identity and completion status parsing remain exact. Other terminal commands after the marker do not open capture.
+The [persistent shell capture reader](../../../../apps/desktop-rust/src/host_persistent_shell.rs) accepts the exact expected start marker followed by LF, CRLF, or one recognized erase command followed by CRLF: `ESC[K`, `ESC[0K`, or `ESC[nX`. The erase-character count uses canonical positive decimal digits from 1 through 32767, the maximum supported terminal dimension. Its pending buffer retains the longest complete ending across arbitrary chunk splits. Marker identity and completion status parsing remain exact. Other terminal commands after the marker do not open capture.
 
 ## Alternatives considered
 

@@ -157,7 +157,7 @@ pub async fn convert(
         runtime.set_interrupt_handler(Some(Box::new(move||*cancel.borrow()||*shutdown.borrow()||Instant::now()>=deadline)));
         let context=Context::full(&runtime).map_err(|_|Error::new("CONVERSION_FAILED","HTML formatter could not start."))?;
         let input=json!({"kind":kind,"content":content}).to_string();
-        let source=concat!(include_str!("rust_host_web_formatter.js"),
+        let source=concat!(include_str!("host_web_formatter.js"),
             "\n(input,cap,maxBytes)=>{const result=HydraWebFormatter.convert(JSON.parse(input),cap);if(result.text.length>maxBytes)throw new Error('CONVERSION_FAILED: output limit');return JSON.stringify(result);}");
         let converted=context.with(|ctx| {
             (||->rquickjs::Result<String>{let function:Function=ctx.eval(source)?;function.call((input,cap,resources.max_output_bytes))})()

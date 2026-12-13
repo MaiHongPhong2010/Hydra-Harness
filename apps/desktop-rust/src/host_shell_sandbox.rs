@@ -8,10 +8,10 @@ use std::{
 };
 
 #[cfg(unix)]
-#[path = "rust_host_persistent_shell_unix.rs"]
+#[path = "host_persistent_shell_unix.rs"]
 mod unix;
 #[cfg(windows)]
-#[path = "rust_host_shell_sandbox_windows.rs"]
+#[path = "host_shell_sandbox_windows.rs"]
 mod windows;
 
 pub(super) const WORKER: &str = "--hydra-shell-sandbox-worker";

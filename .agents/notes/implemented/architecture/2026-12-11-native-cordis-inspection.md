@@ -8,11 +8,11 @@ Standard and Cordis need to inspect the active harness without reconstructing a 
 
 ## Decision
 
-The [native inspection dispatcher](../../../../apps/desktop-rust/src/rust_host_cordis_runtime.rs) reads configuration schemas and entry IDs from the running Host's plugin registry. The model step supplies the direct request schemas. An authored PTC preset therefore sees the same direct schema catalog as its model request. Configuration inspection returns declaration metadata and schemas. Saved configuration values stay with their owners.
+The [native inspection dispatcher](../../../../apps/desktop-rust/src/host_cordis_runtime.rs) reads configuration schemas and entry IDs from the running Host's plugin registry. The model step supplies the direct request schemas. An authored PTC preset therefore sees the same direct schema catalog as its model request. Configuration inspection returns declaration metadata and schemas. Saved configuration values stay with their owners.
 
-The [Client query transport](../../../../apps/desktop-rust/src/rust_host_inspection.rs) shares the same process instance for model dispatch and remote RPC. It validates both sides against the published method schema and accepts one valid response for the exact calling session and request. Cancellation, timeout and Host shutdown settle and remove pending queries. The Client sees a close event when the pending request terminates.
+The [Client query transport](../../../../apps/desktop-rust/src/host_inspection.rs) shares the same process instance for model dispatch and remote RPC. It validates both sides against the published method schema and accepts one valid response for the exact calling session and request. Cancellation, timeout and Host shutdown settle and remove pending queries. The Client sees a close event when the pending request terminates.
 
-The [preset environment](../../../../apps/desktop-rust/src/rust_host_composition_runtime.rs) selects native registrations by provider ID. Cordis supplies its own [persona](../../../../apps/desktop-rust/src/rust_host_persona.rs) through the same scoped preset compiler that handles authored compositions. The rendered persona enters the persisted request header with the tool schemas.
+The [preset environment](../../../../apps/desktop-rust/src/host_composition_runtime.rs) selects native registrations by provider ID. Cordis supplies its own [persona](../../../../apps/desktop-rust/src/host_persona.rs) through the same scoped preset compiler that handles authored compositions. The rendered persona enters the persisted request header with the tool schemas.
 
 ## Alternatives considered
 

@@ -16,10 +16,10 @@ use tokio::{
 };
 use uuid::Uuid;
 
-#[path = "rust_host_deepseek_account_details.rs"]
+#[path = "host_deepseek_account_details.rs"]
 mod details;
 pub(crate) use details::{AccountError, AccountOperation, NotificationEvent};
-#[path = "rust_host_deepseek_chat_history_export.rs"]
+#[path = "host_deepseek_chat_history_export.rs"]
 mod chat_history_export;
 pub(crate) use chat_history_export::{
     ChatHistoryAccess, ChatHistoryOptions,

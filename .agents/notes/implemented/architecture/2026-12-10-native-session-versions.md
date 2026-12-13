@@ -10,9 +10,9 @@ Prompt revisions need reproducible transcript selection, while forks need distin
 
 ## Decision
 
-The [coordinator](../../../../apps/desktop-rust/src/rust_host_session_versions.rs) serializes fork, revision and selection with idempotent admission. [Preparation](../../../../apps/desktop-rust/src/rust_host_session_branches.rs) validates completed-turn prefixes and bounded references. Revisions retain one log; ordinary forks create another session.
+The [coordinator](../../../../apps/desktop-rust/src/host_session_versions.rs) serializes fork, revision and selection with idempotent admission. [Preparation](../../../../apps/desktop-rust/src/host_session_branches.rs) validates completed-turn prefixes and bounded references. Revisions retain one log; ordinary forks create another session.
 
-The [worktree owner](../../../../apps/desktop-rust/src/rust_host_session_worktrees.rs) copies bounded uncommitted data into a distinct Git checkout, checking source stability. Canonical [versions](../../implemented/architecture/2026-10-03-session-local-prompt-versions.md) and [fork actions](../../implemented/feature/2026-07-27-web-session-fork-actions.md) retain independent authority.
+The [worktree owner](../../../../apps/desktop-rust/src/host_session_worktrees.rs) copies bounded uncommitted data into a distinct Git checkout, checking source stability. Canonical [versions](../../implemented/architecture/2026-10-03-session-local-prompt-versions.md) and [fork actions](../../implemented/feature/2026-07-27-web-session-fork-actions.md) retain independent authority.
 
 ## Alternatives considered
 

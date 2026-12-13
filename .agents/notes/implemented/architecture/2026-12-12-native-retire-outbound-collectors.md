@@ -8,9 +8,9 @@ The native [package reporter](2026-12-12-native-deepseek-plugin-packages.md) dis
 
 ## Decision
 
-Remove the package reporter, feedback exporter, product event intake, product exporter and their shared OTLP transport from every Rust Host. The Web stager omits package metadata. The client menu performs its action without reporting it. The [registry](../../../../apps/desktop-rust/src/rust_host_native_plugins.rs) excludes the old analytics client even if an older graph names it.
+Remove the package reporter, feedback exporter, product event intake, product exporter and their shared OTLP transport from every Rust Host. The Web stager omits package metadata. The client menu performs its action without reporting it. The [registry](../../../../apps/desktop-rust/src/host_native_plugins.rs) excludes the old analytics client even if an older graph names it.
 
-The [settings reader](../../../../apps/desktop-rust/src/rust_host_profile.rs) discards saved booleans for the retired IDs before validating the remaining entries. Opening a profile leaves its files unchanged. The retired settings carry no authority to register a provider. Invalid values and unknown native IDs still fail validation.
+The [settings reader](../../../../apps/desktop-rust/src/host_profile.rs) discards saved booleans for the retired IDs before validating the remaining entries. Opening a profile leaves its files unchanged. The retired settings carry no authority to register a provider. Invalid values and unknown native IDs still fail validation.
 
 ## Alternatives considered
 

@@ -20,7 +20,7 @@ Knowledge operations use the existing [MCP-only storage policy](2026-08-24-mcp-o
 
 Media consumers preserve [generation endpoint selection](2026-10-02-generative-model-endpoints-and-fallback.md), bounded downloads, cancellation and immutable attachment publication. Generation-only Google metadata does not advertise a conversation adapter. Direct-only media calls refuse nested Code Mode execution before generation. Runtime availability and authentication errors remain explicit.
 
-The [media presentation adapter](../../../../apps/desktop-rust/src/rust_host_media_presentation.rs) wraps cards as call or result views for both the WebSocket and history response. The [history schema](../../../../packages/host/apiproxy/src/api/sessions.schema.ts) rejects an entire page when any attached view lacks its discriminator. The native media fixture compares live views with the same session reopened after Host restart.
+The [media presentation adapter](../../../../apps/desktop-rust/src/host_media_presentation.rs) wraps cards as call or result views for both the WebSocket and history response. The [history schema](../../../../packages/host/apiproxy/src/api/sessions.schema.ts) rejects an entire page when any attached view lacks its discriminator. The native media fixture compares live views with the same session reopened after Host restart.
 
 SDK and Headless admission futures use heap ownership under the [standalone startup policy](2026-12-08-rust-host-startup-preview.md). Inline copies of these futures can exhaust the Windows main thread's default stack before their first poll. The runtime retains the default 1 MiB stack reserve.
 

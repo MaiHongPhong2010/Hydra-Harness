@@ -8,9 +8,9 @@ Timed tasks need to deliver even when their conversation is cold. The Host must 
 
 ## Decision
 
-The [Schedule store](../../../../apps/desktop-rust/src/rust_host_schedule_store.rs) holds version 2 tasks in `storages/schedule.json`. It accepts compatible version 1 Host-domain rows without rewriting storage on open. The next UTC occurrence remains authoritative across clock and time-zone changes. The [timing evaluator](../../../../apps/desktop-rust/src/rust_host_schedule_timing.rs) evaluates calendar rules with the earlier instant in an overlap and skips gaps.
+The [Schedule store](../../../../apps/desktop-rust/src/host_schedule_store.rs) holds version 2 tasks in `storages/schedule.json`. It accepts compatible version 1 Host-domain rows without rewriting storage on open. The next UTC occurrence remains authoritative across clock and time-zone changes. The [timing evaluator](../../../../apps/desktop-rust/src/host_schedule_timing.rs) evaluates calendar rules with the earlier instant in an overlap and skips gaps.
 
-The [Host runtime](../../../../apps/desktop-rust/src/rust_host_schedule_runtime.rs) serializes timer scans, edits and deliveries through one queue. Each reused task holds its slot for the target's activity, and due recurring tasks for one existing conversation share an inbox message. The Host saves a fresh destination reservation before creating the conversation. A later attempt reuses that identity. Save errors that can leave the on-disk state uncertain close Schedule until the next Host start.
+The [Host runtime](../../../../apps/desktop-rust/src/host_schedule_runtime.rs) serializes timer scans, edits and deliveries through one queue. Each reused task holds its slot for the target's activity, and due recurring tasks for one existing conversation share an inbox message. The Host saves a fresh destination reservation before creating the conversation. A later attempt reuses that identity. Save errors that can leave the on-disk state uncertain close Schedule until the next Host start.
 
 The Host commits the inbox message before the task receipt. Inbox recovery wakes the persisted message by identity when the last receipt still names queued work. The delivery window and per-task retention limit control how many receipts the store retains. The native profile allows up to 64 MiB for the Schedule domain.
 

@@ -364,7 +364,7 @@ fn execute(
         ctx.with(|ctx| {
             (|| -> rquickjs::Result<String> {
                 let program: Function = ctx.eval(source)?;
-                let bootstrap: Function = ctx.eval(include_str!("rust_host_code_bootstrap.js"))?;
+                let bootstrap: Function = ctx.eval(include_str!("host_code_bootstrap.js"))?;
                 let send = Func::from(move |name: String, arguments: String| {
                     dispatch.borrow_mut()(name, arguments).unwrap_or_else(|error| {
                         json!({"error":true,"value":error.to_string()}).to_string()

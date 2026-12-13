@@ -8,7 +8,7 @@ The Rust Host serves the bundled Web client, whose export command expects a host
 
 ## Decision
 
-The native [session exporter](../../../../apps/desktop-rust/src/rust_host_session_export.rs) implements the HTTP archive semantics owned by the [Web session export decision](../feature/2026-08-10-web-session-log-export.md). The Node implementation remains an independent owner of its Cordis persistence and streaming integration; this note owns native snapshot coordination, ZIP production and profile lifetime.
+The native [session exporter](../../../../apps/desktop-rust/src/host_session_export.rs) implements the HTTP archive semantics owned by the [Web session export decision](../feature/2026-08-10-web-session-log-export.md). The Node implementation remains an independent owner of its Cordis persistence and streaming integration; this note owns native snapshot coordination, ZIP production and profile lifetime.
 
 The Chat writer coordinator captures open transcript handles and physical lengths for the selected tree after synchronous committed writes. Root decoding runs outside that coordinator before response headers; descendants decode individually during production. Plaintext and physical zstd prefixes export as their exact decoded JSONL bytes, including whitespace and incomplete text, without parsing and serializing events. Attachment discovery parses those same bytes and skips non-JSON lines. No manifest or reconstructed history is added.
 

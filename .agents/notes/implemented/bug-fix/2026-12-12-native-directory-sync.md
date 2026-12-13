@@ -22,4 +22,4 @@ Publication needs a readable directory and one temporary descriptor per synchron
 
 ## Verification
 
-The [workspace regression](../../../../apps/desktop-rust/src/rust_host_workspace.rs) replaces the original profile path before archiving a session and reopens the moved profile to check the persisted update. The existing upload and transcript tests cover the other writes. On Linux, synchronizing the path descriptor reproduced errno 9. Reopening the same inode through `.` succeeded before and after a parent rename.
+The [workspace regression](../../../../apps/desktop-rust/src/host_workspace.rs) replaces the original profile path before archiving a session and reopens the moved profile to check the persisted update. The existing upload and transcript tests cover the other writes. On Linux, synchronizing the path descriptor reproduced errno 9. Reopening the same inode through `.` succeeded before and after a parent rename.

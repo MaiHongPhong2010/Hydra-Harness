@@ -10,19 +10,19 @@ use super::attachments::{self, Mime};
 use super::browser_pipe::Desktop;
 use super::request_image;
 
-#[path = "rust_host_browser_observation.rs"]
+#[path = "host_browser_observation.rs"]
 pub mod observation;
 
-#[path = "rust_host_browser_debug.rs"]
+#[path = "host_browser_debug.rs"]
 pub mod debug;
-#[path = "rust_host_browser_diagnostics.rs"]
+#[path = "host_browser_diagnostics.rs"]
 mod diagnostics;
-#[path = "rust_host_browser_lab.rs"]
+#[path = "host_browser_lab.rs"]
 pub mod lab;
-#[path = "rust_host_browser_transfer.rs"]
+#[path = "host_browser_transfer.rs"]
 pub mod transfer;
 
-#[path = "rust_host_browser_tools.rs"]
+#[path = "host_browser_tools.rs"]
 mod cef_tools;
 
 pub const NAMESPACE: &str = "browser-electron";

@@ -23,7 +23,7 @@ use super::{
     workspace,
 };
 
-#[path = "rust_host_sdk_query.rs"]
+#[path = "host_sdk_query.rs"]
 mod query_activity;
 
 use query_activity::QueryActivity;

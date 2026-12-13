@@ -13,9 +13,9 @@ use std::{
 use tokio::sync::{broadcast, watch};
 use uuid::Uuid;
 
-#[path = "rust_host_deepseek_account_auth.rs"]
+#[path = "host_deepseek_account_auth.rs"]
 pub(super) mod deepseek_account;
-#[path = "rust_host_deepseek_platform.rs"]
+#[path = "host_deepseek_platform.rs"]
 mod deepseek_platform;
 pub(super) use deepseek_platform::Method as DeepSeekMethod;
 

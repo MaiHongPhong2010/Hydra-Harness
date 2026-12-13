@@ -389,7 +389,7 @@ fn execute(start: Start, bridge: Rc<RefCell<Bridge>>) -> Result<Value, String> {
     let context = Context::full(&runtime).map_err(|error| error.to_string())?;
     context.with(|ctx| {
         let result = (|| -> rquickjs::Result<Value> {
-            let factory: Function = ctx.eval(include_str!("rust_host_workflow_bootstrap.js"))?;
+            let factory: Function = ctx.eval(include_str!("host_workflow_bootstrap.js"))?;
             let transport = Rc::clone(&bridge);
             let send_deadline = Arc::clone(&deadline);
             let send = Func::from(

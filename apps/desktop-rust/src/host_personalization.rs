@@ -1,6 +1,6 @@
 //! Durable per-chat tone and memory policy, confined personalization documents and model context.
 
-#[path = "rust_host_personalization_storage.rs"]
+#[path = "host_personalization_storage.rs"]
 mod storage;
 
 use super::instruction_context;

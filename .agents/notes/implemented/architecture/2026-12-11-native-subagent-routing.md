@@ -8,7 +8,7 @@ Standard and PTC need the same named subagent tree and durable next-step messagi
 
 ## Decision
 
-The [native subagent runtime](../../../../apps/desktop-rust/src/rust_host_subagent_runtime.rs) resolves model names and historical Session IDs through the publicly reachable catalog. The root is `lead`. A child descriptor may record one sibling-unique name. The Host reserves the name through worker establishment and uses the durable creator catalog for subsequent reservations. The live root owns capacity. `Header.parentSession` retains the creation relationship and the settlement destination.
+The [native subagent runtime](../../../../apps/desktop-rust/src/host_subagent_runtime.rs) resolves model names and historical Session IDs through the publicly reachable catalog. The root is `lead`. A child descriptor may record one sibling-unique name. The Host reserves the name through worker establishment and uses the durable creator catalog for subsequent reservations. The live root owns capacity. `Header.parentSession` retains the creation relationship and the settlement destination.
 
 A future descriptor version produces an `unsupported` catalog row. Its parent link still allows traversal to readable descendants, with Session IDs as fallback names. Routing a diagnostic ID passes through the normal child validator. The [routing fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-subagent-routing.rs) checks rejected delivery and history access and verifies that both source transcripts stay unchanged.
 
@@ -16,7 +16,7 @@ Named delivery verifies the exact sender activity while holding the Host's disk 
 
 Every native preset uses the same Host runtime. Its Agent composition determines how to present the tool registrations. Authored configurations can enable interruption. Legacy `list_agents` companion declarations select the same list registration as the shared control declaration. The built-in compositions leave the model interrupt tool disabled. The parent-owned Web controls use their existing interface.
 
-The [wait tool](../../../../apps/desktop-rust/src/rust_host_subagent_wait.rs) subscribes to durable inbox changes before inspecting the next-step lane. It tracks reported input IDs for the calling tool invocation so repeated waits inside `run_code` can wait for a new input before the program returns. Cancellation and replacement of the exact calling activity end the wait.
+The [wait tool](../../../../apps/desktop-rust/src/host_subagent_wait.rs) subscribes to durable inbox changes before inspecting the next-step lane. It tracks reported input IDs for the calling tool invocation so repeated waits inside `run_code` can wait for a new input before the program returns. Cancellation and replacement of the exact calling activity end the wait.
 
 ## Alternatives considered
 

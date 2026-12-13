@@ -26,4 +26,4 @@ The default profile has an empty registry. Configured accounts appear in the loc
 
 ## Verification
 
-The [HTTP scenarios](../../../../apps/desktop-rust/tests/fixtures/rust-host-cli-accounts.rs) exercise local authorization, operation exclusion, cancellation, failure and recovery, and a keyless continuation with the recorded CLI context. The [executor tests](../../../../apps/desktop-rust/src/rust_host_cli_account_executor.rs) exercise byte limits, deadlines, managed process cleanup and split output. Client tests exercise the initiating tab's authorization action and the shared operation state.
+The [HTTP scenarios](../../../../apps/desktop-rust/tests/fixtures/rust-host-cli-accounts.rs) exercise local authorization, operation exclusion, cancellation, failure and recovery, and a keyless continuation with the recorded CLI context. The [executor tests](../../../../apps/desktop-rust/src/host_cli_account_executor.rs) exercise byte limits, deadlines, managed process cleanup and split output. Client tests exercise the initiating tab's authorization action and the shared operation state.

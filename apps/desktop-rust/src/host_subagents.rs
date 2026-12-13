@@ -1323,7 +1323,7 @@ mod naming_tests {
 }
 
 #[cfg(test)]
-#[path = "rust_host_subagent_schema_tests.rs"]
+#[path = "host_subagent_schema_tests.rs"]
 mod schema_tests;
 
 #[cfg(test)]

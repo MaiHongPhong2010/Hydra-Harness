@@ -1,28 +1,28 @@
 //! Exercise the production video writer against bounded real HTTP response streams.
 
 #[allow(dead_code)]
-#[path = "../../src/rust_host_attachments.rs"]
+#[path = "../../src/host_attachments.rs"]
 mod attachments;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_file_store.rs"]
+#[path = "../../src/host_file_store.rs"]
 mod file_store;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_image_access.rs"]
+#[path = "../../src/host_image_access.rs"]
 mod image_access;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_image_codec.rs"]
+#[path = "../../src/host_image_codec.rs"]
 mod image_codec;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_image_normalization.rs"]
+#[path = "../../src/host_image_normalization.rs"]
 mod image_normalization;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_image_offload.rs"]
+#[path = "../../src/host_image_offload.rs"]
 mod image_offload;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_model_failure.rs"]
+#[path = "../../src/host_model_failure.rs"]
 mod model_failure;
 #[allow(dead_code)]
-#[path = "../../src/rust_host_request_image.rs"]
+#[path = "../../src/host_request_image.rs"]
 mod request_image;
 
 use attachments::{MediaReference, PreparedVideo};

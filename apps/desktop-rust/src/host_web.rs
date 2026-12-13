@@ -1,14 +1,14 @@
 //! Native Web selection, tool requests, and owned search diagnostics.
 
-#[path = "rust_host_web_config.rs"]
+#[path = "host_web_config.rs"]
 mod config;
-#[path = "rust_host_web_fetch.rs"]
+#[path = "host_web_fetch.rs"]
 mod fetch;
-#[path = "rust_host_web_formatter.rs"]
+#[path = "host_web_formatter.rs"]
 mod formatter;
-#[path = "rust_host_web_http.rs"]
+#[path = "host_web_http.rs"]
 mod http;
-#[path = "rust_host_web_search.rs"]
+#[path = "host_web_search.rs"]
 mod search;
 
 use super::credentials::CredentialSnapshot;

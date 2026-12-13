@@ -24,4 +24,4 @@ WeCom uses the CLI's existing local credentials. The Host can honor an installed
 
 ## Verification
 
-The [assembled fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-wecom.rs) uses a native CLI double to exercise both status results, binding, cancellation, replacement confirmation and the logged skill context. The [guide tests](../../../../apps/desktop-rust/src/rust_host_wecom_guides.rs) validate cache publication and the exact upstream digest. The [existing client package](../../../../packages/client/ui-connector-account/README.md) tests the replacement confirmation and operation stages.
+The [assembled fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-wecom.rs) uses a native CLI double to exercise both status results, binding, cancellation, replacement confirmation and the logged skill context. The [guide tests](../../../../apps/desktop-rust/src/host_wecom_guides.rs) validate cache publication and the exact upstream digest. The [existing client package](../../../../packages/client/ui-connector-account/README.md) tests the replacement confirmation and operation stages.

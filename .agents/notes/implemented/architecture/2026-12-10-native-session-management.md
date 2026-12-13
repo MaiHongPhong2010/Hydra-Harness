@@ -10,7 +10,7 @@ The Rust Host needs content search and permanent deletion without races with own
 
 ## Decision
 
-The [query owner](../../../../apps/desktop-rust/src/rust_host_session_queries.rs) scans captured, selected visible messages with bounded output and cancellation. The [mutation owner](../../../../apps/desktop-rust/src/rust_host_session_management.rs) serializes deletion, rejects busy/subagent-owned targets, drains owners and removes conversation descendants and registry references.
+The [query owner](../../../../apps/desktop-rust/src/host_session_queries.rs) scans captured, selected visible messages with bounded output and cancellation. The [mutation owner](../../../../apps/desktop-rust/src/host_session_management.rs) serializes deletion, rejects busy/subagent-owned targets, drains owners and removes conversation descendants and registry references.
 
 The canonical [search](../../implemented/feature/2026-07-27-web-session-search.md), [opt-in deployment](../../implemented/architecture/2026-08-13-session-content-search-opt-in.md) and [deletion](../../implemented/feature/2026-09-16-session-delete.md) decisions remain independent authorities.
 

@@ -16,9 +16,9 @@ use super::{
     model::{Auth, Protocol},
 };
 
-#[path = "rust_host_media_chatgpt.rs"]
+#[path = "host_media_chatgpt.rs"]
 mod chatgpt_images;
-#[path = "rust_host_media_video.rs"]
+#[path = "host_media_video.rs"]
 mod video;
 
 pub(super) const GOOGLE: &str = "google-generative-ai";

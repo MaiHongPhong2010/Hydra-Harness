@@ -16,7 +16,7 @@ use uuid::Uuid;
 const PROFILE_SOURCE: &str = "browser-profile";
 const ISSUER: &str = "hydra/local-browser";
 
-#[path = "rust_host_device_hub_web.rs"]
+#[path = "host_device_hub_web.rs"]
 mod web;
 
 /// Capacity and refresh policy for the local browser issuer and device directory.

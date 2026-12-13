@@ -8,7 +8,7 @@ The Standard and PTC agents need prompt-local time context to interpret relative
 
 ## Decision
 
-The [native clock](../../../../apps/desktop-rust/src/rust_host_time_context.rs) folds time context from the selected transcript. It captures the elapsed baseline at `step/start`, before the step's claimed user messages. Browser-zone facts follow durable user messages in the current turn and survive compaction. The Host checks the compiled Agent composition and appends any due reading before the step's first model request. One sampled instant supplies both its rendered clock and journal timestamp.
+The [native clock](../../../../apps/desktop-rust/src/host_time_context.rs) folds time context from the selected transcript. It captures the elapsed baseline at `step/start`, before the step's claimed user messages. Browser-zone facts follow durable user messages in the current turn and survive compaction. The Host checks the compiled Agent composition and appends any due reading before the step's first model request. One sampled instant supplies both its rendered clock and journal timestamp.
 
 The reading is a `user/message` with a `time-context` snapshot source. Its body stays in the model history, and the Web conversation attributes it as context. Provider retries reuse the entered step and its committed reading or refresh decision. Forks and version switches reconstruct their state from the selected journal path.
 

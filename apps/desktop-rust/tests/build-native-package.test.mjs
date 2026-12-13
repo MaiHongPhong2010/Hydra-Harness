@@ -11,8 +11,8 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { buildNativePackage } from '../build-native-package.mjs'
 
 test('formatter license receipt matches the LF checkout of the generated notices', async () => {
-  const notices = await fs.readFile(new URL('../src/rust_host_web_formatter.licenses.txt', import.meta.url), 'utf8')
-  const receipt = JSON.parse(await fs.readFile(new URL('../src/rust_host_web_formatter.manifest.json', import.meta.url), 'utf8'))
+  const notices = await fs.readFile(new URL('../src/host_web_formatter.licenses.txt', import.meta.url), 'utf8')
+  const receipt = JSON.parse(await fs.readFile(new URL('../src/host_web_formatter.manifest.json', import.meta.url), 'utf8'))
   assert.doesNotMatch(notices, /\r/)
   assert.equal(createHash('sha256').update(notices).digest('hex'), receipt.licensesSha256)
 })

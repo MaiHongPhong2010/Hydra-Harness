@@ -8,7 +8,7 @@ A serialized MCP reply is suitable for neither rich model input nor Code Mode's 
 
 ## Decision
 
-The [native projector](../../../../apps/desktop-rust/src/rust_host_mcp_result.rs) separates a supported MCP execution value from its model content. Code Mode receives `{content, structuredContent?}` directly. The shared tool dispatcher retains this value only for its immediate caller, while committed tool results contain the core text/image projection. Existing approval, cancellation, revocation and tool availability checks still precede invocation. The [Cordis MCP bridge decision](../feature/2026-07-07-mcp-client-plugin.md) owns the distinction between protocol values and model projection and remains active.
+The [native projector](../../../../apps/desktop-rust/src/host_mcp_result.rs) separates a supported MCP execution value from its model content. Code Mode receives `{content, structuredContent?}` directly. The shared tool dispatcher retains this value only for its immediate caller, while committed tool results contain the core text/image projection. Existing approval, cancellation, revocation and tool availability checks still precede invocation. The [Cordis MCP bridge decision](../feature/2026-07-07-mcp-client-plugin.md) owns the distinction between protocol values and model projection and remains active.
 
 Text-like runs join with newlines; admitted images split those runs at their original positions. Resource links retain their name and URI. Unsupported audio and embedded resources produce diagnostic text while remaining available in the successful programmatic value. MCP `isError` produces an error result with text diagnostics and no programmatic success value or image storage.
 

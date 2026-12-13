@@ -1,6 +1,6 @@
 //! CEF tool arguments and schemas for the native Browser consumer.
 
-#[path = "rust_host_browser_tools_extra.rs"]
+#[path = "host_browser_tools_extra.rs"]
 mod extra;
 
 use super::{element, input_text, Tool};

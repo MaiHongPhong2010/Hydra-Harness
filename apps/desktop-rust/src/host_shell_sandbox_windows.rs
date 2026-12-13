@@ -1,7 +1,7 @@
 //! Canonical Windows WRITE_RESTRICTED tokens, reusable workspace ACEs and private temp grants.
 
 use super::{inside, TempSpec, WorkerSpec};
-#[path = "rust_host_shell_conpty_windows.rs"]
+#[path = "host_shell_conpty_windows.rs"]
 mod conpty;
 use crate::{
     policy::Preset,

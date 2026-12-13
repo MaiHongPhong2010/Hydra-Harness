@@ -1,6 +1,6 @@
 # Native CI execution
 
-Status: in_progress
+Status: completed
 Updated: 2026-12-13
 
 ## Objective
@@ -12,7 +12,7 @@ Run the [native CI redesign](native-ci-redesign.md) with the [Rust Desktop CEF c
 - [x] Check the base and inspect failed jobs.
 - [x] Repair coverage, legacy tests and native permission verification with the original gates in place.
 - [x] Publish the branch, start the pull request workflow and verify its head SHA.
-- [ ] Resolve outstanding failures and record the final verdict.
+- [x] Resolve outstanding failures and record the final verdict.
 
 ## Evidence
 
@@ -83,3 +83,11 @@ The Windows CEF package passed all nine checks in the same run. macOS Intel pass
 [Run 49034347672](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49034347672) on 327b69c87f passed the Node headless Browser, ten consumer gates, 47 Windows gates and both Linux Desktop targets. Linux coverage reached 100% on all four metrics but the PowerShell terminal test saw only echoed input. The same test passed three separate runs on WSL Ubuntu with PowerShell 7.6.10, Node 24.24.0 and a real PTY. Windows also passed it. The terminal sources and coverage gates remain unchanged.
 
 Windows ARM64 reached the cookie server for write and read. The isolation chat had no matching visible composer before navigation. The CLI fixture now opens both chats by ID in one workspace and selects the model before reload. A headless three-launch replay with a loopback model reopened the writer with a completed turn and created an empty, distinct isolation chat. The Web UI showed the matching composer at 1024 pixels under CPU and network throttling. The local replay did not reproduce the ARM64 failure.
+
+## Final verdict
+
+[CI run 49042519999, attempt 2](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49042519999/attempts/2) passed all 21 jobs, including the aggregate, on [commit e25747ad44](https://github.com/MaiHongPhong2010/Hydra-Harness/commit/e25747ad441b7a10b3ef0d2550edc7d01feb4d97). The local, remote and [PR 2](https://github.com/MaiHongPhong2010/Hydra-Harness/pull/2) head SHAs matched. All six Desktop targets passed. The PR remained open and unmerged. The version tag step was skipped.
+
+Linux Node 24 passed 18,611 tests with 41 skips. Windows Node 24 passed 18,106 with 33 skips and all 47 gates. Both reported 100% on all four coverage metrics. The headless CLI Browser passed after ten artifact and snapshot gates. Windows ARM64 verified persistence and cross-chat isolation through both launchers. The CEF preview verified site permission write and restore under a standard token. The final package [receipt](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49042519999/artifacts/16652025833) passed all nine checks.
+
+The first attempt failed on Intel macOS when the directory editor lost its typed path. The same job passed on rerun without a code or threshold change. Both logs contained an NSSpellServer timeout, so its role remains uncertain. No additional commit or release followed verification.

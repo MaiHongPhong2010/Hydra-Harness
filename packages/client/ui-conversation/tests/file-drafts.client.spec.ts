@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { ClientContext } from '@hydraharness/harness-client-runtime/client'
 import type { InputTriggerController, SubmitOutcome } from '@hydraharness/harness-client-ui-input-trigger/client'
 import { SessionInputShell } from '../src/client/input/facade.ts'
-import type { DraftAttachmentId } from '../src/client/input/contract.ts'
+import type { DraftAttachmentId } from '../src/client/contract/input.ts'
 
 const first = 'file-1' as DraftAttachmentId
 const second = 'file-2' as DraftAttachmentId

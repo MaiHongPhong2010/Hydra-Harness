@@ -1,5 +1,7 @@
 # @hydraharness/harness-client-ui-conversation
 
+[Composer data and actions](src/client/contract/input.ts) are shared by the service, slots and input machine. InputHub reads the [session queue](src/client/contract/queue.ts) without copying the array. The input bar derives draft decorations from the same state.
+
 Media render intents retain the Tool lifecycle's stable key and compatibility history while dispatching as `media-generation` Nodes outside adjacent tool activity groups. The media renderer receives the same inspection, selection, image-gallery, and session-authorized media-loading callbacks as the conversation owner.
 
 The version menu can queue a stored version as a reference for the next prompt. Selection and reference use the same session ID; the Host log restores the selected transcript across reload. Agent tools read other versions on demand with bounded pages.

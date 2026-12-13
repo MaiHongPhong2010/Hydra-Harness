@@ -13,7 +13,7 @@ import type { InputEffect, SubmitAttempt } from '../src/client/input/contract.ts
 import {
   InputMachine, PLACEHOLDER, projectClipboard, referenceDraftText,
 } from '../src/client/input/machine.ts'
-import { deriveDecorations, scanTextRefs } from '../src/client/input/decorations.ts'
+import { deriveDecorations, scanTextRefs } from '../src/client/skeleton/draft-decorations.ts'
 
 const LEGACY_PLACEHOLDER = PLACEHOLDER
 

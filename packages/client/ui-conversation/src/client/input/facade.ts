@@ -13,9 +13,10 @@ import type {
   ReferenceInsert, InputTriggerController, SubmitImageAttachment, SubmitOutcome, TokenSpan,
 } from '@hydraharness/harness-client-ui-input-trigger/client'
 import type {
-  DraftAttachmentId, EditRange, EditSelection, InputActions, InputEffect, InputNotice, InputState,
-  PasteComponent, QueuedMessage, SessionInput, SubmitAttempt,
-} from './contract.ts'
+  DraftAttachmentId, EditRange, EditSelection, InputActions, InputNotice, InputState, PasteComponent, QueuedMessage,
+  SessionInput,
+} from '../contract/input.ts'
+import type { InputEffect, SubmitAttempt } from './contract.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
 import { insertQuoteDraft } from './quotes.ts'
 import { InputMachine, projectClipboard } from './machine.ts'

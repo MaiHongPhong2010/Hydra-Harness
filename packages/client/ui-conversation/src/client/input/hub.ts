@@ -11,10 +11,10 @@
 import type { ClientContext, ISessions, SessionBinding, SessionFace, SessionId } from '@hydraharness/harness-client-runtime/client'
 import type { InputTriggerController, SubmitImageAttachment, SubmitOutcome } from '@hydraharness/harness-client-ui-input-trigger/client'
 import type { TranslateNS } from '@hydraharness/harness-client-locale/client'
-import { queueReadFaceOf } from '../queue/store.ts'
-import type { ComposerKeyboard, DraftAttachmentId, SessionInputResolver, SessionInput } from './contract.ts'
+import { queueReadFaceOf } from './queue-store.ts'
+import type { ComposerKeyboard, DraftAttachmentId, SessionInputResolver, SessionInput } from '../contract/input.ts'
 import type { InputSubmitMode } from '../contract/composer-submission.ts'
-import type { ComposerBlocks } from './blocks.ts'
+import type { ComposerBlocks } from '../contract/composer-blocks.ts'
 import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
 

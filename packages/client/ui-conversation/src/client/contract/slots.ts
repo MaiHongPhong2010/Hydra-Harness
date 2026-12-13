@@ -13,10 +13,8 @@ import type {
 import type { MarkdownFileMentions } from '@hydraharness/harness-client-ui-primitives'
 import type { MessageId } from '@hydraharness/harness-client-connection/client'
 import type {} from '@hydraharness/harness-client-ui-layout/client'
-import type { ComposerBlock } from '../input/blocks.ts'
-import type {
-  ComposerKeyboard, DraftAttachmentId, EditSelection, InputActions, InputNotice, InputState,
-} from '../input/contract.ts'
+import type { ComposerBlock } from './composer-blocks.ts'
+import type { ComposerKeyboard, DraftAttachmentId, EditSelection, InputActions, InputNotice, InputState } from './input.ts'
 import type { createChatStore } from '../stores.ts'
 import type { ComposerSubmitGesture, InputSubmitMode } from './composer-submission.ts'
 import type { ChatNode, ChatNodeKind } from './chat-nodes.ts'

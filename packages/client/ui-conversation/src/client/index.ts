@@ -18,7 +18,7 @@ export type {} from './action-cards/types.ts'
 export { apply, inject } from './apply.ts'
 export { ConversationController } from './service.ts'
 export type { BrowserAnnotationSelection, DraftBrowserAnnotation, IConversation } from './service.ts'
-export type { DraftAttachmentId } from './input/contract.ts'
+export type { DraftAttachmentId } from './contract/input.ts'
 
 export type {
   CallId, ChatStoreState, SelectionTarget, ViewTab,

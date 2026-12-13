@@ -18,16 +18,16 @@ import {
 import type {
   SessionId, SessionListState, SessionSearchResultItem, WorkspaceId, WorkspaceView,
 } from '@hydraharness/harness-client-runtime/client'
-import type { WorkspaceBrowserProps } from './contract/slots.ts'
-import type { SessionNode, SessionOrderBy } from './tree.ts'
-import { deriveFlat, deriveGroups, deriveSearchResults, UNGROUPED_KEY } from './tree.ts'
-import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './rows/Rows.tsx'
-import { FLAT_SESSION_ORDER_KEY } from './stores.ts'
-import { WorkspacePickFlow } from './WorkspacePicker.tsx'
-import { DeleteSessionDialog } from './DeleteSessionDialog.tsx'
-import css from './WorkspaceBrowser.module.css'
-import { displayProjects, isOrganized, type SessionOrganization } from './organization.ts'
-import type { SessionMenuOptions } from './SessionMenu.tsx'
+import type { WorkspaceBrowserProps } from '../contract/slots.ts'
+import type { SessionNode, SessionOrderBy } from '../tree.ts'
+import { deriveFlat, deriveGroups, deriveSearchResults, UNGROUPED_KEY } from '../tree.ts'
+import { ProjectRowItem, SearchResultItem, SessionNodeItem } from './Rows.tsx'
+import { FLAT_SESSION_ORDER_KEY } from '../stores.ts'
+import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
+import { DeleteSessionDialog } from '../DeleteSessionDialog.tsx'
+import css from '../WorkspaceBrowser.module.css'
+import { displayProjects, isOrganized, type SessionOrganization } from '../organization.ts'
+import type { SessionMenuOptions } from '../SessionMenu.tsx'
 
 const EMPTY_IDS: readonly string[] = []
 const EMPTY_SECTIONS: SessionOrganization['sections'] = []

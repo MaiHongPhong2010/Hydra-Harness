@@ -8,7 +8,7 @@ Session management needs direct access from a row and stable organization across
 
 ## Decision
 
-[Session rows](../../../../packages/client/ui-workspace/src/client/rows/Rows.tsx) open the same action menu through right-click, Shift+F10 and the overflow button. [The viewing store](../../../../packages/client/ui-workspace/src/client/stores.ts) retains pins, unread markers, custom sections and display-project assignments. Opening a row clears its explicit unread marker. Pins take precedence over custom sections, and organized rows appear once in grouped and flat views. Older persisted viewing state remains valid because the added fields are optional and acquire defaults when read or mutated.
+[Session rows](../../../../packages/client/ui-workspace/src/client/browser/Rows.tsx) open the same action menu through right-click, Shift+F10 and the overflow button. [The viewing store](../../../../packages/client/ui-workspace/src/client/stores.ts) retains pins, unread markers, custom sections and display-project assignments. Opening a row clears its explicit unread marker. Pins take precedence over custom sections, and organized rows appear once in grouped and flat views. Older persisted viewing state remains valid because the added fields are optional and acquire defaults when read or mutated.
 
 [Display-project projection](../../../../packages/client/ui-workspace/src/client/organization.ts) changes sidebar grouping only. The Host retains directory accounts and the session retains its original working directory. Deleted display projects fall back to Host membership; display-only moves never send directory-account reorder RPCs. The orphan-deletion action still resolves actual Host membership.
 

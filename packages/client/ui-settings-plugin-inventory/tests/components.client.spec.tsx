@@ -101,6 +101,70 @@ function PluginInventorySettingsTab(props: PluginInventorySettingsTabProps) {
 }
 
 describe('PluginInventorySettingsTab', () => {
+  it('hides native namespaces and repeated labels while retaining full search and mutation identifiers', async () => {
+    const entryId = 'agent-preset:standard:hydra-native:action-cards' as never
+    const snapshot: PluginInventorySnapshot = { entries: [
+      { ...NATIVE_SNAPSHOT.entries[0], entryId, moduleName: 'hydra-native:action-cards', presetId: 'standard',
+        relatedModules: ['hydra-native:action-renderer', '@example/action-renderer', 'vendor:hydra-native:action-renderer'] },
+      { ...NATIVE_SNAPSHOT.entries[1], moduleName: '@example/action-cards' },
+      { ...NATIVE_SNAPSHOT.entries[1], entryId: 'harness-action-cards' as never, moduleName: 'hydra-native:harness-action-cards' },
+    ] }
+    const native = { ...nativeControls(), list: vi.fn(async () => snapshot),
+      reset: vi.fn(async () => snapshot), overridden: () => true }
+    const props = { active: true, t, nativePlugins: native, query: 'hydra-native:action-cards' } as PluginInventorySettingsTabProps
+    const view = render(<PluginInventorySettingsTab {...props} />)
+    const row = (await screen.findByText('action-cards')).closest('[role="button"]')!
+    expect(row.querySelector('code')).toBeNull()
+    expect(row.querySelector('strong')?.title).toBe('action-cards')
+    expect(view.container.querySelector('[data-plugin-entry]')?.getAttribute('data-plugin-entry')).toBe(entryId)
+    fireEvent.click(row)
+    const details = screen.getByRole('dialog', { name: 'action-cards' })
+    expect(within(details).getAllByText('action-cards')).toHaveLength(1)
+    expect(within(details).getByText('action-renderer')).toBeTruthy()
+    expect(within(details).getByText('@example/action-renderer')).toBeTruthy()
+    expect(within(details).getByText('vendor:hydra-native:action-renderer')).toBeTruthy()
+    expect(within(details).queryByText('hydra-native:action-cards')).toBeNull()
+    fireEvent.click(within(details).getByRole('button', { name: en.resetInherited }))
+    await waitFor(() => { expect(native.reset).toHaveBeenCalledExactlyOnceWith(entryId) })
+    fireEvent.click(screen.getByRole('button', { name: en.closeDetails }))
+    fireEvent.click(screen.getByRole('switch', { name: `${en.enablePlugin} action-cards (standard: action-cards)` }))
+    fireEvent.click(screen.getByRole('button', { name: en.saveAll }))
+    await waitFor(() => { expect(native.setEnabled).toHaveBeenCalledExactlyOnceWith(entryId, true) })
+    view.rerender(<PluginInventorySettingsTab {...props} query={entryId} />)
+    expect(screen.getByText('action-cards')).toBeTruthy()
+    view.rerender(<PluginInventorySettingsTab {...props} query="" />)
+    expect(screen.getByText('harness-action-cards')).toBeTruthy()
+    const npmLabel = screen.getByText('@example/action-cards')
+    expect(npmLabel.tagName).toBe('CODE')
+    fireEvent.click(npmLabel.closest('[role="button"]')!)
+    const npmDetails = screen.getByRole('dialog', { name: 'action-cards' })
+    expect(within(npmDetails).getByText('@example/action-cards')).toBeTruthy()
+  })
+
+  it('keeps distinct native instance labels under a clean module heading', async () => {
+    const entries: PluginInventorySnapshot['entries'] = [
+      { ...NATIVE_SNAPSHOT.entries[0], entryId: 'agent-preset:standard:hydra-native:action-cards' as never,
+        moduleName: 'hydra-native:action-cards', presetId: 'standard' },
+      { ...NATIVE_SNAPSHOT.entries[0], entryId: 'agent-preset:standard:hydra-native:action-cards-fork' as never,
+        moduleName: 'hydra-native:action-cards', presetId: 'standard' },
+    ]
+    const native = { ...nativeControls(), list: vi.fn(async () => ({ entries })) }
+    const { container } = render(<PluginInventorySettingsTab {...({ active: true, t, nativePlugins: native, query: '' } as PluginInventorySettingsTabProps)} />)
+    await screen.findByRole('switch', { name: `${en.enablePlugin} action-cards (standard: action-cards-fork)` })
+    expect([...container.querySelectorAll('strong')].map(label => label.textContent)).toEqual([
+      'action-cards', 'action-cards', 'action-cards-fork',
+    ])
+    expect(screen.getByText('agent-preset:standard:action-cards-fork').tagName).toBe('CODE')
+    expect(container.querySelectorAll('code')).toHaveLength(1)
+    expect(container.textContent).not.toContain('hydra-native:')
+    expect(container.querySelector('[data-plugin-module]')?.getAttribute('data-plugin-module')).toBe('hydra-native:action-cards')
+    fireEvent.click(screen.getByRole('switch', { name: `${en.enablePlugin} action-cards (standard: action-cards-fork)` }))
+    fireEvent.click(screen.getByRole('button', { name: en.saveAll }))
+    await waitFor(() => {
+      expect(native.setEnabled).toHaveBeenCalledExactlyOnceWith('agent-preset:standard:hydra-native:action-cards-fork', true)
+    })
+  })
+
   it('shows only accepted optional-plugin policy and blocks read-only writes', async () => {
     const store = createSnapshotStore<SettingsScopeSnapshot<{ enabled: boolean }>>({ status: 'unavailable',
       value: undefined, base: undefined, user: undefined, revision: 0, writable: false, mode: 'host' })

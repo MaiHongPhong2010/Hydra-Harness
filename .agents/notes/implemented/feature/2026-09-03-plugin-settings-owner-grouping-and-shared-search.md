@@ -12,6 +12,8 @@ The Plugins, Skills, Hooks, and Marketplace tabs each rendered their rows as one
 
 `ui-settings-plugins`' `PluginsSettingsSection` now renders the surface's one search box, above the tab strip, applying regardless of which tab is active. `SettingsPluginsTabOwnerProps` (in `ui-settings`'s slot contract) widened from an empty marker to carry `query: string`; the section passes its current text through `renderSlot('settings.plugins.tab', { query }, { only: row.id })`, so every tab receives it as an ordinary owner prop. Each tab filters its own rows against that text — plugin/skill/hook names and, for Marketplace, the source string and its owner label — independent of the others; the MCP tab (in the same package) filters its native and imported rows the same way without needing the grouping helper, since MCP was never asked to group by owner.
 
+The [plugin inventory](../../../../packages/client/ui-settings-plugin-inventory/src/client/PluginInventorySettingsTab.tsx) omits the `hydra-native:` prefix from display names and hides duplicate subtitles. Search accepts both the displayed name and the full module ID. Grouping and saved changes use the complete identifiers from the [native Host](../../../../apps/desktop-rust/src/host_native_plugins.rs).
+
 ## Alternatives considered
 
 **Per-tab search boxes, unified only in copy.** Rejected: the requirement was one input, not five inputs that happen to look alike.

@@ -86,11 +86,25 @@ function phaseLabel(entry: PluginInventoryEntry, t: PluginInventorySettingsTabPr
 
 /** Compact a module specifier without guessing whether its Loader id was generated. */
 function moduleShortName(moduleName: string): string {
+  if (moduleName.startsWith('hydra-native:')) return nativeDisplayName(moduleName)
   const unscoped = moduleName.startsWith('@') ? moduleName.slice(moduleName.indexOf('/') + 1) : moduleName
   return unscoped
     .replace(/^cordis:/, '')
     .replace(/^cordis-plugin-/, '')
     .replace(/^harness-(?:host-|client-)?/, '')
+}
+
+/** Hide the native namespace in module and preset-instance labels, retaining the persisted identifier. */
+function nativeDisplayName(identifier: string): string {
+  return identifier.replace(/^(agent-preset:[^:]+:)?hydra-native:/, '$1')
+}
+
+function PluginIdentity({ name, identifier }: { name: string; identifier: string }): ReactNode {
+  const label = nativeDisplayName(identifier)
+  return <span className={css.pluginIdentity}>
+    <strong title={label}>{name}</strong>
+    {identifier === label || label !== name ? <code>{label}</code> : null}
+  </span>
 }
 
 function isEnabled(entry: PluginInventoryEntry): boolean {
@@ -258,7 +272,7 @@ function NativePluginCatalog({
     const presetPrefix = entry.presetId === undefined ? '' : `agent-preset:${entry.presetId}:`
     const instance = entry.presetId === undefined
       ? title
-      : `${title} (${entry.presetId}: ${entry.entryId.replace(presetPrefix, '')})`
+      : `${title} (${entry.presetId}: ${nativeDisplayName(entry.entryId.replace(presetPrefix, ''))})`
     return (
       <label className={css.switchControl} onClick={(event) => { event.stopPropagation() }}>
         <span>{mutating === entry.entryId ? t('saving') : enabled ? t('enabledTag') : t('disabledTag')}</span>
@@ -285,7 +299,7 @@ function NativePluginCatalog({
       </tbody></table>
       {entry.presetId === undefined ? null : <p className={css.status}>{t('presetRuntimeHint')}</p>}
       {entry.relatedModules?.length ? (
-        <div className={css.related}><strong>{t('relatedPlugins')}</strong><ul>{entry.relatedModules.map(moduleName => <li key={moduleName}><code>{moduleName}</code></li>)}</ul></div>
+        <div className={css.related}><strong>{t('relatedPlugins')}</strong><ul>{entry.relatedModules.map(moduleName => <li key={moduleName}><code>{nativeDisplayName(moduleName)}</code></li>)}</ul></div>
       ) : null}
       {entry.newSessionsOnly ? <p className={css.status}>{t('newSessionsOnly')}</p> : null}
       {entry.mixedEnabled ? <p className={css.status}>{t('mixedEnabled')}</p> : null}
@@ -336,10 +350,7 @@ function NativePluginCatalog({
                   <div className={css.inventoryRow} key={entry.entryId} data-selected={selectedEntryId === entry.entryId ? 'true' : undefined}>
                     <div className={css.rowMain} role="button" tabIndex={0} aria-expanded={selectedEntryId === entry.entryId}
                       onClick={() => { selectEntry(entry) }} onKeyDown={(event) => { rowKeyDown(event, entry) }}>
-                      <span className={css.pluginIdentity}>
-                        <strong>{name}</strong>
-                        <code>{entry.entryId === first.entryId ? entry.moduleName : entry.entryId}</code>
-                      </span>
+                      <PluginIdentity name={name} identifier={entry.entryId === first.entryId ? entry.moduleName : entry.entryId} />
                       <span className={css.typeTag}>{typeLabel(entry, t)}</span>
                       {renderRuntime(entry)}
                     </div>
@@ -356,10 +367,7 @@ function NativePluginCatalog({
                         <div className={css.inventoryRow} data-selected={selectedEntryId === first.entryId ? 'true' : undefined}>
                           <div className={css.rowMain} role="button" tabIndex={0} aria-expanded={selectedEntryId === first.entryId}
                             onClick={() => { selectEntry(first) }} onKeyDown={(event) => { rowKeyDown(event, first) }}>
-                            <span className={css.pluginIdentity}>
-                              <strong title={first.moduleName}>{title}</strong>
-                              <code>{first.moduleName}</code>
-                            </span>
+                            <PluginIdentity name={title} identifier={first.moduleName} />
                             <span className={css.typeTag}>{typeLabel(first, t)}</span>
                             {renderRuntime(first)}
                           </div>
@@ -368,7 +376,7 @@ function NativePluginCatalog({
                         <ul className={css.groupInstances}>
                           {group.map(entry => (
                             <li className={css.instanceItem} key={entry.entryId} data-plugin-entry={entry.entryId}>
-                              {row(entry, entry.entryId.replace(`agent-preset:${entry.presetId ?? ''}:`, ''))}
+                              {row(entry, nativeDisplayName(entry.entryId.replace(`agent-preset:${entry.presetId ?? ''}:`, '')))}
                             </li>
                           ))}
                         </ul>
@@ -385,7 +393,7 @@ function NativePluginCatalog({
         <Modal
           open
           title={moduleShortName(selectedEntry.moduleName)}
-          description={selectedEntry.moduleName}
+          {...selectedEntry.moduleName.startsWith('hydra-native:') ? {} : { description: selectedEntry.moduleName }}
           closeLabel={t('closeDetails')}
           onClose={() => { setSelectedEntryId(undefined) }}
         >

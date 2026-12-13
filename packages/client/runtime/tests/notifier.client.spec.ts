@@ -4,7 +4,7 @@
  */
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Notifier } from '../src/client/sessions/notifier.ts'
+import { Notifier } from '../src/client/contract/notifier.ts'
 
 const microtask = (): Promise<void> => new Promise((resolve) => { queueMicrotask(resolve) })
 
@@ -35,6 +35,18 @@ describe('Notifier', () => {
     expect(rebuilds).toBe(1)
     notifier.ensureFresh()
     expect(rebuilds).toBe(1) // clean: no second rebuild
+  })
+
+  it('delivers one notification when a reader refreshes the snapshot before the batch runs', async () => {
+    const order: string[] = []
+    const notifier = new Notifier(() => order.push('rebuild'))
+    notifier.subscribe(() => order.push('notify'))
+    notifier.markDirty()
+    notifier.markFrameDirty()
+    notifier.ensureFresh()
+    expect(order).toEqual(['rebuild'])
+    await microtask()
+    expect(order).toEqual(['rebuild', 'notify'])
   })
 
   it('notifyNow runs listeners synchronously (controlled-input contract)', () => {

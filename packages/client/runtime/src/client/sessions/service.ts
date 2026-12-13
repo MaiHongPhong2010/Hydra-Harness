@@ -22,7 +22,7 @@ import { createSnapshotStore } from '../contract/store.ts'
 import type { SessionFace } from '../contract/session.ts'
 import type { SessionListState, SessionSearchResultItem, SessionSummary } from '../contract/session-list.ts'
 import type { AgentContext, ISessions, SessionBinding, SessionProvideDescriptor, SessionReference } from '../contract/sessions.ts'
-import { createScope, scopeOf as scopeTagOf } from '../agents/scope.ts'
+import { createScope, scopeOf as scopeTagOf } from './scope.ts'
 import type { ConversationRuntime } from './conversation-assembler.ts'
 import type { PendingInteraction } from '../contract/pending.ts'
 import { SessionManager } from './manager.ts'
@@ -68,11 +68,6 @@ export class SessionForkError extends Error {
     super(`session fork failed: ${rpcError.code}: ${rpcError.message}`)
   }
 }
-
-// Scope primitives live in ../agents/scope.ts (the client mirror of host
-// @hydraharness/harness-scope, keyed by Agent identity); re-exported here so existing
-// consumers keep their import site.
-export { scopeOf } from '../agents/scope.ts'
 
 /**
  * Workspace display title of a session cwd: the path's last non-empty

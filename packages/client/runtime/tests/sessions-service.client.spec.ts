@@ -9,7 +9,8 @@
 import { Context } from '@hydraharness/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationRevision, SessionId } from '@hydraharness/harness-api-remotes/client'
-import { SessionCreateError, SessionRuntime, scopeOf } from '../src/client/sessions/service.ts'
+import { SessionCreateError, SessionRuntime } from '../src/client/sessions/service.ts'
+import { scopeOf } from '../src/client/sessions/scope.ts'
 import { conversationVersions, conversationRepresentatives } from '../src/client/sessions/conversation-versions.ts'
 import { FakeApiClient, deferred, err, fakeRemote, ok } from './fake-api.client.ts'
 

@@ -1,5 +1,5 @@
-// Notifier: subscription + batched notification primitive shared by Session and
-// SessionManager. Semantics: N markDirty calls collapse into one microtask flush, while
+// Notifier: subscription + batched notification primitive shared by sessions and workspaces.
+// Semantics: N markDirty calls collapse into one microtask flush, while
 // N markFrameDirty calls collapse into one animation-frame flush;
 // the flush rebuilds the snapshot cache BEFORE notifying (useSyncExternalStore requires a stable
 // getSnapshot reference). With no listeners the rebuild is skipped and only the dirty bit is set
@@ -10,7 +10,7 @@
 // swallow the notification — push subscribers (object-layer watchers) would
 // otherwise starve whenever any reader pulls first.
 
-/** Subscription + batched notification primitive (shared by Session and SessionManager). */
+/** Subscription + batched notification primitive (shared by sessions and workspaces). */
 export class Notifier {
   private listeners = new Set<() => void>()
   private dirty = false

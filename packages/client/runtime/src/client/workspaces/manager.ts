@@ -5,7 +5,7 @@ import type {
 } from '@hydraharness/harness-api-remotes/client'
 import { transportError } from '@hydraharness/harness-host-apiproxy/api'
 import type { WorkspaceListPhase } from '../contract/workspaces.ts'
-import { Notifier } from '../sessions/notifier.ts'
+import { Notifier } from '../contract/notifier.ts'
 import { Workspace, type WorkspaceCreateInput } from './workspace.ts'
 
 /** Immutable workspace-list snapshot. */

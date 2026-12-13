@@ -56,6 +56,12 @@ struct Source {
 
 impl Chat {
     pub async fn fork_session(self: &Arc<Self>, payload: &Value) -> Value {
+        if payload
+            .get("worktree")
+            .is_some_and(|value| !value.is_boolean())
+        {
+            return bad_request("worktree must be a boolean");
+        }
         if ["atSeq", "beforeSeq"]
             .into_iter()
             .any(|key| payload.get(key).is_some_and(Value::is_null))
@@ -790,11 +796,20 @@ impl Chat {
             .as_ref()
             .ok_or_else(|| io::Error::other("fork source has no cwd"))?
             .clone();
-        let checkout =
+        let checkout = if request.worktree == Some(false) {
+            None
+        } else {
             match branches::checkout(&self.profile, &source_cwd, &child, &self.closing).await {
+                Ok(None) if request.worktree == Some(true) => {
+                    return Ok(unavailable(
+                        &request.session_id,
+                        "A Git repository is required to fork into a worktree.",
+                    ));
+                }
                 Ok(checkout) => checkout,
                 Err(error) => return Ok(unavailable(&request.session_id, &error.to_string())),
-            };
+            }
+        };
         let distinct = checkout.is_some();
         let cwd = checkout.unwrap_or(source_cwd);
         if self.closing.load(Ordering::Relaxed) {

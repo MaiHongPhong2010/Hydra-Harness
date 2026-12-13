@@ -340,6 +340,15 @@ impl Catalog {
     }
 
     pub fn resolve(&self, selection: &Selection) -> io::Result<Model> {
+        self.resolve_model(selection, true)
+    }
+
+    /// Resolves current route metadata even when its authentication is unavailable.
+    pub fn access_model(&self, selection: &Selection) -> io::Result<Model> {
+        self.resolve_model(selection, false)
+    }
+
+    fn resolve_model(&self, selection: &Selection, require_ready: bool) -> io::Result<Model> {
         if selection.provider == DEEPSEEK_ACCOUNT {
             if let Some(error) = self
                 .deepseek_account
@@ -370,7 +379,9 @@ impl Catalog {
                 io::Error::other("the selected model is unavailable in the current profile")
             })?
         };
-        model.require_ready()?;
+        if require_ready {
+            model.require_ready()?;
+        }
         model.select_reasoning(selection.reasoning_effort.as_deref())?;
         model.tier = super::service_tier::Resolved::resolve(
             model.protocol,
@@ -740,6 +751,75 @@ fn resource_url(base: &str, resource: &[&str]) -> Result<Url, &'static str> {
 #[cfg(test)]
 mod media_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn unavailable_authentication_keeps_exact_route_metadata_without_making_it_routable() {
+        let home = tempfile::tempdir().unwrap();
+        let settings = std::sync::Arc::new(
+            super::super::profile::Settings::open(
+                home.path(),
+                Selection::new("provider-a", "same-model"),
+            )
+            .unwrap(),
+        );
+        let credentials =
+            std::sync::Arc::new(super::super::credentials::Credentials::open(home.path()).unwrap());
+        let pool = super::super::account_pool::Pool::new(
+            credentials,
+            settings,
+            tokio::sync::broadcast::channel(8).0,
+            tokio::sync::watch::channel(false).0,
+        );
+        let mut routes = BTreeMap::new();
+        for (provider, context) in [("provider-a", 4096), ("provider-b", 8192)] {
+            let mut model = Model::route(
+                &Client::new(),
+                Url::parse("https://fixture.example/v1/responses").unwrap(),
+                provider.into(),
+                "same-model".into(),
+                Auth::Unavailable("missing key"),
+                false,
+                None,
+                Protocol::Responses,
+            );
+            model.context_window = Some(context);
+            routes.insert(
+                provider.into(),
+                Route {
+                    deepseek: None,
+                    name: provider.into(),
+                    models: BTreeMap::from([("same-model".into(), model)]),
+                    entries: vec![],
+                    probe: None,
+                },
+            );
+        }
+        let catalog = Catalog {
+            default: Selection::new("provider-a", "same-model"),
+            tool_mode: code::Mode::default(),
+            speed: super::super::service_tier::Tier::default(),
+            routes,
+            directory: vec![],
+            failures: vec![],
+            deepseek_account: None,
+            account_probe: Err("unavailable"),
+            account_pool: pool,
+        };
+        for (provider, context) in [("provider-a", 4096), ("provider-b", 8192)] {
+            let selection = Selection::new(provider, "same-model");
+            assert!(catalog.resolve(&selection).is_err());
+            assert_eq!(
+                catalog.access_model(&selection).unwrap().access().await,
+                json!({"provider":provider,"model":"same-model","mode":"unknown","contextWindow":context})
+            );
+        }
+        assert!(catalog
+            .access_model(&Selection::new("provider-c", "same-model"))
+            .is_err());
+        assert!(catalog
+            .access_model(&Selection::new("provider-a", "missing-model"))
+            .is_err());
+    }
 
     #[test]
     fn installed_providers_resolve_every_supported_conversation_protocol_on_a_custom_gateway() {

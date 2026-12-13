@@ -173,6 +173,17 @@ impl Pool {
             .ok_or_else(|| io::Error::other("chatgpt has no connected account"))
     }
 
+    /// Identifies a single usable account without rotating, refreshing, or exposing credentials.
+    pub fn status_account(&self) -> io::Result<Option<String>> {
+        self.ready()?;
+        let rows = accounts::read(&self.credentials, accounts::CHATGPT)?;
+        status_account(
+            &rows,
+            &self.settings.snapshot().authorization(),
+            oauth_chatgpt::now(),
+        )
+    }
+
     pub async fn lease(
         self: &Arc<Self>,
         id: String,
@@ -272,5 +283,77 @@ impl Pool {
             let _active = pool.active.write().unwrap();
         })
         .await;
+    }
+}
+
+fn status_account(rows: &[Value], config: &Config, now: f64) -> io::Result<Option<String>> {
+    let [row] = rows else {
+        return Err(io::Error::other("request account is not uniquely resolved"));
+    };
+    let credential = &row["credential"];
+    config.check_scope(credential)?;
+    if credential["type"] != "oauth"
+        || !credential["access"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+        || !credential["accountId"]
+            .as_str()
+            .is_some_and(|value| !value.is_empty())
+        || !credential["expires"]
+            .as_f64()
+            .is_some_and(|expires| expires > now)
+    {
+        return Err(io::Error::other("account credential is unavailable"));
+    }
+    // Older account records can use an email as their request id; status must not expose it.
+    Ok(row["id"]
+        .as_str()
+        .filter(|id| {
+            !id.is_empty()
+                && id.len() <= 256
+                && id
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-:".contains(&byte))
+        })
+        .map(str::to_owned))
+}
+
+#[cfg(test)]
+mod status_tests {
+    use super::*;
+
+    fn account() -> Value {
+        json!({"id":"account-fixture","label":"private@example.test","credential":{
+            "type":"oauth","access":"secret-access","refresh":"secret-refresh",
+            "accountId":"private-account","expires":2000}})
+    }
+
+    #[test]
+    fn reports_only_a_single_live_scoped_account_request_id() {
+        let config = Config::default();
+        let row = account();
+        assert_eq!(
+            status_account(&[row.clone()], &config, 1000.0).unwrap(),
+            Some("account-fixture".into())
+        );
+        assert!(status_account(&[], &config, 1000.0).is_err());
+        assert!(status_account(&[row.clone(), row.clone()], &config, 1000.0).is_err());
+        for (field, value) in [
+            ("type", json!("api_key")),
+            ("expires", json!(1000)),
+            ("access", json!("")),
+            ("accountId", json!("")),
+            ("hydraNativeAuth", json!({"clientId":"different"})),
+        ] {
+            let mut changed = row.clone();
+            changed["credential"][field] = value;
+            assert!(
+                status_account(&[changed], &config, 1000.0).is_err(),
+                "{field}"
+            );
+        }
+        let mut personal = row;
+        personal["id"] = json!("private@example.test");
+        assert_eq!(status_account(&[personal], &config, 1000.0).unwrap(), None);
     }
 }

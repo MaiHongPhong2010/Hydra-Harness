@@ -88,6 +88,45 @@ const api = (ctx: Context) => createApiProxy(ctx, {
 })
 
 describe('sessions.fork', () => {
+  it('rejects a requested Git worktree before creating a Node child', async () => {
+    const ctx = await composed()
+    const source = liveAgent(ctx, 'source-worktree', 1)
+    const original = [...source.events]
+    const create = vi.spyOn(ctx.agents, 'create')
+    const response = await api(ctx).sessions.fork(request({ sessionId: source.id, worktree: true }))
+    expect(response.result).toMatchObject({ ok: false, error: {
+      code: 'fork-unavailable', details: { sessionId: source.id },
+      message: 'Git worktree forks require the native Rust Host.',
+    } })
+    expect(create).not.toHaveBeenCalled()
+    expect(source.events).toEqual(original)
+    await ctx.fiber.dispose()
+  })
+
+  it('forks an explicit current-workspace request into the source workspace', async () => {
+    const ids: SessionId[] = []
+    const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>().mockResolvedValue(undefined)
+    const ctx = await composed([{ sessionIds: ids, attachSession } as unknown as Workspace])
+    const source = liveAgent(ctx, 'source-current-workspace', 1)
+    ids.push(source.id)
+    const response = await api(ctx).sessions.fork(request({ sessionId: source.id, worktree: false }))
+    expect(response.result.ok).toBe(true)
+    if (!response.result.ok) throw new Error(response.result.error.message)
+    expect(ctx.sessions.get(response.result.value.sessionId)?.header.cwd).toBe('/proj')
+    expect(attachSession).toHaveBeenCalledWith(response.result.value.sessionId)
+    await ctx.fiber.dispose()
+  })
+
+  it('accepts only optional boolean worktree selection at the wire parser', () => {
+    for (const worktree of [true, false]) {
+      expect(sessionForkRequestSchema.parse({ sessionId: 'source', worktree })).toEqual({ sessionId: 'source', worktree })
+    }
+    expect(sessionForkRequestSchema.parse({ sessionId: 'source' })).toEqual({ sessionId: 'source' })
+    for (const worktree of [null, 'true', 0, 1, {}]) {
+      expect(sessionForkRequestSchema.safeParse({ sessionId: 'source', worktree }).success).toBe(false)
+    }
+  })
+
   it.each([1, 4])('forks before prompt %s without inheriting that turn or changing the source', async (beforeSeq) => {
     const ctx = await composed()
     const source = liveAgent(ctx, 'source-edit', 2)

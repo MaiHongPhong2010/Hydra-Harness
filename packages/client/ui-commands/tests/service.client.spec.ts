@@ -187,7 +187,91 @@ const themeContribution = (over: Partial<CommandContribution> = {}): CommandCont
 const req = (query: string, position: 'leading' | 'inline' = 'leading') =>
   ({ query, position, signal: new AbortController().signal })
 
+describe('client actions', () => {
+  it('runs the action once per pending scope and removes only the original draft on success', async () => {
+    const { command, source, mint, executeCalls } = await bench()
+    const scope = mint('s1')
+    const consumes: ConsumeTokenRequest[] = []
+    scope.ctx.on('slash/input-consume-token', (r) => { consumes.push(r); return true })
+    const pending = Promise.withResolvers<undefined>()
+    const run = vi.fn(() => pending.promise)
+    command.register(themeContribution({ name: 'rename', ui: { kind: 'action', acceptsArgs: true, run } }))
+    const session = proj('s1')
+    const enter = (line: string) => source.matchEnter!(session, line, new AbortController().signal, { images: 0 })
+    const leading = await source.candidates(session, req('rename'))
+    expect(leading.map(row => row.name)).toEqual(['rename'])
+    expect(await source.candidates(session, req('rename', 'inline'))).toEqual([])
+    expect(await enter(' /ReName   Branch A ')).toBe('handled')
+    expect(await enter('/rename Branch B')).toBe('handled')
+    expect(run).toHaveBeenCalledExactlyOnceWith(session, 'Branch A')
+    expect(consumes).toEqual([])
+    pending.resolve(undefined)
+    await vi.waitFor(() => { expect(consumes).toEqual([{ guard: { kind: 'bare-token', token: '/ReName   Branch A' } }]) })
+    expect(menuPick(source, 'rename', session)).toBe('handled')
+    await vi.waitFor(() => { expect(consumes[1]).toEqual({ guard: { kind: 'span', span: { start: 0, end: 7, draftRev: 3 } } }) })
+    expect(run).toHaveBeenLastCalledWith(session, '')
+    expect(executeCalls).toEqual([])
+  })
+
+  it('rejects unsupported arguments and images, surfaces local errors and ignores missing or replaced scopes', async () => {
+    const { command, source, mint, notices } = await bench()
+    const session = proj('s1')
+    const enter = (line: string, images = 0) => source.matchEnter!(session, line, new AbortController().signal, { images })
+    const run = vi.fn<() => Promise<void>>()
+    command.register(themeContribution({ name: 'archive', ui: { kind: 'action', run } }))
+    expect(await enter('/Archive')).toBe('handled')
+    expect(run).not.toHaveBeenCalled()
+    const scope = mint('s1')
+    const consume = vi.fn(() => true as const)
+    scope.ctx.on('slash/input-consume-token', consume)
+    await expect(enter('/Archive arg')).rejects.toThrow('notice.unexpectedArguments')
+    await expect(enter('/archive', 1)).rejects.toThrow('notice.imagesUnsupported')
+    run.mockRejectedValueOnce(new Error('not saved')).mockRejectedValueOnce('offline')
+    await enter('/Archive')
+    await enter('/archive')
+    expect(notices.map(n => n.text)).toEqual(['not saved', 'offline'])
+    const stale = Promise.withResolvers<undefined>()
+    run.mockReturnValueOnce(stale.promise)
+    await enter('/archive')
+    mint('s1')
+    stale.reject(new Error('stale'))
+    await Promise.resolve()
+    const replaced = Promise.withResolvers<undefined>()
+    run.mockReturnValueOnce(replaced.promise)
+    await enter('/archive')
+    mint('s1').ctx.on('slash/input-consume-token', consume)
+    replaced.resolve(undefined)
+    await Promise.resolve()
+    expect(consume).not.toHaveBeenCalled()
+    expect(notices).toHaveLength(2)
+  })
+
+  it('resolves exact mixed-case popup commands without changing the draft guard', async () => {
+    const { command, source, mint } = await bench()
+    const scope = mint('s1')
+    const consumes: ConsumeTokenRequest[] = []
+    scope.ctx.on('slash/input-consume-token', (r) => { consumes.push(r); return true })
+    command.register(themeContribution({ name: 'mcp' }))
+    await source.matchEnter!(proj('s1'), '/MCP', new AbortController().signal, { images: 0 })
+    const popup = command.popupFor(scope.ctx)
+    await vi.waitFor(() => { expect(popup.state.getSnapshot()).toMatchObject({ open: true, command: 'mcp', status: 'ready' }) })
+    await popup.select(0)
+    expect(consumes).toEqual([{ guard: { kind: 'bare-token', token: '/MCP' } }])
+  })
+})
+
 describe('registration', () => {
+  it('rejects construction when the locale or trigger service is unavailable', async () => {
+    const unlocalized = new Context()
+    expect(() => new CommandUiRuntime(unlocalized)).toThrow('locale service unavailable')
+    await unlocalized.fiber.dispose()
+
+    const withoutTriggers = new Context()
+    withoutTriggers.provide('locale', { bind: () => (key: string) => key })
+    expect(() => new CommandUiRuntime(withoutTriggers)).toThrow('slash service unavailable')
+    await withoutTriggers.fiber.dispose()
+  })
+
   it('registers the "/" source with matchSpace/matchEnter/warm hooks and removes it on fiber disposal', async () => {
     const { registered, source, fiber } = await bench()
     expect(typeof source.matchSpace).toBe('function')
@@ -340,6 +424,28 @@ describe('decorations (bare-invocation UI on host commands)', () => {
     const { command } = await bench()
     command.decorate(goalDecoration())
     expect(() => { command.decorate(goalDecoration()) }).toThrow('duplicate decoration for /goal')
+  })
+
+  it('uses an available menu decoration, falls back when unavailable, and releases its name on disposal', async () => {
+    const { command, source, mint, warm, executeCalls } = await bench()
+    const scope = mint('s1')
+    const consume = vi.fn(() => true as const)
+    scope.ctx.on('slash/input-consume-token', consume)
+    let available = true
+    const dispose = command.decorate(goalDecoration({ available: () => available }))
+    await warm(proj('s1'))
+    expect(menuPick(source, 'goal', proj('s1'))).toBe('handled')
+    const popup = command.popupFor(scope.ctx)
+    await vi.waitFor(() => { expect(popup.state.getSnapshot().status).toBe('ready') })
+    await popup.select(0)
+    expect(consume).toHaveBeenCalledExactlyOnceWith({ guard: { kind: 'span', span: { start: 0, end: 5, draftRev: 3 } } })
+    expect(executeCalls).toEqual([])
+
+    available = false
+    expect(menuPick(source, 'goal', proj('s1'))).toMatchObject({ claim: { token: '/goal ' } })
+    dispose()
+    expect(menuPick(source, 'goal', proj('s1'))).toMatchObject({ claim: { token: '/goal ' } })
+    expect(() => { command.decorate(goalDecoration())() }).not.toThrow()
   })
 })
 
@@ -683,6 +789,23 @@ describe('detached admission notices', () => {
     await flush()
     expect(notices).toEqual([])
   })
+
+  it('reports a rejected transport value and tolerates an unloaded conversation service', async () => {
+    const { ctx, source, mint, warm, notices } = await bench()
+    mint('s1')
+    await warm(proj('s1'))
+    const execute = vi.spyOn(ctx.remote.commands, 'execute').mockRejectedValueOnce('transport closed')
+    menuPick(source, 'plan', proj('s1'))
+    await flush()
+    expect(notices).toEqual([{ scope: sid('s1'), level: 'error', text: 'transport closed' }])
+
+    ctx.set('conversation', undefined)
+    execute.mockRejectedValueOnce(new Error('disconnected'))
+    menuPick(source, 'plan', proj('s1'))
+    await flush()
+    expect(notices).toHaveLength(1)
+    expect(execute).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('register (contribution face)', () => {
@@ -696,6 +819,17 @@ describe('register (contribution face)', () => {
 })
 
 describe('popupFor', () => {
+  it('does not open a popup for a session without a scope and rejects an unloaded sessions service', async () => {
+    const { ctx, command, source, mint } = await bench()
+    const options = vi.fn(() => Promise.resolve([{ id: 'dark', label: 'Dark' }]))
+    command.register(themeContribution({ ui: themeUi({ options }) }))
+    expect(menuPick(source, 'theme', proj('missing'))).toBe('handled')
+    expect(options).not.toHaveBeenCalled()
+    const scope = mint('s1')
+    ctx.set('sessions', undefined)
+    expect(() => command.popupFor(scope.ctx)).toThrow('sessions service unavailable')
+  })
+
   it('resolves lazily per session; a foreign session gets its own controller; unscoped ctx throws', async () => {
     const { ctx, command, mint } = await bench()
     const a = mint('s1')
@@ -725,6 +859,26 @@ describe('popupFor', () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith({ id: 'dark', label: 'Dark' } satisfies SelectOption, proj('s1'))
     expect(consumes).toEqual([{ guard: { kind: 'span', span: { start: 0, end: 6, draftRev: 3 } } }])
     expect(focus).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a replacement focus hook when the previous binding unmounts and removes the current binding', async () => {
+    const { command, source, mint } = await bench()
+    command.register(themeContribution())
+    const scope = mint('s1')
+    const previous = vi.fn()
+    const current = vi.fn()
+    const unbindPrevious = command.bindComposerFocus(sid('s1'), previous)
+    const unbindCurrent = command.bindComposerFocus(sid('s1'), current)
+    unbindPrevious()
+    menuPick(source, 'theme', proj('s1'))
+    const popup = command.popupFor(scope.ctx)
+    popup.dismiss({ focusComposer: true })
+    expect(current).toHaveBeenCalledOnce()
+    expect(previous).not.toHaveBeenCalled()
+    unbindCurrent()
+    menuPick(source, 'theme', proj('s1'))
+    popup.dismiss({ focusComposer: true })
+    expect(current).toHaveBeenCalledOnce()
   })
 
   it('the enter path opens with the bare-token guard', async () => {

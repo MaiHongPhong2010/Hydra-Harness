@@ -391,6 +391,109 @@ describe('live event path', () => {
 })
 
 describe('paging', () => {
+  it('loads all history through real decreasing cursors, including pages with no chat nodes', async () => {
+    const { api, session } = makeSession()
+    api.onHistory = payload => payload.beforeSeq === undefined
+      ? histResponse([ev.user(4, 'newest')], true)
+      : payload.beforeSeq === 4
+        ? histResponse([ev.turnStart(3, 1)], true)
+        : histResponse([ev.user(2, 'oldest')], false)
+    await session.open()
+    await session.loadAllHistory(new AbortController().signal)
+    expect(api.callsOf('session.history')).toMatchObject([{ sessionId: SID }, { beforeSeq: 4 }, { beforeSeq: 3 }])
+    expect(api.callsOf('session.history')[0]).not.toHaveProperty('beforeSeq')
+    expect(session.getSnapshot().nodes.map(row => row.seq)).toEqual([2, 4])
+    expect(session.getSnapshot()).toMatchObject({ hasMore: false, loadingOlder: false })
+    await session.loadAllHistory(new AbortController().signal)
+    expect(api.callsOf('session.history')).toHaveLength(3)
+  })
+
+  it('loads a sparse active version without mixing pages from a different version', async () => {
+    const { api, session } = makeSession()
+    const versionId = SessionVersionId('current')
+    api.onHistory = payload => Promise.resolve(ok({
+      events: entries([ev.user(payload.beforeSeq === undefined ? 10 : 2, 'version text')]) as never[],
+      hasMore: payload.beforeSeq === undefined,
+      versionId,
+    }))
+    await session.open()
+    await session.loadAllHistory(new AbortController().signal)
+    expect(session.getSnapshot().nodes.map(row => row.seq)).toEqual([2, 10])
+    expect(session.getSnapshot().hasMore).toBe(false)
+  })
+
+  it('accepts a confirmed empty final page but rejects failed, stalled, discontinuous and changed-version pages', async () => {
+    const { api, session } = makeSession()
+    api.onHistory = () => histResponse([ev.user(6, 'current')], true)
+    await session.open()
+    api.onHistory = () => Promise.resolve(err({ code: 'internal', message: 'private server failure', details: {} }))
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('could not be loaded')
+    api.onHistory = () => Promise.reject(new Error('transport failed'))
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('transport failed')
+    api.onHistory = () => histResponse([], true)
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('did not advance')
+    api.onHistory = () => histResponse([ev.user(6, 'duplicate')], true)
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('did not advance')
+    api.onHistory = () => histResponse([ev.user(3, 'gap')], false)
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('discontinuous')
+    api.onHistory = () => Promise.resolve(ok({ events: [], hasMore: false, versionId: SessionVersionId('other') }))
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('version changed')
+    expect(session.getSnapshot().nodes.map(row => row.seq)).toEqual([6])
+    expect(session.getSnapshot()).toMatchObject({ hasMore: true, loadingOlder: false })
+    api.onHistory = () => histResponse([], false)
+    await session.loadAllHistory(new AbortController().signal)
+    expect(session.getSnapshot().hasMore).toBe(false)
+  })
+
+  it('cancels a pending page promptly and refuses to adopt its late response', async () => {
+    const { api, session } = makeSession()
+    api.onHistory = () => histResponse([ev.user(6, 'current')], true)
+    await session.open()
+    const gate = deferred<Awaited<ReturnType<FakeApiClient['onHistory']>>>()
+    api.onHistory = () => gate.promise
+    const controller = new AbortController()
+    const preparation = session.loadAllHistory(controller.signal)
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('already loading')
+    controller.abort()
+    await expect(preparation).rejects.toThrow('cancelled')
+    gate.resolve(await histResponse([ev.user(5, 'late')], false))
+    await Promise.resolve()
+    expect(session.getSnapshot()).toMatchObject({ hasMore: true, loadingOlder: false })
+    expect(session.getSnapshot().nodes.map(row => row.seq)).toEqual([6])
+    await expect(session.loadAllHistory(controller.signal)).rejects.toThrow()
+  })
+
+  it('rejects cold, removed, superseded and previously truncated windows', async () => {
+    const { api, session } = makeSession()
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('window changed')
+    api.onHistory = () => histResponse([ev.user(6, 'old window')], true)
+    await session.open()
+    const gate = deferred<Awaited<ReturnType<FakeApiClient['onHistory']>>>()
+    api.onHistory = () => gate.promise
+    const preparation = session.loadAllHistory(new AbortController().signal)
+    api.onHistory = () => histResponse([ev.user(20, 'replacement')], false)
+    await session.resync()
+    gate.resolve(await histResponse([ev.user(5, 'stale')], false))
+    await expect(preparation).rejects.toThrow('window changed')
+    expect(session.getSnapshot().nodes.map(row => row.seq)).toEqual([20])
+    api.onHistory = () => histResponse([ev.user(6, 'retry')], true)
+    await session.resync()
+    api.onHistory = () => histResponse([ev.user(3, 'gap')], false)
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await session.loadOlder()
+    } finally {
+      errorSpy.mockRestore()
+    }
+    expect(session.getSnapshot().hasMore).toBe(false)
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('incomplete')
+    api.onHistory = () => histResponse([ev.user(1, 'clean')], false)
+    await session.resync()
+    await session.loadAllHistory(new AbortController().signal)
+    session.handleRemoved()
+    await expect(session.loadAllHistory(new AbortController().signal)).rejects.toThrow('window changed')
+  })
+
   it('prepends an older page and keeps seq continuity', async () => {
     const older = plainTurn(0, 0, 'old ask', 'old answer')
     const newer = plainTurn(6, 1, 'new ask', 'new answer')

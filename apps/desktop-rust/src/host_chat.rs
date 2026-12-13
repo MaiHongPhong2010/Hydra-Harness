@@ -1455,7 +1455,15 @@ impl Chat {
                 continue;
             }
             let mut value = catalog.models();
-            value["routable"] = json!(catalog.resolve(&selection).is_ok());
+            let model = catalog.resolve(&selection);
+            value["routable"] = json!(model.is_ok());
+            value["access"] = match model {
+                Ok(model) => model.access().await,
+                Err(_) => match catalog.access_model(&selection) {
+                    Ok(model) => model.access().await,
+                    Err(_) => json!({"provider":selection.provider,"model":selection.model,"mode":"unknown"}),
+                },
+            };
             value["current"] = json!(selection);
             return ok(value);
         }

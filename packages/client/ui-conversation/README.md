@@ -2,6 +2,10 @@
 
 [Composer data and actions](src/client/contract/input.ts) are shared by the service, slots and input machine. InputHub reads the [session queue](src/client/contract/queue.ts) without copying the array. The input bar derives draft decorations from the same state.
 
+Use `/init` in a workspace to ask the current agent to create or update `AGENTS.md`. The request uses the session's normal tools and permissions and asks the agent to preserve existing guidance. `/share` offers Markdown copy and download, plus the system sharing dialog where supported. The picker loads older pages before confirmation and stops if the history is incomplete. The export contains visible user and finished assistant text. It excludes private reasoning, tool data, attachments and drafts.
+
+The optional `/status` popup reads the addressed session ID, the context meter's pressure, recorded capacity and approximate remaining tokens, composition estimates, and the Host's selected provider/model. Current model context and maximum output token limits appear separately when the Host reports them. Context pressure and capacity are independent last-recorded values and can temporarily refer to different requests after a model switch. Account authentication and provider usage require Host metadata matching both the current provider and model; account usage is fetched only for the exact current account. API-key routes, unsupported reports and unavailable metadata show unavailable quotas. Rows are read-only and never change the session or authentication.
+
 Media render intents retain the Tool lifecycle's stable key and compatibility history while dispatching as `media-generation` Nodes outside adjacent tool activity groups. The media renderer receives the same inspection, selection, image-gallery, and session-authorized media-loading callbacks as the conversation owner.
 
 The version menu can queue a stored version as a reference for the next prompt. Selection and reference use the same session ID; the Host log restores the selected transcript across reload. Agent tools read other versions on demand with bounded pages.

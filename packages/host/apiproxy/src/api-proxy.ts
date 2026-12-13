@@ -3043,7 +3043,14 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
       },
 
       async fork(request) {
-        const { sessionId, atSeq, beforeSeq } = request.payload
+        const { sessionId, atSeq, beforeSeq, worktree } = request.payload
+        if (worktree === true) {
+          return err(request, {
+            code: 'fork-unavailable',
+            message: 'Git worktree forks require the native Rust Host.',
+            details: { sessionId },
+          })
+        }
         let source: SessionReadState
         try {
           source = await readSessionState(sessionId)

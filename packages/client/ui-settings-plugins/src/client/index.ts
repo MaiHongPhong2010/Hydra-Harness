@@ -35,6 +35,8 @@ import { MCP_SETTINGS_NS, McpSettingsController } from './mcp-settings-controlle
 import { WEB_SEARCH_NS, WebSearchCardController } from './web-search-card-controller.ts'
 import { PAGE_MEMORY_NS, PageMemoryCardController } from './page-memory-card-controller.ts'
 import { en } from './locales.ts'
+import { mcpCommand } from './mcp-command.ts'
+import type { CommandUiContract } from '@hydraharness/harness-client-ui-commands/client'
 
 export type { PluginsSettingsSectionInjected, PluginsSettingsSectionProps } from './PluginsSettingsSection.tsx'
 export type { ConfigurablePluginsTabProps } from './ConfigurablePluginsTab.tsx'
@@ -153,6 +155,25 @@ export function apply(ctx: ClientContext): void {
       return result.value
     },
   } : undefined
+
+  ctx.inject(['commandUi', 'workspaces', 'sessions'], (scope: ClientContext) => {
+    const commandUi = scope.get('commandUi') as CommandUiContract
+    scope.effect(() => commandUi.register(mcpCommand({
+      ...(connection.isLoopback ? {
+        user: async (target) => {
+          const result = await ctx.remote.pluginInventory.listMcpServers(target)
+          if (!result.ok) throw new Error('MCP inventory unavailable')
+          return result.value
+        },
+      } : {}),
+      ...(importedMcp === undefined ? {} : { imported: importedMcp.list }),
+      ...(nativeMcp === undefined ? {} : { builtins: nativeMcp.list }),
+      workspace: (id) => {
+        const parent = scope.sessions.subagentAddress(id)?.parentSessionId
+        return scope.workspaces.list.getSnapshot().items.find(workspace => workspace.sessionIds.includes(parent ?? id))?.workspaceId
+      },
+    }, t)), 'ui-settings-plugins: /mcp inventory')
+  })
 
   // The credential a card reports is not part of any settings section, so its
   // scope publishes nothing when one is written. This is the only signal that

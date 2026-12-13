@@ -514,6 +514,59 @@ impl Model {
         &self.endpoint
     }
 
+    /// Reports only the authentication resolved for this exact route, without refreshing accounts.
+    pub async fn access(&self) -> Value {
+        let mut value = json!({"provider":self.provider,"model":self.id,"mode":"unknown"});
+        if let Some(context) = self.context_window {
+            value["contextWindow"] = json!(context);
+        }
+        if let Some(output) = self.output_capacity.or(self.max_tokens) {
+            value["maxOutputTokens"] = json!(output);
+        }
+        let auth = match self
+            .deepseek
+            .as_ref()
+            .map(super::deepseek::Call::auth)
+            .transpose()
+        {
+            Ok(auth) => auth.unwrap_or_else(|| self.auth.clone()),
+            Err(_) => return value,
+        };
+        match auth {
+            Auth::Bearer(keys) | Auth::FixedBearer(keys) | Auth::Anthropic(keys)
+                if !keys.is_empty() =>
+            {
+                value["mode"] = json!("api-key");
+            }
+            Auth::ChatGpt(pool)
+                if self.provider == super::chatgpt::PROVIDER
+                    && self.protocol == Protocol::Codex =>
+            {
+                if let Ok(Ok(account)) =
+                    tokio::task::spawn_blocking(move || pool.status_account()).await
+                {
+                    value["mode"] = json!("account");
+                    value["authorizationKey"] = json!(super::accounts::CHATGPT);
+                    if let Some(account) = account {
+                        value["accountId"] = json!(account);
+                    }
+                }
+            }
+            Auth::DeepSeekAccount(runtime)
+                if self.provider == super::deepseek::ACCOUNT_PROVIDER
+                    && self.protocol == Protocol::DeepSeekMessages =>
+            {
+                if let Ok(Some(credential)) = runtime.deepseek_credential(&self.endpoint).await {
+                    value["mode"] = json!("account");
+                    value["authorizationKey"] = json!(super::authorization::deepseek_account::KEY);
+                    value["accountId"] = json!(credential.revision);
+                }
+            }
+            _ => {}
+        }
+        value
+    }
+
     pub fn http(&self) -> Client {
         self.client.clone()
     }
@@ -1481,6 +1534,181 @@ fn digest(bytes: &[u8]) -> String {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
+}
+
+#[cfg(test)]
+mod access_tests {
+    use super::super::{
+        authorization,
+        credentials::Credentials,
+        profile::{Selection, Settings},
+    };
+    use super::*;
+    use std::sync::Arc;
+
+    fn route(provider: &str, auth: Auth, protocol: Protocol) -> Model {
+        Model::route(
+            &Model::client().unwrap(),
+            Url::parse("https://api.deepseek.com/anthropic/v1/messages").unwrap(),
+            provider.into(),
+            "shared-model-id".into(),
+            auth,
+            false,
+            None,
+            protocol,
+        )
+    }
+
+    fn runtime(path: &Path) -> (Arc<authorization::Runtime>, Arc<Credentials>) {
+        let credentials = Arc::new(Credentials::open(path).unwrap());
+        let settings =
+            Arc::new(Settings::open(path, Selection::new("fixture", "shared-model-id")).unwrap());
+        let runtime = authorization::Runtime::new(
+            Arc::clone(&credentials),
+            settings,
+            tokio::sync::broadcast::channel(8).0,
+            super::super::deepseek_account_catalog::Runtime::new(),
+        );
+        (runtime, credentials)
+    }
+
+    #[tokio::test]
+    async fn reports_the_resolved_key_route_without_endpoint_or_credentials() {
+        for provider in ["provider-a", "provider-b"] {
+            let model = route(
+                provider,
+                Auth::supplied("private-api-secret").unwrap(),
+                Protocol::Responses,
+            );
+            assert_eq!(
+                model.access().await,
+                json!({"provider":provider,"model":"shared-model-id","mode":"api-key"})
+            );
+        }
+        for auth in [
+            Auth::Anonymous,
+            Auth::Unavailable("private diagnostic"),
+            Auth::from_keys([]),
+        ] {
+            assert_eq!(
+                route("provider-a", auth, Protocol::Completions)
+                    .access()
+                    .await,
+                json!({"provider":"provider-a","model":"shared-model-id","mode":"unknown"})
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn capacities_are_resolved_model_facts_independent_of_authentication() {
+        for auth in [
+            Auth::Unavailable("missing credential"),
+            Auth::supplied("private-key").unwrap(),
+        ] {
+            let mut model = route("provider-a", auth, Protocol::Completions);
+            model.context_window = Some(8192);
+            model.max_tokens = Some(256);
+            model.output_capacity = Some(1024);
+            let access = model.access().await;
+            assert_eq!(access["contextWindow"], 8192);
+            assert_eq!(access["maxOutputTokens"], 1024);
+            model.output_capacity = None;
+            assert_eq!(model.access().await["maxOutputTokens"], 256);
+            model.max_tokens = None;
+            model.context_window = None;
+            assert!(model.access().await.get("contextWindow").is_none());
+            assert!(model.access().await.get("maxOutputTokens").is_none());
+        }
+    }
+
+    #[tokio::test]
+    async fn deepseek_status_uses_the_endpoint_bound_authorization_usage_revision() {
+        let directory = tempfile::tempdir().unwrap();
+        let (runtime, credentials) = runtime(directory.path());
+        let model = route(
+            super::super::deepseek::ACCOUNT_PROVIDER,
+            Auth::DeepSeekAccount(Arc::clone(&runtime)),
+            Protocol::DeepSeekMessages,
+        );
+        assert_eq!(model.access().await["mode"], "unknown");
+        let record = json!({"kind":"grant","payload":{"version":1,"token":"private-account-token",
+            "issuer":"https://platform.deepseek.com"}});
+        credentials
+            .modify_record(authorization::deepseek_account::KEY, |_| {
+                Ok(Some(record.clone()))
+            })
+            .unwrap();
+        assert_eq!(
+            model.access().await,
+            json!({"provider":super::super::deepseek::ACCOUNT_PROVIDER,
+            "model":"shared-model-id","mode":"account","authorizationKey":authorization::deepseek_account::KEY,
+            "accountId":runtime.deepseek_credential(model.endpoint_url()).await.unwrap().unwrap().revision})
+        );
+
+        let mut changed = model.clone();
+        changed.endpoint = Url::parse("https://different.example/anthropic/v1/messages").unwrap();
+        assert_eq!(changed.access().await["mode"], "unknown");
+        changed = model.clone();
+        changed.provider = "different-provider".into();
+        assert_eq!(changed.access().await["mode"], "unknown");
+        changed = model.clone();
+        changed.protocol = Protocol::Completions;
+        assert_eq!(changed.access().await["mode"], "unknown");
+        for (field, value) in [
+            ("issuer", "https://different.example"),
+            ("token", "dsh_mock_fixture"),
+        ] {
+            let mut changed = record.clone();
+            changed["payload"][field] = json!(value);
+            credentials
+                .modify_record(authorization::deepseek_account::KEY, |_| Ok(Some(changed)))
+                .unwrap();
+            assert_eq!(model.access().await["mode"], "unknown", "{field}");
+        }
+        credentials
+            .modify_record(authorization::deepseek_account::KEY, |_| Ok(None))
+            .unwrap();
+        assert_eq!(model.access().await["mode"], "unknown");
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn chatgpt_status_never_chooses_an_account_from_a_rotating_pool() {
+        let directory = tempfile::tempdir().unwrap();
+        let (runtime, credentials) = runtime(directory.path());
+        let model = route(
+            super::super::chatgpt::PROVIDER,
+            Auth::ChatGpt(runtime.pool()),
+            Protocol::Codex,
+        );
+        assert_eq!(model.access().await["mode"], "unknown");
+        let row = json!({"id":"account-fixture","label":"private@example.test","credential":{
+            "type":"oauth","access":"private-access","refresh":"private-refresh",
+            "accountId":"private-service-account","expires":super::super::oauth_chatgpt::now()+3600.0}});
+        credentials
+            .modify_record(super::super::accounts::CHATGPT, |_| {
+                Ok(Some(super::super::accounts::record(vec![row.clone()])))
+            })
+            .unwrap();
+        assert_eq!(
+            model.access().await,
+            json!({"provider":super::super::chatgpt::PROVIDER,
+            "model":"shared-model-id","mode":"account","authorizationKey":super::super::accounts::CHATGPT,
+            "accountId":"account-fixture"})
+        );
+        let mut second = row.clone();
+        second["id"] = json!("other-account");
+        credentials
+            .modify_record(super::super::accounts::CHATGPT, |_| {
+                Ok(Some(super::super::accounts::record(vec![row, second])))
+            })
+            .unwrap();
+        assert_eq!(model.access().await["mode"], "unknown");
+        let mut changed = model.clone();
+        changed.provider = "provider-with-same-model-id".into();
+        assert_eq!(changed.access().await["mode"], "unknown");
+        runtime.shutdown().await;
+    }
 }
 
 #[cfg(test)]

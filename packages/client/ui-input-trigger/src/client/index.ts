@@ -12,6 +12,7 @@ import type { MenuViewInjected } from './slots.ts'
 import { MenuView } from './MenuView.tsx'
 import { en, type MenuKey } from './locales.ts'
 
+export type { CommandAction, CommandContribution, CommandRegistry, CommandUiSpec, SelectConfirmation, SelectOption } from './command.ts'
 export { InputTriggerService } from './service.ts'
 export { InputTriggerController } from './controller.ts'
 export type { InputTriggerControllerDeps, SourceRoster } from './controller.ts'

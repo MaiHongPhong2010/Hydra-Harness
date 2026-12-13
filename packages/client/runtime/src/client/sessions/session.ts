@@ -2,7 +2,7 @@
 
 import type { Context } from '@hydraharness/cordis'
 import type { AttachmentIdType, ImageAttachmentRef, VideoAttachmentRef } from '@hydraharness/harness-attachment'
-import type { SessionEvent } from '@hydraharness/harness-session/types'
+import type { SessionEvent, SessionVersionId } from '@hydraharness/harness-session/types'
 import type {
   HistoryEntry, IApiClient, MessageId, MuxFrame, PromptContentPart, QueueAction, RpcError,
   RpcId, RpcResponse, RpcResult, SessionId, SubagentAddress, ToolEventView,
@@ -70,6 +70,7 @@ export class Session implements SessionFace {
   private views: (ToolEventView | undefined)[] = []
   private baseSeq = 0
   private versioned = false
+  private historyVersion: SessionVersionId | undefined
   private hasMore = false
   private openState: OpenState = 'cold'
   private openError: RpcError | null = null
@@ -79,6 +80,7 @@ export class Session implements SessionFace {
    *  passes drop all writes once the generation moves on. */
   private openGeneration = 0
   private loadingOlder = false
+  private historyGap = false
   private pending = new Map<string, HostPendingInteraction>()
   private readonly publishedInteractions = new Map<string, { interaction: PendingInteraction }>()
   private pendingRev = 0
@@ -388,31 +390,83 @@ export class Session implements SessionFace {
       const { result } = await this.history({ beforeSeq: this.baseSeq, maxMessages: PAGE_MESSAGES })
       if (!result.ok) return // keep the window as-is; do not overwrite openError (open already succeeded)
       const older = result.value.events
-      if (older.length === 0) {
-        this.hasMore = result.value.hasMore
-        this.conversation.prepend([], this.hasMore)
-        return
-      }
-      const tail = older[older.length - 1]
-      if (tail === undefined || (this.versioned ? tail.event.seq >= this.baseSeq : tail.event.seq + 1 !== this.baseSeq)) {
+      if (result.value.versionId !== this.historyVersion || !this.prependOlderEntries(older, result.value.hasMore)) {
         // Continuity assertion: on violation drop the page fail-soft rather than render an out-of-order stream.
-        console.error(`[web-runtime] history page discontinuous: tail seq ${tail?.event.seq} vs baseSeq ${this.baseSeq}`)
+        console.error(`[web-runtime] history page discontinuous: tail seq ${older.at(-1)?.event.seq} vs baseSeq ${this.baseSeq}`)
+        this.historyGap = true
         this.hasMore = false
         this.conversation.prepend([], false)
         return
       }
-      this.events = [...older.map(e => e.event), ...this.events]
-      this.views = [...older.map(e => e.view), ...this.views]
-      /* v8 ignore next -- the ?? arm needs older[0] undefined, but the empty-page branch above already returned. */
-      this.baseSeq = older[0]?.event.seq ?? this.baseSeq
-      this.hasMore = result.value.hasMore
-      this.conversation.prepend(older.filter(entry => !isVersionControl(entry.event)).map(conversationInput), this.hasMore)
     } catch (error) {
       console.error('[web-runtime] loadOlder failed:', error)
     } finally {
       this.loadingOlder = false
       this.notifier.markDirty()
     }
+  }
+
+  /**
+   * Prepare a complete current window without hiding pagination or continuity failures.
+   * @param signal - cancellation for preparation and adoption of each page.
+   * @returns only after all earlier pages have been adopted.
+   */
+  async loadAllHistory(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const generation = this.openGeneration
+    const current = (): void => {
+      signal.throwIfAborted()
+      if (this.removed || this.openState !== 'open' || generation !== this.openGeneration || this.historyGap) {
+        throw new Error('The history window changed or is incomplete. Reopen the chat and try again.')
+      }
+    }
+    current()
+    if (this.loadingOlder) throw new Error('History is already loading. Try again when it finishes.')
+    this.loadingOlder = true
+    this.notifier.markDirty()
+    const aborted = Promise.withResolvers<never>()
+    const cancel = (): void => { aborted.reject(new DOMException('History loading was cancelled.', 'AbortError')) }
+    signal.addEventListener('abort', cancel, { once: true })
+    try {
+      while (this.hasMore) {
+        const before = this.baseSeq
+        const { result } = await Promise.race([
+          this.history({ beforeSeq: before, maxMessages: PAGE_MESSAGES }), aborted.promise,
+        ])
+        current()
+        if (!result.ok) throw new Error('An earlier history page could not be loaded. Try again.')
+        if (result.value.versionId !== this.historyVersion) throw new Error('The history version changed. Reopen the chat and try again.')
+        const older = result.value.events
+        const first = older[0]
+        if ((older.length === 0 && result.value.hasMore)
+          || (first !== undefined && first.event.seq >= before)) {
+          throw new Error('History pagination did not advance. Reopen the chat and try again.')
+        }
+        if (!this.prependOlderEntries(older, result.value.hasMore)) {
+          throw new Error('An earlier history page is discontinuous. Reopen the chat and try again.')
+        }
+      }
+    } finally {
+      signal.removeEventListener('abort', cancel)
+      this.loadingOlder = false
+      this.notifier.markDirty()
+    }
+  }
+
+  private prependOlderEntries(older: HistoryEntry[], hasMore: boolean): boolean {
+    const tail = older.at(-1)
+    if (tail !== undefined && (this.versioned ? tail.event.seq >= this.baseSeq : tail.event.seq + 1 !== this.baseSeq)) {
+      return false
+    }
+    const first = older[0]
+    if (first !== undefined) {
+      this.events = [...older.map(e => e.event), ...this.events]
+      this.views = [...older.map(e => e.view), ...this.views]
+      this.baseSeq = first.event.seq
+    }
+    this.hasMore = hasMore
+    this.conversation.prepend(older.filter(entry => !isVersionControl(entry.event)).map(conversationInput), hasMore)
+    return true
   }
 
   /** Reconnect rebuild (manager calls this on onConnected for instances that were opened):
@@ -648,14 +702,14 @@ export class Session implements SessionFace {
         this.openError = result.error
         return
       }
-      this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId !== undefined)
+      this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId)
       // Gap detection: baseline past the window tail and liveBuffer did not cover it -> pull the tail page once more.
       const tailSeq = this.windowTailSeq()
       if (this.subscribedLastSeq !== null && tailSeq !== null && this.subscribedLastSeq > tailSeq) {
         result = (await this.currentHistory()).result
         if (generation !== this.openGeneration) return
         if (result.ok) {
-          this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId !== undefined)
+          this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId)
         }
       }
       this.openState = 'open'
@@ -677,8 +731,10 @@ export class Session implements SessionFace {
    *  A carried projections block seeds the value store (higher seq wins, so a stale
    *  baseline cannot overwrite a newer push frame); the window events themselves are
    *  never folded — the host is the only computation site. */
-  private installWindow(entries: HistoryEntry[], hasMore: boolean, projections?: ProjectionsBaseline, versioned = false): void {
-    this.versioned = versioned
+  private installWindow(entries: HistoryEntry[], hasMore: boolean, projections?: ProjectionsBaseline, versionId?: SessionVersionId): void {
+    this.historyGap = false
+    this.historyVersion = versionId
+    this.versioned = versionId !== undefined
     this.events = entries.map(e => e.event)
     this.views = entries.map(e => e.view)
     this.baseSeq = this.events[0]?.seq ?? 0
@@ -748,7 +804,7 @@ export class Session implements SessionFace {
       const { result } = await this.currentHistory()
       // Failure or superseded by a full resync: drop — the resync path rebuilds and clears the buffer itself.
       if (result.ok && generation === this.openGeneration && this.openState === 'open') {
-        this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId !== undefined)
+        this.installWindow(result.value.events, result.value.hasMore, result.value.projections, result.value.versionId)
       }
     } catch (error) {
       console.error('[web-runtime] gap repair failed:', error)

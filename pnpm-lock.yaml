@@ -3566,6 +3566,9 @@ importers:
       '@hydraharness/harness-client-test-runtime':
         specifier: workspace:^
         version: link:../../test-support/client-runtime
+      '@hydraharness/harness-client-ui-commands':
+        specifier: workspace:^
+        version: link:../ui-commands
       '@hydraharness/harness-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives
@@ -4058,6 +4061,9 @@ importers:
       '@hydraharness/harness-client-ui-conversation':
         specifier: workspace:^
         version: link:../ui-conversation
+      '@hydraharness/harness-client-ui-input-trigger':
+        specifier: workspace:^
+        version: link:../ui-input-trigger
       '@hydraharness/harness-client-ui-primitives':
         specifier: workspace:^
         version: link:../ui-primitives

@@ -23,6 +23,7 @@ import { ArchivedSessionsSection } from './ArchivedSessionsSection.tsx'
 import type { ArchivedSessionsSectionInjected } from './ArchivedSessionsSection.tsx'
 import { en, type WorkspaceKey } from './locales.ts'
 import { sessionMarkdown } from './session-markdown.ts'
+import { registerWorkspaceCommands } from './commands.ts'
 import { ProjectlessFolderRow, type ProjectlessFolderInjected } from './ProjectlessFolderRow.tsx'
 
 export type {
@@ -62,6 +63,7 @@ export function apply(ctx: ClientContext): void {
   const hostDescription = connection.hostDescription
   ctx.effect(() => ctx.locale.register(NS, { en }), 'ui-workspace: dictionaries')
   const t = ctx.locale.bind(NS)
+  registerWorkspaceCommands(ctx)
   // Stable per-surface occupancy sources (the renderer's hook cache keys by
   // source identity): true while the surface's directory-flow hole is filled.
   const flowSource = (hole: 'sidebar.workspaces.directoryFlow' | 'conversation.hero.workspace.directoryFlow' | 'settings.general.taskRoot.directoryFlow'): HostObservable<boolean> => ({

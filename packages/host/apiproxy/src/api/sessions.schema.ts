@@ -199,6 +199,7 @@ export const sessionForkRequestSchema = z.object({
   sessionId: sessionIdSchema,
   atSeq: z.number().int().nonnegative().optional(),
   beforeSeq: z.number().int().nonnegative().optional(),
+  worktree: z.boolean().optional(),
 }).refine(value => value.atSeq === undefined || value.beforeSeq === undefined, {
   message: 'atSeq and beforeSeq are mutually exclusive',
 }) satisfies z.ZodType<Wire<RequestPayload<'session.fork'>>>
@@ -330,6 +331,15 @@ export const sessionSuggestionsValueSchema = z.object({ items: z.array(z.string(
 
 /** session.models response value. */
 export const sessionModelsValueSchema = z.object({
+  access: z.object({
+    provider: z.string().min(1),
+    model: z.string().min(1),
+    mode: z.enum(['account', 'api-key', 'unknown']),
+    contextWindow: z.number().int().positive().optional(),
+    maxOutputTokens: z.number().int().positive().optional(),
+    authorizationKey: z.string().min(1).optional(),
+    accountId: z.string().min(1).optional(),
+  }).optional(),
   current: modelSelectionSchema,
   routable: z.boolean(),
   groups: z.array(modelProviderGroupSchema),

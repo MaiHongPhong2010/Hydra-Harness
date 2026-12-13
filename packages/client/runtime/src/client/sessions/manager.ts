@@ -595,17 +595,18 @@ export class SessionManager {
    * parentSessionId so the list nests it under its source. Its cwd is supplied
    * by the Host because a fork may create an independent checkout. A child published
    * before Workspace attachment fails is also reconciled into the list.
-   * @param opts - source session and the optional seq anchoring the cut.
+   * @param opts - source session, optional cut anchor and explicit worktree selection.
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number },
+    opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number; worktree?: boolean },
   ): Promise<RpcResult<{ sessionId: SessionId }>> {
     try {
       const { result } = await this.api.sessions.fork({
         sessionId: opts.sessionId,
         ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
         ...opts.beforeSeq === undefined ? {} : { beforeSeq: opts.beforeSeq },
+        ...opts.worktree === undefined ? {} : { worktree: opts.worktree },
       })
       const childId = result.ok
         ? result.value.sessionId

@@ -6,6 +6,12 @@
 
 /** English dictionary (the key-set source of truth). */
 export const en = {
+  'command.branch': 'Branch this chat into the current workspace or a new worktree',
+  'command.branchWorkspace': 'Current workspace', 'command.branchWorktree': 'New Git worktree',
+  'command.archive': 'Archive this chat', 'command.new': 'Create and open a fresh chat',
+  'command.rename': 'Rename this chat', 'command.unavailable': 'This chat is busy or unavailable for this action.',
+  'command.cancelled': 'Branch selection was cancelled.', 'command.noHistory': 'This chat has no history to branch.',
+  'command.invalidBranch': 'Choose the current workspace or a new Git worktree.',
   'tasks.title': 'Projectless task folder', 'tasks.description': 'Each standalone chat gets its own directory. Changing this root affects only new chats.',
   'tasks.saving': 'Saving…', 'tasks.applies': 'Applies to new standalone chats', 'tasks.change': 'Choose folder',
   'group.ungrouped': 'Ungrouped',

@@ -127,9 +127,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'unsubscribe.',
       },
       {
-        signature: 'setLocale(id: string): void',
+        signature: 'setLocale(id: string): Promise<void>',
         description: 'Switch the active locale — the only user preference write entry.\n\nThe durable write happens even when the id already matches the active locale, because the active value may be a provisional browser-derived or fallback resolution that nothing has stored yet. Picking the language already on screen is still an explicit choice, and it must survive a different browser sharing the same Hydra home. Only the render notification is conditional: republishing an unchanged locale would churn every subscriber for nothing.',
         parameters: [{ name: 'id', description: 'a registered locale id; unknown ids throw.' }],
+        returns: 'accepted durable write, or a resolved process-local change.',
       },
       {
         signature: 'register<N extends keyof LocaleNamespaceMap & string>(ns: N, dicts: Record<LocaleId, LocaleDictOf<N>>): () => void',
@@ -190,9 +191,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'bounded results, or a business/transport error.',
       },
       {
-        signature: 'fork(opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number; increaseTitle?: boolean }): Promise<SessionId>',
+        signature: 'fork(opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number; worktree?: boolean; increaseTitle?: boolean }): Promise<SessionId>',
         description: 'Fork a session from a completed-turn prefix of the source; on resolution the child is in the list store and `open()` can target it.',
-        parameters: [{ name: 'opts', description: 'source session id, the optional event seq anchoring the cut (the boundary is the first turn/end at or after it; an in-log anchor in an open turn is unavailable rather than clipped backward), and whether to increment an inherited durable title before resolving. `beforeSeq` excludes the selected turn-opening user message\'s entire turn and cannot accompany `atSeq`; the first and active turns are supported.' }],
+        parameters: [{ name: 'opts', description: 'source session id, the optional event seq anchoring the cut (the boundary is the first turn/end at or after it; an in-log anchor in an open turn is unavailable rather than clipped backward), and whether to increment an inherited durable title before resolving. `beforeSeq` excludes the selected turn-opening user message\'s entire turn and cannot accompany `atSeq`; the first and active turns are supported. `worktree` requests an independent Git worktree when true, forces the current workspace when false, and preserves Host defaults when omitted.' }],
         returns: 'the child session id.',
         throws: ['when the fork fails, or when a requested child-title rename fails after creation.'],
       },
@@ -337,9 +338,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the created directory\'s absolute path.',
       },
       {
-        signature: 'openPath(path: string): Promise<void>',
-        description: 'Open a filesystem path with the Host operating system\'s default application.',
-        parameters: [{ name: 'path', description: 'absolute or host-resolvable path.' }],
+        signature: 'openPath(path: string, workspacePath?: string): Promise<void>',
+        description: 'Open a filesystem path, preferring the embedded Browser for previewable workspace files on native Desktop.',
+        parameters: [{ name: 'path', description: 'absolute or host-resolvable path.' }, { name: 'workspacePath', description: 'absolute workspace directory for the optional browser preview.' }],
       },
       {
         signature: 'rename(workspaceId: WorkspaceId, title: string): Promise<WorkspaceView>',
@@ -552,7 +553,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'GlobalStandardProps',
-    declaration: 'export interface GlobalStandardProps {\n}',
+    declaration: 'export interface GlobalStandardProps {\n    useResource: UseResource;\n}',
   },
   {
     name: 'HandleOf',
@@ -576,7 +577,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ISession',
-    declaration: 'export interface ISession {\n    readonly sessionId: SessionId;\n    readonly projections: ProjectionsFace;\n    prompt(content: PromptContentPart[], mode: \'queue\' | \'steer\', signal?: AbortSignal): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    readAttachment(attachmentId: AttachmentIdType): Promise<RpcResult<{\n        attachment: ImageAttachmentRef | VideoAttachmentRef;\n        data: Uint8Array;\n    }>>;\n    updateQueue(itemId: MessageId, action: QueueAction): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    cancel(): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    rename(title: string): Promise<RpcResult<{\n        title: string;\n        seq: number;\n    }>>;\n    loadOlder(): Promise<void>;\n    command(line: string): Promise<RemoteResult<{\n        matched: boolean;\n    }>>;\n}',
+    declaration: 'export interface ISession {\n    readonly sessionId: SessionId;\n    readonly projections: ProjectionsFace;\n    prompt(content: PromptContentPart[], mode: \'queue\' | \'steer\', signal?: AbortSignal): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    readAttachment(attachmentId: AttachmentIdType): Promise<RpcResult<{\n        attachment: ImageAttachmentRef | VideoAttachmentRef;\n        data: Uint8Array;\n    }>>;\n    updateQueue(itemId: MessageId, action: QueueAction): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    cancel(): Promise<RpcResult<{\n        accepted: true;\n    }>>;\n    rename(title: string): Promise<RpcResult<{\n        title: string;\n        seq: number;\n    }>>;\n    loadOlder(): Promise<void>;\n    loadAllHistory?(signal: AbortSignal): Promise<void>;\n    command(line: string): Promise<RemoteResult<{\n        matched: boolean;\n    }>>;\n}',
   },
   {
     name: 'KeyPropsOf',
@@ -644,7 +645,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PendingInteraction',
-    declaration: 'export type PendingInteraction = {\n    [K in PendingKind]: PendingWait<K>;\n}[PendingKind];',
+    declaration: 'export type PendingInteraction = PendingInteractionMap[keyof PendingInteractionMap];',
+  },
+  {
+    name: 'PendingInteractionMap',
+    declaration: 'export interface PendingInteractionMap {\n    approval: PendingWait<\'approval\'>;\n    question: PendingWait<\'question\'>;\n}',
   },
   {
     name: 'PendingKind',
@@ -693,6 +698,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'QueueAction',
     declaration: 'export type QueueAction = Parameters<SessionFace[\'updateQueue\']>[1];',
+  },
+  {
+    name: 'ResourceProtocol',
+    declaration: 'export type ResourceProtocol = Extract<keyof ResourceProtocolMap, string>;',
+  },
+  {
+    name: 'ResourceProtocolMap',
+    declaration: 'export interface ResourceProtocolMap {\n}',
+  },
+  {
+    name: 'ResourceSnapshot',
+    declaration: 'export interface ResourceSnapshot<Value> {\n    readonly status: ResourceStatus;\n    readonly value: Value | undefined;\n    readonly failure: RemoteFailure | undefined;\n}',
+  },
+  {
+    name: 'ResourceStatus',
+    declaration: 'export type ResourceStatus = \'none\' | \'loading\' | \'live\' | \'failed\';',
   },
   {
     name: 'RunningToolCall',
@@ -811,6 +832,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface StoreSpec<T, A extends ActionsDecl<T>> {\n    init: () => T;\n    persist?: string;\n    actions: A;\n}',
   },
   {
+    name: 'Target',
+    declaration: 'export type Target = {\n    kind: \'session\';\n    sessionId: string;\n} | {\n    kind: \'new_once\' | \'new\';\n    create?: {\n        cwd?: string;\n        agentPreset?: string;\n    };\n    sessionId?: string;\n};',
+  },
+  {
     name: 'ThemeDefinition',
     declaration: 'export interface ThemeDefinition {\n    id: string;\n    colorScheme: \'light\' | \'dark\';\n    tokens: ThemeTokens;\n}',
   },
@@ -865,6 +890,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'UnknownSurfaceNode',
     declaration: 'export interface UnknownSurfaceNode {\n    kind: \'unknown\';\n    seq: number;\n    time: number;\n    type: string;\n    data: unknown;\n}',
+  },
+  {
+    name: 'UseResource',
+    declaration: 'export type UseResource = <P extends ResourceProtocol>(address: string) => ResourceSnapshot<ResourceProtocolMap[P]>;',
   },
   {
     name: 'UserMessageNode',

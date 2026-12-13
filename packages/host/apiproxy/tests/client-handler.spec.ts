@@ -248,8 +248,8 @@ describe('unary round trip', () => {
       .rejects.toThrow(/240 Unicode code points/)
   })
 
-  it('routes session fork with its optional cut anchor through the wire', async () => {
-    let seen: RpcRequest<{ sessionId: SessionId; atSeq?: number }> | undefined
+  it.each([undefined, true, false])('routes session fork with worktree %s through the wire', async (worktree) => {
+    let seen: RpcRequest<{ sessionId: SessionId; atSeq?: number; worktree?: boolean }> | undefined
     const api = scriptedApi({
       sessions: {
         fork: (request) => {
@@ -258,8 +258,9 @@ describe('unary round trip', () => {
         },
       },
     })
-    const response = await client(api).sessions.fork({ sessionId: sid('s-parent'), atSeq: 7 })
-    expect(seen?.payload).toEqual({ sessionId: 's-parent', atSeq: 7 })
+    const selection = worktree === undefined ? {} : { worktree }
+    const response = await client(api).sessions.fork({ sessionId: sid('s-parent'), atSeq: 7, ...selection })
+    expect(seen?.payload).toEqual({ sessionId: 's-parent', atSeq: 7, ...selection })
     expect(response.result).toEqual({ ok: true, value: { sessionId: 's-child' } })
   })
 

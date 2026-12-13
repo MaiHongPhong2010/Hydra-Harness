@@ -1,14 +1,15 @@
 /**
- * Model selection plugin, browser half — TWO entries over ONE per-session
- * directory owned by ModelDirectoryResolver (`ctx.modelDirectories`). The /model popupSelect
- * contribution and the composer's named `conversation.input.model` seat both
+ * Model selection plugin, browser half — command popups and the composer over ONE per-session
+ * directory owned by ModelDirectoryResolver (`ctx.modelDirectories`). The /model and /reasoning
+ * contributions and the composer's named `conversation.input.model` seat
  * load the session's provider-grouped advisory directory (`session.models`)
  * and submit through `session.selectModel` via the same directory instance,
  * so the host-reported current selection is the single fact both surfaces echo
- * — a switch made in either entry is what the other shows next. Failures
+ * — each surface shows the accepted selection. /fast uses the same current-route
+ * metadata and the shared global processing-tier preference. Failures
  * ride each entry's own retry surface (popup shell error/retry; seat menu
  * inline error) without forking the state. Addressed subagent sessions expose
- * neither entry because those Agent-bound RPCs would activate persisted
+ * no controls because those Agent-bound RPCs would activate persisted
  * history outside the direct-parent continuation path.
  */
 // Type-only: the carrier types, the forwarded Host-event face and the ctx.remote merge.
@@ -26,6 +27,7 @@ import { ModelDirectoryResolver } from './service.ts'
 import type { ModelSelectInjected } from './slots.ts'
 import { ModelSelect } from './ModelSelect.tsx'
 import { en, type ModelKey } from './locales.ts'
+import { registerControlCommands } from './commands.ts'
 
 export { ModelDirectory } from './directory.ts'
 export type { ModelDirectoryState } from './directory.ts'
@@ -102,7 +104,7 @@ export const inject = ['commandUi', 'connection', 'locale', 'sessions', 'slots',
 
 /**
  * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,
- * then register the /model popup contribution and the composer model seat
+ * then register the model, reasoning and processing-tier popup contributions and the composer model seat
  * over the service.
  * @param ctx - client root context.
  */
@@ -149,6 +151,7 @@ export function apply(ctx: ClientContext): void {
         },
       },
     }), 'ui-model-selection: /model contribution')
+    registerControlCommands(scope, t)
   })
 
   // Entry 2: the composer's named model seat over the SAME directory.

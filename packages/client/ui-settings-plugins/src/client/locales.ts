@@ -2,6 +2,8 @@
 
 /** Locale keys these surfaces render. */
 export type PluginsSettingsLocaleKey =
+  | 'mcpCommandDescription' | 'mcpCommandUnavailable' | 'mcpCommandFailed' | 'mcpCommandGlobal'
+  | 'mcpCommandWorkspace' | 'mcpCommandBuiltin' | 'mcpCommandUnreported' | 'mcpCommandEmpty'
   | 'userMcpNameTaken' | 'userHooksNameTaken' | 'mcpLoadError' | 'mcpRetry'
   | 'nav' | 'title' | 'intro' | 'tabs' | 'search' | 'configurableTab' | 'mcpTab' | 'hooksTab' | 'empty' | 'emptySearch'
   | 'overridden' | 'reset' | 'readOnly' | 'expand' | 'collapse'
@@ -46,6 +48,14 @@ export type PluginsSettingsLocaleKey =
 
 /** English copy. */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
+  mcpCommandDescription: 'List configured MCP servers and their reported state',
+  mcpCommandUnavailable: 'Inventory is unavailable on this connection.',
+  mcpCommandFailed: 'Inventory could not be loaded. Open MCP settings to retry.',
+  mcpCommandGlobal: 'Global configuration',
+  mcpCommandWorkspace: 'Current workspace',
+  mcpCommandBuiltin: 'Built-in plugin control',
+  mcpCommandUnreported: 'Runtime state not reported',
+  mcpCommandEmpty: 'No configured MCP servers were reported.',
   userMcpCwdHint: 'Leave empty to use the Host working directory.',
   userMcpWorkspaceCwdHint: 'Leave empty to use this workspace root.',
   userMcpNameTaken: 'A server with this name already exists. Edit it or choose another name.',

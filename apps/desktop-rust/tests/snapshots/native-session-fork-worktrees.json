@@ -1,0 +1,10 @@
+{
+  "absentCreatesDistinctCheckout": true,
+  "trueCreatesRealWorktree": true,
+  "trueSharesRepositoryObjects": true,
+  "trueCopiesDirtyFiles": true,
+  "trueCreatesSeparateWorkspace": true,
+  "falseKeepsSourceCwd": true,
+  "falseKeepsSourceWorkspace": true,
+  "falseCreatesNoManagedCheckout": true
+}

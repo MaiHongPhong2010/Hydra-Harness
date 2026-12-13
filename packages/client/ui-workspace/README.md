@@ -24,7 +24,9 @@ The shared sidebar projection hides rows whose durable Session summary has `orig
 
 Session rows share a context menu opened by right-click, Shift+F10 or the overflow button. Pin, explicit unread markers, custom Section assignments and display Project assignments persist in the browser's viewing store. Pinned rows precede sections; a row appears once in grouped and flat views. Opening a row clears its explicit unread marker. Project moves organize the sidebar and retain the session's execution directory and Host Workspace account; a deleted display project falls back to that account. Copy working directory always reports the original session directory. Organization is local to one browser profile.
 
-Copy deeplink opens the session after the list baseline loads. Copy as Markdown reads all history pages without selecting or resuming the session and includes committed user/assistant text; reasoning, tools, injected context and replacements are excluded. A failed page or clipboard write reports an error. Open in new window uses a browser popup or the Desktop window bridge. Share is disabled with Coming soon text; Git worktree forking is disabled because the Host provides no creation capability. Focused session rows accept the shortcuts displayed in their menu.
+Copy deeplink opens the session after the list baseline loads. Copy as Markdown reads all history pages without selecting or resuming the session and includes committed user/assistant text; reasoning, tools, injected context and replacements are excluded. A failed page or clipboard write reports an error. Open in new window uses a browser popup or the Desktop window bridge. Share is disabled with Coming soon text; Git worktree branching is available through `/branch`. Focused session rows accept the shortcuts displayed in their menu.
+
+When the command registry is composed, `/branch` offers the current Workspace or a new Git worktree and reports missing history or Host refusal without changing the source selection. `/new` creates a fresh chat in the source Workspace, or a standalone chat for an ungrouped source. `/archive` uses the same durable archive operation as the sidebar. `/rename Title` sets the title directly; `/rename` opens the shared editor even with the sidebar hidden. Commands retain their captured Session owner, reject busy, waiting, archived, removed and subagent Sessions, and surface operation failures. A completed create or branch selects its child only while its source remains selected and the command scope remains active.
 
 ## Model Experience
 
@@ -37,7 +39,7 @@ None; this package neither assembles nor sends a provider request.
 ## Known Limitations and Deferred Work
 
 - **Organization is browser-local** — pins, unread markers, sections and display-project moves do not synchronize across devices or change the execution directory. Empty custom sections have no row until assigned a visible session.
-- **Share and worktree fork are unavailable** — Share displays Coming soon; creating a Git worktree requires a Host capability.
+- **Share is unavailable** — Share displays Coming soon. Git worktree branching requires a supported Host and a Git Workspace; refusals appear in `/branch`.
 
 - **No fuzzy content search or event deep links** — the content backend uses literal token/phrase matching, and selecting a result opens the Session rather than the matching event.
 - **Permanent deletion has no undo** — Session deletion removes the selected conversation's retained logs and derived sidecar data; there is no recycle bin or restoration path.

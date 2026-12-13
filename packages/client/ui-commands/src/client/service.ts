@@ -17,9 +17,9 @@ import type { ClientContext, ISessions, SessionId } from '@hydraharness/harness-
 import type { TranslateNS } from '@hydraharness/harness-client-locale/client'
 import type {
   CandidateRequest, ClientSessionContext, CommandClaim, PickOutcome, InputTriggerCandidate, InputTriggerPick,
-  SubmitEnvelope, SubmitImageAttachment, SubmitOutcome,
+  CommandAction, CommandContribution, CommandUiSpec, SubmitEnvelope, SubmitImageAttachment,
 } from '@hydraharness/harness-client-ui-input-trigger/client'
-import type { CommandContribution, CommandDecoration, CommandUiContract } from './contract.ts'
+import type { CommandDecoration, CommandUiContract } from './contract.ts'
 import type { CommandDescriptor } from './directory.ts'
 import { CommandDirectory } from './directory.ts'
 import { PopupSelectController } from './popup.ts'
@@ -73,9 +73,9 @@ function boundaryBonus(name: string, index: number): number {
  * cost weight.
  */
 function fuzzyScore(name: string, query: string): number | undefined {
-  if (query === '') return 0
   if (query.length > name.length) return undefined
   const noMatch = Number.NEGATIVE_INFINITY
+  // Every row is fully initialized. Each lookup below stays within the row's fixed width.
   let previous = Array<number>(name.length).fill(noMatch)
   for (let index = 0; index < name.length; index++) {
     if (name.charAt(index) === query.charAt(0)) previous[index] = 1 + boundaryBonus(name, index) - index
@@ -86,14 +86,14 @@ function fuzzyScore(name: string, query: string): number | undefined {
     for (let index = 0; index < name.length; index++) {
       const gappedIndex = index - 2
       if (gappedIndex >= 0) {
-        const prior = previous[gappedIndex] ?? noMatch
+        const prior = previous[gappedIndex] as number
         if (prior !== noMatch) bestGapped = Math.max(bestGapped, prior + gappedIndex)
       }
       if (name.charAt(index) !== query.charAt(queryIndex)) continue
       const bonus = 1 + boundaryBonus(name, index)
-      const adjacent = index > 0 ? previous[index - 1] ?? noMatch : noMatch
+      const adjacent = index > 0 ? previous[index - 1] as number : noMatch
       if (adjacent !== noMatch) current[index] = adjacent + bonus + 4
-      if (bestGapped !== noMatch) current[index] = Math.max(current[index] ?? noMatch, bestGapped + bonus + 1 - index)
+      if (bestGapped !== noMatch) current[index] = Math.max(current[index] as number, bestGapped + bonus + 1 - index)
     }
     previous = current
   }
@@ -121,6 +121,7 @@ function fuzzyCandidates(candidates: readonly InputTriggerCandidate[], rawQuery:
 export class CommandUiRuntime extends Service implements CommandUiContract {
   static inject = ['inputTriggers', 'sessions', 'remote', 'remote.commands']
 
+  private readonly actions = new Set<ClientContext>()
   private readonly directory: CommandDirectory
   private readonly live: LiveState = { contributions: new Map(), decorations: new Map(), popups: new Map() }
   /** `command`-namespace translator (composer refusal notices). */
@@ -170,11 +171,12 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   register(contribution: CommandContribution): () => void {
     const dispose = this.ctx.effect(() => {
       const { contributions } = this.live
-      if (contributions.has(contribution.name)) {
+      const key = contribution.name.toLowerCase()
+      if (contributions.has(key)) {
         throw new Error(`ui-commands: duplicate contribution for /${contribution.name}`)
       }
-      contributions.set(contribution.name, contribution)
-      return () => { contributions.delete(contribution.name) }
+      contributions.set(key, contribution)
+      return () => { contributions.delete(key) }
     }, 'command.register()')
     return () => { void dispose() }
   }
@@ -251,12 +253,13 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     const rows: InputTriggerCandidate[] = []
     const seen = new Set<string>()
     for (const c of list) {
-      seen.add(c.name)
+      seen.add(c.name.toLowerCase())
       rows.push({ name: c.name, description: c.description, ...(c.input !== undefined ? { hint: c.input.hint } : {}) })
     }
     for (const contribution of this.live.contributions.values()) {
       if (!contribution.available(session)) continue
-      if (seen.has(contribution.name)) {
+      if (contribution.ui.kind === 'action' && req.position !== 'leading') continue
+      if (seen.has(contribution.name.toLowerCase())) {
         throw new Error(`ui-commands: contribution /${contribution.name} collides with a host command`)
       }
       rows.push({ name: contribution.name, description: contribution.description })
@@ -267,12 +270,17 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     )
   }
 
-  /** Decision table, menu column: contribution/decorated-host → popup; host input → claim; host bare → detached execute. */
+  /** Dispatch the selected action, popup, input claim or Host command. */
   private dispatch(pick: InputTriggerPick): PickOutcome {
     const name = pick.candidate.name
-    const contribution = this.live.contributions.get(name)
+    const contribution = this.live.contributions.get(name.toLowerCase())
     if (contribution !== undefined && contribution.available(pick.session)) {
-      this.openPopup(name, contribution.ui, pick.session, { via: 'menu', span: pick.span })
+      const segment = { via: 'menu', span: pick.span } as const
+      if (contribution.ui.kind === 'action') {
+        void this.runAction(contribution.ui, pick.session, '', segment)
+      } else {
+        this.openPopup(name, contribution.ui, pick.session, segment)
+      }
       return 'handled'
     }
     const desc = this.directory.resolve(pick.session.sessionId, name)
@@ -285,11 +293,11 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       this.openPopup(name, decoration.ui, pick.session, { via: 'menu', span: pick.span })
       return 'handled'
     }
-    if (desc.input !== undefined) return { claim: this.leadingClaim(desc, pick.session) }
+    if (desc.input !== undefined) return { claim: this.leadingClaim(desc.name, desc.input, pick.session) }
     // Menu-pick execute consumes the trigger span before the detached run
     // (scoped event; the input owns the CAS guard).
     this.consumeVia(pick.session.sessionId, { via: 'menu', span: pick.span })
-    this.runDetached(desc, pick.session, `/${name}`)
+    this.runDetached(pick.session, `/${name}`)
     return 'handled'
   }
 
@@ -297,17 +305,16 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   private matchSpace(session: ClientSessionContext, token: string): PickOutcome {
     if (!token.startsWith('/')) return undefined
     const name = token.slice(1)
-    if (this.live.contributions.has(name)) return undefined // popup kinds never claim on space
+    if (this.live.contributions.has(name.toLowerCase())) return undefined // Client commands leave spaces in the draft.
     const desc = this.directory.resolve(session.sessionId, name)
     if (desc === undefined || desc.input === undefined) return undefined
-    return { claim: this.leadingClaim(desc, session) }
+    return { claim: this.leadingClaim(desc.name, desc.input, session) }
   }
 
   /**
    * Decision table, enter column. Strong-waits the session's catalog (a
-   * warmup failure rejects — never a silent downgrade). Contributions and
-   * bare host commands act on the bare token only; leadingInput claims
-   * args-tolerant.
+   * warmup failure rejects — never a silent downgrade). Popup contributions and
+   * bare host commands require a bare token. Client actions opt into arguments.
    *
    * Envelope policy: an enter submission carrying images resolves only
    * through a command declaring image acceptance. Every other command route —
@@ -331,11 +338,19 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     const refuseImages = (): never => {
       throw new Error(this.t('notice.imagesUnsupported', { command: name }))
     }
-    const contribution = this.live.contributions.get(name)
+    const contribution = this.live.contributions.get(name.toLowerCase())
     if (contribution !== undefined && contribution.available(session)) {
+      if (contribution.ui.kind === 'action') {
+        if (envelope.images > 0) refuseImages()
+        if (!bare && !contribution.ui.acceptsArgs) {
+          throw new Error(this.t('notice.unexpectedArguments', { command: contribution.name }))
+        }
+        void this.runAction(contribution.ui, session, trimmed.slice(token.length).trim(), { via: 'enter', token: trimmed })
+        return 'handled'
+      }
       if (!bare) return undefined
       if (envelope.images > 0) refuseImages()
-      this.openPopup(name, contribution.ui, session, { via: 'enter', token })
+      this.openPopup(contribution.name, contribution.ui, session, { via: 'enter', token })
       return 'handled'
     }
     await this.directory.ensureReady(session.sessionId, signal)
@@ -353,19 +368,37 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     }
     if (desc.input !== undefined) {
       if (envelope.images > 0 && desc.input.images !== true) refuseImages()
-      return { claim: this.leadingClaim(desc, session) }
+      return { claim: this.leadingClaim(desc.name, desc.input, session) }
     }
     if (!bare) return undefined
     if (envelope.images > 0) refuseImages()
     this.consumeVia(session.sessionId, { via: 'enter', token })
-    this.runDetached(desc, session, trimmed)
+    this.runDetached(session, trimmed)
     return 'handled'
+  }
+
+  /** Ignore repeat submissions while the originating scope awaits its operation. */
+  private async runAction(
+    action: CommandAction, session: ClientSessionContext, args: string, segment: TokenSegment,
+  ): Promise<void> {
+    const id = session.sessionId
+    const scope = this.scopeFor(id)
+    if (scope === undefined || this.actions.has(scope)) return
+    this.actions.add(scope)
+    try {
+      await action.run(session, args)
+      if (this.scopeFor(id) === scope) this.consumeVia(id, segment)
+    } catch (error) {
+      if (this.scopeFor(id) === scope) this.noticeFor(id, 'error', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.actions.delete(scope)
+    }
   }
 
   /** Open the session's popup for one contribution or decoration (menu pick / bare enter). */
   private openPopup(
     name: string,
-    ui: CommandContribution['ui'],
+    ui: CommandUiSpec,
     session: ClientSessionContext,
     segment: TokenSegment,
   ): void {
@@ -375,12 +408,14 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
   }
 
   /** Build the leadingInput claim: token `/name ` + the command.execute submit transaction. */
-  private leadingClaim(desc: CommandDescriptor, session: ClientSessionContext): CommandClaim {
-    const token = `/${desc.name} `
+  private leadingClaim(
+    name: string, input: NonNullable<CommandDescriptor['input']>, session: ClientSessionContext,
+  ): CommandClaim {
+    const token = `/${name} `
     return {
       token,
-      ...(desc.input !== undefined ? { hint: desc.input.hint } : {}),
-      ...(desc.input?.images === true ? { images: true } : {}),
+      hint: input.hint,
+      ...(input.images === true ? { images: true } : {}),
       submit: (args, _actx, images) => this.execute(session, token + args, images),
     }
   }
@@ -400,7 +435,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     session: ClientSessionContext,
     line: string,
     images: readonly SubmitImageAttachment[] = [],
-  ): Promise<SubmitOutcome> {
+  ): Promise<{ kind: 'success' } | { kind: 'error'; text: string }> {
     const result = await this.ctx.remote.commands.execute(session.sessionId, line, images)
     if (!result.ok) throw new Error(`command.execute failed: ${result.error.code}: ${result.error.message}`)
     if (result.value === undefined) return { kind: 'error', text: `unknown or malformed command: ${line}` }
@@ -444,11 +479,11 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
    * which never entered a handler and therefore never logged — falls back to
    * the composer notice as immediate feedback.
    */
-  private runDetached(desc: CommandDescriptor, session: ClientSessionContext, line: string): void {
+  private runDetached(session: ClientSessionContext, line: string): void {
     void this.execute(session, line).then(
       (outcome) => {
         // matched:false maps to an error outcome with no logged lifecycle.
-        if (outcome.kind === 'error') this.noticeFor(session.sessionId, 'error', outcome.text ?? `/${desc.name} failed`)
+        if (outcome.kind === 'error') this.noticeFor(session.sessionId, 'error', outcome.text)
       },
       (error: unknown) => {
         this.noticeFor(session.sessionId, 'error', error instanceof Error ? error.message : String(error))

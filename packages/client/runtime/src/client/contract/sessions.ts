@@ -196,10 +196,12 @@ export interface ISessions {
    *   and whether to increment an inherited durable title before resolving.
    *   `beforeSeq` excludes the selected turn-opening user message's entire turn
    *   and cannot accompany `atSeq`; the first and active turns are supported.
+   *   `worktree` requests an independent Git worktree when true, forces the current
+   *   workspace when false, and preserves Host defaults when omitted.
    * @returns the child session id.
    * @throws when the fork fails, or when a requested child-title rename fails after creation.
    */
-  fork(opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number; increaseTitle?: boolean }): Promise<SessionId>
+  fork(opts: { sessionId: SessionId; atSeq?: number; beforeSeq?: number; worktree?: boolean; increaseTitle?: boolean }): Promise<SessionId>
   /**
    * Admit a prompt revision or retry and make its attempt synchronously addressable.
    * @param input - Host-validated source, workspace, edit, and stable retry key.

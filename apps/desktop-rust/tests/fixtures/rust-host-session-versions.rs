@@ -445,6 +445,125 @@ async fn forks_respect_completed_boundaries_and_never_mutate_the_source_transcri
     stop(child).await;
 }
 
+#[tokio::test]
+async fn explicit_worktree_forks_reject_nonrepositories_missing_sources_and_invalid_choices_without_children(
+) {
+    let profile = tempfile::tempdir().unwrap();
+    let work = tempfile::tempdir().unwrap();
+    let (child, origin, id, workspace, mut calls, _) = open(profile.path(), work.path()).await;
+    submit(&origin, &id, "complete the nonrepository source").await;
+    next(&mut calls).await.answer("source complete").await;
+    idle(&origin, &id).await;
+    let source_log = fs::read(transcript_path(profile.path(), &id)).unwrap();
+    let before = rpc(&origin, "session.list", "worktree-before", json!({})).await;
+    let before_workspaces = rpc(
+        &origin,
+        "workspace.list",
+        "worktree-workspaces-before",
+        json!({}),
+    )
+    .await;
+    let refused = rpc(
+        &origin,
+        "session.fork",
+        "worktree-required",
+        json!({"sessionId":id,"worktree":true}),
+    )
+    .await;
+    assert_eq!(refused["error"]["code"], "fork-unavailable", "{refused}");
+    assert!(refused["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Git repository"));
+    let missing = rpc(
+        &origin,
+        "session.fork",
+        "worktree-missing",
+        json!({"sessionId":"absent-fork-source","worktree":true}),
+    )
+    .await;
+    assert_eq!(missing["ok"], false, "{missing}");
+    for choice in [Value::Null, json!("true"), json!(1)] {
+        let invalid = rpc(
+            &origin,
+            "session.fork",
+            "worktree-invalid",
+            json!({"sessionId":id,"worktree":choice}),
+        )
+        .await;
+        assert_eq!(invalid["error"]["code"], "bad-request", "{invalid}");
+        assert!(invalid["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("boolean"));
+    }
+    assert_eq!(
+        rpc(&origin, "session.list", "worktree-after", json!({})).await,
+        before
+    );
+    assert_eq!(
+        rpc(
+            &origin,
+            "workspace.list",
+            "worktree-workspaces-after",
+            json!({})
+        )
+        .await,
+        before_workspaces
+    );
+    assert!(!profile.path().join("worktrees").exists());
+    assert_eq!(
+        fs::read(transcript_path(profile.path(), &id)).unwrap(),
+        source_log
+    );
+    let forked = rpc(
+        &origin,
+        "session.fork",
+        "current-workspace",
+        json!({"sessionId":id,"worktree":false}),
+    )
+    .await;
+    assert_eq!(forked["ok"], true, "{forked}");
+    let fork = forked["value"]["sessionId"].as_str().unwrap();
+    let listing = rpc(&origin, "session.list", "current-workspace-list", json!({})).await;
+    let item = listing["value"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["sessionId"] == fork)
+        .unwrap();
+    assert_eq!(
+        Path::new(item["cwd"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        work.path().canonicalize().unwrap()
+    );
+    let listing = rpc(
+        &origin,
+        "workspace.list",
+        "current-workspace-members",
+        json!({}),
+    )
+    .await;
+    let owner = listing["value"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["workspaceId"] == workspace)
+        .unwrap();
+    assert!(owner["sessionIds"]
+        .as_array()
+        .unwrap()
+        .contains(&json!(fork)));
+    assert!(!profile.path().join("worktrees").exists());
+    assert_eq!(
+        fs::read(transcript_path(profile.path(), &id)).unwrap(),
+        source_log
+    );
+    assert!(calls.try_recv().is_err());
+    stop(child).await;
+}
+
 fn git_executable() -> PathBuf {
     let name = if cfg!(windows) { "git.exe" } else { "git" };
     std::env::split_paths(&std::env::var_os("PATH").unwrap())
@@ -476,6 +595,10 @@ fn shell_executable() -> PathBuf {
 }
 
 async fn git(executable: &Path, cwd: &Path, args: &[&str]) {
+    let _ = git_output(executable, cwd, args).await;
+}
+
+async fn git_output(executable: &Path, cwd: &Path, args: &[&str]) -> Vec<u8> {
     let mut command = Command::new(executable);
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
@@ -509,6 +632,7 @@ async fn git(executable: &Path, cwd: &Path, args: &[&str]) {
         "Git fixture setup failed: {}",
         String::from_utf8_lossy(&result.stderr)
     );
+    result.stdout
 }
 
 #[tokio::test]
@@ -676,6 +800,129 @@ async fn repository_forks_copy_dirty_files_and_bind_file_shell_and_review_to_the
             .unwrap(),
         cwd.canonicalize().unwrap()
     );
+    let (required, shared) = tokio::join!(
+        rpc(
+            &origin,
+            "session.fork",
+            "fork-explicit-worktree",
+            json!({"sessionId":source,"worktree":true})
+        ),
+        rpc(
+            &origin,
+            "session.fork",
+            "fork-explicit-current",
+            json!({"sessionId":source,"worktree":false})
+        )
+    );
+    assert_eq!(required["ok"], true, "{required}");
+    assert_eq!(shared["ok"], true, "{shared}");
+    let required_id = required["value"]["sessionId"].as_str().unwrap();
+    let shared_id = shared["value"]["sessionId"].as_str().unwrap();
+    assert_ne!(required_id, shared_id);
+    let listing = rpc(&origin, "session.list", "fork-explicit-list", json!({})).await;
+    let items = listing["value"]["items"].as_array().unwrap();
+    let required_cwd = PathBuf::from(
+        items
+            .iter()
+            .find(|item| item["sessionId"] == required_id)
+            .unwrap()["cwd"]
+            .as_str()
+            .unwrap(),
+    );
+    let shared_cwd = PathBuf::from(
+        items
+            .iter()
+            .find(|item| item["sessionId"] == shared_id)
+            .unwrap()["cwd"]
+            .as_str()
+            .unwrap(),
+    );
+    assert_ne!(
+        required_cwd.canonicalize().unwrap(),
+        repo.path().canonicalize().unwrap()
+    );
+    assert_ne!(
+        required_cwd.canonicalize().unwrap(),
+        cwd.canonicalize().unwrap()
+    );
+    assert!(
+        required_cwd.join(".git").is_file(),
+        "the required checkout is a real Git worktree"
+    );
+    let common = git_output(&git_path, &required_cwd, &["rev-parse", "--git-common-dir"]).await;
+    let common = PathBuf::from(std::str::from_utf8(&common).unwrap().trim());
+    let common = if common.is_absolute() {
+        common
+    } else {
+        required_cwd.join(common)
+    };
+    assert_eq!(
+        common.canonicalize().unwrap(),
+        repo.path().join(".git").canonicalize().unwrap()
+    );
+    assert_eq!(
+        fs::read(required_cwd.join("tracked.txt")).unwrap(),
+        b"dirty tracked\n"
+    );
+    assert_eq!(
+        fs::read(required_cwd.join("new folder/new data.bin")).unwrap(),
+        [0_u8, 1, 2, 255]
+    );
+    assert!(
+        !sentinel.exists(),
+        "explicit worktrees also disable repository hooks"
+    );
+    assert_eq!(
+        shared_cwd.canonicalize().unwrap(),
+        repo.path().canonicalize().unwrap()
+    );
+    assert!(!profile.path().join("worktrees").join(shared_id).exists());
+    let listing = rpc(
+        &origin,
+        "workspace.list",
+        "fork-explicit-workspaces",
+        json!({}),
+    )
+    .await;
+    let workspaces = listing["value"]["items"].as_array().unwrap();
+    let required_workspace = workspaces
+        .iter()
+        .find(|item| {
+            item["sessionIds"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(required_id))
+        })
+        .unwrap();
+    let shared_workspace = workspaces
+        .iter()
+        .find(|item| {
+            item["sessionIds"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(shared_id))
+        })
+        .unwrap();
+    assert_ne!(required_workspace["workspaceId"], source_workspace);
+    assert_eq!(shared_workspace["workspaceId"], source_workspace);
+    let observed = json!({
+        "absentCreatesDistinctCheckout":cwd.canonicalize().unwrap()!=repo.path().canonicalize().unwrap(),
+        "trueCreatesRealWorktree":required_cwd.join(".git").is_file(),
+        "trueSharesRepositoryObjects":common.canonicalize().unwrap()==repo.path().join(".git").canonicalize().unwrap(),
+        "trueCopiesDirtyFiles":fs::read(required_cwd.join("tracked.txt")).unwrap()==b"dirty tracked\n",
+        "trueCreatesSeparateWorkspace":required_workspace["workspaceId"]!=source_workspace,
+        "falseKeepsSourceCwd":shared_cwd.canonicalize().unwrap()==repo.path().canonicalize().unwrap(),
+        "falseKeepsSourceWorkspace":shared_workspace["workspaceId"]==source_workspace,
+        "falseCreatesNoManagedCheckout":!profile.path().join("worktrees").join(shared_id).exists()
+    });
+    let expected: Value = serde_json::from_str(include_str!(
+        "../snapshots/native-session-fork-worktrees.json"
+    ))
+    .unwrap();
+    assert_eq!(
+        observed, expected,
+        "Actual explicit fork worktree choices: {observed:#}"
+    );
     submit(&origin, fork, "write and report this checkout").await;
     let call = next(&mut calls).await;
     let shell = if cfg!(windows) { "pwsh" } else { "bash" };
@@ -756,6 +1003,89 @@ async fn repository_forks_copy_dirty_files_and_bind_file_shell_and_review_to_the
         fs::read(transcript_path(profile.path(), source)).unwrap(),
         source_log
     );
+    stop(child).await;
+    let (child, origin) = start_host(profile.path(), web.path(), &endpoint).await;
+    let before = rpc(
+        &origin,
+        "session.list",
+        "fork-without-git-before",
+        json!({}),
+    )
+    .await;
+    let before_workspaces = rpc(
+        &origin,
+        "workspace.list",
+        "fork-without-git-workspaces",
+        json!({}),
+    )
+    .await;
+    let checkout_count = fs::read_dir(profile.path().join("worktrees"))
+        .unwrap()
+        .count();
+    let failed = rpc(
+        &origin,
+        "session.fork",
+        "fork-without-git-required",
+        json!({"sessionId":source,"worktree":true}),
+    )
+    .await;
+    assert_eq!(failed["error"]["code"], "fork-unavailable", "{failed}");
+    assert!(failed["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("Git is required"));
+    assert_eq!(
+        rpc(&origin, "session.list", "fork-without-git-after", json!({})).await,
+        before
+    );
+    assert_eq!(
+        rpc(
+            &origin,
+            "workspace.list",
+            "fork-without-git-workspaces-after",
+            json!({})
+        )
+        .await,
+        before_workspaces
+    );
+    assert_eq!(
+        fs::read_dir(profile.path().join("worktrees"))
+            .unwrap()
+            .count(),
+        checkout_count
+    );
+    assert_eq!(
+        fs::read(transcript_path(profile.path(), source)).unwrap(),
+        source_log
+    );
+    let shared = rpc(
+        &origin,
+        "session.fork",
+        "fork-without-git-current",
+        json!({"sessionId":source,"worktree":false}),
+    )
+    .await;
+    assert_eq!(shared["ok"], true, "{shared}");
+    let listing = rpc(&origin, "session.list", "fork-without-git-list", json!({})).await;
+    let item = listing["value"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["sessionId"] == shared["value"]["sessionId"])
+        .unwrap();
+    assert_eq!(
+        Path::new(item["cwd"].as_str().unwrap())
+            .canonicalize()
+            .unwrap(),
+        repo.path().canonicalize().unwrap()
+    );
+    assert_eq!(
+        fs::read_dir(profile.path().join("worktrees"))
+            .unwrap()
+            .count(),
+        checkout_count
+    );
+    assert!(calls.try_recv().is_err());
     stop(child).await;
 }
 

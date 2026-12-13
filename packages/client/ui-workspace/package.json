@@ -61,7 +61,8 @@
     "@hydraharness/cordis": "workspace:^",
     "@hydraharness/harness-client-ui-conversation": "workspace:^",
     "@hydraharness/harness-client-ui-sidebar": "workspace:^",
-    "@hydraharness/harness-client-ui-settings": "workspace:^"
+    "@hydraharness/harness-client-ui-settings": "workspace:^",
+    "@hydraharness/harness-client-ui-input-trigger": "workspace:^"
   },
   "devDependencies": {
     "@hydraharness/harness-client-connection": "workspace:^",
@@ -76,7 +77,8 @@
     "@hydraharness/harness-invariants": "workspace:^",
     "@types/react": "~18.3.1",
     "@hydraharness/cordis": "workspace:^",
-    "react": "^18.2.0"
+    "react": "^18.2.0",
+    "@hydraharness/harness-client-ui-input-trigger": "workspace:^"
   },
   "files": [
     "lib/index.js",

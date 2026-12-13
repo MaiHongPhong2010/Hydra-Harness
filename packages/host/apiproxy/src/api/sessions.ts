@@ -221,6 +221,18 @@ export interface ModelCatalogFailure {
 
 /** Detached model-directory snapshot for one session. */
 export interface SessionModels {
+  /** Non-secret authentication details for the selected route, when the Host can identify it. */
+  access?: {
+    provider: string
+    model: string
+    mode: 'account' | 'api-key' | 'unknown'
+    /** Context and output capacity of the selected model in tokens. */
+    contextWindow?: number
+    maxOutputTokens?: number
+    /** Public authorization provider identifier, never a credential. */
+    authorizationKey?: string
+    accountId?: string
+  }
   /** Model selection for the session's next assembled step. */
   current: ModelSelection
   /**
@@ -434,8 +446,11 @@ export interface SessionsApi {
    * A before-turn fork records and returns a prompt revision identity, letting
    * clients replace the displayed transcript within one conversation and
    * navigate its older versions. Ordinary forks remain separate conversations.
+   * `worktree: true` requests an independent Git worktree on the native Rust Host;
+   * `false` forces the current workspace, and omission retains Host defaults.
+   * The Node Host rejects `true` with `fork-unavailable` without creating a child.
    */
-  fork(request: RpcRequest<{ sessionId: SessionId; atSeq?: number; beforeSeq?: number }>):
+  fork(request: RpcRequest<{ sessionId: SessionId; atSeq?: number; beforeSeq?: number; worktree?: boolean }>):
   Promise<RpcResponse<{ sessionId: SessionId; revision?: ConversationRevision }>>
 
   /**

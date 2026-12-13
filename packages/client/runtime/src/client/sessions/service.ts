@@ -418,6 +418,8 @@ export class SessionRuntime implements ISessions {
    *   wire takes integers only.
    *   `beforeSeq` excludes the selected turn-opening user message's entire turn
    *   and cannot accompany `atSeq`; the first and active turns are supported.
+   *   `worktree` selects an independent Git worktree or the current workspace;
+   *   omission preserves the Host default, and unsupported requests reject.
    * @returns the child session id.
    * @throws {SessionForkError} with the source id.
    * @throws {Error} when a requested child-title rename fails after creation.
@@ -426,6 +428,7 @@ export class SessionRuntime implements ISessions {
     sessionId: SessionId
     atSeq?: number
     beforeSeq?: number
+    worktree?: boolean
     increaseTitle?: boolean
   }): Promise<SessionId> {
     const sourceTitle = opts.increaseTitle
@@ -438,6 +441,7 @@ export class SessionRuntime implements ISessions {
       // on that turn — never clipped back to the previous one.
       ...(opts.atSeq === undefined ? {} : { atSeq: Math.floor(opts.atSeq) }),
       ...(opts.beforeSeq === undefined ? {} : { beforeSeq: opts.beforeSeq }),
+      ...(opts.worktree === undefined ? {} : { worktree: opts.worktree }),
     })
     if (!result.ok) throw new SessionForkError(result.error, opts.sessionId)
     this.projectList()

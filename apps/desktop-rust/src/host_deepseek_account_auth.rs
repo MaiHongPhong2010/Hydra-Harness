@@ -30,7 +30,7 @@ use super::super::{
     documents::invalid,
 };
 
-pub(super) const KEY: &str = "deepseek-account-platform/default";
+pub(crate) const KEY: &str = "deepseek-account-platform/default";
 pub(crate) const NAMESPACE: &str = "deepseek-account";
 const DEVICE: &str = "deepseek-account-platform/device";
 

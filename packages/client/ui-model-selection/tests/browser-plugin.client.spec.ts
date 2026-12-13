@@ -9,12 +9,12 @@
  * Scope disposal drops the directory (HMR safety).
  */
 import { Context } from '@hydraharness/cordis'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { createScope } from '@hydraharness/harness-client-runtime/client'
 import type { SessionId } from '@hydraharness/harness-client-runtime/client'
 import { LocaleRuntime } from '@hydraharness/harness-client-locale/client'
 import { TestRemote } from '@hydraharness/harness-client-test-runtime'
-import type { ModelSelection } from '@hydraharness/harness-api-remotes/client'
+import type { ModelProviderGroup, ModelSelection } from '@hydraharness/harness-api-remotes/client'
 import type { CommandContribution, SelectOption } from '@hydraharness/harness-client-ui-commands/client'
 import type { ModelSelectInjected } from '../src/client/slots.ts'
 import { apply, inject } from '../src/client/index.ts'
@@ -57,12 +57,13 @@ const GROUPS = [{
 async function bench() {
   const ctx = new Context()
   let current: ModelSelection = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
+  let groups: ModelProviderGroup[] = GROUPS
   const calls = { models: 0, select: 0 }
   ctx.provide('connection', { api: { sessions: {
     models: () => {
       calls.models += 1
       return Promise.resolve({
-        result: { ok: true as const, value: { current, routable, groups: GROUPS, failures: [] } },
+        result: { ok: true as const, value: { current, routable, groups, failures: [] } },
       })
     },
     selectModel: (payload: { provider: string; model: string; reasoningEffort?: string }) => {
@@ -86,11 +87,11 @@ async function bench() {
       set: (id: SessionId, block: { reason: string } | undefined) => { blocks.set(id, block) },
     },
   })
-  let contribution: CommandContribution | undefined
+  const contributions = new Map<string, CommandContribution>()
   ctx.provide('commandUi', {
     register(c: CommandContribution) {
-      contribution = c
-      return () => { contribution = undefined }
+      contributions.set(c.name, c)
+      return () => { contributions.delete(c.name) }
     },
   })
   const seats = new Map<string, {
@@ -129,10 +130,14 @@ async function bench() {
   }
   return {
     ctx, fiber, mint, calls,
-    contribution: () => contribution!,
+    contribution: (name = 'model') => contributions.get(name)! as CommandContribution & {
+      ui: Extract<CommandContribution['ui'], { kind: 'popupSelect' }>
+    },
+    contributions,
     seat: () => seats.get('conversation.input.model')!,
     hostCurrent: () => current,
     setHostCurrent: (selection: ModelSelection) => { current = selection },
+    setGroups: (next: ModelProviderGroup[]) => { groups = next },
     address: (id: SessionId) => { addressed.add(id) },
     setRoutable: (next: boolean) => { routable = next },
     blockOf: (key: string) => blocks.get(sid(key)),
@@ -142,6 +147,140 @@ async function bench() {
 const projection = (id: string) => ({ sessionId: sid(id) })
 
 describe('ui-model-selection dual entry', () => {
+  it('keeps /model provider-grouped with isolated defaults for identical model IDs', async () => {
+    const b = await bench()
+    b.mint('same-id')
+    b.setGroups([
+      { id: 'first', name: 'First', models: [{ id: 'shared', name: 'Shared', reasoning: {
+        efforts: [{ id: 'high', name: 'High' }], defaultEffort: 'high',
+      } }] },
+      { id: 'second', name: 'Second', models: [{ id: 'shared', name: 'Shared', reasoning: {
+        efforts: [{ id: 'low', name: 'Low' }], defaultEffort: 'low',
+      } }] },
+    ])
+    b.setHostCurrent({ provider: 'first', model: 'shared', reasoningEffort: 'high' })
+    const options = await b.contribution().ui.options(projection('same-id'), new AbortController().signal)
+    expect(options.map(option => [option.detail, option.active])).toEqual([['First', true], ['Second', undefined]])
+    await b.contribution().ui.onSelect(options[1]!, projection('same-id'))
+    expect(b.hostCurrent()).toEqual({ provider: 'second', model: 'shared', reasoningEffort: 'low' })
+  })
+
+  it('shares reasoning choices and acknowledged selection with the seat, isolating identical model IDs', async () => {
+    const b = await bench()
+    b.mint('reasoning')
+    const command = b.contribution('reasoning')
+    const session = projection('reasoning')
+    const options = await command.ui.options(session, new AbortController().signal)
+    expect(options.map(option => [option.label, option.active])).toEqual([['Off', false], ['High', true], ['Max', false]])
+    await command.ui.onSelect(options[2]!, session)
+    expect(b.seat().inject!(sid('reasoning')).directory.getSnapshot().current?.reasoningEffort).toBe('max')
+    b.setGroups([{ id: 'other', name: 'Other', models: [{ id: 'deepseek-v4-flash', name: 'Same ID',
+      reasoning: { efforts: [{ id: 'low', name: 'Low', description: 'Less reasoning' }] } }] }])
+    b.setHostCurrent({ provider: 'other', model: 'deepseek-v4-flash' })
+    const other = await command.ui.options(session, new AbortController().signal)
+    expect(other.map(option => option.label)).toEqual(['Default', 'Low'])
+    expect(other[0]?.active).toBe(true)
+    expect(other[1]?.detail).toBe('Less reasoning')
+    await expect(command.ui.onSelect(options[2]!, session)).rejects.toThrow(en['command.stale'])
+    await command.ui.onSelect(other[1]!, session)
+    expect(b.hostCurrent()).toEqual({ provider: 'other', model: 'deepseek-v4-flash', reasoningEffort: 'low' })
+    await command.ui.onSelect(other[0]!, session)
+    expect(b.hostCurrent()).toEqual({ provider: 'other', model: 'deepseek-v4-flash' })
+  })
+
+  it.each([undefined, { efforts: [] }])('rejects unsupported reasoning metadata without a selection: %o', async (reasoning) => {
+    const b = await bench()
+    b.mint('no-reasoning')
+    b.setGroups([{ id: 'deepseek-official', name: 'DeepSeek', models: [{ id: 'deepseek-v4-flash', name: 'Flash',
+      ...reasoning === undefined ? {} : { reasoning } }] }])
+    await expect(b.contribution('reasoning').ui.options(projection('no-reasoning'), new AbortController().signal))
+      .rejects.toThrow(en['reasoning.unsupported'])
+    expect(b.calls.select).toBe(0)
+  })
+
+  it.each(['fast', 'reasoning'])('withholds /%s from addressed children and removes it on disposal', async (name) => {
+    const b = await bench()
+    b.mint('child-controls')
+    b.address(sid('child-controls'))
+    const contribution = b.contribution(name)
+    expect(contribution.available(projection('child-controls'))).toBe(false)
+    await expect(contribution.ui.options(projection('child-controls'), new AbortController().signal))
+      .rejects.toThrow(en['command.unavailable'])
+    await expect(contribution.ui.onSelect({ id: 'stale', label: 'Stale' }, projection('child-controls')))
+      .rejects.toThrow(en['command.unavailable'])
+    expect(b.calls).toEqual({ models: 0, select: 0 })
+    await b.fiber.dispose()
+    expect(b.contributions.size).toBe(0)
+  })
+
+  it('requires an advertised and routable current model for controls', async () => {
+    const b = await bench()
+    b.mint('missing-model')
+    b.setHostCurrent({ provider: 'unknown', model: 'deepseek-v4-flash' })
+    await expect(b.contribution('reasoning').ui.options(projection('missing-model'), new AbortController().signal))
+      .rejects.toThrow(en['command.modelUnavailable'])
+    b.setRoutable(false)
+    await expect(b.contribution('fast').ui.options(projection('missing-model'), new AbortController().signal))
+      .rejects.toThrow(en['command.modelUnavailable'])
+  })
+
+  it('uses global tier settings with cost confirmation and refuses stale routes or unacknowledged saves', async () => {
+    const b = await bench()
+    b.mint('speed')
+    let tier = 'standard'
+    let writable = true
+    let present = true
+    const set = vi.fn(async (_field: string, value: string) => { tier = value })
+    const setting = { getSnapshot: () => ({ value: present ? { tier } : undefined, writable }), set }
+    const bind = vi.fn(() => setting)
+    b.ctx.provide('settingsScope', { bind, describe: () => ({ ensure: async () => {} }) } as never)
+    const model = { id: 'shared', name: 'Shared', serviceTiers: ['standard', 'priority'] as ('standard' | 'priority')[] }
+    b.setGroups([{ id: 'responses', name: 'Responses', models: [model] }, { id: 'messages', name: 'Messages', models: [{ id: 'shared', name: 'Shared' }] }])
+    b.setHostCurrent({ provider: 'responses', model: 'shared' })
+    const command = b.contribution('fast')
+    const session = projection('speed')
+    const options = await command.ui.options(session, new AbortController().signal)
+    expect(options.map(option => [option.label, option.active])).toEqual([['Standard', true], ['Priority', false]])
+    expect(options[0]?.detail).toBe(en['fast.scope'])
+    expect(options[0]?.confirmation).toBeUndefined()
+    expect(options[1]?.confirmation).toEqual({ title: en['fast.confirmTitle'], description: en['fast.confirmDescription'],
+      acknowledgeLabel: en['fast.acknowledge'], cancelLabel: en['fast.cancel'], confirmLabel: en['fast.confirm'] })
+    await command.ui.onSelect(options[1]!, session)
+    expect(set).toHaveBeenCalledExactlyOnceWith('tier', 'priority')
+    expect(b.calls.select).toBe(0)
+    expect(bind).toHaveBeenCalledOnce()
+    expect((await command.ui.options(session, new AbortController().signal))[1]?.active).toBe(true)
+    await command.ui.onSelect(options[0]!, session)
+    set.mockImplementationOnce(async () => {})
+    await expect(command.ui.onSelect(options[1]!, session)).rejects.toThrow(en['fast.saveError'])
+    writable = false
+    await expect(command.ui.options(session, new AbortController().signal)).rejects.toThrow(en['fast.readOnly'])
+    writable = true
+    present = false
+    await expect(command.ui.options(session, new AbortController().signal)).rejects.toThrow(en['fast.unavailable'])
+    present = true
+    b.setHostCurrent({ provider: 'messages', model: 'shared' })
+    await expect(command.ui.options(session, new AbortController().signal)).rejects.toThrow(en['fast.unsupported'])
+    await expect(command.ui.onSelect(options[1]!, session)).rejects.toThrow(en['fast.unsupported'])
+    b.setGroups([{ id: 'messages', name: 'Messages', models: [model] }])
+    await expect(command.ui.onSelect(options[1]!, session)).rejects.toThrow(en['command.stale'])
+    b.setGroups([{ id: 'messages', name: 'Messages', models: [{ ...model, serviceTiers: [] }] }])
+    await expect(command.ui.options(session, new AbortController().signal)).rejects.toThrow(en['fast.unsupported'])
+    b.setGroups([{ id: 'messages', name: 'Messages', models: [{ ...model, serviceTiers: ['standard'] }] }])
+    await expect(command.ui.options(session, new AbortController().signal)).rejects.toThrow(en['fast.unsupported'])
+    expect(set).toHaveBeenCalledTimes(3)
+  })
+
+  it('reports unavailable processing settings without writing a model selection', async () => {
+    const b = await bench()
+    b.mint('no-speed-settings')
+    b.setGroups([{ id: 'deepseek-official', name: 'DeepSeek',
+      models: [{ id: 'deepseek-v4-flash', name: 'Flash', serviceTiers: ['standard', 'priority'] }] }])
+    await expect(b.contribution('fast').ui.options(projection('no-speed-settings'), new AbortController().signal))
+      .rejects.toThrow(en['fast.unavailable'])
+    expect(b.calls.select).toBe(0)
+  })
+
   it('reads optional generation settings through the service lookup without requiring direct property injection', async () => {
     const b = await bench()
     const settings = { getSnapshot: () => ({ status: 'unavailable' }), subscribe: () => () => {}, ensure: async () => {} }

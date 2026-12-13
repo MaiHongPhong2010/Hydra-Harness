@@ -9,7 +9,7 @@
 import { Context } from '@hydraharness/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationRevision, SessionId } from '@hydraharness/harness-api-remotes/client'
-import { SessionCreateError, SessionRuntime } from '../src/client/sessions/service.ts'
+import { SessionCreateError, SessionForkError, SessionRuntime } from '../src/client/sessions/service.ts'
 import { scopeOf } from '../src/client/sessions/scope.ts'
 import { conversationVersions, conversationRepresentatives } from '../src/client/sessions/conversation-versions.ts'
 import { FakeApiClient, deferred, err, fakeRemote, ok } from './fake-api.client.ts'
@@ -656,6 +656,34 @@ describe('create', () => {
 })
 
 describe('fork', () => {
+  it.each([true, false])('forwards worktree %s and publishes only the Host-confirmed child', async (worktree) => {
+    const b = bench()
+    await feedList(b, [{ id: 'source', cwd: '/work' }])
+    const pending = deferred<Awaited<ReturnType<typeof b.api.sessions.fork>>>()
+    b.api.onFork = () => pending.promise
+    const forked = b.svc.fork({ sessionId: sid('source'), worktree })
+    expect(b.api.callsOf('session.fork')).toEqual([{ sessionId: 'source', worktree }])
+    expect(b.svc.binding(sid('child'))).toBeUndefined()
+    pending.resolve(ok({ sessionId: sid('child') }))
+    await expect(forked).resolves.toBe('child')
+    expect(b.svc.binding(sid('child'))?.session).toBeDefined()
+    expect(b.svc.list.getSnapshot().byId[sid('child')]?.cwd).toBeUndefined()
+    await feedList(b, [{ id: 'source', cwd: '/work' }, { id: 'child', cwd: worktree ? '/worktrees/child' : '/work' }])
+    expect(b.svc.list.getSnapshot().byId[sid('child')]?.cwd).toBe(worktree ? '/worktrees/child' : '/work')
+  })
+
+  it('propagates worktree refusal without publishing a child', async () => {
+    const b = bench()
+    await feedList(b, [{ id: 'source', cwd: '/work' }])
+    const rpcError = { code: 'fork-unavailable' as const, message: 'Git worktree unavailable', details: { sessionId: sid('source') } }
+    b.api.onFork = () => Promise.resolve(err(rpcError))
+    const forked = b.svc.fork({ sessionId: sid('source'), worktree: true })
+    await expect(forked).rejects.toBeInstanceOf(SessionForkError)
+    await expect(forked).rejects.toMatchObject({ rpcError, sourceSessionId: 'source' })
+    expect(b.svc.list.getSnapshot().ids).toEqual(['source'])
+    expect(b.svc.binding(sid('child'))).toBeUndefined()
+  })
+
   it.each([
     ['Roadmap', 'Roadmap (1)'],
     ['Roadmap (1)', 'Roadmap (2)'],

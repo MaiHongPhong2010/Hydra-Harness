@@ -42,6 +42,9 @@ import { DetailsPanel } from './skeleton/DetailsPanel.tsx'
 import { en, NS, type ConversationKey } from './locales.ts'
 import { registerConversationNodes } from './conversation-nodes/register.ts'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
+import { registerInitCommand } from './init-command.ts'
+import { registerShareCommand } from './share-command.ts'
+import { registerStatusCommand } from './status-command.ts'
 import { registerActionCards } from './action-cards/install.ts'
 import { CONVERSATION_SETTINGS_NAMESPACE, type ConversationSettings } from '../submission-settings.ts'
 
@@ -249,6 +252,11 @@ export function apply(ctx: Context): void {
   // translate as a thunk, so it follows the active locale without
   // re-registration; components read the standard `t` seat instead.
   const t = ctx.locale.bind(NS)
+  ctx.inject(['commandUi'], (scope: Context) => {
+    registerInitCommand(scope)
+    registerShareCommand(scope)
+    registerStatusCommand(scope)
+  })
 
   // Apply-time construction keeps store identity bound to this fiber.
   const chatStore = createChatStore()

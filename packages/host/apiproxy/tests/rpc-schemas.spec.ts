@@ -292,6 +292,11 @@ describe('sessions domain schemas', () => {
       modelSelection: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
     }).hasMore).toBe(false)
     expect(sessionModelsRequestSchema.parse({ sessionId: 's1' }).sessionId).toBe('s1')
+    const current = { provider: 'provider-a', model: 'shared' }
+    const catalog = { current, routable: true, groups: [], failures: [] }
+    const access = { ...current, mode: 'account', authorizationKey: 'adapter-a', accountId: 'selected', contextWindow: 8192, maxOutputTokens: 1024 }
+    expect(sessionModelsValueSchema.parse({ ...catalog, access: { ...access, secret: 'discard' } }).access).toEqual(access)
+    expect(sessionModelsValueSchema.safeParse({ ...catalog, access: { ...current, mode: 'invalid' } }).success).toBe(false)
     expect(sessionModelsValueSchema.parse({
       current: { provider: 'deepseek-official', model: 'deepseek-v4-flash', reasoningEffort: 'max' },
       routable: true,

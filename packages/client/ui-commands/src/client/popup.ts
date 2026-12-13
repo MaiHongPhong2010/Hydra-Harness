@@ -12,7 +12,7 @@
 import { createSnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { SnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { TokenSpan } from '@hydraharness/harness-client-ui-input-trigger/client'
-import type { SelectOption } from './contract.ts'
+import type { SelectOption } from '@hydraharness/harness-client-ui-input-trigger/client'
 
 /**
  * The command token segment snapshotted at shell-open time, replayed to the

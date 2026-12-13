@@ -51,6 +51,7 @@ pub(super) struct ForkRequest {
     pub session_id: String,
     pub at_seq: Option<u64>,
     pub before_seq: Option<u64>,
+    pub worktree: Option<bool>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -410,6 +411,7 @@ mod tests {
             session_id: "s".into(),
             at_seq: Some(4),
             before_seq: None,
+            worktree: None,
         };
         assert!(fork_plan(&events, &request).is_err());
         request.at_seq = Some(100);

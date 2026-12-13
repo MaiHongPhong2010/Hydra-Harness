@@ -1,58 +1,8 @@
-/**
- * Frozen contract of the client command surface. Types only. The
- * CommandUiRuntime (`ctx.commandUi`) implements this face; business packages
- * consume `register` alone.
- */
+/** Popup decorations for commands supplied by the Host. */
 import type { ClientContext } from '@hydraharness/harness-client-runtime/client'
-import type { ClientSessionContext } from '@hydraharness/harness-client-ui-input-trigger/client'
+import type { ClientSessionContext, CommandRegistry, CommandUiSpec } from '@hydraharness/harness-client-ui-input-trigger/client'
 
-/** Copy for an option that must be acknowledged before onSelect can run. */
-export interface SelectConfirmation {
-  readonly title: string
-  readonly description: string
-  readonly acknowledgeLabel: string
-  readonly cancelLabel: string
-  readonly confirmLabel: string
-}
-
-/** One option row of a popupSelect shell. */
-export interface SelectOption {
-  readonly id: string
-  readonly label: string
-  readonly detail?: string
-  readonly active?: boolean
-  /** Optional in-page risk gate owned by the shared popup shell. */
-  readonly confirmation?: SelectConfirmation
-}
-
-/**
- * Business registration for the popupSelect command kind. Data is
- * self-served: options/onSelect use the business package's own protocol.
- * The shell component is owned by ui-commands; business never sees it. Both
- * callbacks receive the ClientSessionContext captured at popup open.
- */
-export type CommandUiSpec = {
-  readonly kind: 'popupSelect'
-  options(session: ClientSessionContext, signal: AbortSignal): Promise<readonly SelectOption[]>
-  onSelect(option: SelectOption, session: ClientSessionContext): void | Promise<void>
-}
-
-/**
- * One client-owned command contribution: a slash-menu entry whose behavior
- * lives entirely on the client (no host descriptor). Merged with the host
- * catalog by name — a collision with a host command fails loud at candidate
- * synthesis, never shadows.
- */
-export interface CommandContribution {
-  /** Command name without the leading slash (unique across contributions). */
-  readonly name: string
-  /** Menu row description. */
-  readonly description: string
-  /** Capability filter, called with a fresh projection per candidate pass. */
-  available(session: ClientSessionContext): boolean
-  /** The command's UI behavior (this phase: popupSelect only). */
-  readonly ui: CommandUiSpec
-}
+export type { CommandAction, CommandContribution, CommandRegistry, CommandUiSpec, SelectConfirmation, SelectOption } from '@hydraharness/harness-client-ui-input-trigger/client'
 
 /**
  * A UI decoration hung on one HOST command: what its BARE invocation does on
@@ -73,12 +23,7 @@ export interface CommandDecoration {
 }
 
 /** The `ctx.commandUi` service face visible to business packages. */
-export interface CommandUiContract {
-  /**
-   * Register one client command contribution; effect disposer. Duplicate
-   * names throw at registration.
-   */
-  register(contribution: CommandContribution): () => void
+export interface CommandUiContract extends CommandRegistry {
   /**
    * Hang a bare-invocation decoration on one host command; effect disposer.
    * Duplicate names throw at registration.

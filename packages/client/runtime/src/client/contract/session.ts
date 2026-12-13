@@ -77,6 +77,12 @@ export interface ISession {
    */
   loadOlder(): Promise<void>
   /**
+   * Load every earlier page, rejecting failed, discontinuous, stalled, or superseded windows.
+   * @param signal - cancels this preparation without exporting or adopting a late page.
+   * @returns completion only after the current history window has no older pages.
+   */
+  loadAllHistory?(signal: AbortSignal): Promise<void>
+  /**
    * Execute one slash-command line against this session's agent — pure
    * admission semantics (the host executor durably logs the lifecycle).
    * @param line - the full command line, leading slash included.

@@ -11,6 +11,7 @@ import { apply, inject } from '@hydraharness/harness-client-ui-settings-plugins/
 import type {
   ConfigurablePluginsTabFace, PluginsSettingsSectionInjected, HooksSettingsFace,
 } from '@hydraharness/harness-client-ui-settings-plugins/client'
+import type { CommandContribution } from '@hydraharness/harness-client-ui-commands/client'
 import type { ImportedMcpSettingsFace, NativeMcpSettingsFace, UserMcpSettingsFace } from '../src/client/McpSettingsTab.tsx'
 
 /**
@@ -19,6 +20,14 @@ import type { ImportedMcpSettingsFace, NativeMcpSettingsFace, UserMcpSettingsFac
  */
 async function bench(served?: string[], isLoopback = true) {
   const ctx = new Context()
+  const commands = new Map<string, CommandContribution>()
+  ctx.provide('commandUi', { register: (command: CommandContribution) => {
+    commands.set(command.name, command); return () => { commands.delete(command.name) }
+  } } as never)
+  ctx.provide('sessions', { subagentAddress: (id: string) => id === 'child' ? { parentSessionId: 'root' } : undefined } as never)
+  ctx.provide('workspaces', { list: { getSnapshot: () => ({ items: [
+    { workspaceId: 'workspace', sessionIds: ['root'] },
+  ] }) } } as never)
   await ctx.plugin(SlotRegistry).await()
   const locale = new LocaleRuntime(ctx)
   ctx.provide('locale', locale)
@@ -79,7 +88,7 @@ async function bench(served?: string[], isLoopback = true) {
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, describeCredentials, describeSettings,
     listInventory, setInventoryEnabled,
-    pluginInventory,
+    pluginInventory, commands,
   }
 }
 
@@ -91,6 +100,39 @@ function declareRoot(slots: SlotRegistry): () => void {
 }
 
 describe('ui-settings-plugins apply', () => {
+  it.each([false, true])('owns a read-only /mcp popup on local and remote connections (local: %s)', async (isLoopback) => {
+    const { ctx, commands, pluginInventory } = await bench(undefined, isLoopback)
+    const fiber = ctx.plugin({ inject: [...inject], apply })
+    await fiber
+    const command = commands.get('mcp')
+    if (command === undefined || command.ui.kind !== 'popupSelect') throw new Error('MCP popup command was not registered')
+    expect(command.available({ sessionId: 'root' as never })).toBe(true)
+    for (const id of ['root', 'child', 'projectless']) {
+      const rows = await command.ui.options({ sessionId: id as never }, new AbortController().signal)
+      expect(rows.length).toBeGreaterThan(0)
+      const first = rows[0]
+      if (first === undefined) throw new Error('missing popup row')
+      await command.ui.onSelect(first, { sessionId: id as never })
+    }
+    if (isLoopback) {
+      expect(pluginInventory.listMcpServers).toHaveBeenCalledWith({})
+      expect(pluginInventory.listMcpServers).toHaveBeenCalledTimes(3)
+      expect(pluginInventory.listMcpServers).toHaveBeenCalledWith({ workspaceId: 'workspace', layer: 'local' })
+      pluginInventory.listMcpServers.mockResolvedValueOnce({ ok: false, error: { code: 'unavailable', message: 'secret' } } as never)
+      const rows = await command.ui.options({ sessionId: 'projectless' as never }, new AbortController().signal)
+      expect(JSON.stringify(rows)).not.toContain('secret')
+    } else {
+      expect(pluginInventory.listMcpServers).not.toHaveBeenCalled()
+      expect(pluginInventory.listImportedPlugins).not.toHaveBeenCalled()
+      expect(pluginInventory.list).not.toHaveBeenCalled()
+    }
+    for (const operation of ['defineMcpServer', 'setMcpServerEnabled', 'removeMcpServer', 'setEnabled',
+      'setPluginMcpServerEnabled', 'setPluginMcpToolApproval'] as const) expect(pluginInventory[operation]).not.toHaveBeenCalled()
+    await fiber.dispose()
+    expect(commands.size).toBe(0)
+    await ctx.fiber.dispose()
+  })
+
   it('addresses MCP and hook removals to the selected workspace layer', async () => {
     const { ctx, slots, pluginInventory } = await bench()
     declareRoot(slots)

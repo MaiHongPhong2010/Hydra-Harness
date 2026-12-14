@@ -247,7 +247,7 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
     }
   }
 
-  /** Menu candidates: host catalog + contribution availability, then position filtering and fuzzy name ranking. */
+  /** Menu candidates retain Host order, then sort client names before availability and fuzzy filtering. */
   private async candidates(session: ClientSessionContext, req: CandidateRequest): Promise<readonly InputTriggerCandidate[]> {
     const list = await this.directory.ensureReady(session.sessionId, req.signal)
     const rows: InputTriggerCandidate[] = []
@@ -256,7 +256,8 @@ export class CommandUiRuntime extends Service implements CommandUiContract {
       seen.add(c.name.toLowerCase())
       rows.push({ name: c.name, description: c.description, ...(c.input !== undefined ? { hint: c.input.hint } : {}) })
     }
-    for (const contribution of this.live.contributions.values()) {
+    const contributions = [...this.live.contributions.entries()].sort(([left], [right]) => left.localeCompare(right, 'en'))
+    for (const [, contribution] of contributions) {
       if (!contribution.available(session)) continue
       if (contribution.ui.kind === 'action' && req.position !== 'leading') continue
       if (seen.has(contribution.name.toLowerCase())) {

@@ -1,4 +1,4 @@
 - button "Choose workspace":
   - img
-  - text: Choose workspace
+  - text: Standalone chat
   - img

@@ -1,7 +1,7 @@
 # Native CI execution
 
 Status: completed
-Updated: 2026-12-13
+Updated: 2026-12-14
 
 ## Objective
 
@@ -84,10 +84,23 @@ The Windows CEF package passed all nine checks in the same run. macOS Intel pass
 
 Windows ARM64 reached the cookie server for write and read. The isolation chat had no matching visible composer before navigation. The CLI fixture now opens both chats by ID in one workspace and selects the model before reload. A headless three-launch replay with a loopback model reopened the writer with a completed turn and created an empty, distinct isolation chat. The Web UI showed the matching composer at 1024 pixels under CPU and network throttling. The local replay did not reproduce the ARM64 failure.
 
-## Final verdict
+## Earlier verdict
 
 [CI run 49042519999, attempt 2](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49042519999/attempts/2) passed all 21 jobs, including the aggregate, on [commit e25747ad44](https://github.com/MaiHongPhong2010/Hydra-Harness/commit/e25747ad441b7a10b3ef0d2550edc7d01feb4d97). The local, remote and [PR 2](https://github.com/MaiHongPhong2010/Hydra-Harness/pull/2) head SHAs matched. All six Desktop targets passed. The PR remained open and unmerged. The version tag step was skipped.
 
 Linux Node 24 passed 18,611 tests with 41 skips. Windows Node 24 passed 18,106 with 33 skips and all 47 gates. Both reported 100% on all four coverage metrics. The headless CLI Browser passed after ten artifact and snapshot gates. Windows ARM64 verified persistence and cross-chat isolation through both launchers. The CEF preview verified site permission write and restore under a standard token. The final package [receipt](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49042519999/artifacts/16652025833) passed all nine checks.
 
 The first attempt failed on Intel macOS when the directory editor lost its typed path. The same job passed on rerun without a code or threshold change. Both logs contained an NSSpellServer timeout, so its role remains uncertain. No additional commit or release followed verification.
+
+## PR 2 follow-up
+
+[Run 49083943371](https://github.com/MaiHongPhong2010/Hydra-Harness/actions/runs/49083943371) on b0c4fe15a9 reported five failures. The Web browser replay diverged at the standalone workspace selector and the command menu. The shared lifecycle page retained its menu after the failed assertion. Both Windows Desktop targets timed out after starting the restricted Minimal shell. The Windows package could not download the missing x64 artifact. The aggregate correctly rejected the result.
+
+- [x] Verify deterministic command ordering and both Web scenarios.
+- [x] Verify the Windows Minimal shell with the original timeout and sandbox.
+
+The current platform results are tracked on [PR 2](https://github.com/MaiHongPhong2010/Hydra-Harness/pull/2/checks).
+
+The [PowerShell change](../notes/implemented/bug-fix/2026-12-14-native-agent-powershell-input.md) passed 15 shell unit tests on Windows x64. The restricted HTTP test timed out locally before the change and passed six times afterward. Both Minimal tests passed together with the original deadlines and write restrictions. The [command ordering change](../notes/implemented/bug-fix/2026-12-14-client-command-order.md) passed the 59 command tests, all seven lifecycle tests and both General settings scenarios on a fresh Web build. All 28 documentation checks passed.
+
+The GUI run reported six timeouts and two worker startup errors under concurrent build load. A single worker ran the four affected files with the original timeouts. It passed 213 tests and skipped one.

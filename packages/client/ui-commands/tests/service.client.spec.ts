@@ -358,6 +358,16 @@ describe('candidates', () => {
     expect(names).toEqual(['theme'])
   })
 
+  it('keeps Host priority and client name order across plugin activation orders', async () => {
+    for (const order of [['Zeta', 'beta'], ['beta', 'Zeta']]) {
+      const { command, source } = await bench()
+      for (const name of order) command.register(themeContribution({ name }))
+      const names = async (query: string) => (await source.candidates(proj('s1'), req(query))).map(c => c.name)
+      expect(await names('')).toEqual(['plan', 'goal', 'beta', 'Zeta'])
+      expect(await names('ta')).toEqual(['beta', 'Zeta'])
+    }
+  })
+
   it('a contribution/host name collision fails loud', async () => {
     const { command, source } = await bench()
     command.register(themeContribution({ name: 'plan' }))

@@ -19,11 +19,18 @@ it('keeps private standalone roots out of the project picker', async () => {
   const page = await browser.newPage({ locale: 'en-US' })
   const consoleState = watchConsole(page)
   try {
-    await page.goto(scaffold.baseUrl)
+    const created = await (await fetch(`${scaffold.baseUrl}/api/session.create`, { method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'client-request', method: 'session.create', rpcId: 'projectless-created', payload: { projectless: true } }),
+    })).json() as { result: { ok: boolean; value: { sessionId: string } } }
+    expect(created.result).toMatchObject({ ok: true })
+    await page.goto(`${scaffold.baseUrl}?session=${encodeURIComponent(created.result.value.sessionId)}`)
     await page.getByRole('button', { name: 'Standard mode', exact: true }).waitFor()
+    const picker = page.getByRole('button', { name: 'Choose workspace', exact: true })
+    await expect.poll(() => picker.textContent()).toBe('Standalone chat')
     await compareOrRefreshGolden(join(GOLDENS, 'projectless-picker.expected.md'),
       await captureStableAria(page, 'button[aria-label="Choose workspace"]', scaffold.workspaceCwd), webSnapshotMode())
-    await page.getByRole('button', { name: 'Choose workspace', exact: true }).click()
+    await picker.click()
     const directory = page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true })
     await directory.waitFor()
     expect(await page.getByRole('menuitem', { name: 'Standalone chat', exact: true }).count()).toBe(0)
@@ -113,7 +120,8 @@ it('uses bounded suggestions as drafts and fires confetti only for a live opted-
     await dialog.getByRole('switch', { name: 'Plugins', exact: true }).click()
     await expect.poll(() => scaffold.ctx.optionalPlugins.enabled).toBe(false)
     expect(() => scaffold.ctx.optionalPlugins.acquire()).toThrow('disabled')
-    await expect.poll(() => dialog.getByRole('switch', { name: 'Suggested prompts', exact: true }).count()).toBe(0)
+    await dialog.getByRole('switch', { name: 'Suggested prompts', exact: true }).waitFor({ state: 'detached' })
+    expect(await dialog.getByRole('switch', { name: 'Suggested prompts', exact: true }).count()).toBe(0)
     await page.reload()
     await page.waitForSelector('[class*="frame"]')
     await page.getByRole('button', { name: 'Settings', exact: true }).click()

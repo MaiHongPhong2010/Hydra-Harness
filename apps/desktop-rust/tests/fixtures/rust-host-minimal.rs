@@ -182,7 +182,7 @@ fn seed_script() -> &'static str {
 
 fn read_script() -> &'static str {
     if cfg!(windows) {
-        "$minimalFunction=if($null -ne (Get-Command Get-MinimalState -ErrorAction SilentlyContinue)){Get-MinimalState}else{'absent'}; $minimalEnvironment=if($null -eq $env:MINIMAL_STATE){'unset'}else{$env:MINIMAL_STATE}; Write-Output ('MINIMAL_STATE|' + (Split-Path -Leaf (Get-Location).Path) + '|' + $minimalEnvironment + '|' + $minimalFunction + '|' + $PID)"
+        "$minimalFunction=if(Test-Path -LiteralPath Function:\\Get-MinimalState){Get-MinimalState}else{'absent'}; $minimalEnvironment=if($null -eq $env:MINIMAL_STATE){'unset'}else{$env:MINIMAL_STATE}; Write-Output ('MINIMAL_STATE|' + (Split-Path -Leaf (Get-Location).Path) + '|' + $minimalEnvironment + '|' + $minimalFunction + '|' + $PID)"
     } else {
         "if declare -F minimal_state >/dev/null; then minimal_function=$(minimal_state); else minimal_function=absent; fi; printf 'MINIMAL_STATE|%s|%s|%s|%s\\n' \"${PWD##*/}\" \"${MINIMAL_STATE-unset}\" \"$minimal_function\" \"$$\""
     }
@@ -510,9 +510,14 @@ async fn minimal_persistent_shell_keeps_native_windows_write_confinement() {
         )
         .await;
         let call = next(&mut calls, "before the restricted shell call").await;
-        let probe = "Write-Output ('MINIMAL_POLICY_PID|' + $PID)";
+        let probe = "Write-Output ('MINIMAL_POLICY_PID|' + $PID); Write-Output ('MINIMAL_LINE_EDITOR|' + [bool](Get-Module PSReadLine))";
         shell(&call, "minimal-policy-start", probe).await;
         let call = next(&mut calls, "after starting the restricted shell").await;
+        assert_eq!(
+            marker(output(&call, "minimal-policy-start"), "MINIMAL_LINE_EDITOR|").trim(),
+            "False",
+            "{policy} must not load the interactive line editor"
+        );
         let pid: u32 = marker(output(&call, "minimal-policy-start"), "MINIMAL_POLICY_PID|")
             .trim()
             .parse()

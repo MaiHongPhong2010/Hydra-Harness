@@ -340,7 +340,7 @@ pub(super) fn resolve(
     })
 }
 
-/// Start an interactive shell in its bound workspace with the same sanitized environment as one-shot calls.
+/// Keep the agent's shell alive in its bound workspace without a human input prompt.
 pub(super) fn persistent_spec(
     config: &Config,
     root: &Path,
@@ -353,7 +353,13 @@ pub(super) fn persistent_spec(
     // Validate platform path normalization before handing the workspace to the sandbox worker.
     super::workspace::canonical_directory(&cwd)?;
     let args = if cfg!(windows) {
-        vec!["-NoLogo".into(), "-NoProfile".into(), "-NoExit".into()]
+        // PSReadLine redraws framed input and tries to save it to the user's history.
+        vec![
+            "-NoLogo".into(),
+            "-NoProfile".into(),
+            "-NonInteractive".into(),
+            "-NoExit".into(),
+        ]
     } else {
         vec!["--noprofile".into(), "--norc".into(), "-i".into()]
     };
@@ -857,11 +863,11 @@ mod tests {
         assert!(!persistent
             .args
             .iter()
-            .any(|arg| arg == "-NonInteractive" || arg == "-Command" || arg == "-c"));
+            .any(|arg| arg == "-Command" || arg == "-c"));
         assert_eq!(
             persistent.args,
             if cfg!(windows) {
-                vec!["-NoLogo", "-NoProfile", "-NoExit"]
+                vec!["-NoLogo", "-NoProfile", "-NonInteractive", "-NoExit"]
             } else {
                 vec!["--noprofile", "--norc", "-i"]
             }

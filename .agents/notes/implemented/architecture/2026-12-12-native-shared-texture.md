@@ -8,7 +8,7 @@ A native producer needs to know when the renderer has finished reading each fram
 
 ## Decision
 
-One [Host service](../../../../apps/desktop-rust/src/host_shared_texture.rs) owns the claim and tracks frame delivery and settlement. Only the authenticated supervisor pipe carries the random resource name. The [Windows shell](../../../../apps/desktop-rust/src/shared_texture.rs) opens that resource on the selected D3D11 adapter and copies it into a WebView2 texture. The main document receives a borrowed video frame and metadata. Losing the document, device or pipe invalidates outstanding work.
+One [Host service](../../../../apps/desktop/src/host_shared_texture.rs) owns the claim and tracks frame delivery and settlement. Only the authenticated supervisor pipe carries the random resource name. The [Windows shell](../../../../apps/desktop/src/shared_texture.rs) opens that resource on the selected D3D11 adapter and copies it into a WebView2 texture. The main document receives a borrowed video frame and metadata. Losing the document, device or pipe invalidates outstanding work.
 
 The shell starts the media track when the first submission arrives. WebView2 resolves the track promise after the first presentation, so the native start callback schedules that presentation. A single pending video read keeps metadata paired with its frame. The receiver waits for the original COM texture to become available after the consumer releases its lease.
 
@@ -24,4 +24,4 @@ Presentation requires the experimental WebView2 texture stream and compatible Wi
 
 ## Verification
 
-The [Windows smoke](../../../../apps/desktop-rust/src/shared_texture_smoke.js) pairs rendered pixels with the [producer's receipts](../../../../apps/desktop-rust/src/host_shared_texture_smoke.rs). The [comparison log](../../../tasks/rust-core-plugin-parity.md) records the tested package and registry combinations.
+The [Windows smoke](../../../../apps/desktop/src/shared_texture_smoke.js) pairs rendered pixels with the [producer's receipts](../../../../apps/desktop/src/host_shared_texture_smoke.rs). The [comparison log](../../../tasks/core-plugin-parity.md) records the tested package and registry combinations.

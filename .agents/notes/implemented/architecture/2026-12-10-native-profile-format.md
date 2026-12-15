@@ -22,4 +22,4 @@ Imported data belongs in a separate native home. The source installation and its
 
 ## Consequences
 
-An interrupted unpublished initialization remains in a private staging directory. Existing unsupported profiles require explicit preparation rather than implicit conversion. [Profile fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-profile-format.rs) exercise malformed formats, unchanged rejected inputs, a single writer, concurrent plugin management and restart.
+An interrupted unpublished initialization remains in a private staging directory. Existing unsupported profiles require explicit preparation rather than implicit conversion. [Profile fixtures](../../../../apps/desktop/tests/fixtures/host-profile-format.rs) exercise malformed formats, unchanged rejected inputs, a single writer, concurrent plugin management and restart.

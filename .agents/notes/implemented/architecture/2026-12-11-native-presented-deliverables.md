@@ -24,6 +24,6 @@ The log alone restores the closing cards and their coordinates. Nested Code Mode
 
 ## Verification
 
-The [native HTTP fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-present.rs) cover the direct and nested event order, replay, scope checks and opener coordinates. The [Deliverables client tests](../../../../packages/client/ui-deliverables/tests/produced-files.client.spec.tsx) exercise turn projection and closing-file actions.
+The [native HTTP fixtures](../../../../apps/desktop/tests/fixtures/host-present.rs) cover the direct and nested event order, replay, scope checks and opener coordinates. The [Deliverables client tests](../../../../packages/client/ui-deliverables/tests/produced-files.client.spec.tsx) exercise turn projection and closing-file actions.
 
-The [SDK fixture](../../../../apps/desktop-rust/tests/present-sdk-smoke.py) runs both source clients against the native Host and compares the delivery event and notifications with a shared golden snapshot. It verifies the saved event after Host restart.
+The [SDK fixture](../../../../apps/desktop/tests/present-sdk-smoke.py) runs both source clients against the native Host and compares the delivery event and notifications with a shared golden snapshot. It verifies the saved event after Host restart.

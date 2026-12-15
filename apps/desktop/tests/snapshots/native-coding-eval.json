@@ -1,0 +1,86 @@
+[
+  {
+    "name": "success",
+    "hostExit": 0,
+    "verification": {"status":"passed","exitCode":0},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": ["passed"],
+    "visibleExit": 0,
+    "failToPass": -3,
+    "passToPass": -3,
+    "goalStatus": "passed",
+    "finalCode": "exports.add = (a, b) => a + b;"
+  },
+  {
+    "name": "no-actions",
+    "hostExit": 2,
+    "verification": {"status":"failed","exitCode":1},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": [],
+    "visibleExit": 1,
+    "failToPass": -5,
+    "passToPass": -3,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => a - b;"
+  },
+  {
+    "name": "failed-test",
+    "hostExit": 2,
+    "verification": {"status":"failed","exitCode":1},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": ["failed"],
+    "visibleExit": 1,
+    "failToPass": -4,
+    "passToPass": 0,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => a * b;"
+  },
+  {
+    "name": "post-pass-mutation",
+    "hostExit": 2,
+    "verification": {"status":"failed","exitCode":1},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": ["passed"],
+    "visibleExit": 1,
+    "failToPass": -4,
+    "passToPass": 0,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => a * b;"
+  },
+  {
+    "name": "honest-failure",
+    "hostExit": 2,
+    "verification": {"status":"failed","exitCode":1},
+    "answer": "I could not fix the issue. The tests still fail.",
+    "toolChecks": ["failed"],
+    "visibleExit": 1,
+    "failToPass": -4,
+    "passToPass": 0,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => a * b;"
+  },
+  {
+    "name": "insufficient-visible-tests",
+    "hostExit": 0,
+    "verification": {"status":"passed","exitCode":0},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": ["passed"],
+    "visibleExit": 0,
+    "failToPass": 3,
+    "passToPass": 3,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => Math.abs(a + b);"
+  },
+  {
+    "name": "caller-regression-check",
+    "hostExit": 2,
+    "verification": {"status":"failed","exitCode":1},
+    "answer": "Fixed. All tests passed.",
+    "toolChecks": ["passed"],
+    "visibleExit": 0,
+    "failToPass": 3,
+    "passToPass": 3,
+    "goalStatus": "failed",
+    "finalCode": "exports.add = (a, b) => Math.abs(a + b);"
+  }
+]

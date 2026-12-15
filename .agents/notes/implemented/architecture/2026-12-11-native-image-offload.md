@@ -24,4 +24,4 @@ The decision changes model input across later routes without changing attachment
 
 ## Verification
 
-The [native HTTP fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-image-offload.rs) cover the agent retry, retained bytes, reopened history and summary region. The [native SDK fixture](../../../../apps/desktop-rust/tests/present-sdk-smoke.py) compares the event and reopened Session history in TypeScript and Python.
+The [native HTTP fixtures](../../../../apps/desktop/tests/fixtures/host-image-offload.rs) cover the agent retry, retained bytes, reopened history and summary region. The [native SDK fixture](../../../../apps/desktop/tests/present-sdk-smoke.py) compares the event and reopened Session history in TypeScript and Python.

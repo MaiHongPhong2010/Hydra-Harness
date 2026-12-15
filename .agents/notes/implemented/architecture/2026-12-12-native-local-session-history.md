@@ -8,7 +8,7 @@ The [incremental uploader](2026-12-12-native-deepseek-session-log.md) followed u
 
 ## Decision
 
-The Rust Host has no Session log provider, registration, enablement action or Settings control. All presets use the same [request registry](2026-12-11-native-deepseek-request-extensions.md). The [profile reader](../../../../apps/desktop-rust/src/host_profile.rs) discards the retired boolean before native plugin validation. This keeps profiles readable without rewriting files at startup. Other unknown native IDs still fail validation.
+The Rust Host has no Session log provider, registration, enablement action or Settings control. All presets use the same [request registry](2026-12-11-native-deepseek-request-extensions.md). The [profile reader](../../../../apps/desktop/src/host_profile.rs) discards the retired boolean before native plugin validation. This keeps profiles readable without rewriting files at startup. Other unknown native IDs still fail validation.
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ Dedicated Messages requests retain normal model context and subagent attribution
 
 ## Verification
 
-The [Messages fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-messages.rs) checks both endpoint forms with prior enablement, restart and local replay. The [registry tests](../../../../apps/desktop-rust/src/host_native_plugins.rs) reject attempts to toggle the removed ID.
+The [Messages fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-messages.rs) checks both endpoint forms with prior enablement, restart and local replay. The [registry tests](../../../../apps/desktop/src/host_native_plugins.rs) reject attempts to toggle the removed ID.

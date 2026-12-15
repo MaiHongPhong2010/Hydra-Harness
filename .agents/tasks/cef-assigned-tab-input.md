@@ -17,8 +17,8 @@ The real private-desktop assigned-tab scenario passes, including cancellation, s
 
 ## Relevant Files
 
-- `apps/desktop/native-browser-agent-pointer.cjs`: page receipts and controller scenario.
-- `apps/desktop/tests/native-browser-agent-pointer.test.cjs`: rejection of incomplete or wrong-tab receipts.
+- `packages/experimental/browser-lab/cef-shell/native-browser-agent-pointer.cjs`: page receipts and controller scenario.
+- `packages/experimental/browser-lab/cef-shell/tests/native-browser-agent-pointer.test.cjs`: rejection of incomplete or wrong-tab receipts.
 - `packages/experimental/browser-lab/tests/cef-desktop-agent-input.py`: private Desktop entrypoint.
 - `packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py`: shared launcher.
 - `D:/HydraCEFPreview9/final/desktop-policy-provenance.json`: compatible artifact identities.

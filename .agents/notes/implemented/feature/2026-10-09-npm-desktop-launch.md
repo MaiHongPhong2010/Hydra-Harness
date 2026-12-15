@@ -8,7 +8,7 @@ The npm launcher offers a Desktop choice but cannot open the Electron app. A sou
 
 ## Decision
 
-The Electron launch described here was superseded by the [Rust desktop cutover](../architecture/2026-11-29-rust-desktop-shell-preview.md). The details below record the retired npm packaging and shortcut workflow.
+The Electron launch described here was superseded by the [Rust desktop cutover](../architecture/2026-11-29-desktop-shell-preview.md). The details below record the retired npm packaging and shortcut workflow.
 
 The [CLI](../../../../apps/cli/src/desktop.ts) launched its installed Electron executable with the former Desktop entry `apps/desktop/main.cjs`, forwarded arguments, waited for termination, and returned its status. Both `hydra desktop` and the interactive Desktop choice used that runner. The launcher cleared `ELECTRON_RUN_AS_NODE` and passed its built CLI entry through `HYDRA_DESKTOP_CLI_ENTRY` to pick the embedded Host from the running installation under either registry name.
 

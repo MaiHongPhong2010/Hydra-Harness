@@ -26,4 +26,4 @@ A delivery receipt only records HTTP success. It cannot establish remote retenti
 
 ## Verification
 
-The [Messages replay fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-messages.rs) verifies that saved choices cannot reactivate delivery.
+The [Messages replay fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-messages.rs) verifies that saved choices cannot reactivate delivery.

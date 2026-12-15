@@ -26,4 +26,4 @@ The Rust image encoder produces its own variants. Keyless runs verify the limit 
 
 ## Verification
 
-The [image budget fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-pi-ai-image-budget.rs) cover count quanta, exact base64 limits, oldest position selection, restart and access to the original object. The [tool image fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-pi-ai-tool-images.rs) exercises nested Anthropic and Responses outputs over HTTP. The Anthropic protocol tests cover prefix invalidation. The Host composition test rejects a duplicate registration and verifies inheritance by authored presets.
+The [image budget fixtures](../../../../apps/desktop/tests/fixtures/host-pi-ai-image-budget.rs) cover count quanta, exact base64 limits, oldest position selection, restart and access to the original object. The [tool image fixture](../../../../apps/desktop/tests/fixtures/host-pi-ai-tool-images.rs) exercises nested Anthropic and Responses outputs over HTTP. The Anthropic protocol tests cover prefix invalidation. The Host composition test rejects a duplicate registration and verifies inheritance by authored presets.

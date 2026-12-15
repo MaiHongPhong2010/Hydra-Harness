@@ -20,7 +20,7 @@ The Sessions client owns retained addressed references separately from primary n
 
 ## Verification
 
-The [native HTTP fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-workspace-file-resources.rs) cover initial stat, path limits, cold Session resolution and loss and recovery of the observed file. Chromium on the native Host verified the real Deliverables row and secondary chat. The file changed, disappeared and returned on the same stream. An actual one-shot child opened under the exact parent address without changing the primary conversation. Closing the tab released the resource. Reopening a child already listed by the Host could use its cached history.
+The [native HTTP fixtures](../../../../apps/desktop/tests/fixtures/host-workspace-file-resources.rs) cover initial stat, path limits, cold Session resolution and loss and recovery of the observed file. Chromium on the native Host verified the real Deliverables row and secondary chat. The file changed, disappeared and returned on the same stream. An actual one-shot child opened under the exact parent address without changing the primary conversation. Closing the tab released the resource. Reopening a child already listed by the Host could use its cached history.
 
 ## Consequences
 

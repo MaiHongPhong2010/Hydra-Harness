@@ -23,7 +23,7 @@ packages/    @hydraharness/harness-<pkg> workspaces at packages/<group>/<pkg>/
   llm/         model services and provider adapters
   preset/      per-session agent composition
   experimental/ private prototypes excluded from official releases
-apps/desktop-rust/  native Desktop and Rust Host
+apps/desktop/  native Desktop and Rust Host
 python/      Python SDK and bundled runtime (see python/README.md)
 native/      @hydraharness/node-addon-landlock-run source of record (see native/README.md)
 examples/    Runnable cordis.yml leaves over packages/examples bundles (see examples/AGENTS.md)

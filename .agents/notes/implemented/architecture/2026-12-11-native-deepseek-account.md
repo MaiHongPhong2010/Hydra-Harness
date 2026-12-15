@@ -24,4 +24,4 @@ Account models may declare [in-history system and tool capabilities](2026-12-11-
 
 ## Testing
 
-The [native snapshot](../../../../apps/desktop-rust/tests/snapshots/native-deepseek-account.json) exercises sign-in, catalog and Messages dispatch, rejection of a foreign origin, transcript replay and independent API-key access after account sign-out.
+The [native snapshot](../../../../apps/desktop/tests/snapshots/native-deepseek-account.json) exercises sign-in, catalog and Messages dispatch, rejection of a foreign origin, transcript replay and independent API-key access after account sign-out.

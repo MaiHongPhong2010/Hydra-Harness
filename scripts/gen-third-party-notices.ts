@@ -810,7 +810,7 @@ ${BUILD_TIME_TOOLS.map(tool => `| [\`${tool.name}\`](${tool.repo}) | ${tool.lice
 export function renderArtifactNotices(): string {
   const { manifests } = loadWorkspaceManifests()
   const byName = new Map([...manifests.values()].filter(manifest => manifest.name !== undefined).map(manifest => [manifest.name, manifest]))
-  const pending = ['apps/cli/package.json', 'apps/web/package.json', 'apps/desktop/package.json'].map((path) => {
+  const pending = ['apps/cli/package.json', 'apps/web/package.json'].map((path) => {
     const manifest = manifests.get(path)
     if (manifest === undefined) throw new Error(`Missing artifact manifest: ${path}`)
     return manifest

@@ -87,8 +87,8 @@ describe('CI workflow', () => {
       expect(plan('1'.repeat(40), initial)).toBe('scope=cef')
       for (const [path, scope] of [
         ['docs/testing.md', 'none'], ['packages/core/session/src/index.ts', 'desktop'],
-        ['packages/client/ui-settings-browser/src/app.ts', 'cef'], ['apps/desktop/native/src/lib.rs', 'cef'],
-        ['packages/experimental/browser-lab/cef-worker/src/lib.rs', 'cef'], ['apps/desktop-rust/src/host.rs', 'cef'],
+        ['packages/client/ui-settings-browser/src/app.ts', 'cef'], ['packages/experimental/browser-lab/cef-shell/native/src/main.rs', 'cef'],
+        ['packages/experimental/browser-lab/cef-worker/src/lib.rs', 'cef'], ['apps/desktop/src/host.rs', 'cef'],
         ['.github/workflows/ci.yml', 'cef'], ['tsconfig.test.json', 'cef'], ['pnpm-lock.yaml', 'cef'],
       ] as const) {
         const before = git(cwd, 'rev-parse', 'HEAD')
@@ -112,25 +112,25 @@ describe('CI workflow', () => {
 
   it('joins the built Windows x64 Desktop and CEF artifacts from the same run', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
-    const desktop = workflowJob(ci, 'desktop-rust')
+    const desktop = workflowJob(ci, 'desktop')
     const worker = workflowJob(ci, 'browser-cef')
     const packaged = workflowJob(ci, 'native-cef')
     expect(desktop).toMatchObject({
-      uses: './.github/workflows/desktop-rust.yml', needs: 'native-plan',
+      uses: './.github/workflows/desktop.yml', needs: 'native-plan',
       if: "needs.native-plan.outputs.scope == 'desktop' || needs.native-plan.outputs.scope == 'cef'",
     })
     expect(worker).toMatchObject({
       uses: './.github/workflows/browser-cef.yml', needs: 'native-plan', with: { 'share-runtime': true },
       if: "needs.native-plan.outputs.scope == 'cef'",
     })
-    for (const name of ['desktop-rust', 'browser-cef']) {
+    for (const name of ['desktop', 'browser-cef']) {
       const workflow = loadWorkflow(`.github/workflows/${name}.yml`)
       if (!isRecord(workflow.on)) throw new TypeError('Missing native triggers')
       expect(Object.keys(workflow.on).sort()).toEqual(['workflow_call', 'workflow_dispatch'])
       expect(workflow.concurrency).not.toEqual(ci.concurrency)
     }
     expect(packaged).toMatchObject({
-      needs: ['native-plan', 'desktop-rust', 'browser-cef'], if: "!cancelled() && needs.native-plan.outputs.scope == 'cef'",
+      needs: ['native-plan', 'desktop', 'browser-cef'], if: "!cancelled() && needs.native-plan.outputs.scope == 'cef'",
       'runs-on': 'windows-2025',
       defaults: { run: { shell: 'pwsh' } },
     })
@@ -158,7 +158,7 @@ describe('CI workflow', () => {
     const job = workflowJob(loadWorkflow('.github/workflows/ci.yml'), 'all-checks-passed')
     if (!Array.isArray(job.steps) || !Array.isArray(job.needs)) throw new TypeError('Missing verdict dependencies')
     const required = ['node-24', 'node-24-coverage', 'node-24-consumers', 'node-compat', 'python-sdk',
-      'python-runtime', 'windows', 'native-plan', 'desktop-rust', 'browser-cef', 'native-cef']
+      'python-runtime', 'windows', 'native-plan', 'desktop', 'browser-cef', 'native-cef']
     expect(job.needs).toEqual(required)
     const verdict = job.steps.filter(isRecord).find(step => typeof step.run === 'string')
     expect(verdict?.env).toEqual({ JOB_RESULTS: '${{ toJSON(needs) }}' })
@@ -166,7 +166,7 @@ describe('CI workflow', () => {
     if (!source) throw new TypeError('Missing CI result check')
     const check = (scope: string, override: Record<string, string> = {}) => {
       const jobs = Object.fromEntries(required.map((id) => {
-        const skip = (id === 'desktop-rust' && scope === 'none')
+        const skip = (id === 'desktop' && scope === 'none')
           || (['browser-cef', 'native-cef'].includes(id) && scope !== 'cef')
         return [id, { result: override[id] ?? (skip ? 'skipped' : 'success'), outputs: { scope } }]
       }))
@@ -181,14 +181,14 @@ describe('CI workflow', () => {
     expect(check('')).toBe(1)
     expect(check('none', { 'node-24-coverage': 'skipped' })).toBe(1)
     expect(check('none', { 'native-plan': 'failure' })).toBe(1)
-    expect(check('desktop', { 'desktop-rust': 'cancelled' })).toBe(1)
+    expect(check('desktop', { 'desktop': 'cancelled' })).toBe(1)
     expect(check('cef', { 'browser-cef': 'failure' })).toBe(1)
     expect(check('cef', { 'native-cef': 'skipped' })).toBe(1)
     expect(check('cef', { 'native-cef': 'missing' })).toBe(1)
     expect(check('none', { 'native-cef': 'failure' })).toBe(1)
   })
 
-  it('checks the CEF preview on Windows x64 with bounded native fixtures and failure receipts', () => {
+  it('checks the CEF integration shell on Windows x64 with bounded native fixtures and failure receipts', () => {
     const workflow = loadWorkflow('.github/workflows/browser-cef.yml')
     expect(workflow.permissions).toEqual({ contents: 'read' })
     expect(workflowEvent(workflow, 'workflow_call').inputs).toMatchObject({
@@ -203,16 +203,20 @@ describe('CI workflow', () => {
     expect(preflight?.run).toContain('--probe-only')
     expect(preflight?.run).toContain('if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }')
     expect(steps.indexOf(preflight!)).toBeLessThan(steps.findIndex(step => step.name === 'Build Host and renderer'))
-    const build = steps.find(step => step.name === 'Build and test Rust Desktop and sandboxed CEF worker')
+    const build = steps.find(step => step.name === 'Build and test CEF integration shell and sandboxed worker')
     expect(build?.run).toContain('build-cef.ps1 -Release -TargetDir')
+    expect(build?.run).toContain('--manifest-path packages/experimental/browser-lab/cef-shell/native/Cargo.toml')
+    expect(build?.run).toContain('--target-dir "$scratch/cef-shell"')
     const smoke = steps.find(step => step.name === 'Verify worker lifecycle and assigned-tab input on a private desktop')
     if (typeof smoke?.run !== 'string') throw new TypeError('CEF fixture step is missing')
+    expect(smoke.run).toContain('$scratch/cef-shell/release/hydra-cef-fixture.exe')
+    expect(smoke.run).toContain('packages/experimental/browser-lab/cef-shell/native-host.cjs')
     for (const fixture of ['cef-worker-shutdown.py', 'cef-desktop-agent-input.py', 'cef-desktop-site-permissions.py']) {
       expect(smoke.run).toContain(fixture)
     }
     expect(smoke.run.match(/if \(\$LASTEXITCODE -ne 0\)/g)).toHaveLength(3)
     const lifecycle = steps.find(step => step.name === 'Verify native package lifecycle and invalid inputs')
-    expect(lifecycle?.run).toBe('pwsh -NoProfile -File ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP')
+    expect(lifecycle?.run).toBe('pwsh -NoProfile -File ./apps/desktop/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP')
     const transfer = steps.find(step => step.if === 'inputs.share-runtime')
     expect(transfer).toMatchObject({
       uses: 'actions/upload-artifact@v4', with: { name: 'cef-worker-windows-x64', 'if-no-files-found': 'error' },
@@ -226,7 +230,7 @@ describe('CI workflow', () => {
   })
 
   it('uses the physical runner directory for native profiles and rejects an invalid fixture root', () => {
-    const job = workflowJob(loadWorkflow('.github/workflows/desktop-rust.yml'), 'desktop')
+    const job = workflowJob(loadWorkflow('.github/workflows/desktop.yml'), 'desktop')
     if (!Array.isArray(job.steps)) throw new TypeError('Desktop steps are missing')
     const steps = job.steps.filter(isRecord)
     const setup = steps.find(step => step.name === 'Use the physical runner directory for native fixtures')
@@ -253,8 +257,8 @@ describe('CI workflow', () => {
     } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
-  it('keeps native Rust packages separate from legacy shell regression artifacts', () => {
-    const workflow = loadWorkflow('.github/workflows/desktop-rust.yml')
+  it('keeps native packages separate from shell regression artifacts', () => {
+    const workflow = loadWorkflow('.github/workflows/desktop.yml')
     const job = workflowJob(workflow, 'desktop')
     if (!isRecord(job.env) || !Array.isArray(job.steps)) throw new TypeError('Desktop package settings are missing')
     const steps = job.steps.filter(isRecord)
@@ -272,18 +276,21 @@ describe('CI workflow', () => {
     expect(build.run).toContain('--bins')
     expect(job.env.CARGO_BUILD_JOBS).toBe('2')
     expect(job.env.TZ).toBe('UTC')
+    const suffix = "${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}"
+    expect(job.env.DESKTOP_BINARY).toBe('hydra-desktop' + suffix)
+    expect(job.env.HOST_BINARY).toBe('hydra-harness' + suffix)
     expect(new Set([job.env.DESKTOP_STAGE, job.env.NATIVE_PACKAGE, job.env.NATIVE_STAGE]).size).toBe(3)
     const legacy = step('Archive and extract release executable')
     expect(legacy.run).toContain('"${{ env.DESKTOP_BINARY }}"')
     expect(legacy.run).not.toContain('NATIVE_')
-    expect(step('Verify extracted release with the Rust-only CLI')).toMatchObject({
-      env: { HYDRA_DESKTOP_RUST_BIN: '${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}' },
+    expect(step('Verify extracted release with the Desktop CLI')).toMatchObject({
+      env: { HYDRA_DESKTOP_BIN: '${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}' },
     })
     const assemble = step('Assemble native package with isolated build Host')
     const webBuild = step('Build Web Host')
     expect(webBuild.run).toBe('pnpm install --frozen-lockfile --ignore-scripts && pnpm run build:official')
     expect(steps.indexOf(webBuild)).toBeLessThan(steps.indexOf(assemble))
-    expect(assemble.run).toContain('node apps/desktop-rust/build-native-package.mjs')
+    expect(assemble.run).toContain('node apps/desktop/build-native-package.mjs')
     expect(assemble.run).toContain('${{ env.DESKTOP_BINARY }}')
     expect(assemble.run).toContain('${{ env.HOST_BINARY }}')
     expect(assemble.run).toContain('apps/web/dist "${{ env.NATIVE_PACKAGE }}"')
@@ -295,10 +302,13 @@ describe('CI workflow', () => {
     expect(steps.indexOf(assemble)).toBeGreaterThan(steps.indexOf(legacy))
     expect(steps.indexOf(archive)).toBeGreaterThan(steps.indexOf(assemble))
     expect(steps.indexOf(smoke)).toBeGreaterThan(steps.indexOf(archive))
+    const evaluation = step('Evaluate Headless coding checks against the packaged Host')
+    expect(evaluation.run).toContain('native-coding-eval.mjs "${{ github.workspace }}/${{ env.NATIVE_STAGE }}/${{ env.HOST_BINARY }}"')
+    expect(steps.indexOf(evaluation)).toBeGreaterThan(steps.indexOf(archive))
     const uploads = steps.filter(step => step.uses === 'actions/upload-artifact@v4')
     expect(uploads).toEqual(expect.arrayContaining([
       expect.objectContaining({ with: {
-        name: 'hydra-desktop-rust-${{ matrix.target }}-evaluation',
+        name: 'hydra-desktop-${{ matrix.target }}-evaluation',
         path: '${{ env.DESKTOP_ARCHIVE }}', 'if-no-files-found': 'error',
       } }),
       expect.objectContaining({ with: {
@@ -311,7 +321,7 @@ describe('CI workflow', () => {
   })
 
   it('checks native Desktop dependency changes and retains native Windows and legacy Linux checks', () => {
-    const workflow = loadWorkflow('.github/workflows/desktop-rust.yml')
+    const workflow = loadWorkflow('.github/workflows/desktop.yml')
     const job = workflowJob(workflow, 'desktop')
     if (!Array.isArray(job.steps)) throw new TypeError('Desktop steps are missing')
     const steps = job.steps.filter(isRecord)
@@ -380,7 +390,7 @@ describe('CI workflow', () => {
   })
 
   it('checks out workspace submodules before pnpm setup', () => {
-    for (const file of ['ci.yml', 'ci-master.yml', 'build-exe-for-python-sdk.yml', 'desktop-rust.yml', 'browser-cef.yml']) {
+    for (const file of ['ci.yml', 'ci-master.yml', 'build-exe-for-python-sdk.yml', 'desktop.yml', 'browser-cef.yml']) {
       const workflow = loadWorkflow(`.github/workflows/${file}`)
       if (!isRecord(workflow.jobs)) throw new TypeError(`${file} must define jobs`)
       for (const [name, job] of Object.entries(workflow.jobs)) {
@@ -441,7 +451,7 @@ describe('CI workflow', () => {
     if (!Array.isArray(consumer.steps)) throw new TypeError('consumer job must define steps')
     const steps = consumer.steps.filter(isRecord)
     const build = steps.findIndex(step => step.run === 'pnpm run check:ci:consumers')
-    const smoke = steps.findIndex(step => step.run === 'node apps/desktop-rust/tests/browser-native-agent-smoke.mjs headless')
+    const smoke = steps.findIndex(step => step.run === 'node apps/desktop/tests/browser-native-agent-smoke.mjs headless')
     expect(build).toBeGreaterThanOrEqual(0)
     expect(smoke).toBeGreaterThan(build)
     expect(steps[smoke]?.if).toBeUndefined()
@@ -596,7 +606,7 @@ describe('CI workflow', () => {
     expect(prWorkflow.on.push).toEqual({ branches: ['main', 'master', 'chore/rebrand-hydra'] })
     for (const [name, job] of Object.entries(prWorkflow.jobs)) {
       if (!isRecord(job)) throw new TypeError(`${name} must define a job`)
-      if (['desktop-rust', 'browser-cef', 'native-cef'].includes(name)) continue
+      if (['desktop', 'browser-cef', 'native-cef'].includes(name)) continue
       expect(job.if, `${name} must run on push and dispatch`).toBe(name === 'all-checks-passed' ? 'always()' : undefined)
     }
 

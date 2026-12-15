@@ -20,10 +20,10 @@ Only the authenticated applicant can collect an approval, and collection passes 
 
 ## Consequences
 
-The owner sees one pairing row before collection and one preparing or live row after collection. Pending rows use the approval controls and issued rows use Device Hub sign-out. Requests end with the process, while issued device membership follows the durable browser credential. [Signed-in devices](../../../../apps/desktop-rust/README.md#signed-in-devices)
+The owner sees one pairing row before collection and one preparing or live row after collection. Pending rows use the approval controls and issued rows use Device Hub sign-out. Requests end with the process, while issued device membership follows the durable browser credential. [Signed-in devices](../../../../apps/desktop/README.md#signed-in-devices)
 
 ## Verification
 
-The [native HTTPS replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) covers the provisional device identity through request, approval, collection and live presence, plus removal on denial, cancellation and expiry. Unit tests pin deadline handling, roster limits, and the handoff from pairing state to the stored grant.
+The [native HTTPS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) covers the provisional device identity through request, approval, collection and live presence, plus removal on denial, cancellation and expiry. Unit tests pin deadline handling, roster limits, and the handoff from pairing state to the stored grant.
 
-The packaged browser replay verifies public and rendered row identity through collection, live presence and profile recognition. The private-interface replay verifies the same handoff when the applicant uses a trusted TLS alias. [Verification results](../../../tasks/rust-core-plugin-parity.md#native-pairing-device-directory-handoff)
+The packaged browser replay verifies public and rendered row identity through collection, live presence and profile recognition. The private-interface replay verifies the same handoff when the applicant uses a trusted TLS alias. [Verification results](../../../tasks/core-plugin-parity.md#native-pairing-device-directory-handoff)

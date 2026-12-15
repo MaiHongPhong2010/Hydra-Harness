@@ -24,4 +24,4 @@ Native providers can extend dedicated Messages calls with owned JSON values. The
 
 ## Verification
 
-The [HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-api-extensions.rs) exercises actual nested subagent requests, side conversations and replay. The [transport fixture](../../../../apps/desktop-rust/src/host_deepseek_extension_transport_tests.rs) checks the sent body, header, duplicate-field refusal and acceptance on HTTP success.
+The [HTTP fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-api-extensions.rs) exercises actual nested subagent requests, side conversations and replay. The [transport fixture](../../../../apps/desktop/src/host_deepseek_extension_transport_tests.rs) checks the sent body, header, duplicate-field refusal and acceptance on HTTP success.

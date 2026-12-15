@@ -20,10 +20,10 @@ The receiving page removes the fragment from the address bar before showing conf
 
 ## Consequences
 
-All presets share the invitation slot in the HTTPS listener. Each redeemed invitation grants Web owner access. Pairing uses its own request pool and the same HTTPS browser login issuer. The deployment supplies a reachable advertised address and a certificate trusted by the receiving device. [Native pairing](2026-12-12-native-remote-pairing.md) [Browser invitation settings](../../../../apps/desktop-rust/README.md#browser-invitations)
+All presets share the invitation slot in the HTTPS listener. Each redeemed invitation grants Web owner access. Pairing uses its own request pool and the same HTTPS browser login issuer. The deployment supplies a reachable advertised address and a certificate trusted by the receiving device. [Native pairing](2026-12-12-native-remote-pairing.md) [Browser invitation settings](../../../../apps/desktop/README.md#browser-invitations)
 
 ## Verification
 
-The [native HTTPS replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) exercises authenticated management, fragment-only links, cancellation, replacement, expired and repeated exchange, real session RPCs and independent browser logout. Unit tests cover one-use consumption under concurrent requests.
+The [native HTTPS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) exercises authenticated management, fragment-only links, cancellation, replacement, expired and repeated exchange, real session RPCs and independent browser logout. Unit tests cover one-use consumption under concurrent requests.
 
-The packaged Chromium check verifies that the rendered QR and copied link agree, opening the link removes its fragment, and a confirmed browser can read real session history. The private-interface replay verifies issuer and hostname validation, the advertised authority, and independent logout. [Verification results](../../../tasks/rust-core-plugin-parity.md#native-browser-invitations)
+The packaged Chromium check verifies that the rendered QR and copied link agree, opening the link removes its fragment, and a confirmed browser can read real session history. The private-interface replay verifies issuer and hostname validation, the advertised authority, and independent logout. [Verification results](../../../tasks/core-plugin-parity.md#native-browser-invitations)

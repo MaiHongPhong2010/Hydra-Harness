@@ -20,8 +20,8 @@ The managed installer selects a pinned Lark CLI release for the Host platform, v
 
 ## Consequences
 
-Feishu uses one registration across Agent presets and shares its local CLI credentials with the terminal. Its embedded guides are exposed through a local `feishu` skill. Installable extensions still require a runtime registration lifecycle. [Feishu configuration](../../../../apps/desktop-rust/README.md#feishu-connector)
+Feishu uses one registration across Agent presets and shares its local CLI credentials with the terminal. Its embedded guides are exposed through a local `feishu` skill. Installable extensions still require a runtime registration lifecycle. [Feishu configuration](../../../../apps/desktop/README.md#feishu-connector)
 
 ## Verification
 
-The [assembled fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-feishu.rs) checks native argument lists and stream ownership, post-login verification, confirmations, cancellation and the model's sourced CLI context. Tests use a local executable double. The installer tests validate the publication path with the pinned public release archive.
+The [assembled fixture](../../../../apps/desktop/tests/fixtures/host-feishu.rs) checks native argument lists and stream ownership, post-login verification, confirmations, cancellation and the model's sourced CLI context. Tests use a local executable double. The installer tests validate the publication path with the pinned public release archive.

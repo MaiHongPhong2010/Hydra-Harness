@@ -8,7 +8,7 @@ The native Host shares the Web command composer and Plan review UI with the Cord
 
 ## Decision
 
-The [native Plan module](../../../../apps/desktop-rust/src/host_plan.rs) folds command selections and `plan/mode` events into the Writer's selected conversation context. A command between turns commits immediately and places its switch notice in the durable inbox. A selection during an open turn stays pending until the next accepted step. The step's mode record, switch notice and entered messages share one append. A failed append preserves the pending selection for another attempt.
+The [native Plan module](../../../../apps/desktop/src/host_plan.rs) folds command selections and `plan/mode` events into the Writer's selected conversation context. A command between turns commits immediately and places its switch notice in the durable inbox. A selection during an open turn stays pending until the next accepted step. The step's mode record, switch notice and entered messages share one append. A failed append preserves the pending selection for another attempt.
 
 The model request reads committed Plan state. A pending command cannot alter the policy or tool schemas of a retry within the current step. The exit tool becomes available after the first committed Plan entry and stays available for that selected conversation history. The deployment's validated `plan-mode.section` supplies guidance, while a status sentence names the current mode. Sandbox permissions retain their independent enforcement.
 
@@ -30,4 +30,4 @@ The native question transport and the shipped client wire determine the review f
 
 ## Verification
 
-The [executable fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-plan.rs) exercises command state, a cancelled pending entry, restart, retained exit disclosure, accepted review, revision feedback, a later user selection and dismissed review. Its [command snapshot](../../../../apps/desktop-rust/tests/snapshots/native-plan-command.json) pins the user-visible command results. The [migration task](../../../tasks/rust-core-plugin-parity.md) records executed checks and deployment status.
+The [executable fixture](../../../../apps/desktop/tests/fixtures/host-plan.rs) exercises command state, a cancelled pending entry, restart, retained exit disclosure, accepted review, revision feedback, a later user selection and dismissed review. Its [command snapshot](../../../../apps/desktop/tests/snapshots/native-plan-command.json) pins the user-visible command results. The [migration task](../../../tasks/core-plugin-parity.md) records executed checks and deployment status.

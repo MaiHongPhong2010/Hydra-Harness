@@ -26,4 +26,4 @@ One Host plugin owns the context contribution across all presets. The local Web 
 
 ## Verification
 
-The [native HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-working-directory.rs) exercises the required context, directory selection, tool execution, cold replay and fallback through an assembled Host. The Session vocabulary recognizes the same event in the Node decoder.
+The [native HTTP fixture](../../../../apps/desktop/tests/fixtures/host-working-directory.rs) exercises the required context, directory selection, tool execution, cold replay and fallback through an assembled Host. The Session vocabulary recognizes the same event in the Node decoder.

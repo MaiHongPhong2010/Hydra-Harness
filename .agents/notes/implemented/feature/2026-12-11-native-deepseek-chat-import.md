@@ -26,4 +26,4 @@ Imports respect Host limits and workspace authority. A later import of the same 
 
 ## Verification
 
-The [native HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-import.rs) checks versioned ZIP admission, branch and attachment replay, workspace membership, and model continuation. The account transport fixtures use loopback mocks for export polling and signed downloads.
+The [native HTTP fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-import.rs) checks versioned ZIP admission, branch and attachment replay, workspace membership, and model continuation. The account transport fixtures use loopback mocks for export polling and signed downloads.

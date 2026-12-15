@@ -12,7 +12,7 @@ The native Host must preserve layered configuration, per-Agent tool scopes and i
 
 Resolve layers once into a private graph preserving values, expressions, dependency declarations, source identity and isolation. Compile separate Host, Agent/preset and sealed client-artifact plans. Reuse owned configuration validators and explicit package adapters; reject enabled unsupported configuration or metadata before effects. Raw values never enter diagnostics.
 
-Inventory and boot consume the same analysis. Activation publishes only a validated plan into a new dedicated home with input/output fingerprints and an ownership receipt. Preserve the source installation and data. The [inventory decision](../../implemented/architecture/2026-12-08-rust-profile-migration-inventory.md) retains read-only and readiness authority.
+Inventory and boot consume the same analysis. Activation publishes only a validated plan into a new dedicated home with input/output fingerprints and an ownership receipt. Preserve the source installation and data. The [inventory decision](../../implemented/architecture/2026-12-08-profile-migration-inventory.md) retains read-only and readiness authority.
 
 Activated profiles use the [versioned native ownership layout](../../implemented/architecture/2026-12-10-native-profile-format.md), independently of the unchanged session-log format. Keep legacy profiles as migration sources and require the new runtime's guards before its own mutations. A directory marker excludes older chat writers but cannot retroactively guard historical plugin-management commands. Do not upgrade source markers in place.
 

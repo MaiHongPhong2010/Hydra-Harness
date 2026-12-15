@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Sign in · Hydra</title>
+<style>
+:root{--accent:#0096e8;--accent-hover:#006ead;--focus:color-mix(in srgb,var(--accent) 72%,transparent);font:14px/22px system-ui,-apple-system,"Segoe UI",sans-serif;color:#20201e;background:#f7f7f5;color-scheme:light dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:32px 20px}main{width:100%;max-width:460px}.panel{padding:clamp(16px,4vw,28px);border:1px solid #e2e2df;border-radius:16px;background:#fff;box-shadow:0 6px 30px #20201e0d}h1{font-size:24px;line-height:32px;letter-spacing:-.02em;margin:0 0 14px;font-weight:650}p{margin:0 0 20px}.muted{color:#686864}button{font:inherit;font-weight:600;min-height:36px;padding:6px 14px;border:1px solid var(--accent);border-radius:9px;background:var(--accent);color:#fff;cursor:pointer}button:hover:enabled{background:var(--accent-hover);border-color:var(--accent-hover)}button:disabled{opacity:.5;cursor:default}button:focus-visible,a:focus-visible{outline:2px solid var(--focus);outline-offset:2px}a{color:inherit;text-underline-offset:4px}#status{margin:20px 0 0;min-height:1.55em}#error{color:#ec1313;margin:18px 0 0}#clean{display:inline-block;margin-top:18px}[hidden]{display:none!important}@media(prefers-color-scheme:dark){:root{--accent-hover:#7ebdff;--focus:color-mix(in srgb,var(--accent) 76%,transparent);color:#ecece8;background:#171716}.panel{background:#1e1e1c;border-color:#373735;box-shadow:none}.muted{color:#aaa9a3}button{background:var(--accent);border-color:var(--accent);color:#171716}#error{color:#f25a5a}}
+@media(pointer:coarse){button,input,select{min-height:44px}}
+</style>
+</head>
+<body>
+<main>
+<section id="panel" class="panel" aria-label="Remote sign-in" hidden>
+<h1>Sign in to Hydra</h1>
+<p class="muted">Use this invitation to access this Hydra Host on your device.</p>
+<p>Continue only if you trust the person who shared this invitation.</p>
+<button id="signin" type="button" disabled>Sign in</button>
+<p id="status" role="status" aria-live="polite">Checking invitation…</p>
+<p id="error" role="alert" hidden></p>
+<a id="clean" href="/" hidden>Sign in another way</a>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  let token = location.hash.slice(1);
+  history.replaceState(null, '', location.pathname + location.search);
+  const signin = document.getElementById('signin');
+  const status = document.getElementById('status');
+  const error = document.getElementById('error');
+  const clean = document.getElementById('clean');
+  const lifetime = new AbortController();
+  let attempted = false;
+  const valid = value => {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(value)) return false;
+    try {
+      const bytes = atob(value.replace(/-/g, '+').replace(/_/g, '/') + '=');
+      return bytes.length === 32 && btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') === value;
+    } catch { return false; }
+  };
+  const unavailable = message => {
+    token = '';
+    signin.disabled = true;
+    signin.hidden = true;
+    status.textContent = 'Sign-in invitation unavailable.';
+    error.textContent = message;
+    error.hidden = false;
+    clean.hidden = false;
+  };
+  if (!valid(token)) {
+    unavailable('This invitation is invalid. Ask the Host owner for a new invitation.');
+  } else {
+    status.textContent = 'Ready to sign in.';
+    signin.disabled = false;
+  }
+  document.getElementById('panel').hidden = false;
+  signin.addEventListener('click', async () => {
+    if (attempted || !token || lifetime.signal.aborted) return;
+    attempted = true;
+    signin.disabled = true;
+    status.textContent = 'Signing in…';
+    const credential = token;
+    token = '';
+    try {
+      const response = await fetch('/?login=qr', {
+        method: 'POST', headers: { 'content-type': 'text/plain' }, body: credential,
+        credentials: 'same-origin', mode: 'same-origin', redirect: 'error', cache: 'no-store', signal: lifetime.signal,
+      });
+      if (lifetime.signal.aborted) return;
+      if (response.status === 204) {
+        status.textContent = 'Signed in. Opening Hydra…';
+        location.replace('/');
+      } else if ([400, 401, 403, 404, 409, 410].includes(response.status)) {
+        unavailable('This invitation was used, cancelled or expired. Ask the Host owner for a new invitation.');
+      } else {
+        unavailable('Sign-in could not be completed. Ask the Host owner for a new invitation.');
+      }
+    } catch {
+      if (!lifetime.signal.aborted) unavailable('Sign-in could not be completed. Ask the Host owner for a new invitation.');
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    token = '';
+    lifetime.abort();
+    signin.disabled = true;
+    status.textContent = 'This invitation was closed. Open a new invitation to sign in.';
+    clean.hidden = false;
+  }, { once: true });
+})();
+</script>
+</body>
+</html>

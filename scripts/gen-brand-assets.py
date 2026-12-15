@@ -31,8 +31,7 @@ def main() -> None:
     logo.save(png, format="PNG", optimize=True)
     png_bytes = png.getvalue()
     for destination in [
-        "apps/desktop/assets/hydra.png",
-        "apps/desktop-rust/icons/hydra.png",
+        "apps/desktop/icons/hydra.png",
         "apps/web/public/hydra.png",
         "website/public/hydra.png",
         "packages/client/ui-primitives/src/hydra-logo.png",
@@ -75,8 +74,7 @@ def main() -> None:
     ico = BytesIO()
     logo.save(ico, format="ICO", sizes=[(16, 16), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     ico_bytes = ico.getvalue()
-    write_bytes("apps/desktop/assets/hydra.ico", ico_bytes)
-    write_bytes("apps/desktop-rust/icons/hydra.ico", ico_bytes)
+    write_bytes("apps/desktop/icons/hydra.ico", ico_bytes)
     badge = Image.new("RGBA", (1080, 168), "#101a35")
     badge.alpha_composite(ImageOps.contain(artwork, (144, 144), Image.Resampling.LANCZOS), (12, 12))
     draw = ImageDraw.Draw(badge)

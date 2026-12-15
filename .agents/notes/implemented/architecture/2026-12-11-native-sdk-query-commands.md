@@ -26,8 +26,8 @@ SDK Plan mode uses the existing durable Plan state. A client with a question cal
 
 ## Verification
 
-The [native SDK fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-jsonrpc.rs) and [query snapshot](../../../../apps/desktop-rust/tests/snapshots/native-sdk-query.json) cover ordinary input, command identity and ordering, an inline Plan image, and automatic Goal work through the final reply.
+The [native SDK fixture](../../../../apps/desktop/tests/fixtures/host-jsonrpc.rs) and [query snapshot](../../../../apps/desktop/tests/snapshots/native-sdk-query.json) cover ordinary input, command identity and ordering, an inline Plan image, and automatic Goal work through the final reply.
 
-The [dual SDK fixture](../../../../apps/desktop-rust/tests/present-sdk-smoke.py) runs the public `run()` APIs for TypeScript and Python. It verifies both completion orders and compares the corresponding events and normalized image against the reopened transcript.
+The [dual SDK fixture](../../../../apps/desktop/tests/present-sdk-smoke.py) runs the public `run()` APIs for TypeScript and Python. It verifies both completion orders and compares the corresponding events and normalized image against the reopened transcript.
 
-The [Plan review snapshot](../../../../apps/desktop-rust/tests/snapshots/native-plan-review-sdk.json) covers approval and typed feedback through both SDKs. It pairs the reverse-direction question and reply with the original command and checks the reopened transcript. The native stdio fixture covers dismissal, malformed and late replies, and cancellation before shutdown acknowledgement.
+The [Plan review snapshot](../../../../apps/desktop/tests/snapshots/native-plan-review-sdk.json) covers approval and typed feedback through both SDKs. It pairs the reverse-direction question and reply with the original command and checks the reopened transcript. The native stdio fixture covers dismissal, malformed and late replies, and cancellation before shutdown acknowledgement.

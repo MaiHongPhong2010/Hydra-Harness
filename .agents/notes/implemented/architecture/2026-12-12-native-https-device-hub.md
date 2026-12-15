@@ -18,8 +18,8 @@ The Host selects the Device Hub issuer from the actual transport and matched Ori
 
 ## Consequences
 
-The configured HTTPS authorities define the eligible device directory, including aliases on the same listener. Durable membership preserves the identity and login time. The Hub collects browser descriptions and online state from running tabs. The local HTTP bearer issuer remains available for loopback deployments. [Signed-in devices](../../../../apps/desktop-rust/README.md#signed-in-devices)
+The configured HTTPS authorities define the eligible device directory, including aliases on the same listener. Durable membership preserves the identity and login time. The Hub collects browser descriptions and online state from running tabs. The local HTTP bearer issuer remains available for loopback deployments. [Signed-in devices](../../../../apps/desktop/README.md#signed-in-devices)
 
 ## Verification
 
-The [native HTTPS replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) exercises secure admission, browser profile grouping, offline directory retention, credential revocation across restart, and closure of real protected streams. Chromium verifies the actual Device Hub client and Settings entry. The private Ethernet replay confirms management across trusted aliases on one listener with verified TLS. [Verification results](../../../tasks/rust-core-plugin-parity.md#native-https-device-directory)
+The [native HTTPS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) exercises secure admission, browser profile grouping, offline directory retention, credential revocation across restart, and closure of real protected streams. Chromium verifies the actual Device Hub client and Settings entry. The private Ethernet replay confirms management across trusted aliases on one listener with verified TLS. [Verification results](../../../tasks/core-plugin-parity.md#native-https-device-directory)

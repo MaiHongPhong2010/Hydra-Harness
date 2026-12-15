@@ -1,6 +1,6 @@
 # Use the desktop app
 
-Hydra Desktop opens the conversation and workspace Web UI in a native Rust/Tauri window. It uses the same Node.js Host and Hydra home as the Web UI.
+Hydra Desktop opens the conversation and workspace Web UI in a native Rust/Tauri window. The native package starts `hydra-harness` and defaults to `~/.hydra`. An explicit absolute `HYDRA_HOME` selects another data directory. For an installation with nested `native-host` data, follow the [profile consolidation precautions](../../../apps/desktop/README.md#native-package-evaluation) before using the new build. The development launcher can also use the Node.js Host and Web UI profile.
 
 ## Build and launch
 
@@ -13,11 +13,11 @@ pnpm run desktop:build
 pnpm run desktop
 ```
 
-The Rust executable is distributed separately from the npm CLI. The [Rust Desktop workflow](../../../.github/workflows/desktop-rust.yml) builds archives for Linux, Windows and macOS on x64 and ARM64. Extract the archive for your OS and CPU. Put `hydra-desktop-rust` (`hydra-desktop-rust.exe` on Windows) on PATH or set `HYDRA_DESKTOP_RUST_BIN` to its absolute path. Start it with `hydra desktop`. See the [Rust Desktop reference](../../../apps/desktop-rust/README.md) for runtime requirements.
+The [Desktop workflow](../../../.github/workflows/desktop.yml) builds Linux, Windows and macOS packages on x64 and ARM64. Extract the matching archive and keep `hydra-desktop` and `hydra-harness` together with the other package files. Both executables use `.exe` on Windows. Open `hydra-desktop` directly, or put its directory on PATH and run `hydra desktop`. Set `HYDRA_DESKTOP_BIN` to the absolute path of a specific Desktop executable to override discovery. See the [Desktop reference](../../../apps/desktop/README.md) for runtime requirements.
 
-On Windows, run `hydra desktop --install-shortcut` to add **Hydra Harness (Rust)** to your Desktop and Start Menu and enable Windows notifications for the app.
+On Windows, run `hydra desktop --install-shortcut` to add **Hydra Harness** to your Desktop and Start Menu and enable Windows notifications for the app.
 
-Run `hydra desktop --wsl "Ubuntu-24.04"` on Windows to open Desktop with the Host in a named WSL distro. Select workspaces by their Linux paths. Terminal starts the distro user's shell. The WSL session uses `~/.hydra/desktop-host` inside the distro. See the [desktop requirements](../../../apps/desktop-rust/README.md#build-and-run).
+Run `hydra desktop --wsl "Ubuntu-24.04"` on Windows to open Desktop with the Host in a named WSL distro. Select workspaces by their Linux paths. Terminal starts the distro user's shell. The WSL session uses `~/.hydra/desktop-host` inside the distro. See the [desktop requirements](../../../apps/desktop/README.md#build-and-run).
 
 To keep an environment as the default on Windows, select it in **Settings → General → Agent environment**, then close and reopen Hydra. Use `hydra desktop --native` for one Windows-native launch if a saved WSL distro is unavailable.
 
@@ -27,7 +27,7 @@ Open **Settings → Models** and configure a provider. Use **File → Open Folde
 
 On Linux, use **Ctrl+N** to start a chat, **Ctrl+B** to toggle the sidebar, and **Ctrl+J** to toggle the bottom panel. Press **F11** to enter or leave fullscreen. **Edit → Settings…** also opens with **Ctrl+,**. **View** opens Files, Browser or Terminal. Terminal follows your configured panel location.
 
-The main window offers bottom and right terminal panels. **Open in new window** opens a session in its own window. The host uses `$HYDRA_HOME` (or `~/.hydra`) for existing sessions. See the [migration status](../../../apps/desktop-rust/README.md#migration-status) for native integrations.
+The main window offers bottom and right terminal panels. **Open in new window** opens a session in its own window. The host uses `$HYDRA_HOME` (or `~/.hydra`) for existing sessions. See the [migration status](../../../apps/desktop/README.md#migration-status) for native integrations.
 
 On Linux, **File → Quit Hydra** and **Ctrl+Q** request close in every Hydra window. With **Confirm before closing a window** set to **Always**, each window asks for confirmation. **Shortcut only** asks when you use the keyboard. Choose **Cancel** to keep that window and its terminals open.
 
@@ -51,6 +51,6 @@ Use **Ctrl+=**, **Ctrl+-** or **Ctrl+0** in the Browser to zoom in, zoom out or 
 
 ## Troubleshooting
 
-- **Could not start Rust Desktop:** build the native executable or put it on PATH. Reinstalling the npm CLI by itself does not install the native executable.
+- If `hydra desktop` cannot start, check that `hydra-desktop` and `hydra-harness` share a directory on PATH. For a standalone build, set `HYDRA_DESKTOP_BIN` to its absolute path. The npm package supplies the CLI.
 - **Hydra CLI not built:** run `pnpm run build` before starting the native app from source.
 - **No display:** run the desktop app from your graphical session, or use the [Web UI](./index.md) as a separate mode.

@@ -1,6 +1,6 @@
 # Session-local Schedule
 
-The native Rust Host manages version 2 tasks independently of conversation activation. Its [desktop reference](../../apps/desktop-rust/README.md#native-schedule) describes behavior and settings, and the [Web Schedule package](../../packages/client/ui-schedule/README.md) documents the manager.
+The native Rust Host manages version 2 tasks independently of conversation activation. Its [desktop reference](../../apps/desktop/README.md#native-schedule) describes behavior and settings, and the [Web Schedule package](../../packages/client/ui-schedule/README.md) documents the manager.
 
 The Node Schedule overlay owns reminders that return to the original live Session. Its [durable Schedule Agent Note](../../.agents/notes/implemented/feature/2026-08-05-durable-web-schedule.md) describes Session-local persistence, [conversational delivery](../../.agents/notes/implemented/simplification/2026-08-09-conversational-schedule-delivery.md) describes delivery, the [explicit time-zone note](../../.agents/notes/implemented/simplification/2026-08-09-explicit-schedule-time-zone.md) describes browser-local interpretation, and [bounded fixed-rate Schedule](../../.agents/notes/implemented/simplification/2026-08-09-bounded-fixed-rate-schedule.md) describes recurrence. The following sections cover the Node overlay. Its [package README](../../packages/schedule/schedule/README.md) owns composition and reminder framing.
 

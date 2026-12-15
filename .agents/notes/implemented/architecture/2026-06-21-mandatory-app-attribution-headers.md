@@ -34,7 +34,7 @@ In the Cordis runtime, the provider-neutral identity is owned by `@hydraharness/
 
 The default is mandatory and non-empty. White-label deployments pass their own `AppIdentity` to `attributionHeaders(identity)` - the override hook is the function parameter, with no deployment config plumbing until a consumer needs it - and omission falls back to the harness default rather than suppressing attribution. There is no per-request API for the model, user prompt, session id, cwd, user email, API key owner, or local machine identity to influence these fields.
 
-The [native Rust model client](../../../../apps/desktop-rust/src/host_model.rs) sets the same product token and repository URL with its owning Cargo package's version. Its model and discovery requests share that client, and the [protocol fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-anthropic.rs) assert attribution on the wire. The native realization does not change the Cordis identity API or add provider-specific attribution headers.
+The [native Rust model client](../../../../apps/desktop/src/host_model.rs) sets the same product token and repository URL with its owning Cargo package's version. Its model and discovery requests share that client, and the [protocol fixtures](../../../../apps/desktop/tests/fixtures/host-anthropic.rs) assert attribution on the wire. The native realization does not change the Cordis identity API or add provider-specific attribution headers.
 
 Wire mapping (`attributionHeaders`; header names lowercase in code - HTTP field names are case-insensitive on the wire):
 

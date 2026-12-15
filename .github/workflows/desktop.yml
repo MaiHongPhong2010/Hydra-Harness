@@ -1,0 +1,138 @@
+name: Desktop
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Desktop (${{ matrix.target }})
+    runs-on: ${{ matrix.runner }}
+    # Cold release builds share this deadline with the HTTP suite and both packaged smokes.
+    timeout-minutes: ${{ matrix.runner == 'macos-15-intel' && 120 || 90 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            arch: x64
+          - runner: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            arch: arm64
+          - runner: windows-2025
+            target: x86_64-pc-windows-msvc
+            arch: x64
+          - runner: windows-11-arm
+            target: aarch64-pc-windows-msvc
+            arch: arm64
+          - runner: macos-15-intel
+            target: x86_64-apple-darwin
+            arch: x64
+          - runner: macos-15
+            target: aarch64-apple-darwin
+            arch: arm64
+    env:
+      HYDRA_TELEMETRY_DISABLED: '1'
+      CARGO_BUILD_JOBS: '2'
+      TZ: UTC
+      DESKTOP_BINARY: hydra-desktop${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
+      HOST_BINARY: hydra-harness${{ endsWith(matrix.target, '-msvc') && '.exe' || '' }}
+      DESKTOP_STAGE: apps/desktop/target/package-${{ matrix.target }}
+      DESKTOP_ARCHIVE: hydra-desktop-${{ matrix.target }}.tar.gz
+      NATIVE_PACKAGE: apps/desktop/target/native-package-${{ matrix.target }}
+      NATIVE_STAGE: apps/desktop/target/native-extracted-${{ matrix.target }}
+      NATIVE_ARCHIVE: hydra-native-${{ matrix.target }}.tar.gz
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: pnpm/action-setup@v4
+        with:
+          dest: ${{ runner.temp }}/setup-pnpm
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          architecture: ${{ matrix.arch }}
+      - name: Install Tauri and display dependencies
+        if: runner.os == 'Linux'
+        run: >-
+          sudo apt-get update &&
+          sudo apt-get install -y dbus-daemon libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxtst6 poppler-utils python3-gi x11-utils xvfb xauth &&
+          pkg-config --atleast-version=2.40 webkit2gtk-4.1
+      - name: Build Web Host
+        run: pnpm install --frozen-lockfile --ignore-scripts && pnpm run build:official
+      - name: Use the physical runner directory for native fixtures
+        shell: node {0}
+        run: |
+          const fs = require('node:fs')
+          const root = fs.realpathSync.native(process.env.RUNNER_TEMP)
+          if (!fs.statSync(root).isDirectory()) throw new Error('Expected a runner temp directory')
+          for (const key of ['TMPDIR', 'TMP', 'TEMP']) fs.appendFileSync(process.env.GITHUB_ENV, key + '=' + root + '\n')
+      - name: Test native bridge scripts
+        run: node --test "apps/desktop/tests/*.test.mjs"
+      - name: Test and build native app
+        run: >-
+          rustup toolchain install "stable-${{ matrix.target }}" --profile minimal &&
+          ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}cargo "+stable-${{ matrix.target }}" test --release --locked --manifest-path apps/desktop/Cargo.toml --features desktop,rust-host --target "${{ matrix.target }}" &&
+          cargo "+stable-${{ matrix.target }}" build --release --locked --manifest-path apps/desktop/Cargo.toml --features desktop,rust-host --target "${{ matrix.target }}" --bins
+      - name: Archive and extract release executable
+        run: >-
+          tar -czf "${{ env.DESKTOP_ARCHIVE }}" -C "apps/desktop/target/${{ matrix.target }}/release" "${{ env.DESKTOP_BINARY }}" &&
+          mkdir "${{ env.DESKTOP_STAGE }}" &&
+          tar -xzf "${{ env.DESKTOP_ARCHIVE }}" -C "${{ env.DESKTOP_STAGE }}"
+      - name: Verify extracted release with the Desktop CLI
+        env:
+          HYDRA_DESKTOP_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}node apps/desktop/tests/release-smoke.mjs
+      - name: Verify Linux desktop integrations
+        if: matrix.target == 'x86_64-unknown-linux-gnu'
+        shell: bash
+        env:
+          HYDRA_DESKTOP_BIN: ${{ github.workspace }}/${{ env.DESKTOP_STAGE }}/${{ env.DESKTOP_BINARY }}
+        run: |
+          node apps/desktop/tests/wsl-host-bootstrap.mjs
+          /usr/bin/python3 -B apps/desktop/tests/hotkeys.py --workspace
+          /usr/bin/python3 -B apps/desktop/tests/browser-smoke.py
+          node apps/desktop/tests/files-workspace.mjs x11
+          xvfb-run -a node apps/desktop/tests/general-settings.mjs
+          xvfb-run -a /usr/bin/python3 apps/desktop/tests/notifications.py
+          /usr/bin/python3 apps/desktop/tests/hotkeys.py
+          /usr/bin/python3 apps/desktop/tests/hotkeys.py --zoom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-desktop-${{ matrix.target }}-evaluation
+          path: ${{ env.DESKTOP_ARCHIVE }}
+          if-no-files-found: error
+      - name: Assemble native package with isolated build Host
+        run: >-
+          node apps/desktop/build-native-package.mjs
+          "apps/desktop/target/${{ matrix.target }}/release/${{ env.DESKTOP_BINARY }}"
+          "apps/desktop/target/${{ matrix.target }}/release/${{ env.HOST_BINARY }}"
+          apps/web/dist "${{ env.NATIVE_PACKAGE }}"
+      - name: Archive and extract native package
+        run: >-
+          tar -czf "${{ env.NATIVE_ARCHIVE }}" -C "${{ env.NATIVE_PACKAGE }}" . &&
+          mkdir "${{ env.NATIVE_STAGE }}" &&
+          tar -xzf "${{ env.NATIVE_ARCHIVE }}" -C "${{ env.NATIVE_STAGE }}"
+      - name: Verify extracted native package without app Node
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}node apps/desktop/tests/native-release-smoke.mjs "${{ github.workspace }}/${{ env.NATIVE_STAGE }}"
+      - name: Evaluate Headless coding checks against the packaged Host
+        run: node apps/desktop/tests/native-coding-eval.mjs "${{ github.workspace }}/${{ env.NATIVE_STAGE }}/${{ env.HOST_BINARY }}"
+      - name: Verify packaged Windows Agent cookies
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: node apps/desktop/tests/browser-native-agent-smoke.mjs rust-native "${{ github.workspace }}/${{ env.NATIVE_STAGE }}/${{ env.DESKTOP_BINARY }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-native-${{ matrix.target }}-evaluation
+          path: ${{ env.NATIVE_ARCHIVE }}
+          if-no-files-found: error

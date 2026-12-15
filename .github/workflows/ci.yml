@@ -38,10 +38,10 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: node .github/scripts/native-ci.mjs
 
-  desktop-rust:
+  desktop:
     needs: native-plan
     if: needs.native-plan.outputs.scope == 'desktop' || needs.native-plan.outputs.scope == 'cef'
-    uses: ./.github/workflows/desktop-rust.yml
+    uses: ./.github/workflows/desktop.yml
 
   browser-cef:
     needs: native-plan
@@ -51,8 +51,8 @@ jobs:
       share-runtime: true
 
   native-cef:
-    name: Rust CEF package / Windows x64
-    needs: [native-plan, desktop-rust, browser-cef]
+    name: CEF package / Windows x64
+    needs: [native-plan, desktop, browser-cef]
     # A legacy permission failure must not suppress a native package result.
     if: "!cancelled() && needs.native-plan.outputs.scope == 'cef'"
     runs-on: windows-2025
@@ -78,13 +78,13 @@ jobs:
         with:
           name: cef-worker-windows-x64
           path: ${{ runner.temp }}/cef-input
-      - name: Verify the packaged Rust Host and CEF worker
+      - name: Verify the packaged Host and CEF worker
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hcf'
           New-Item -ItemType Directory -Path "$scratch/native", "$scratch/receipts" -Force | Out-Null
           tar -xzf "$env:RUNNER_TEMP/native-input/hydra-native-x86_64-pc-windows-msvc.tar.gz" -C "$scratch/native"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./apps/desktop-rust/tests/ci-cef-package.ps1 -NativeDirectory "$scratch/native" -CefRuntimeDirectory "$env:RUNNER_TEMP/cef-input" -TemporaryRoot $scratch -ReceiptsDirectory "$scratch/receipts"
+          ./apps/desktop/tests/ci-cef-package.ps1 -NativeDirectory "$scratch/native" -CefRuntimeDirectory "$env:RUNNER_TEMP/cef-input" -TemporaryRoot $scratch -ReceiptsDirectory "$scratch/receipts"
       - name: Upload packaged Browser results
         if: always()
         uses: actions/upload-artifact@v4
@@ -93,7 +93,7 @@ jobs:
           path: ${{ runner.temp }}/hcf/receipts
           if-no-files-found: error
           retention-days: 7
-      - name: Upload verified Rust CEF package
+      - name: Upload verified CEF package
         uses: actions/upload-artifact@v4
         with:
           name: hydra-native-cef-windows-x64-evaluation
@@ -146,7 +146,7 @@ jobs:
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           -shellcheck= -pyflakes=
           .github/workflows/ci.yml .github/workflows/ci-master.yml .github/workflows/browser-cef.yml
-          .github/workflows/desktop-rust.yml .github/workflows/issue-policy.yml
+          .github/workflows/desktop.yml .github/workflows/issue-policy.yml
 
       - uses: pnpm/action-setup@v4
         with:
@@ -365,7 +365,7 @@ jobs:
         run: pnpm run check:ci:consumers
 
       - name: Verify the built Node CLI with the headless Browser
-        run: node apps/desktop-rust/tests/browser-native-agent-smoke.mjs headless
+        run: node apps/desktop/tests/browser-native-agent-smoke.mjs headless
 
 
   node-compat:
@@ -607,7 +607,7 @@ jobs:
           && github.event.pull_request.user.login != 'dependabot[bot]'
           && fromJSON('["self-hosted", "linux", "x64", "vm-backup"]')
           || 'ubuntu-latest' }}
-    needs: [node-24, node-24-coverage, node-24-consumers, node-compat, python-sdk, python-runtime, windows, native-plan, desktop-rust, browser-cef, native-cef]
+    needs: [node-24, node-24-coverage, node-24-consumers, node-compat, python-sdk, python-runtime, windows, native-plan, desktop, browser-cef, native-cef]
     if: always()
     steps:
       - uses: actions/setup-node@v6
@@ -624,7 +624,7 @@ jobs:
           const scope = jobs['native-plan'].outputs.scope
           if (!['none', 'desktop', 'cef'].includes(scope)) throw Error('Missing or invalid native plan')
           const selected = {
-            'desktop-rust': scope !== 'none',
+            'desktop': scope !== 'none',
             'browser-cef': scope === 'cef',
             'native-cef': scope === 'cef',
           }

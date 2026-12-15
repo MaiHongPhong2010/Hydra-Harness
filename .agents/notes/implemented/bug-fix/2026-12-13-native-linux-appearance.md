@@ -4,13 +4,13 @@ Status: implemented
 
 ## Problem
 
-Changing the GTK setting for dark mode also changed the color scheme reported by WebKitGTK to open sites. The [Browser fixture](../../../../apps/desktop-rust/tests/browser-smoke.py) observed dark, light and dark on the same page even though the desktop session stayed dark.
+Changing the GTK setting for dark mode also changed the color scheme reported by WebKitGTK to open sites. The [Browser fixture](../../../../apps/desktop/tests/browser-smoke.py) observed dark, light and dark on the same page even though the desktop session stayed dark.
 
 ## Decision
 
-The [native preference handler](../../../../apps/desktop-rust/src/native_preferences.rs) installs a GTK style provider for explicit Light or Dark on the GTK thread. It removes the previous provider before installing a replacement. System releases the override. The appearance check reads foreground and background colors from the native style context for an explicit palette and the session preference in System mode.
+The [native preference handler](../../../../apps/desktop/src/native_preferences.rs) installs a GTK style provider for explicit Light or Dark on the GTK thread. It removes the previous provider before installing a replacement. System releases the override. The appearance check reads foreground and background colors from the native style context for an explicit palette and the session preference in System mode.
 
-The [General settings fixture](../../../../apps/desktop-rust/tests/general-settings.mjs) creates matching GTK and GLib dark preferences before launching a private D-Bus session for each phase. Tao reads the desktop portal when it creates a window. A portal with no color preference can override GTK's dark default. The keyfile backend keeps both settings in the temporary profile.
+The [General settings fixture](../../../../apps/desktop/tests/general-settings.mjs) creates matching GTK and GLib dark preferences before launching a private D-Bus session for each phase. Tao reads the desktop portal when it creates a window. A portal with no color preference can override GTK's dark default. The keyfile backend keeps both settings in the temporary profile.
 
 ## Alternatives considered
 

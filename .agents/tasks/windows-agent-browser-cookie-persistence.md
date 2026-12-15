@@ -11,4 +11,4 @@ The user confirmed that Windows Agent tabs should stop using incognito mode. Kee
 
 The Start Menu shortcut opens `D:/Apps/Hydra Harness/Hydra-agent-cookies.exe` with the portable CLI version `0.1.1-rc.12`. The rebuilt executable uses release commit `d002792c33` with the Agent profile change. The original `Hydra.exe` and a backup of its Start Menu shortcut remain available for rollback.
 
-The patched release source and shortcut backup are under `.hydra-build/agent-cookie-preview`. Cargo outputs use `apps/desktop-rust/target`. The initial smoke tried to create a projectless conversation with a fixed ID and the Host rejected it. The fixture creates and names a normal conversation on the first run and finds that conversation by its persisted title on the second run.
+The patched release source and shortcut backup are under `.hydra-build/agent-cookie-preview`. Cargo outputs use `apps/desktop/target`. The initial smoke tried to create a projectless conversation with a fixed ID and the Host rejected it. The fixture creates and names a normal conversation on the first run and finds that conversation by its persisted title on the second run.

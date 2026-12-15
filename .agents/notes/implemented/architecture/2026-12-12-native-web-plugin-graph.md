@@ -30,10 +30,10 @@ The startup HTML uses the same accepted URLs in the boot graph and in its early 
 
 ## Consequences
 
-The four admission-based providers and their Web contributions change together across every Agent preset. Startup-owned providers retain their pending-restart behavior. Development polling covers built JavaScript for declared Web plugins. Rust source replacement and external Cordis package recomposition require additional lifecycle support. [Native settings](../../../../apps/desktop-rust/README.md#native-plugin-composition)
+The four admission-based providers and their Web contributions change together across every Agent preset. Startup-owned providers retain their pending-restart behavior. Development polling covers built JavaScript for declared Web plugins. Rust source replacement and external Cordis package recomposition require additional lifecycle support. [Native settings](../../../../apps/desktop/README.md#native-plugin-composition)
 
 ## Verification
 
-The [native HTTP replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-plugin-graph.rs) verifies matching HTML, SSE and WebSocket baselines, live changes, dependency withdrawal, profile-file edits, reconnect, provider admission and origin checks. Packaged Chromium verified that two tabs in one context and a third tab in a separate context can call the Host while their WebSockets stay open. All four Web contributions update without a page reload. Evidence at `E:/Hydra-Build-Test/tmp/hydra-client-hmr-browser-yMVhoo/receipt.json`.
+The [native HTTP replay](../../../../apps/desktop/tests/fixtures/host-plugin-graph.rs) verifies matching HTML, SSE and WebSocket baselines, live changes, dependency withdrawal, profile-file edits, reconnect, provider admission and origin checks. Packaged Chromium verified that two tabs in one context and a third tab in a separate context can call the Host while their WebSockets stay open. All four Web contributions update without a page reload. Evidence at `E:/Hydra-Build-Test/tmp/hydra-client-hmr-browser-yMVhoo/receipt.json`.
 
 The packaged development replay replaces real Suggested Prompts bytes, interrupts one tab's graph socket and verifies that the reconnect baseline updates its running document. It also checks exact revision bytes, disable and re-enable during a rebuild, and two current bootstrap revisions in newly opened Chromium documents. Evidence at `E:/Hydra-Build-Test/tmp/hydra-client-hmr-rebuild-browser-V8b8uX/receipt.json`.

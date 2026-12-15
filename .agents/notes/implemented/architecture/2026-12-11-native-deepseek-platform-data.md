@@ -22,4 +22,4 @@ The Platform and Harness endpoints are separate origins. The configuration suppl
 
 ## Verification
 
-The [HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-account-details.rs) uses separate Platform and Harness fixtures and verifies account identity, independent reads, exact decimal strings, safe notifications, and expired or replaced grants. The [application snapshot](../../../../apps/desktop-rust/tests/snapshots/native-deepseek-account-details.json) records the normalized outcomes. [Executed checks](../../../tasks/rust-core-plugin-parity.md#native-deepseek-platform-data-and-catalog-refresh)
+The [HTTP fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-account-details.rs) uses separate Platform and Harness fixtures and verifies account identity, independent reads, exact decimal strings, safe notifications, and expired or replaced grants. The [application snapshot](../../../../apps/desktop/tests/snapshots/native-deepseek-account-details.json) records the normalized outcomes. [Executed checks](../../../tasks/core-plugin-parity.md#native-deepseek-platform-data-and-catalog-refresh)

@@ -22,4 +22,4 @@ Existing profiles can contain both settings. The Host ignores these booleans and
 
 ## Verification
 
-The [HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-session-telemetry.rs) checks that old settings cannot activate the endpoints, and that the Host records feedback locally without contacting a configured collector.
+The [HTTP fixture](../../../../apps/desktop/tests/fixtures/host-session-telemetry.rs) checks that old settings cannot activate the endpoints, and that the Host records feedback locally without contacting a configured collector.

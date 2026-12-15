@@ -5,8 +5,6 @@
     "rewriteRelativeImportExtensions": false
   },
   "include": [
-    "apps/desktop/tests/native-preferences.spec.ts",
-    "apps/desktop/tests/environment-launcher.spec.ts",
     "apps/web/tests/scaffold.ts",
     "apps/web/tests/file-review.e2e.ts",
     "apps/web/tests/brand-hover.e2e.ts",

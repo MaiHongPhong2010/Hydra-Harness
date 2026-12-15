@@ -9,11 +9,11 @@ The user explicitly requests removing Electron and continuing CI. Preserve all t
 
 ## Workspace and Other Work
 
-Continue in `C:/Users/phong/Desktop/HH/Hydra-Harness` on `main`. The integration work is consolidated into the original checkout. Review [ci-rust-cef.md](ci-rust-cef.md) for the remaining CI and native verification work.
+Continue in `C:/Users/phong/Desktop/HH/Hydra-Harness` on `main`. The integration work is consolidated into the original checkout. Review [ci-cef.md](ci-cef.md) for the remaining CI and native verification work.
 
 Unrelated changes appeared in .github/workflows/browser-cef.yml, docs/development.md, packages/experimental/browser-lab/{README.md,pack-preview.ps1}, .agents/notes/implemented/process/2026-12-07-reuse-local-build-artifacts.md and packages/experimental/browser-lab/tests/pack-preview.test.ps1. Preserve their artifact-reuse behavior. The packer overlaps this task; inspect its diff and stage relevant hunks or validate the combined result.
 
-The older unverified terminal edits remain in apps/desktop-rust/src/{main.rs,terminal_ipc.rs,terminal_smoke.js} and tests/snapshots/terminal-lifecycle.expected.json. They release ConPTY outside the reader lock and retain the exit code while draining. Two bridge tests and JS syntax pass; rebuilding and the raw private-desktop smoke are still required. See ci-rust-cef.md for prior evidence and unresolved Linux/macOS/CEF permission failures.
+The older unverified terminal edits remain in apps/desktop/src/{main.rs,terminal_ipc.rs,terminal_smoke.js} and tests/snapshots/terminal-lifecycle.expected.json. They release ConPTY outside the reader lock and retain the exit code while draining. Two bridge tests and JS syntax pass; rebuilding and the raw private-desktop smoke are still required. See ci-cef.md for prior evidence and unresolved Linux/macOS/CEF permission failures.
 
 ## Runtime Findings
 
@@ -29,7 +29,7 @@ The runtime owns CEF model selection/execution, managed native transport, its LL
 
 Base composition, examples, Web fixtures, Python runtime, workspace metadata, tsconfig, package assets, Knip and lockfile now point at browser-runtime. Offline frozen install succeeds, removing 14 packages. The real Chromium correctness gate replaces the removed Electron gate without weakening source thresholds. CI provisions Chromium in its Linux coverage and complete Windows/macOS lanes. Generated graphs, config/tool/module/persistence catalogs and notices are refreshed. The native ownership note cross-links partially superseded decisions; frozen archives are unchanged.
 
-The exact ignored Electron package residue could not be deleted because automatic review returned blocked by policy. A non-destructive same-volume move preserves it at .hydra-build/retired-browser-electron-cache, inside the measured checkout, so no files were deleted or new bytes created. Its former third-party directory no longer appears as owned source to the notices scanner. Optional external historical baseline drivers under apps/desktop-rust/tests remain comparison tools; they are not shipped dependencies. Durable settings keys and old profile readers remain compatible data interfaces.
+The exact ignored Electron package residue could not be deleted because automatic review returned blocked by policy. A non-destructive same-volume move preserves it at .hydra-build/retired-browser-electron-cache, inside the measured checkout, so no files were deleted or new bytes created. Its former third-party directory no longer appears as owned source to the notices scanner. Optional external historical baseline drivers under apps/desktop/tests remain comparison tools; they are not shipped dependencies. Durable settings keys and old profile readers remain compatible data interfaces.
 
 ## Verification
 
@@ -45,7 +45,7 @@ The exact ignored Electron package residue could not be deleted because automati
 
 1. Collect final lint and seven-root storage results. New scan session 10598 writes storage-during-manual-cleanup-all-roots.log while the user cleaner runs. Only a passing whole-inventory measurement admits builds; deletion alone makes the static-root count conservative. The budget launcher accepts an explicit BaselinePath so a during-cleanup report is not mislabeled as cleanup completion.
 2. Run guarded full build, Host type/lint/hygiene/doc-sync and the four assembled Browser snapshots. Verify native Rust/CEF startup/input and terminal changes with actual rebuilt binaries, preserving failing acceptance conditions.
-3. Resolve the older Linux/macOS/CEF permission CI failures recorded in ci-rust-cef.md. Commit normally, push, follow CI and merge only when the exact head is green.
+3. Resolve the older Linux/macOS/CEF permission CI failures recorded in ci-cef.md. Commit normally, push, follow CI and merge only when the exact head is green.
 
 ## Storage
 

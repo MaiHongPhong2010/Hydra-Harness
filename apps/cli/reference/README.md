@@ -4,7 +4,7 @@ This reference defines the interactive menu, Desktop, profile, web-alias, plugin
 
 ## Interactive menu
 
-A bare `hydra` invocation requires TTY stdin and stdout and no non-empty `CI` value. It presents Web, Headless, and Desktop choices. Web maps to the `web` profile, Headless prompts for one task and maps to the `headless` profile, and Desktop launches the Rust app. Use `hydra web`, `hydra desktop`, or `hydra --profile headless "task"` with redirected input; a non-interactive bare invocation exits 1 with those commands on stderr.
+A bare `hydra` invocation requires TTY stdin and stdout and no non-empty `CI` value. It presents Web, Headless, and Desktop choices. Web maps to the `web` profile, Headless prompts for one task and maps to the `headless` profile, and Desktop launches the desktop app. Use `hydra web`, `hydra desktop`, or `hydra --profile headless "task"` with redirected input; a non-interactive bare invocation exits 1 with those commands on stderr.
 
 ### Persistent command
 
@@ -23,7 +23,7 @@ The [persistent-command note](../../../.agents/notes/implemented/feature/2026-10
 
 ## Desktop
 
-`hydra desktop [args...]` launches the Rust executable and forwards its arguments. The launcher waits for Desktop to close and returns its exit status. Set `HYDRA_DESKTOP_RUST_BIN` to point to a separately built executable; there is no fallback. Desktop starts the same installation’s Web Host on an ephemeral loopback port. `hydra desktop --help` prints command help without opening a window. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup.
+`hydra desktop [args...]` launches `hydra-desktop` and forwards its arguments. Automatic discovery checks the packaged directory, checkout build directories and absolute PATH entries for `hydra-desktop` beside `hydra-harness`. The launcher waits for Desktop to close and returns its exit status. Set `HYDRA_DESKTOP_BIN` to an absolute executable path for a separate build or source preview; an explicit path is used without discovery. Desktop starts the same installation’s Host on an ephemeral loopback port. `hydra desktop --help` prints command help without opening a window. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup.
 
 ## Profile boot
 

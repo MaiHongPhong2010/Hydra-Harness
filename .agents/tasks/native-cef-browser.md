@@ -16,7 +16,7 @@ Run Agent tabs on the Windows x64 CEF worker from Rust Desktop and Rust Host wit
 
 ## Ownership
 
-See the [decision](../notes/implemented/architecture/2026-12-12-native-cef-browser.md) and [launcher guide](../../apps/desktop-rust/CEF.md). The package at E:/Hydra-Build-Test/current/native-cef-rust-20261212 uses the release executables and CEF 158. The installed Desktop, WebView2 default and standalone Node preview remain separate.
+See the [decision](../notes/implemented/architecture/2026-12-12-native-cef-browser.md) and [launcher guide](../../apps/desktop/CEF.md). The package at E:/Hydra-Build-Test/current/native-cef-rust-20261212 uses the release executables and CEF 158. The installed Desktop, WebView2 default and standalone Node preview remain separate.
 
 ## Verification
 

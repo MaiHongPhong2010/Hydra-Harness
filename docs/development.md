@@ -118,7 +118,7 @@ Contributors can opt into the comprehensive local gate set with `pnpm run check:
 
 ### CI gates
 
-The keyless [CI workflow](../.github/workflows/ci.yml) runs required Node, Python and Wine checks. The complete Windows Node job reports separately. The [native planner](../.github/scripts/native-ci.mjs) compares the tested commit with its event base. It adds the six Desktop targets for package changes and includes [Windows CEF](../apps/desktop-rust/CEF.md#continuous-integration) for Browser, Desktop and shared build inputs. Manual CI and missing baselines select both workflows. The `all checks passed` verdict rejects failed, cancelled or unexpectedly skipped checks.
+The keyless [CI workflow](../.github/workflows/ci.yml) runs required Node, Python and Wine checks. The complete Windows Node job reports separately. The [native planner](../.github/scripts/native-ci.mjs) compares the tested commit with its event base. It adds the six Desktop targets for package changes and includes [Windows CEF](../apps/desktop/CEF.md#continuous-integration) for Browser, Desktop and shared build inputs. Manual CI and missing baselines select both workflows. The `all checks passed` verdict rejects failed, cancelled or unexpectedly skipped checks.
 
 ### Daily commands
 
@@ -151,7 +151,7 @@ Use the cheapest validation that covers the changed crates and the required outc
 
 Before expensive builds, check current cache usage and available disk space. Suggested starting budgets are 30 GB for Cargo targets, 20 GB for `sccache`, and 60 GB for all build-related storage. Use 80% of the configured budget as a warning and 95% as critical. Set budgets for the host's available storage.
 
-As usage approaches a limit, identify the largest consumers and review obsolete profiles, toolchains, and workspace caches. Prioritize regenerable, inactive artifacts and preserve frequently reused outputs. Verify that active builds use none of the selected files and obtain authorization for destructive cleanup under the repository's cleanup rules. Reserve `cargo clean` for authorized cleanup and exclude whole target directories from automatic deletion. `pnpm run clean` removes all of `.hydra-build`, which can contain Cargo targets, profiles, and nested checkouts. Inspect it before running the command. The [CEF preview packer](../packages/experimental/browser-lab/README.md#windows-preview-archive) accepts external Cargo target directories.
+As usage approaches a limit, identify the largest consumers and review obsolete profiles, toolchains, and workspace caches. Prioritize regenerable, inactive artifacts and preserve frequently reused outputs. Verify that active builds use none of the selected files and obtain authorization for destructive cleanup under the repository's cleanup rules. Reserve `cargo clean` for authorized cleanup and exclude whole target directories from automatic deletion. `pnpm run clean` removes all of `.hydra-build`, which can contain Cargo targets, profiles, and nested checkouts. Inspect it before running the command. The [CEF integration shell](../packages/experimental/browser-lab/cef-shell/native/README.md) accepts an external Cargo target directory.
 
 ### Demos
 

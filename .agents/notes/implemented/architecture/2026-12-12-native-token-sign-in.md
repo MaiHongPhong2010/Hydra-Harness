@@ -20,8 +20,8 @@ The copy operation preserves the Host's advertised spelling, including an explic
 
 ## Consequences
 
-The copied link grants full owner access until restart. Each independently issued browser login has its own sign-out. The one-time QR issuer and owner-approved pairing retain their own credential lifecycles. [Token sign-in links](../../../../apps/desktop-rust/README.md#token-sign-in-links)
+The copied link grants full owner access until restart. Each independently issued browser login has its own sign-out. The one-time QR issuer and owner-approved pairing retain their own credential lifecycles. [Token sign-in links](../../../../apps/desktop/README.md#token-sign-in-links)
 
 ## Verification
 
-The [native HTTPS replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) exercises owner link retrieval, anonymous form admission, independent Browser cookies, and process Token rotation on the same authority. The isolated browser check exercises the authenticated settings card, the actual clipboard and both form inputs. [Verification results](../../../tasks/rust-core-plugin-parity.md#native-https-token-sign-in)
+The [native HTTPS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) exercises owner link retrieval, anonymous form admission, independent Browser cookies, and process Token rotation on the same authority. The isolated browser check exercises the authenticated settings card, the actual clipboard and both form inputs. [Verification results](../../../tasks/core-plugin-parity.md#native-https-token-sign-in)

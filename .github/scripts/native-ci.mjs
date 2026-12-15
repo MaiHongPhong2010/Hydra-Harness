@@ -4,10 +4,10 @@ import { appendFileSync } from 'node:fs'
 
 const { BASE_SHA, GITHUB_SHA, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY } = process.env
 const shared = [
-  '.github/workflows/ci.yml', '.github/workflows/desktop-rust.yml', '.github/workflows/browser-cef.yml',
+  '.github/workflows/ci.yml', '.github/workflows/desktop.yml', '.github/workflows/browser-cef.yml',
   '.github/scripts/native-ci.mjs', 'scripts/ci-workflow.spec.ts', 'scripts/build.ts',
   'scripts/client-build-environment.ts', 'scripts/pnpm-invocation.ts', 'apps/cli', 'apps/web',
-  'apps/desktop-rust', 'apps/desktop', 'vendor', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
+  'apps/desktop', 'vendor', 'pnpm-lock.yaml', 'pnpm-workspace.yaml',
   'package.json', 'tsconfig*.json', 'tsdown.config.ts', '.gitmodules', '.npmrc',
 ]
 const cef = [
@@ -29,7 +29,7 @@ function changed(paths) {
 const knownBase = /^[a-f0-9]{40}$/.test(BASE_SHA ?? '') && !/^0+$/.test(BASE_SHA)
 const scope = !knownBase || changed(cef) ? 'cef' : changed(['packages']) ? 'desktop' : 'none'
 const description = {
-  cef: 'Six Desktop targets, Windows CEF worker and packaged Rust CEF checks',
+  cef: 'Six Desktop targets, Windows CEF worker and packaged CEF checks',
   desktop: 'Six Desktop targets',
   none: 'No native build inputs changed',
 }

@@ -24,4 +24,4 @@ Rust Desktop requires a separately supplied carrier. The tool returns recorded v
 
 ## Verification
 
-The [native HTTP scenarios](../../../../apps/desktop-rust/tests/fixtures/rust-host-workspace-dependencies.rs) exercise catalog visibility with and without a carrier, direct and Code Mode calls, the authored alias, duplicate rejection, recorded output, install failure and retry. The installer tests inspect filesystem reuse, restoration and failure behavior.
+The [native HTTP scenarios](../../../../apps/desktop/tests/fixtures/host-workspace-dependencies.rs) exercise catalog visibility with and without a carrier, direct and Code Mode calls, the authored alias, duplicate rejection, recorded output, install failure and retry. The installer tests inspect filesystem reuse, restoration and failure behavior.

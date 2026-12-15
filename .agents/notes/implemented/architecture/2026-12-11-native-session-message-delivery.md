@@ -24,4 +24,4 @@ Reusing the sender's cancellation channel for the receiving agent would stop an 
 
 ## Verification
 
-The [native session-control fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-session-control.rs) passed its default and scoped tool exposure, active and restored delivery, cancellation after receipt, and target refusal scenarios. The receipt and inbox event share the same message ID.
+The [native session-control fixture](../../../../apps/desktop/tests/fixtures/host-session-control.rs) passed its default and scoped tool exposure, active and restored delivery, cancellation after receipt, and target refusal scenarios. The receipt and inbox event share the same message ID.

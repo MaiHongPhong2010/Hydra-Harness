@@ -50,7 +50,7 @@ exports[`prints Desktop command help without installing globally or opening a na
   "code": 0,
   "output": "Usage: hydra desktop [options] [args...]
 
-open the Rust desktop app
+open the desktop app
 
 Arguments:
   args        arguments for the desktop app
@@ -94,8 +94,8 @@ exports[`uses the persistent Windows CLI for Desktop setup (false, false) 1`] = 
     "stderr": "",
     "stdout": "Installing hydra {{version}} with npm...
 hydra is ready. Next time, run: hydra
-Rust Desktop shortcut saved
-Rust Desktop opened",
+Desktop shortcut saved
+Desktop opened",
   },
   "npm": [
     [
@@ -118,8 +118,8 @@ Rust Desktop opened",
     "code": 0,
     "stderr": "",
     "stdout": "hydra is ready. Next time, run: hydra
-Rust Desktop shortcut saved
-Rust Desktop opened",
+Desktop shortcut saved
+Desktop opened",
   },
 }
 `;
@@ -164,7 +164,7 @@ exports[`uses the persistent Windows CLI for Desktop setup (true, false) 1`] = `
     "stderr": "",
     "stdout": "Installing hydra {{version}} with npm...
 hydra is ready. Next time, run: hydra
-Rust Desktop shortcut saved",
+Desktop shortcut saved",
   },
   "npm": [
     [
@@ -187,7 +187,7 @@ Rust Desktop shortcut saved",
     "code": 0,
     "stderr": "",
     "stdout": "hydra is ready. Next time, run: hydra
-Rust Desktop shortcut saved",
+Desktop shortcut saved",
   },
 }
 `;

@@ -2,7 +2,7 @@
 
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { importProfile, runProfileImport } from '../../../apps/desktop/native-profile-import.cjs'
+import { importProfile, runProfileImport } from './cef-shell/native-profile-import.cjs'
 
 export { importProfile }
 

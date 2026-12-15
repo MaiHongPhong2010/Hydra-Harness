@@ -2,9 +2,9 @@
 
 # Hydra Harness
 
-Hydra is an open-source workspace for AI agents. Use the Web UI, Rust Desktop, or the command line to explore a repository, edit files, run tests, and review changes. Agents can also use a browser and delegate work to subagents. You choose the model, the workspace, and which actions need your approval.
+Hydra is an open-source workspace for AI agents. Use the Web UI, Hydra Desktop, or the command line to explore a repository, edit files, run tests, and review changes. Agents can also use a browser and delegate work to subagents. You choose the model, the workspace, and which actions need your approval.
 
-[Documentation](https://guide.hydra.maihongphong.engineer/) · [npm](https://www.npmjs.com/package/@hydraharness/harness) · [Rust Desktop](apps/desktop-rust/README.md) · [CLI reference](apps/cli/README.md) · [Issues](https://github.com/MaiHongPhong2010/Hydra-Harness/issues)
+[Documentation](https://guide.hydra.maihongphong.engineer/) · [npm](https://www.npmjs.com/package/@hydraharness/harness) · [Hydra Desktop](apps/desktop/README.md) · [CLI reference](apps/cli/README.md) · [Issues](https://github.com/MaiHongPhong2010/Hydra-Harness/issues)
 
 **Developer preview.** APIs, configuration, and saved data formats can change. Use a separate profile when evaluating the native Rust Host.
 
@@ -35,16 +35,16 @@ Follow the file references to check the answer. You can resume the conversation 
 | Goal | Command |
 | --- | --- |
 | Run one task with a configured model and print the answer | `npx @hydraharness/harness --profile headless "Summarize the changes in this workspace"` |
-| Launch a separately installed Rust Desktop executable | `npx @hydraharness/harness desktop` |
+| Launch a separately installed Hydra Desktop executable | `npx @hydraharness/harness desktop` |
 | Install the persistent `hydra` command and open the interactive menu | `npx @hydraharness/harness` |
 
 The first interactive launch needs a writable npm global prefix. After installation, run `hydra` to reopen the menu. Use explicit commands in scripts and CI. See [installation, updates, and removal](apps/cli/reference/README.md#persistent-command).
 
-### Rust Desktop
+### Hydra Desktop
 
-The npm package supplies the CLI and Web UI. For `hydra desktop`, put `hydra-desktop-rust` (`hydra-desktop-rust.exe` on Windows) on your PATH or set `HYDRA_DESKTOP_RUST_BIN` to its absolute path. See the [Desktop setup guide](docs/user/guide/desktop.md).
+The npm package supplies the CLI and Web UI. For `hydra desktop`, keep `hydra-desktop` and `hydra-harness` together in a directory on PATH (both use `.exe` on Windows) or set `HYDRA_DESKTOP_BIN` to its absolute path. See the [Desktop setup guide](docs/user/guide/desktop.md).
 
-The [native evaluation package](apps/desktop-rust/README.md#native-package-evaluation) bundles Rust Desktop, the Rust Host, and the Web UI. Keep the extracted directory together and open the Desktop executable directly. It runs without Node.js and uses `~/.hydra/native-host` by default.
+The [native evaluation package](apps/desktop/README.md#native-package-evaluation) bundles Hydra Desktop, the Rust Host, and the Web UI. Keep the extracted directory together and open the Desktop executable directly. It runs without Node.js and uses `~/.hydra` by default. Existing installations use the [profile consolidation precautions](apps/desktop/README.md#native-package-evaluation) before upgrading.
 
 ### Run from source
 
@@ -58,7 +58,7 @@ pnpm run build
 pnpm hydra web
 ```
 
-Rebuild after source changes. To run Desktop from the same checkout, stop the Web server, install stable Rust and the [platform prerequisites](apps/desktop-rust/README.md#build-and-run), then run both commands below.
+Rebuild after source changes. To run Desktop from the same checkout, stop the Web server, install stable Rust and the [platform prerequisites](apps/desktop/README.md#build-and-run), then run both commands below.
 
 ```sh
 pnpm run desktop:build
@@ -70,7 +70,7 @@ pnpm run desktop
 | Setting | What it controls |
 | --- | --- |
 | Model | The provider that receives each request, the model's capabilities, and its context window |
-| [Agent preset](apps/desktop-rust/README.md#agent-presets) | Which tools a chat can use. In the Rust Host, Chat offers optional Web tools and Standard also supports file edits and commands. |
+| [Agent preset](apps/desktop/README.md#agent-presets) | Which tools a chat can use. In the Rust Host, Chat offers optional Web tools and Standard also supports file edits and commands. |
 | Permission preset | The sandbox and the actions that require approval |
 
 The Rust Host registers each core plugin once. Built-in and custom agent presets share those registrations and keep each session's state separate.

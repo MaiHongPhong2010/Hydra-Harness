@@ -8,13 +8,13 @@ Hydra Node presets select [Ralph](../../../../packages/workflow/tool-ralph/READM
 
 ## Decision
 
-Register each feature once in the [Host registry](../../../../apps/desktop-rust/src/host_native_plugins.rs). The [preset compiler](../../../../apps/desktop-rust/src/host_composition.rs) maps native and legacy tool names to the same registrations and checks their dependencies. Research limits belong to the Host so an authored preset cannot override the parent budget.
+Register each feature once in the [Host registry](../../../../apps/desktop/src/host_native_plugins.rs). The [preset compiler](../../../../apps/desktop/src/host_composition.rs) maps native and legacy tool names to the same registrations and checks their dependencies. Research limits belong to the Host so an authored preset cannot override the parent budget.
 
-Run [Ralph](../../../../apps/desktop-rust/src/host_ralph.rs) through the existing Workflow executor. Only a fresh spawn provider may start a round. A fixed script validates the handoff before admitting the next round. The parent sees the final worker report and must assess its evidence.
+Run [Ralph](../../../../apps/desktop/src/host_ralph.rs) through the existing Workflow executor. Only a fresh spawn provider may start a round. A fixed script validates the handoff before admitting the next round. The parent sees the final worker report and must assess its evidence.
 
-Use an explicit Host executable for [language navigation](../../../../apps/desktop-rust/src/host_lsp.rs). Each query owns its [stdio process](../../../../apps/desktop-rust/src/host_lsp_stdio.rs), source snapshot and cleanup. A preset may configure output and timeout limits. It cannot choose an executable.
+Use an explicit Host executable for [language navigation](../../../../apps/desktop/src/host_lsp.rs). Each query owns its [stdio process](../../../../apps/desktop/src/host_lsp_stdio.rs), source snapshot and cleanup. A preset may configure output and timeout limits. It cannot choose an executable.
 
-Admit Web and Browser tools in the shared [dispatch path](../../../../apps/desktop-rust/src/host_chat.rs). Check the root transcript and append the charge under the same disk lock. The append precedes the operation so concurrent siblings cannot both spend the last call. A new root starts a fresh budget. Replay excludes charges inherited in its seed.
+Admit Web and Browser tools in the shared [dispatch path](../../../../apps/desktop/src/host_chat.rs). Check the root transcript and append the charge under the same disk lock. The append precedes the operation so concurrent siblings cannot both spend the last call. A new root starts a fresh budget. Replay excludes charges inherited in its seed.
 
 ## Alternatives considered
 
@@ -28,4 +28,4 @@ Starting a server on each query trades indexing latency for independent lifetime
 
 ## Verification
 
-The [Ralph fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-ralph.rs) checks fresh child history and terminal reports. The [LSP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-lsp.rs) exercises the stdio lifecycle, workspace access and Code Mode. The [research fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-research.rs) exercises admission, restart and a child sharing the parent budget. The [task record](../../../tasks/rust-core-plugin-parity.md#native-ralph-language-navigation-and-research-limits) tracks executed checks.
+The [Ralph fixture](../../../../apps/desktop/tests/fixtures/host-ralph.rs) checks fresh child history and terminal reports. The [LSP fixture](../../../../apps/desktop/tests/fixtures/host-lsp.rs) exercises the stdio lifecycle, workspace access and Code Mode. The [research fixture](../../../../apps/desktop/tests/fixtures/host-research.rs) exercises admission, restart and a child sharing the parent budget. The [task record](../../../tasks/core-plugin-parity.md#native-ralph-language-navigation-and-research-limits) tracks executed checks.

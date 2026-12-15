@@ -30,6 +30,6 @@ The raw route allows four concurrent streams. File limits apply to the received 
 
 ## Verification
 
-The [native Host fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-file-uploads.rs) and [snapshot](../../../../apps/desktop-rust/tests/snapshots/native-file-uploads.json) exercise raw upload, session isolation, receipt lifetime, prompt projection, file read, ZIP export and restart. Storage unit tests cover exact bytes and immutable file resolution.
+The [native Host fixture](../../../../apps/desktop/tests/fixtures/host-file-uploads.rs) and [snapshot](../../../../apps/desktop/tests/snapshots/native-file-uploads.json) exercise raw upload, session isolation, receipt lifetime, prompt projection, file read, ZIP export and restart. Storage unit tests cover exact bytes and immutable file resolution.
 
-The [image normalization fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-image-normalization.rs) verifies the inline and receipt routes against the same stored reference. It covers passthrough, EXIF orientation, resizing, the first transparent animation frame, source limits, request projection, and replay from ZIP and session history. Rust uses a separate resampler and JPEG encoder, which can produce different encoded bytes for the same source.
+The [image normalization fixture](../../../../apps/desktop/tests/fixtures/host-image-normalization.rs) verifies the inline and receipt routes against the same stored reference. It covers passthrough, EXIF orientation, resizing, the first transparent animation frame, source limits, request projection, and replay from ZIP and session history. Rust uses a separate resampler and JPEG encoder, which can produce different encoded bytes for the same source.

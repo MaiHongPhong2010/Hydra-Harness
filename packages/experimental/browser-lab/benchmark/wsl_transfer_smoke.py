@@ -296,8 +296,8 @@ def desktop(distro, root, home, node, windows_cli, cli, site, model_origin):
            "HYDRA_CEF_LAB_BENCHMARK_DRIVER": str(HERE / "desktop-pipe.mjs"), "HYDRA_CEF_LAB_LIFECYCLE_SMOKE": "1",
            "HYDRA_CEF_LAB_FIXTURE_ORIGIN": site, "HYDRA_CEF_LAB_PIPE": pipe, "HYDRA_CEF_LAB_PIPE_TOKEN": token,
            "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"]}
-    windows_desktop = windows_cli / "node_modules/@hydraharness/harness-desktop"
-    shell = windows_desktop / "bin/hydra-desktop.exe"
+    windows_desktop = ROOT / "packages/experimental/browser-lab/cef-shell"
+    shell = ROOT / ".hydra-build/cef-shell/release/hydra-cef-fixture.exe"
     with Popen([str(shell), "--node", node, "--entry", str(windows_cli / "lib/bin.js"),
                 "--host", str(windows_desktop / "native-host.cjs")], cwd=home, env=env, creationflags=CREATE_NO_WINDOW) as app:
         page = Page(pipe, token)

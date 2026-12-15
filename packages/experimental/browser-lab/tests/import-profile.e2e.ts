@@ -11,7 +11,7 @@ import { importProfile } from '../import-profile.mjs'
 
 const it = test.skipIf(process.env.HYDRA_EXAMPLE_MODE !== 'lib')
 
-const { createBookmarkStore } = createRequire(import.meta.url)('../../../../apps/desktop/native-bookmarks.cjs') as {
+const { createBookmarkStore } = createRequire(import.meta.url)('../cef-shell/native-bookmarks.cjs') as {
   createBookmarkStore: (profile: string) => {
     list(): Promise<{ title: string }[]>
     toggle(bookmark: { url: string; title: string }): Promise<unknown>
@@ -19,7 +19,7 @@ const { createBookmarkStore } = createRequire(import.meta.url)('../../../../apps
     remove(id: string): Promise<unknown>
   }
 }
-const { applyPendingElectronImport } = createRequire(import.meta.url)('../../../../apps/desktop/native-profile-import.cjs') as {
+const { applyPendingElectronImport } = createRequire(import.meta.url)('../cef-shell/native-profile-import.cjs') as {
   applyPendingElectronImport: (profile: string) => Promise<void>
 }
 
@@ -83,7 +83,7 @@ it('initializes the explicitly selected CEF environment through the CLI', async 
     await writeFile(join(electron, 'browser-management.json'), JSON.stringify({ version: 1, history: [
       { id: 'wsl-history', url, title: 'WSL History', visitedAt: '2026-12-03T10:00:00.000Z' },
     ] }))
-    const script = fileURLToPath(new URL('../../../../apps/desktop/native-profile-import.cjs', import.meta.url))
+    const script = fileURLToPath(new URL('../cef-shell/native-profile-import.cjs', import.meta.url))
     const execute = promisify(execFile)
     const args = [script, electron, cef]
     expect(JSON.parse((await execute(process.execPath, args)).stdout)).toEqual({ history: 1, sites: 0, bookmarks: 0, downloads: 0 })

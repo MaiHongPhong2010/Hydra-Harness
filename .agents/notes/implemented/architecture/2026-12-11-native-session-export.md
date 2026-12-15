@@ -8,7 +8,7 @@ The Rust Host serves the bundled Web client, whose export command expects a host
 
 ## Decision
 
-The native [session exporter](../../../../apps/desktop-rust/src/host_session_export.rs) implements the HTTP archive semantics owned by the [Web session export decision](../feature/2026-08-10-web-session-log-export.md). The Node implementation remains an independent owner of its Cordis persistence and streaming integration; this note owns native snapshot coordination, ZIP production and profile lifetime.
+The native [session exporter](../../../../apps/desktop/src/host_session_export.rs) implements the HTTP archive semantics owned by the [Web session export decision](../feature/2026-08-10-web-session-log-export.md). The Node implementation remains an independent owner of its Cordis persistence and streaming integration; this note owns native snapshot coordination, ZIP production and profile lifetime.
 
 The Chat writer coordinator captures open transcript handles and physical lengths for the selected tree after synchronous committed writes. Root decoding runs outside that coordinator before response headers; descendants decode individually during production. Plaintext and physical zstd prefixes export as their exact decoded JSONL bytes, including whitespace and incomplete text, without parsing and serializing events. Attachment discovery parses those same bytes and skips non-JSON lines. No manifest or reconstructed history is added.
 
@@ -30,6 +30,6 @@ The authenticated HTTP route and bodyless HEAD preflight use the existing Web do
 
 ## Verification
 
-The [native HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-session-export.rs) compares decompressed ZIP entries with original committed bytes, descendants and referenced image objects, checks trust and query rejection, and verifies missing-media stream failure. Exporter unit tests exercise compression levels, bounded producer cancellation and shutdown while a client retains an unread body. The fixture's assembled command transcript is recorded in the [session export snapshot](../../../../apps/desktop-rust/tests/snapshots/native-session-export.json).
+The [native HTTP fixture](../../../../apps/desktop/tests/fixtures/host-session-export.rs) compares decompressed ZIP entries with original committed bytes, descendants and referenced image objects, checks trust and query rejection, and verifies missing-media stream failure. Exporter unit tests exercise compression levels, bounded producer cancellation and shutdown while a client retains an unread body. The fixture's assembled command transcript is recorded in the [session export snapshot](../../../../apps/desktop/tests/snapshots/native-session-export.json).
 
 Headless Chromium against the packaged Web client verifies slash-menu execution, HEAD preparation, the browser's suggested download filename, the completed download and success dialog, and command history after reload. The downloaded transcript matches every decoded physical zstd frame byte for byte. This check uses an isolated profile and no provider request.

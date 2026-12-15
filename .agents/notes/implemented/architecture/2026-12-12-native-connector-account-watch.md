@@ -26,4 +26,4 @@ Presets share the same registrations and account states. A local window can clos
 
 ## Verification
 
-The [assembled Host replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-connector-watch.rs) exercises local route admission, two simultaneous subscribers, account removal, cancellation, grant changes and a preset switch. Client tests cover frame validation, reconnection, late responses and operation ownership.
+The [assembled Host replay](../../../../apps/desktop/tests/fixtures/host-connector-watch.rs) exercises local route admission, two simultaneous subscribers, account removal, cancellation, grant changes and a preset switch. Client tests cover frame validation, reconnection, late responses and operation ownership.

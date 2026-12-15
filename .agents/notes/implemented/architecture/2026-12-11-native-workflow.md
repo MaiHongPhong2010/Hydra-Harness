@@ -8,15 +8,15 @@ The Standard preset requires a script that can start several managed children be
 
 ## Decision
 
-The [native Workflow contract](../../../../apps/desktop-rust/src/host_workflow_contract.rs) owns the tool and engine settings. Only the built-in Standard preset admits the tool by default. An explicit authored composition can register it with a declared child provider.
+The [native Workflow contract](../../../../apps/desktop/src/host_workflow_contract.rs) owns the tool and engine settings. Only the built-in Standard preset admits the tool by default. An explicit authored composition can register it with a declared child provider.
 
-The [QuickJS worker](../../../../apps/desktop-rust/src/host_workflow_worker.rs) validates syntax before the Host records a run or admits its background job. Its [guest helpers](../../../../apps/desktop-rust/src/host_workflow_bootstrap.js) issue correlated requests and can settle them out of order. Parallel thunks preserve input order. Pipeline stages advance independently for each item. The concurrency slot lasts through child disposal.
+The [QuickJS worker](../../../../apps/desktop/src/host_workflow_worker.rs) validates syntax before the Host records a run or admits its background job. Its [guest helpers](../../../../apps/desktop/src/host_workflow_bootstrap.js) issue correlated requests and can settle them out of order. Parallel thunks preserve input order. Pipeline stages advance independently for each item. The concurrency slot lasts through child disposal.
 
-The [Host broker](../../../../apps/desktop-rust/src/host_workflow_runtime.rs) uses existing agent admission, quota, policy and cancellation. It captures the owning session's directory and standing permissions at start. Workflow children remain eligible to own their own durable transcript. Caller-owned children omit ordinary parent settlement notices and the generic subagent catalog entry. A structured child gets a scoped output tool and concludes after its successful durable result.
+The [Host broker](../../../../apps/desktop/src/host_workflow_runtime.rs) uses existing agent admission, quota, policy and cancellation. It captures the owning session's directory and standing permissions at start. Workflow children remain eligible to own their own durable transcript. Caller-owned children omit ordinary parent settlement notices and the generic subagent catalog entry. A structured child gets a scoped output tool and concludes after its successful durable result.
 
-Top-level calls write the four [Workflow lifecycle records](../../../../apps/desktop-rust/src/host_workflow_projection.rs). Agent starts and endings correlate by sequence and child ID. The run end follows process and child cleanup. The recorder retains its valid prefix if appending fails. Nested tool calls keep this lifecycle out of the parent log.
+Top-level calls write the four [Workflow lifecycle records](../../../../apps/desktop/src/host_workflow_projection.rs). Agent starts and endings correlate by sequence and child ID. The run end follows process and child cleanup. The recorder retains its valid prefix if appending fails. Nested tool calls keep this lifecycle out of the parent log.
 
-Background runs use the existing [job registry](../../../../apps/desktop-rust/src/host_jobs.rs). Phase changes update the job roster and the progress ring holds bounded observation text independently from the consuming final result. Job cancellation drains the owned children before settlement.
+Background runs use the existing [job registry](../../../../apps/desktop/src/host_jobs.rs). Phase changes update the job roster and the progress ring holds bounded observation text independently from the consuming final result. Job cancellation drains the owned children before settlement.
 
 ## Alternatives considered
 
@@ -30,4 +30,4 @@ The guest has no filesystem, network, timer or Node APIs. Workflow delegates ext
 
 ## Verification
 
-The [HTTP fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-workflow.rs) exercise the assembled tool and worker with a loopback model. The [migration task](../../../tasks/rust-core-plugin-parity.md) records the executed release and browser checks.
+The [HTTP fixtures](../../../../apps/desktop/tests/fixtures/host-workflow.rs) exercise the assembled tool and worker with a loopback model. The [migration task](../../../tasks/core-plugin-parity.md) records the executed release and browser checks.

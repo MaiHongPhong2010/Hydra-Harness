@@ -129,7 +129,7 @@ export function verifyDesktopPayload(bin: string, cwd: string, env: NodeJS.Proce
   if (desktop === undefined) return
   if (!isAbsolute(desktop)) throw new Error('HYDRA_PACKED_DESKTOP_BINARY must be absolute')
   const output = capture(process.execPath, [bin, 'desktop', '--smoke'], {
-    cwd, env: { ...env, HYDRA_DESKTOP_RUST_BIN: desktop },
+    cwd, env: { ...env, HYDRA_DESKTOP_BIN: desktop },
   })
   if (!output.includes('HTTP 200 and clean shutdown')) throw new Error('installed Rust Desktop smoke did not complete')
   console.log('release verify-packed-install: installed CLI starts Rust Desktop Host (HTTP 200 and clean shutdown)')

@@ -24,4 +24,4 @@ Rust's Web reads stay within the Session workspace and refuse linked targets. De
 
 ## Verification
 
-The [HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-workspace-file-content.rs) checks live and cold Session admission, bounded text and raw bytes, directory invalidation and same-path recreation, error handling, and immutability of the transcript. Focused browser coverage exercises plain-text rendering, pagination, version changes and closing an active preview.
+The [HTTP fixture](../../../../apps/desktop/tests/fixtures/host-workspace-file-content.rs) checks live and cold Session admission, bounded text and raw bytes, directory invalidation and same-path recreation, error handling, and immutability of the transcript. Focused browser coverage exercises plain-text rendering, pagination, version changes and closing an active preview.

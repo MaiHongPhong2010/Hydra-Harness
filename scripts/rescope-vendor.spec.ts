@@ -12,7 +12,7 @@ const INSERTED = `\n15. **rescope**: one log entry.\n${ANCHOR}`
 const PRESET = 'cor' + 'dis'
 
 describe('rewriteVendorNames', () => {
-  const snapshot = 'apps/desktop-rust/tests/snapshots/native-fixture.json'
+  const snapshot = 'apps/desktop/tests/snapshots/native-fixture.json'
 
   it.each(['presets', 'sameDirectoryAcrossPresets', 'presetRegistryShared', 'sameAccountAcrossPresets'])('preserves the %s preset roster and rewrites package references', (field) => {
     const source = `"${field}": [\n  "${PRESET}"\n],\n"module": "${PRESET}"\n`

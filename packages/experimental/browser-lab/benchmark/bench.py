@@ -133,9 +133,9 @@ def desktop(variant, site, scripted, mock_origin=None):
     if node is None:
         raise RuntimeError("Node is required for the Hydra Host")
     proc = subprocess.Popen([
-        str(ROOT / ".hydra-build/desktop-native/release/hydra-desktop.exe"), "--cef-lab",
+        str(ROOT / ".hydra-build/cef-shell/release/hydra-cef-fixture.exe"), "--cef-lab",
         "--node", str(Path(node).absolute()), "--entry", str(ROOT / "apps/cli/lib/bin.js"),
-        "--host", str(ROOT / "apps/desktop/native-host.cjs"),
+        "--host", str(ROOT / "packages/experimental/browser-lab/cef-shell/native-host.cjs"),
     ], cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=sys.stdout, stderr=sys.stderr)
     page = Page(pipe, token)
     try:

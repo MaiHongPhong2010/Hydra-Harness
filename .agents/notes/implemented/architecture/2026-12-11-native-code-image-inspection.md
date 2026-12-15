@@ -24,4 +24,4 @@ Image handles expose `attachmentId`, `path`, `width`, and `height` alongside the
 
 ## Verification
 
-The worker tests cover output ordering, image identity, getters and failure. The [HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-code-inspect.rs) and [snapshot](../../../../apps/desktop-rust/tests/snapshots/native-code-inspect.json) exercise selection, deferred context and persistence through `run_code` against a keyless provider. The file and MCP image fixtures exercise the same API.
+The worker tests cover output ordering, image identity, getters and failure. The [HTTP fixture](../../../../apps/desktop/tests/fixtures/host-code-inspect.rs) and [snapshot](../../../../apps/desktop/tests/snapshots/native-code-inspect.json) exercise selection, deferred context and persistence through `run_code` against a keyless provider. The file and MCP image fixtures exercise the same API.

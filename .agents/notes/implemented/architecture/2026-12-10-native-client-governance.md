@@ -10,9 +10,9 @@ Packaged browser plugins need matching Rust services, and private operator metho
 
 ## Decision
 
-The [Host](../../../../apps/desktop-rust/src/bin/host.rs) classifies private methods centrally. They require a loopback Host and peer with supplied same-origin metadata. Session mutations also recheck child ownership and deletion/version reservations under the writer coordinator.
+The [Host](../../../../apps/desktop/src/bin/host.rs) classifies private methods centrally. They require a loopback Host and peer with supplied same-origin metadata. Session mutations also recheck child ownership and deletion/version reservations under the writer coordinator.
 
-[Boot selection](../../../../apps/desktop-rust/src/host_native_surfaces.rs) excludes the development HMR client because packaged artifacts have no rebuild channel. [Inspection](../../../../apps/desktop-rust/src/host_inspection.rs) validates and replaces actual client manifests and reads session-owned definitions separately from installed native capabilities.
+[Boot selection](../../../../apps/desktop/src/host_native_surfaces.rs) excludes the development HMR client because packaged artifacts have no rebuild channel. [Inspection](../../../../apps/desktop/src/host_inspection.rs) validates and replaces actual client manifests and reads session-owned definitions separately from installed native capabilities.
 
 Preset list/read requests discard unknown fields as their canonical Zod schemas do. Only workspaceId selects the catalog; read validates its preset ID separately. A Settings target's layer field cannot grant authoring authority.
 

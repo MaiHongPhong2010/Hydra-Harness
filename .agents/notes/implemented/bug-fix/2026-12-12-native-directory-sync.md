@@ -8,7 +8,7 @@ On Linux, cap-std can open a directory for path resolution with `O_PATH`. Clonin
 
 ## Decision
 
-On Unix, open `.` for reading relative to the directory already held by the Host and synchronize that file. This follows the [workspace file publisher](../../../../apps/desktop-rust/src/files.rs). Propagate failures from both operations. File synchronization still precedes publication.
+On Unix, open `.` for reading relative to the directory already held by the Host and synchronize that file. This follows the [workspace file publisher](../../../../apps/desktop/src/files.rs). Propagate failures from both operations. File synchronization still precedes publication.
 
 ## Alternatives considered
 
@@ -22,4 +22,4 @@ Publication needs a readable directory and one temporary descriptor per synchron
 
 ## Verification
 
-The [workspace regression](../../../../apps/desktop-rust/src/host_workspace.rs) replaces the original profile path before archiving a session and reopens the moved profile to check the persisted update. The existing upload and transcript tests cover the other writes. On Linux, synchronizing the path descriptor reproduced errno 9. Reopening the same inode through `.` succeeded before and after a parent rename.
+The [workspace regression](../../../../apps/desktop/src/host_workspace.rs) replaces the original profile path before archiving a session and reopens the moved profile to check the persisted update. The existing upload and transcript tests cover the other writes. On Linux, synchronizing the path descriptor reproduced errno 9. Reopening the same inode through `.` succeeded before and after a parent rename.

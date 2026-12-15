@@ -58,14 +58,14 @@ for (const name of (await readdir(source)).filter(name => name.endsWith('.json')
   }
   providers[id] = models
 }
-const target = join(root, 'apps/desktop-rust/resources/model-catalog.json')
+const target = join(root, 'apps/desktop/resources/model-catalog.json')
 const expected = `${JSON.stringify({ version: 1, source: `@earendil-works/pi-ai@${manifest.version}`, providers, authentication })}\n`
 if (process.argv.includes('--check')) {
   if (await readFile(target, 'utf8') !== expected) {
     throw new Error('Native model catalog is stale; run pnpm run gen-native-model-catalog.')
   }
 } else {
-  await mkdir(join(root, 'apps/desktop-rust/resources'), { recursive: true })
+  await mkdir(join(root, 'apps/desktop/resources'), { recursive: true })
   await writeFile(target, expected)
 }
 console.log(`Native model catalog: ${Object.keys(providers).length} providers (${manifest.version}).`)

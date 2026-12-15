@@ -8,9 +8,9 @@ The native [package reporter](2026-12-12-native-deepseek-plugin-packages.md) dis
 
 ## Decision
 
-Remove the package reporter, feedback exporter, product event intake, product exporter and their shared OTLP transport from every Rust Host. The Web stager omits package metadata. The client menu performs its action without reporting it. The [registry](../../../../apps/desktop-rust/src/host_native_plugins.rs) excludes the old analytics client even if an older graph names it.
+Remove the package reporter, feedback exporter, product event intake, product exporter and their shared OTLP transport from every Rust Host. The Web stager omits package metadata. The client menu performs its action without reporting it. The [registry](../../../../apps/desktop/src/host_native_plugins.rs) excludes the old analytics client even if an older graph names it.
 
-The [settings reader](../../../../apps/desktop-rust/src/host_profile.rs) discards saved booleans for the retired IDs before validating the remaining entries. Opening a profile leaves its files unchanged. The retired settings carry no authority to register a provider. Invalid values and unknown native IDs still fail validation.
+The [settings reader](../../../../apps/desktop/src/host_profile.rs) discards saved booleans for the retired IDs before validating the remaining entries. Opening a profile leaves its files unchanged. The retired settings carry no authority to register a provider. Invalid values and unknown native IDs still fail validation.
 
 ## Alternatives considered
 
@@ -24,4 +24,4 @@ Legacy destinations receive no new events from the Rust collectors. Earlier disc
 
 ## Verification
 
-The [feedback fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-session-telemetry.rs) exercises message ratings, withdrawal, command feedback, restart, absent analytics routes and a loopback listener. The [Messages fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-plugin-packages.rs) checks absence of both outbound fields in a profile with old opt-ins. [Packaged checks](../../../tasks/rust-core-plugin-parity.md#outbound-collector-removal) cover preset selection and local diagnostics.
+The [feedback fixture](../../../../apps/desktop/tests/fixtures/host-session-telemetry.rs) exercises message ratings, withdrawal, command feedback, restart, absent analytics routes and a loopback listener. The [Messages fixture](../../../../apps/desktop/tests/fixtures/host-deepseek-plugin-packages.rs) checks absence of both outbound fields in a profile with old opt-ins. [Packaged checks](../../../tasks/core-plugin-parity.md#outbound-collector-removal) cover preset selection and local diagnostics.

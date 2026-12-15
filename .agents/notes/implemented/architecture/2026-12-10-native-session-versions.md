@@ -10,9 +10,9 @@ Prompt revisions need reproducible transcript selection, while forks need distin
 
 ## Decision
 
-The [coordinator](../../../../apps/desktop-rust/src/host_session_versions.rs) serializes fork, revision and selection with idempotent admission. [Preparation](../../../../apps/desktop-rust/src/host_session_branches.rs) validates completed-turn prefixes and bounded references. Revisions retain one log; ordinary forks create another session.
+The [coordinator](../../../../apps/desktop/src/host_session_versions.rs) serializes fork, revision and selection with idempotent admission. [Preparation](../../../../apps/desktop/src/host_session_branches.rs) validates completed-turn prefixes and bounded references. Revisions retain one log; ordinary forks create another session.
 
-The [worktree owner](../../../../apps/desktop-rust/src/host_session_worktrees.rs) copies bounded uncommitted data into a distinct Git checkout, checking source stability. Canonical [versions](../../implemented/architecture/2026-10-03-session-local-prompt-versions.md) and [fork actions](../../implemented/feature/2026-07-27-web-session-fork-actions.md) retain independent authority.
+The [worktree owner](../../../../apps/desktop/src/host_session_worktrees.rs) copies bounded uncommitted data into a distinct Git checkout, checking source stability. Canonical [versions](../../implemented/architecture/2026-10-03-session-local-prompt-versions.md) and [fork actions](../../implemented/feature/2026-07-27-web-session-fork-actions.md) retain independent authority.
 
 ## Alternatives considered
 
@@ -20,7 +20,7 @@ The [worktree owner](../../../../apps/desktop-rust/src/host_session_worktrees.rs
 
 ## Verification
 
-Eight [public RPC fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-session-versions.rs) pass for immutable selection, images, retry/restart, Goal cancellation, inherited titles and actual child file/Shell/Review effects. The versions transcript matches its authored expected values. The extracted headless UI also selects a real fork, displays its distinct cwd and verifies child-only Review changes.
+Eight [public RPC fixtures](../../../../apps/desktop/tests/fixtures/host-session-versions.rs) pass for immutable selection, images, retry/restart, Goal cancellation, inherited titles and actual child file/Shell/Review effects. The versions transcript matches its authored expected values. The extracted headless UI also selects a real fork, displays its distinct cwd and verifies child-only Review changes.
 
 ## Consequences
 

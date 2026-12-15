@@ -24,4 +24,4 @@ The shell uses its existing OS read authority and write restrictions. The image 
 
 ## Verification
 
-The [mapped image fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-mapped-images.rs) exercises preview and offload mapping, exact source recovery, cross-session `read_image` refusal, a writable workspace copy, and a session without a bound filesystem. Attachment tests exercise sealing, legacy objects and refusal to change permissions on a corrupt object or an external hard link.
+The [mapped image fixture](../../../../apps/desktop/tests/fixtures/host-mapped-images.rs) exercises preview and offload mapping, exact source recovery, cross-session `read_image` refusal, a writable workspace copy, and a session without a bound filesystem. Attachment tests exercise sealing, legacy objects and refusal to change permissions on a corrupt object or an external hard link.

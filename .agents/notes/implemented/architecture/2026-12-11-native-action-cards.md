@@ -22,7 +22,7 @@ The native `official-plugins` skill loads through scoped skill tools. The live r
 
 ## Verification
 
-The [keyless Host fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-action-cards.rs) verify streamed and finalized proposals, session isolation, one durable decision per card, settings activation after a restart and one new notice per decision in later model requests. Chromium verified the hidden fence, the expandable card, dismissal, local enable, the saved restart status and disabled recommendation discovery.
+The [keyless Host fixtures](../../../../apps/desktop/tests/fixtures/host-action-cards.rs) verify streamed and finalized proposals, session isolation, one durable decision per card, settings activation after a restart and one new notice per decision in later model requests. Chromium verified the hidden fence, the expandable card, dismissal, local enable, the saved restart status and disabled recommendation discovery.
 
 ## Consequences
 

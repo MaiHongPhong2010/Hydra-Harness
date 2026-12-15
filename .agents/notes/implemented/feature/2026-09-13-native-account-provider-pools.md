@@ -34,7 +34,7 @@ The account provider owns OAuth and model-protocol compatibility. Its package RE
 
 The earlier credential-record note is retained because its storage and authorization invariants still apply; this note adds the browser workflow and account selection rather than replacing those invariants. Real account consent and entitlement-dependent generation require separate live verification.
 
-The [Rust account implementation](../architecture/2026-12-09-rust-account-device-authorization.md) uses this canonical pool for ChatGPT device login, account removal and usage refresh. The [Rust model adapter](../architecture/2026-12-09-rust-chatgpt-model-requests.md) applies request-local rotation and pre-output fallback to Codex SSE and WebSocket. This decision retains general authorization and the other SDK account providers.
+The [Rust account implementation](../architecture/2026-12-09-account-device-authorization.md) uses this canonical pool for ChatGPT device login, account removal and usage refresh. The [Rust model adapter](../architecture/2026-12-09-chatgpt-model-requests.md) applies request-local rotation and pre-output fallback to Codex SSE and WebSocket. This decision retains general authorization and the other SDK account providers.
 
 ## Testing
 

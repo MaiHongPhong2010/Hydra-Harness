@@ -10,7 +10,7 @@ The product and browser actor display `Hydra harness`. DeepSeek identifies the e
 | --- | --- | --- |
 | Artwork | `assets/branding/hydra.png`, `scripts/gen-brand-assets.py` | Embedded client PNG, app/site favicons, website wordmark, desktop/browser icons, badge |
 | React identity | `packages/client/ui-primitives/src/HydraLogo.tsx`, `BrandWordmark.tsx` | Official brand plugin, sidebar brand, conversation hero; `icons.client.spec.tsx` |
-| Desktop | `apps/desktop/main.cjs` | Window title and icon, smoke assertions, package publication files |
+| Desktop | `apps/desktop/src/main.rs` | Window title and icon, smoke assertions, package publication files |
 | Web | `apps/web/index.html`, `apps/web/public/manifest.webmanifest` | `DocumentTitle.tsx`, `boot-page.ts`, built boot and PWA tests |
 | Browser actor | `packages/browser/browser-electron/electron-app/main.cjs`, `chrome.html`, `src/child.ts` | Browser settings copy in `packages/client/ui-layout` and browser package tests |
 | Documentation site | `website/.vitepress/config.ts`, `website/docs.ts`, `docs/user/index.md` | `docs:check`; generated `website/.generated` and `.dist` stay disposable |

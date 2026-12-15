@@ -48,6 +48,7 @@
     "@hydraharness/harness-agent": "workspace:^",
     "@hydraharness/harness-agent-loop": "workspace:^",
     "@hydraharness/harness-agent-loop-testkit": "workspace:^",
+    "@hydraharness/harness-atomic-write": "workspace:^",
     "@hydraharness/harness-attachment": "workspace:^",
     "@hydraharness/harness-browser-runtime": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
@@ -58,7 +59,10 @@
     "@hydraharness/harness-scope": "workspace:^",
     "@hydraharness/harness-subagent": "workspace:^",
     "@hydraharness/harness-subagent-spawn-in-process": "workspace:^",
-    "@hydraharness/harness-tools": "workspace:^"
+    "@hydraharness/harness-subprocess": "workspace:^",
+    "@hydraharness/harness-tools": "workspace:^",
+    "node-pty": "1.2.0-beta.15",
+    "prettier": "^3.9.5"
   },
   "peerDependenciesMeta": {
     "@hydraharness/harness-session-reference": {

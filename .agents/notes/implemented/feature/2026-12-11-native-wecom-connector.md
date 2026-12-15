@@ -20,8 +20,8 @@ The Host fetches the fixed upstream guide archive when enabled with no local ove
 
 ## Consequences
 
-WeCom uses the CLI's existing local credentials. The Host can honor an installed official CLI without a Node runtime. Shipping vendor executable artifacts and registering connectors dynamically from installable extensions require separate integration. The guide reader handles text resources up to the existing native skill limit. Larger helpers remain files in their verified directory and are subject to normal shell permissions. [WeCom profile configuration](../../../../apps/desktop-rust/README.md#wecom-connector)
+WeCom uses the CLI's existing local credentials. The Host can honor an installed official CLI without a Node runtime. Shipping vendor executable artifacts and registering connectors dynamically from installable extensions require separate integration. The guide reader handles text resources up to the existing native skill limit. Larger helpers remain files in their verified directory and are subject to normal shell permissions. [WeCom profile configuration](../../../../apps/desktop/README.md#wecom-connector)
 
 ## Verification
 
-The [assembled fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-wecom.rs) uses a native CLI double to exercise both status results, binding, cancellation, replacement confirmation and the logged skill context. The [guide tests](../../../../apps/desktop-rust/src/host_wecom_guides.rs) validate cache publication and the exact upstream digest. The [existing client package](../../../../packages/client/ui-connector-account/README.md) tests the replacement confirmation and operation stages.
+The [assembled fixture](../../../../apps/desktop/tests/fixtures/host-wecom.rs) uses a native CLI double to exercise both status results, binding, cancellation, replacement confirmation and the logged skill context. The [guide tests](../../../../apps/desktop/src/host_wecom_guides.rs) validate cache publication and the exact upstream digest. The [existing client package](../../../../packages/client/ui-connector-account/README.md) tests the replacement confirmation and operation stages.

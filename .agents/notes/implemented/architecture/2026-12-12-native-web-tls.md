@@ -20,10 +20,10 @@ The actual listener protocol selects the required Origin scheme and default port
 
 ## Consequences
 
-The native listener accepts Web, RPC, and WebSocket traffic for an authenticated owner on a configured interface. Host-local controls and OAuth callback admission retain their loopback checks. Certificate trust and renewal belong to the deployment. [HTTPS Web settings](../../../../apps/desktop-rust/README.md#https-web) [Browser invitations](2026-12-12-native-remote-invite.md)
+The native listener accepts Web, RPC, and WebSocket traffic for an authenticated owner on a configured interface. Host-local controls and OAuth callback admission retain their loopback checks. Certificate trust and renewal belong to the deployment. [HTTPS Web settings](../../../../apps/desktop/README.md#https-web) [Browser invitations](2026-12-12-native-remote-invite.md)
 
 ## Verification
 
-The [native TLS replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) uses generated fixture certificates and clients that validate the issuer and hostname. It exercises real native RPCs, WSS streams, secure cookie admission and logout.
+The [native TLS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) uses generated fixture certificates and clients that validate the issuer and hostname. It exercises real native RPCs, WSS streams, secure cookie admission and logout.
 
 The packaged runtime probe negotiates TLS 1.2 and 1.3 on a private non-loopback interface and verifies CA, hostname, authenticated RPC, WSS and logout. Chromium verifies the real Web renderer and Secure owner cookie with a dedicated fixture key pin. Evidence at `E:/Hydra-Build-Test/tmp/hydra-web-tls-private-interface-egey69pw/receipt.json` and `E:/Hydra-Build-Test/tmp/hydra-web-tls-browser-pagiB3/receipt.json`.

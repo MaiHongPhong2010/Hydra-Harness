@@ -506,7 +506,7 @@ function rewriteLine(line: string, file: string, all: readonly Pattern[], preset
     out = out.replace(pattern.token, (match: string, quote: string, subpath: string, offset: number) => {
       if (pattern.upstream === 'cordis' && subpath === '') {
         const prefix = out.slice(0, offset)
-        const nativeSnapshot = /^apps\/desktop-rust\/tests\/snapshots\/native-[^/]+\.json$/.test(file)
+        const nativeSnapshot = /^apps\/desktop\/tests\/snapshots\/native-[^/]+\.json$/.test(file)
         const opened = PRESET_CONTAINER.exec(prefix)
         const containerPrefix = opened ? prefix.slice(opened.index + opened[0].length) : prefix
         const insidePresets = (presetContainer || opened !== null) && !/[\]}]/.test(containerPrefix)

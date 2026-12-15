@@ -32,10 +32,10 @@ Eager registration primes the shared connection on startup or grant availability
 
 The Host accepts managed authorization for profile Streamable HTTP definitions. Imported bundle OAuth and workspace-owned grants require separate registration support. The runtime uses the MCP metadata and PKCE requirements. Upstream also tests a legacy metadata-free fallback. [MCP authorization specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization) [Legacy fixture](https://github.com/deepseek-ai/deepseek-harness/blob/741a7ae1a55f760398cf93ae3fd9dbd97cb07e90/packages/mcp/mcp-client/tests/oauth.spec.ts)
 
-Removing a named registration and restarting withdraws its runtime account and tools. The profile retains the credential so enabling the same binding can reuse it. Loaded connector selections expire with the current turn. [Hosted connector settings](../../../../apps/desktop-rust/README.md#managed-mcp-connections)
+Removing a named registration and restarting withdraws its runtime account and tools. The profile retains the credential so enabling the same binding can reuse it. Loaded connector selections expire with the current turn. [Hosted connector settings](../../../../apps/desktop/README.md#managed-mcp-connections)
 
 ## Verification
 
-The [HTTP replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-mcp-oauth.rs) exercises loopback discovery, registration, callback admission, cancellation, durable and rotated grants, ordinary MCP tool calls, preset switches and sign-out. It uses a local issuer without external login. [Native MCP settings](../../../../apps/desktop-rust/README.md)
+The [HTTP replay](../../../../apps/desktop/tests/fixtures/host-mcp-oauth.rs) exercises loopback discovery, registration, callback admission, cancellation, durable and rotated grants, ordinary MCP tool calls, preset switches and sign-out. It uses a local issuer without external login. [Native MCP settings](../../../../apps/desktop/README.md)
 
-The [named connector replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-mcp-connectors.rs) checks account aliases, collision refusal, workspace layering, authored presets, eager and named loader tool calls, and reuse after withdrawing a connector.
+The [named connector replay](../../../../apps/desktop/tests/fixtures/host-mcp-connectors.rs) checks account aliases, collision refusal, workspace layering, authored presets, eager and named loader tool calls, and reuse after withdrawing a connector.

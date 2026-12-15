@@ -24,4 +24,4 @@ The native engine requires a compatible distribution payload. DeepSeek also owns
 
 ## Verification
 
-The [Office Host fixtures](../../../../apps/desktop-rust/tests/fixtures/rust-host-office.rs) exercise direct, nested, and user activation, schema visibility across presets, stable absent-engine errors, and native and PTC restart behavior. The engine and storage tests cover render geometry, bounded output parsing, exact input versions, output ownership and cleanup.
+The [Office Host fixtures](../../../../apps/desktop/tests/fixtures/host-office.rs) exercise direct, nested, and user activation, schema visibility across presets, stable absent-engine errors, and native and PTC restart behavior. The engine and storage tests cover render geometry, bounded output parsing, exact input versions, output ownership and cleanup.

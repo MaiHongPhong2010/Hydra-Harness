@@ -12,7 +12,7 @@ The Browser runtime owns managed transport, Chromium fallback for standalone pro
 
 The persisted `browser-electron` settings namespace and legacy profile readers remain data interfaces. Keeping those identifiers preserves saved preferences without reinstalling the retired framework. Source profiles remain available for manual recovery.
 
-The [owned Browser control decision](2026-09-07-hydra-owned-browser-control.md) retains its independent permission, observation and context-cost rationale; its Electron implementation is superseded by this runtime ownership. The [Rust shell cutover](2026-11-29-rust-desktop-shell-preview.md) retains its platform, focus and process-ownership rationale. Historical reference snapshots remain fixed fixtures.
+The [owned Browser control decision](2026-09-07-hydra-owned-browser-control.md) retains its independent permission, observation and context-cost rationale; its Electron implementation is superseded by this runtime ownership. The [Rust shell cutover](2026-11-29-desktop-shell-preview.md) retains its platform, focus and process-ownership rationale. Historical reference snapshots remain fixed fixtures.
 
 ## Alternatives considered
 

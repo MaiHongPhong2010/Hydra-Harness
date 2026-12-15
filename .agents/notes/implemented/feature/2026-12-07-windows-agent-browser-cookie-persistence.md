@@ -24,4 +24,4 @@ Imported random 32-character profile directories have no recoverable chat identi
 
 ## Consequences
 
-WebView2 preserves site data under the conversation profile and applies each site's cookie expiry. The [native Agent smoke](../../../../apps/desktop-rust/tests/browser-native-agent-smoke.mjs) checks that the fixture cookie is available in the same conversation after restarting Desktop and absent from another conversation.
+WebView2 preserves site data under the conversation profile and applies each site's cookie expiry. The [native Agent smoke](../../../../apps/desktop/tests/browser-native-agent-smoke.mjs) checks that the fixture cookie is available in the same conversation after restarting Desktop and absent from another conversation.

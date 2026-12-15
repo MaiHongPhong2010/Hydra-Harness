@@ -1,9 +1,8 @@
-/** Opt-in live Gemini media in the shipped Electron shell and its own Host process. */
+/** Opt-in Gemini media replay in Windows Desktop with an isolated Node Host. */
 import { mkdir, mkdtemp, readFile, writeFile, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join, relative } from 'node:path'
+import { isAbsolute, join, relative } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 import { spawn, execFile } from 'node:child_process'
 import { once } from 'node:events'
@@ -63,7 +62,7 @@ async function replay(kind: 'image' | 'video', jobId?: string): Promise<string> 
   return lines.map(line => JSON.stringify(line)).join('\n') + '\n'
 }
 
-describe.skipIf(profileHome === undefined)('live Gemini Web shipped Desktop', () => {
+describe.skipIf(profileHome === undefined)('live Gemini Web in Windows Desktop', () => {
   let home: string; let workspace: string; let replayPath: string; let videoReplayPath: string
   let app: { close(): Promise<void> }; let page: Page
   let before: Set<string>
@@ -91,26 +90,30 @@ describe.skipIf(profileHome === undefined)('live Gemini Web shipped Desktop', ()
     before = new Set(await readdir(join(profileHome!, 'gemini-web/jobs')))
   }, 120_000)
   async function launch(): Promise<void> {
-    const executable = createRequire(join(REPO_ROOT, 'apps/desktop/package.json'))('electron') as string
-    const env = { ...process.env, HYDRA_HOME: home, HYDRA_TELEMETRY_DISABLED: '1', HYDRA_DESKTOP_TEST_KEY: 'fixture-only', LANG: 'en_US.UTF-8' }
-    Reflect.deleteProperty(env, 'ELECTRON_RUN_AS_NODE')
+    const executable = process.env.HYDRA_DESKTOP_BIN || join(REPO_ROOT, 'apps/desktop/target/release/hydra-desktop.exe')
+    if (!isAbsolute(executable)) throw new Error('HYDRA_DESKTOP_BIN must be absolute')
     const port = await probeFreePort()
-    const child = spawn(executable, [join(REPO_ROOT, 'apps/desktop'), '--lang=en-US',
-      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows',
-      `--remote-debugging-port=${port}`, `--hydra-gemini-live-test=${home}`], { cwd: workspace, env, stdio: 'pipe', windowsHide: true })
+    const env = {
+      ...process.env, HYDRA_HOME: home, HYDRA_TELEMETRY_DISABLED: '1', HYDRA_DESKTOP_TEST_KEY: 'fixture-only',
+      WEBVIEW2_USER_DATA_FOLDER: join(home, 'webview'),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--lang=en-US --remote-debugging-port=${port}`,
+    }
+    const child = spawn(executable, ['--launch', process.execPath, join(REPO_ROOT, 'apps/cli/lib/bin.js')],
+      { cwd: workspace, env, stdio: 'pipe', windowsHide: true })
     const exited = once(child, 'exit').then(() => {})
     void exited.catch(() => {})
     const resources: { connection?: Browser; bridge?: Awaited<ReturnType<typeof rendererBridge>> } = {}
     app = { async close() {
-      if (child.exitCode === null) {
-        try { await page?.evaluate(() => (globalThis as typeof globalThis & {
-          hydraDesktop: { chrome: { dispatch(action: string): Promise<void> } }
-        }).hydraDesktop.chrome.dispatch('close')) } catch { /* Native close can destroy the renderer before acknowledging. */ }
+      if (child.exitCode === null && child.pid !== undefined) {
+        // The Node Host preview uses the Windows title bar. Request normal window closure first.
+        const pid = String(child.pid)
+        try { await promisify(execFile)('taskkill', ['/PID', pid], { windowsHide: true }) }
+        catch { /* The process may already have exited. Check its exit event before forcing cleanup. */ }
         const stopped = await Promise.race([exited.then(() => true), delay(7000).then(() => false)])
-        if (!stopped && child.pid !== undefined) await promisify(execFile)('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true })
+        if (!stopped) await promisify(execFile)('taskkill', ['/PID', pid, '/T', '/F'], { windowsHide: true })
       }
       await exited
-      try { await resources.connection?.close() } catch { /* The owned Electron process has exited. */ }
+      try { await resources.connection?.close() } catch { /* The owned WebView has exited. */ }
       await resources.bridge?.close()
     } }
     child.stdout.resume(); child.stderr.resume()

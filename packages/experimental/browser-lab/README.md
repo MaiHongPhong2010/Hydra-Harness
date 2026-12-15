@@ -4,15 +4,9 @@ The Windows x64 lab embeds a sandboxed Rust/CEF browser in the Hydra Desktop Bro
 
 The Windows CEF worker enables Chromium's Network Service sandbox and grants read and execute access to its shipped runtime assets for restricted AppContainers. The CEF files must already allow that access or be in a location where the launching user can update their permissions. After repairing runtime permissions, the worker lets Chromium retry a sandbox launch from a profile with a recorded startup failure.
 
-## Windows preview archive
+## Native Desktop and CEF fixtures
 
-Extract the Windows x64 preview to a writable folder with a short path. With Node.js 24 x64 on PATH and the Microsoft Edge WebView2 Runtime installed, open **Hydra.exe** in the extracted folder. It starts the CEF preview as a Windows application. The preview uses its own profile inside the extracted application. Sign in to model providers from Accounts for that profile.
-
-The preview launches only its Rust/CEF worker. It keeps site data separate from legacy profiles; the profile importer below copies compatible records without altering the source.
-
-To pack a preview, build the lab plugin and run `cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir .hydra-build/desktop-native` from the checkout root. Use the release packer to produce the bundled Hydra CLI tarball and run `./packages/experimental/browser-lab/build-cef.ps1 -Release`. Pass the tarball and a new ZIP path to `pack-preview.ps1 -CliArchive <path> -Destination <path>`. The preview packer adds the Windows lab launcher, Host scripts, and sandboxed CEF runtime to the CLI archive. Verify startup and normal exit from an extracted copy with `./Launch-Hydra.ps1 -Smoke`.
-
-For reusable build folders outside the checkout, pass the worker and Desktop Cargo output roots as `-CefTargetDir` and `-DesktopTargetDir`. The destination parent must exist. The packer stages beside the destination, publishes the completed ZIP, and removes staging when it exits through success or error handling. An interrupted process may leave a `.cef-stage-*` directory beside the destination for inspection and removal once packing has stopped.
+The [native Desktop](../../../apps/desktop/README.md) owns application packaging and startup. The CEF shell under `packages/experimental/browser-lab/cef-shell` runs private integration checks with the Node Host and the sandboxed CEF worker. Build its `hydra-cef-fixture` executable and launch it with `--cef-lab` from the checkout root, or supply the explicit Node, CLI, Host and worker paths used by the Windows workflow.
 
 The worker passes `--disable-default-apps` only to its Chromium browser process. This excludes unmanaged Windows registry and preinstalled extension providers while retaining mandatory/recommended policy providers and the explicitly loaded Hydra data-clear helper. See the [isolation proposal](../../../.agents/notes/proposed/architecture/2026-12-05-cef-unmanaged-extension-isolation.md) for pinned upstream behavior and pending native coverage. Run `python tests/cef-startup-config.py --output <scratch-directory>` from this lab directory to verify the browser and renderer switch lists with and without a protected Host port. The fixture rejects a missing switch and an incorrect port. It runs the startup callback without launching CEF.
 
@@ -22,11 +16,11 @@ Compact observations and text search skip inline layout text and static labels a
 
 Source tests run real parent and child loops with scripted model replies and a private CEF transport fixture. They verify scoped tools, tab authority, cancellation and revalidated SQLite recall. These tests do not start Chromium or establish model performance.
 
-The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the preview shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. When called by [primary CI](../../../.github/workflows/ci.yml), it shares the worker with the [native CEF package check](../../../apps/desktop-rust/CEF.md#continuous-integration).
+The [Windows CEF workflow](../../../.github/workflows/browser-cef.yml) builds the CEF fixture shell and locked sandboxed worker on Windows x64. It runs the startup callback regression and the private-desktop worker shutdown, assigned-tab input and site-permission fixtures. Fixture JSON receipts are uploaded even when a later fixture fails. These keyless checks use disposable profiles and do not run BrowserGym or authorize changing the default Browser. When called by [primary CI](../../../.github/workflows/ci.yml), it shares the worker with the [native CEF package check](../../../apps/desktop/CEF.md#continuous-integration).
 
 `build-cef.ps1 -Release -TargetDir <directory>` places Cargo output and the staged CEF runtime in the selected directory; without `-TargetDir`, it uses `.hydra-build/cef-lab`. The profile-import tests run after the Host build through the built-bin smoke, because the migration scripts load workspace libraries through their published exports.
 
-[Rust Desktop](../../../apps/desktop-rust/README.md#other-native-entry-points) can start this worker with a reserved Host port. It requires the worker to report the same port before admitting commands. Run `python -B tests/cef-host-isolation.py --worker <absolute-worker-path> --temporary-root <existing-directory>` from this directory to verify protected requests and allowed network controls on a private Windows desktop.
+[Native Desktop](../../../apps/desktop/README.md#other-native-entry-points) can start this worker with a reserved Host port. It requires the worker to report the same port before admitting commands. Run `python -B tests/cef-host-isolation.py --worker <absolute-worker-path> --temporary-root <existing-directory>` from this directory to verify protected requests and allowed network controls on a private Windows desktop.
 
 ## Verify worker shutdown without Desktop
 
@@ -52,9 +46,9 @@ python packages/experimental/browser-lab/tests/cef-site-permissions.py --worker 
 
 The fixture also checks that a loaded blocked iframe prevents screenshot capture and a fresh document permits it. It records each operation's page state, protocol decisions, artifact hashes, native focus and cleanup, and supplies the worker's persistence acknowledgement directly. Host settings-file persistence, delivered locations, Windows notification presentation and the full Desktop lifecycle require separate acceptance runs.
 
-The [private-desktop policy fixture](../../../apps/desktop/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes assembled Desktop, Host persistence, same-tab approvals, origin isolation, takeover, graceful shutdown and restored decisions after restart. Its private worker diagnostic separately verifies CEF site ALLOW and the page state imposed by Windows location capability. It neither changes Windows consent nor delivers a location or notification.
+The [private-desktop policy fixture](./cef-shell/native/README.md#verify-cef-permission-policy-on-a-private-desktop) includes assembled Desktop, Host persistence, same-tab approvals, origin isolation, takeover, graceful shutdown and restored decisions after restart. Its private worker diagnostic separately verifies CEF site ALLOW and the page state imposed by Windows location capability. It neither changes Windows consent nor delivers a location or notification.
 
-The [private-desktop input fixture](../../../apps/desktop/native/README.md#verify-assigned-cef-tab-input-on-a-private-desktop) verifies scoped native browser input on assigned tab A while user tab B is selected, takeover, rejected stale authority and fresh-controller recovery. It records page events without Windows input injection or a website overlay.
+The [private-desktop input fixture](./cef-shell/native/README.md#verify-assigned-cef-tab-input-on-a-private-desktop) verifies scoped native browser input on assigned tab A while user tab B is selected, takeover, rejected stale authority and fresh-controller recovery. It records page events without Windows input injection or a website overlay.
 
 ## Verify native pointer-window primitives
 
@@ -62,7 +56,7 @@ On Windows x64 with Python 3.11 or newer, run `python -B packages/experimental/b
 
 The probe does not certify CEF rendering or physical input. `RealChildWindowFromPoint` can return the layered HWND even when the explicit skip-flags query returns its underlay. The [native pointer decision](../../../.agents/notes/implemented/architecture/2026-12-05-cef-native-pointer-indicator.md) defines ownership, DPI, capture and real-CEF acceptance. While an agent's assigned tab is selected, accepted mouse input displays a native pointer above that viewport. Switching tabs, takeover or navigation removes it; returning requires fresh input. The indicator does not alter the webpage. Device-metrics emulation, pinch zoom and unverified native geometry hide it. The standalone probe alone cannot certify this product behavior; use the assembled fixture.
 
-The [assembled private CEF indicator fixture](../../../apps/desktop/native/README.md#verify-the-native-cef-pointer-indicator) checks the rebuilt worker inside Desktop, including real HWND visibility, tab ownership, takeover, navigation, close and unchanged page evidence.
+The [assembled private CEF indicator fixture](./cef-shell/native/README.md#verify-the-native-cef-pointer-indicator) checks the rebuilt worker inside Desktop, including real HWND visibility, tab ownership, takeover, navigation, close and unchanged page evidence.
 
 ## Run on Windows x64
 
@@ -72,13 +66,13 @@ Run from the Hydra checkout in x64 Developer PowerShell with the workspace's Nod
 pnpm run build:lib:host
 pnpm run build:lib:client
 pnpm run build:web
-cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir .hydra-build/desktop-native
+cargo build --release --locked --manifest-path packages/experimental/browser-lab/cef-shell/native/Cargo.toml --target-dir .hydra-build/cef-shell
 ./packages/experimental/browser-lab/build-cef.ps1
-Start-Process -Wait .hydra-build/desktop-native/release/hydra-desktop.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab --smoke-browser'
-Start-Process .hydra-build/desktop-native/release/hydra-desktop.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab'
+Start-Process -WindowStyle Hidden -Wait .hydra-build/cef-shell/release/hydra-cef-fixture.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab --smoke-browser'
+Start-Process -WindowStyle Hidden .hydra-build/cef-shell/release/hydra-cef-fixture.exe -WorkingDirectory $PWD.Path -ArgumentList '--cef-lab'
 ```
 
-The direct Rust launcher finds Node on `PATH` and uses the built Hydra Host from the checkout. Explicit launch paths and `HYDRA_DESKTOP_*` overrides take precedence. The Rust CEF worker owns the browser and Chromium subprocesses. Native mode uses one Node Host for model calls, approvals, session logs, and plugin execution. WSL mode also runs the selected Linux Hydra Host.
+The direct CEF fixture finds Node on `PATH` and uses the built Hydra Host from the checkout. Explicit launch paths and `HYDRA_DESKTOP_*` overrides take precedence. The Rust CEF worker owns the browser and Chromium subprocesses. Native mode uses one Node Host for model calls, approvals, session logs, and plugin execution. WSL mode also runs the selected Linux Hydra Host.
 
 Open an HTTP(S) page in the Browser panel before delegating. After applying the Browsing policy, `browser_task` claims the requested `tabId` or the tab selected at that moment. The subagent receives that ID before its first page read and keeps it for the task. The tab strip marks the agent's tab while you switch between pages. Opening an address while viewing the agent's tab creates a new tab. Back, Forward, Reload, and Stop loading apply to the selected user tab. **Stop and take over** or closing the agent's tab revokes the task's lease. The lab keeps its profile and memory under `.hydra-build/cef-lab/hydra-home`.
 
@@ -269,7 +263,7 @@ In **Settings → Browser → Download history**, **Show in folder** selects the
 
 ## Data
 
-Run `node packages/experimental/browser-lab/import-profile.mjs <absolute-electron-profile> [absolute-cef-profile]` to import compatible HTTP(S) history, site rules, bookmarks, and download records. The source command defaults to the Native lab profile under `desktop-cef-lab/native`. In an installed bundle, run `node native-profile-import.cjs <absolute-electron-profile> <absolute-cef-profile>` from the `@hydraharness/harness-desktop` package. For a WSL Host, use its Windows-side CEF profile directory, such as `desktop-cef-lab/wsl%3AKali` under the lab home. The importer removes fragments from history addresses and collapses consecutive visits that become the same address. Bookmarks keep their full addresses.
+Run `node packages/experimental/browser-lab/import-profile.mjs <absolute-electron-profile> [absolute-cef-profile]` to import compatible HTTP(S) history, site rules, bookmarks, and download records. The source command defaults to the Native lab profile under `desktop-cef-lab/native`. For a WSL Host, use its Windows-side CEF profile directory, such as `desktop-cef-lab/wsl%3AKali` under the lab home. The importer removes fragments from history addresses and collapses consecutive visits that become the same address. Bookmarks keep their full addresses.
 
 To merge into a CEF profile previously used or imported, close that Desktop and append `--merge-existing`. The next CEF Desktop Host startup applies the staged snapshot before loading the profile. Existing CEF records and site rules take precedence. The once-only download import also runs when an older migration already transferred browsing history. It preserves file paths on local drives and WSL shares for completed downloads, retains other compatible records as history, and treats unfinished transfers as interrupted. The migration leaves the original ledger and downloaded files intact. Sign in manually in CEF.
 

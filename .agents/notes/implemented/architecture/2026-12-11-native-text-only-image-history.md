@@ -24,4 +24,4 @@ Choosing a vision model again exposes retained images from the canonical history
 
 ## Verification
 
-The [model-switch fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-text-only-image-history.rs) verifies user and tool images, new image input and tool refusal, the request record, and exact attachment recovery after restart. The [compaction fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-compaction-images.rs) verifies the selected summary model receives text references for retained and previously offloaded images while the conversation keeps its vision route.
+The [model-switch fixture](../../../../apps/desktop/tests/fixtures/host-text-only-image-history.rs) verifies user and tool images, new image input and tool refusal, the request record, and exact attachment recovery after restart. The [compaction fixture](../../../../apps/desktop/tests/fixtures/host-compaction-images.rs) verifies the selected summary model receives text references for retained and previously offloaded images while the conversation keeps its vision route.

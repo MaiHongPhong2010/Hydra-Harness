@@ -24,4 +24,4 @@ Chat's Web selections share registration identities with other presets. Chat's r
 
 ## Verification
 
-The [Chat preset HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-chat-preset.rs) checks Web fetch and its tool-only continuation, authored reminder selection, browser time zones, cold replay and isolated manual compaction.
+The [Chat preset HTTP fixture](../../../../apps/desktop/tests/fixtures/host-chat-preset.rs) checks Web fetch and its tool-only continuation, authored reminder selection, browser time zones, cold replay and isolated manual compaction.

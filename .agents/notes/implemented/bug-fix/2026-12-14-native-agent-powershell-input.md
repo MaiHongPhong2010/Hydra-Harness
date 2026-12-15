@@ -8,7 +8,7 @@ The Windows Minimal agent sends complete commands over ConPTY. An interactive Po
 
 ## Decision
 
-The [persistent agent shell](../../../../apps/desktop-rust/src/host_shell.rs) combines `-NonInteractive` with `-NoExit` on Windows. PowerShell keeps the session alive without the line editor. The separate [user terminal](../../../../apps/desktop-rust/src/terminal.rs) retains interactive input. The [existing command reader](2026-12-12-native-persistent-shell-conpty-start-framing.md) still verifies private markers and status.
+The [persistent agent shell](../../../../apps/desktop/src/host_shell.rs) combines `-NonInteractive` with `-NoExit` on Windows. PowerShell keeps the session alive without the line editor. The separate [user terminal](../../../../apps/desktop/src/terminal.rs) retains interactive input. The [existing command reader](2026-12-12-native-persistent-shell-conpty-start-framing.md) still verifies private markers and status.
 
 ## Alternatives considered
 
@@ -20,4 +20,4 @@ PowerShell commands that request interactive input can fail immediately. The age
 
 ## Verification
 
-The [Minimal HTTP test](../../../../apps/desktop-rust/tests/fixtures/rust-host-minimal.rs) checks PSReadLine absence, denied writes and reuse of the original process under both restricted policies. The unrestricted session exercises retained state, permission changes, independent chats and process cleanup. It queries PowerShell's function drive directly so checking for an absent session function avoids module discovery.
+The [Minimal HTTP test](../../../../apps/desktop/tests/fixtures/host-minimal.rs) checks PSReadLine absence, denied writes and reuse of the original process under both restricted policies. The unrestricted session exercises retained state, permission changes, independent chats and process cleanup. It queries PowerShell's function drive directly so checking for an absent session function avoids module discovery.

@@ -22,4 +22,4 @@ The Rust Host no longer discloses the client graph to the Messages endpoint. Loc
 
 ## Verification
 
-[Messages integration tests](../../../../apps/desktop-rust/tests/fixtures/rust-host-deepseek-plugin-packages.rs) verify that a legacy opt-in and staged metadata cannot restore the field across a restart.
+[Messages integration tests](../../../../apps/desktop/tests/fixtures/host-deepseek-plugin-packages.rs) verify that a legacy opt-in and staged metadata cannot restore the field across a restart.

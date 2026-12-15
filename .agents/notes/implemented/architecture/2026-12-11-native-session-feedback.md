@@ -8,7 +8,7 @@ The Rust Host serves the existing feedback controls but needs durable command ca
 
 ## Decision
 
-The [native feedback runtime](../../../../apps/desktop-rust/src/host_feedback.rs) records message changes as log-only `feedback/message-put` and `feedback/message-delete` events. Each payload names its owning session. Folding a forked prefix ignores another session's judgments while retaining the accepted assistant-message targets inherited in that prefix. Each material edit gets a UUID version, preserves creation time, and advances update time monotonically. Matching no-ops and absent deletes keep the durable log unchanged. Target, note, and version failures return the business result expected by the existing client Remote.
+The [native feedback runtime](../../../../apps/desktop/src/host_feedback.rs) records message changes as log-only `feedback/message-put` and `feedback/message-delete` events. Each payload names its owning session. Folding a forked prefix ignores another session's judgments while retaining the accepted assistant-message targets inherited in that prefix. Each material edit gets a UUID version, preserves creation time, and advances update time monotonically. Matching no-ops and absent deletes keep the durable log unchanged. Target, note, and version failures return the business result expected by the existing client Remote.
 
 The Host serializes reads, comparisons and appends with the Chat disk coordinator. Only finalized, nonempty, append-origin assistant messages are ratable. Native writes sync the log before acknowledging. A live child session uses its existing writer or the writer of its parked transcript. A detached child is unavailable until its owning runtime resumes it. Validation rejects malformed complete feedback events during replay and append preparation.
 
@@ -34,4 +34,4 @@ New message edits are retained in the append-only log after a later deletion. Le
 
 ## Verification
 
-The native executable fixture covers note byte limits, version conflicts, no-op retries, updates and deletion after restart, session-level categories, command capture, and exclusion from the following real loopback model request. Unit checks cover inherited ownership, append-origin targets, malformed records and a read-only legacy seed with lifecycle fencing. The shared build and browser verification results belong to the [core parity task](../../../tasks/rust-core-plugin-parity.md).
+The native executable fixture covers note byte limits, version conflicts, no-op retries, updates and deletion after restart, session-level categories, command capture, and exclusion from the following real loopback model request. Unit checks cover inherited ownership, append-origin targets, malformed records and a read-only legacy seed with lifecycle fencing. The shared build and browser verification results belong to the [core parity task](../../../tasks/core-plugin-parity.md).

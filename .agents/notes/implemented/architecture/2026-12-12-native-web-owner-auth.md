@@ -22,10 +22,10 @@ The `/connect` exchange issues a separate process-local API peer. That peer can 
 
 ## Consequences
 
-One Host owns credentials and peer lifetimes for all Agent presets. Invitation-issued peers, scoped resource authorization and interactive API result ownership require separate integrations. [Native Web command](../../../../apps/desktop-rust/README.md#authenticated-local-web)
+One Host owns credentials and peer lifetimes for all Agent presets. Invitation-issued peers, scoped resource authorization and interactive API result ownership require separate integrations. [Native Web command](../../../../apps/desktop/README.md#authenticated-local-web)
 
 ## Verification
 
-The [native Web authentication replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-auth.rs) uses the standalone command, the real session RPCs, a connector account stream and distinct browser and API credentials.
+The [native Web authentication replay](../../../../apps/desktop/tests/fixtures/host-web-auth.rs) uses the standalone command, the real session RPCs, a connector account stream and distinct browser and API credentials.
 
 The packaged Chromium replay signs in two tabs, checks their real UI and graph sockets, then signs out one tab. Both tabs lose admission while independent browser and alias logins retain access. Evidence at `E:/Hydra-Build-Test/tmp/hydra-web-auth-browser-tLOyPP/receipt.json`.

@@ -26,4 +26,4 @@ The local issuer keeps directory state in memory. Recognized device IDs can recu
 
 ## Verification
 
-The [native HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-device-hub.rs) covers admission, report authority, recognition, coalesced streams, device logout, and independence from Agent preset selection. Chromium confirms real IndexedDB coalescence and selective logout against the packaged Windows Host.
+The [native HTTP fixture](../../../../apps/desktop/tests/fixtures/host-device-hub.rs) covers admission, report authority, recognition, coalesced streams, device logout, and independence from Agent preset selection. Chromium confirms real IndexedDB coalescence and selective logout against the packaged Windows Host.

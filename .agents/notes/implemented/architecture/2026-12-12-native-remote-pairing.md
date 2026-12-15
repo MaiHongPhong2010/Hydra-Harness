@@ -20,10 +20,12 @@ One bounded Host pool owns the requests for all presets. The first decision is r
 
 ## Consequences
 
-The request pool and QR invitation slot have independent lifetimes. Approval grants the same owner permissions as a redeemed QR invitation. The committed credential carries the request's provisional Device Hub identity into authenticated presence. [Pending device identity](2026-12-12-native-pairing-directory.md) [Device pairing settings](../../../../apps/desktop-rust/README.md#device-pairing)
+The request pool and QR invitation slot have independent lifetimes. Approval grants the same owner permissions as a redeemed QR invitation. The committed credential carries the request's provisional Device Hub identity into authenticated presence. [Pending device identity](2026-12-12-native-pairing-directory.md) [Device pairing settings](../../../../apps/desktop/README.md#device-pairing)
 
 ## Verification
 
-The [HTTPS pairing replay](../../../../apps/desktop-rust/tests/fixtures/rust-host-web-tls.rs) verifies anonymous entry, owner-only decisions, independent QR state, terminal cancellation and denial, expiry, authentic session history and independent logout. Pool unit tests exercise both racing collection and a stale review ID after applicant ID reuse.
+The [HTTPS replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) compares the inline style and script digests with the policy on each served remote page. HTML loaded from disk omits this header, so a screenshot of the file alone cannot detect a stylesheet rejected after a template edit.
 
-The packaged browser check verifies that the applicant and owner display the same code, approval unlocks actual RPCs and WSS, and logout is independent. The private Ethernet replay verifies the certificate issuer and hostname and checks source attribution directly against the socket. [Verification results](../../../tasks/rust-core-plugin-parity.md#native-owner-approved-pairing)
+The [HTTPS pairing replay](../../../../apps/desktop/tests/fixtures/host-web-tls.rs) verifies anonymous entry, owner-only decisions, independent QR state, terminal cancellation and denial, expiry, authentic session history and independent logout. Pool unit tests exercise both racing collection and a stale review ID after applicant ID reuse.
+
+The packaged browser check verifies that the applicant and owner display the same code, approval unlocks actual RPCs and WSS, and logout is independent. The private Ethernet replay verifies the certificate issuer and hostname and checks source attribution directly against the socket. [Verification results](../../../tasks/core-plugin-parity.md#native-owner-approved-pairing)

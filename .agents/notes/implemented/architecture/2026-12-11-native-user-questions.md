@@ -8,7 +8,7 @@ The Web composer already handles question requests and answers. Rust drivers nee
 
 ## Decision
 
-The [native question runtime](../../../../apps/desktop-rust/src/host_questions.rs) owns a pending reply for each live root call. The shared mux publishes the pending request and includes it with the same identifier when a client reconnects. The response route checks the session ID, question order, option labels and selection counts before claiming a reply. Turn cancellation and driver teardown remove the pending request. Valid answers enter the normal event log as tool results.
+The [native question runtime](../../../../apps/desktop/src/host_questions.rs) owns a pending reply for each live root call. The shared mux publishes the pending request and includes it with the same identifier when a client reconnects. The response route checks the session ID, question order, option labels and selection counts before claiming a reply. Turn cancellation and driver teardown remove the pending request. Valid answers enter the normal event log as tool results.
 
 Standard and PTC expose the question tool through the same registry. In PTC the blocking tool stays directly callable, so a wait for the composer has the lifetime of the tool call. Plan review uses the same transport with its own presentation intent. Both calls can run only in interactive root Web chats. Sandbox tool approval uses its separate response policy.
 
@@ -24,4 +24,4 @@ A client reconnect can recover a blocking prompt during a live turn. After a Hos
 
 ## Verification
 
-The [runnable HTTP fixture](../../../../apps/desktop-rust/tests/fixtures/rust-host-questions.rs) covers a reconnect, invalid and duplicate replies, the next model request, a dismissed request, turn cancellation and direct PTC dispatch. Executed results are recorded in the [migration task](../../../tasks/rust-core-plugin-parity.md).
+The [runnable HTTP fixture](../../../../apps/desktop/tests/fixtures/host-questions.rs) covers a reconnect, invalid and duplicate replies, the next model request, a dismissed request, turn cancellation and direct PTC dispatch. Executed results are recorded in the [migration task](../../../tasks/core-plugin-parity.md).

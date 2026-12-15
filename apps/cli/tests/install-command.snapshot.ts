@@ -101,9 +101,9 @@ it.each([
   { shortcut: true, fail: false, args: [['--install-shortcut']] },
 ])('uses the persistent Windows CLI for Desktop setup ($shortcut, $fail)', async ({ shortcut, fail, args }) => {
   const root = fixture()
-  const binary = join(root, 'hydra-desktop-rust.exe')
+  const binary = join(root, 'hydra-desktop.exe')
   const options = {
-    HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_DESKTOP_RUST_BIN: binary,
+    HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_DESKTOP_BIN: binary,
     HYDRA_INSTALL_TEST_SHORTCUT_FAILURE: fail ? '1' : '',
     PATH: `${root}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
   }

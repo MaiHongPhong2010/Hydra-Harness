@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   cef-windows:
-    name: CEF preview / Windows x64
+    name: CEF fixture / Windows x64
     runs-on: windows-2025
     timeout-minutes: 60
     defaults:
@@ -40,11 +40,9 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - name: Verify preview packaging lifecycle
-        run: ./packages/experimental/browser-lab/tests/pack-preview.test.ps1
       - name: Verify native package lifecycle and invalid inputs
         # Expected rejected launcher probes leave a nonzero native exit code in their PowerShell session.
-        run: pwsh -NoProfile -File ./apps/desktop-rust/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP
+        run: pwsh -NoProfile -File ./apps/desktop/tests/package-cef-native.test.ps1 -TemporaryRoot $env:RUNNER_TEMP
       - name: Verify standard-user process and profile access
         run: |
           $scratch = Join-Path $env:RUNNER_TEMP 'hydra-cef-ci'
@@ -64,17 +62,17 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ${{ runner.temp }}/hydra-cef-ci/desktop
+            ${{ runner.temp }}/hydra-cef-ci/cef-shell
             ${{ runner.temp }}/hydra-cef-ci/worker
-          key: ${{ runner.os }}-${{ runner.arch }}-cef-native-v1-${{ steps.rust.outputs.version }}-${{ hashFiles('apps/desktop/native/Cargo.lock', 'packages/experimental/browser-lab/cef-worker/Cargo.lock', 'pnpm-lock.yaml') }}
-          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cef-native-v1-${{ steps.rust.outputs.version }}-
+          key: ${{ runner.os }}-${{ runner.arch }}-cef-native-v2-${{ steps.rust.outputs.version }}-${{ hashFiles('packages/experimental/browser-lab/cef-shell/native/Cargo.lock', 'packages/experimental/browser-lab/cef-worker/Cargo.lock', 'pnpm-lock.yaml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-cef-native-v2-${{ steps.rust.outputs.version }}-
       - name: Build Host and renderer
         run: |
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           pnpm run build
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-      - name: Build and test Rust Desktop and sandboxed CEF worker
+      - name: Build and test CEF integration shell and sandboxed worker
         id: native-build
         run: |
           $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
@@ -86,9 +84,9 @@ jobs:
           $env:CARGO_TARGET_DIR = Join-Path $scratch 'worker'
           "CARGO_TARGET_DIR=$env:CARGO_TARGET_DIR" >> $env:GITHUB_ENV
           New-Item -ItemType Directory -Path "$scratch/receipts", "$scratch/profiles" -Force | Out-Null
-          cargo test --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
+          cargo test --release --locked --manifest-path packages/experimental/browser-lab/cef-shell/native/Cargo.toml --target-dir "$scratch/cef-shell"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo build --release --locked --manifest-path apps/desktop/native/Cargo.toml --target-dir "$scratch/desktop"
+          cargo build --release --locked --manifest-path packages/experimental/browser-lab/cef-shell/native/Cargo.toml --target-dir "$scratch/cef-shell"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $worker = ./packages/experimental/browser-lab/build-cef.ps1 -Release -TargetDir $env:CARGO_TARGET_DIR | Select-Object -Last 1
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -105,10 +103,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ${{ runner.temp }}/hydra-cef-ci/desktop
+            ${{ runner.temp }}/hydra-cef-ci/cef-shell
             ${{ runner.temp }}/hydra-cef-ci/worker
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
-      - name: Share the sandboxed runtime with the Rust package check
+      - name: Share the sandboxed runtime with the native package check
         if: inputs.share-runtime
         uses: actions/upload-artifact@v4
         with:
@@ -135,9 +133,9 @@ jobs:
           $node = (Get-Command node.exe).Source
           python -B packages/experimental/browser-lab/tests/cef-worker-shutdown.py --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/worker-shutdown.json"
           if ($LASTEXITCODE -ne 0) { throw "CEF worker shutdown failed. See worker-shutdown.json in the fixture receipts." }
-          python -B packages/experimental/browser-lab/tests/cef-desktop-agent-input.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/assigned-tab-input.json"
+          python -B packages/experimental/browser-lab/tests/cef-desktop-agent-input.py --desktop "$scratch/cef-shell/release/hydra-cef-fixture.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/packages/experimental/browser-lab/cef-shell/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/assigned-tab-input.json"
           if ($LASTEXITCODE -ne 0) { throw "CEF assigned-tab input failed. See assigned-tab-input.json in the fixture receipts." }
-          python -B packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --desktop "$scratch/desktop/release/hydra-desktop.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/apps/desktop/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/site-permissions.json"
+          python -B packages/experimental/browser-lab/tests/cef-desktop-site-permissions.py --desktop "$scratch/cef-shell/release/hydra-cef-fixture.exe" --entry "$pwd/apps/cli/lib/bin.js" --host "$pwd/packages/experimental/browser-lab/cef-shell/native-host.cjs" --node $node --worker $worker --temporary-root "$scratch/profiles" > "$scratch/receipts/site-permissions.json"
           if ($LASTEXITCODE -ne 0) { throw "CEF site permissions failed. See site-permissions.json in the fixture receipts." }
       - name: Upload native fixture receipts
         if: always()

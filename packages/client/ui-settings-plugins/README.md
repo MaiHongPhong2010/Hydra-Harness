@@ -1,10 +1,14 @@
 # @hydraharness/harness-client-ui-settings-plugins
 
+**Add marketplace**, **Add server** and **Add hooks** use the theme’s primary button color. Their labels and plus icons adapt to the normal and hover backgrounds in browsers that support `contrast-color()`.
+
 The **Plugins** settings section and its **Plugin configuration**, **MCP**, and **Hooks** tabs. The section owns the heading and compact tab chrome; feature plugins contribute pages through `settings.plugins.tab`. The configuration tab shows one expandable card per Host plugin whose configuration a user owns. A card shows the plugin's name and what it governs; expanding it in place reveals hand-written controls bound to that plugin's settings namespace, each field marking whether the user overrode it and offering a reset back to the value the deployment composed.
 
 The cross-package source-of-truth matrix and Codex compatibility boundary are in the [Settings Plugins ownership and Codex compatibility note](../../../.agents/notes/implemented/architecture/2026-09-14-settings-plugins-ownership-and-codex-compatibility.md).
 
 ## What appears here
+
+The **MCP** tab groups user-managed servers, built-in controls and servers owned by Claude or Codex plugins. Each plugin server shows its owner, transport, endpoint origin, connection state and authentication requirement. **Manage sign-in** opens **Connector accounts** for an enabled OAuth server. **Tools and permissions** expands the discovered tools and their approval choices. Unsupported authentication stays visible with the Host's explanation and cannot be enabled. **Refresh MCP servers** reloads all three groups. A pending read cannot replace an acknowledged server change. The layout adapts to narrow Settings panes and the section search includes origins, owners and tools.
 
 The configurable tab reads which settings namespaces the Host serves and dispatches one slot key per namespace, so what renders is the intersection of two ledgers: the namespaces a live Host plugin registered, and the cards registered under those keys. A served namespace no card claims renders nothing — another surface owns it, or this deployment ships no browser half for it — and a card whose namespace this deployment does not serve is never dispatched, so an uncomposed plugin leaves no trace and does not hold the tab back from its empty line. The empty line waits for the Host's first answer, so an unanswered read never reads as "this deployment configures no plugin". Plugin configuration cards appear in registration order, which is stable for cards one package installs together and not stable across plugins: apply order between packages is unconstrained.
 

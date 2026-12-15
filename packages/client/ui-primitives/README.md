@@ -4,6 +4,8 @@ Pure React atoms (zero cordis): the Hydra harness `BrandWordmark`, StateDot, Dis
 
 The `Button` sizes `sidebar` and `rail` align [footer actions](../ui-sidebar/README.md) across the expanded and collapsed sidebar.
 
+`PreferenceRow` and `PreferenceActionRow` share the title, description and control alignment in Settings. An action row places its optional read-only status beside the action and shows failures below the description.
+
 ## Dialogs and menus
 
 `Modal` confines keyboard focus to the topmost open dialog, wraps Tab in both directions, and restores the opener on dismissal when it remains mounted. Escape dismisses only that dialog. A headless modal can use `labelledBy` to name itself from its own title element. `tabbable` owns focusable-control detection, including disabled controls and browser tab order.

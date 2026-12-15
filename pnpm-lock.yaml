@@ -1174,6 +1174,12 @@ importers:
       '@hydraharness/harness-jev':
         specifier: workspace:^
         version: link:../../llm/jev
+      '@hydraharness/harness-llm':
+        specifier: workspace:^
+        version: link:../../llm/llm
+      '@hydraharness/harness-session':
+        specifier: workspace:^
+        version: link:../../core/session
       '@hydraharness/harness-settings':
         specifier: workspace:^
         version: link:../../settings/settings

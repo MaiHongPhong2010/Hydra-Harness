@@ -84,7 +84,7 @@
     "node_modules/.pnpm/turndown@7.2.4/node_modules/turndown/package.json": "333b1738ad3079742aaf7be7d8b0f0bec2661c44fb49cfeff80b66ce4cb3e040",
     "packages/llm/llm/src/never.ts": "7891ad4279d947be3244d430c12eb713542e56dd591f144293226f1de1bf4d21",
     "packages/web/tool-web/src/fetch.ts": "283b01f23e294d8c143929da42409efde8780e3a8be35a248eb1cbbc15169e38",
-    "pnpm-lock.yaml": "3428716c92c112447f1cad208a3487a449862c5b0a79347bfd699f350e39b495"
+    "pnpm-lock.yaml": "7ef6e421117dd24a48df3975e438c474a7401883a6c41ad6eac13a1fd24f088b"
   },
   "resourceSha256": "71a3ba2cace0513533124ec8fde24a739a84ed3fcda83914ba62370282f0e389",
   "licensesSha256": "68678656729a28e83e5fa7157b653e06cc9600ba105c1d2db83bf171ce8e8011"

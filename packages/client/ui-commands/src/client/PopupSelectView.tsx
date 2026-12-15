@@ -141,6 +141,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
                   key={option.id}
                   role="option"
                   aria-selected={index === state.active}
+                  data-danger={option.danger || undefined}
                   className={clsx(css.row, index === state.active && css.rowActive)}
                   // mousedown would race the document capture listener; the shell
                   // owns focus anyway, so a plain click (inside the card → no
@@ -160,6 +161,7 @@ export function PopupSelectView({ popup, t }: PopupSelectViewProps) {
       {confirmation !== undefined && (
         <RiskConfirmation
           open
+          danger={state.confirming?.danger === true}
           title={confirmation.title}
           description={confirmation.description}
           acknowledgeLabel={confirmation.acknowledgeLabel}

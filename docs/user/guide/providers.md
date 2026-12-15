@@ -6,7 +6,15 @@ This guide assumes you started the Web UI through the [root README](../../../REA
 
 At the top of **Settings → Models**, choose **Default model** for new chats. It saves immediately after the Host acknowledges the change. Existing chats keep their selected model. A missing model stays marked unavailable until you replace it. Image-only and video-only models are excluded.
 
-**Image model** and **Video model** follow the chat default and keep their Apply/Discard controls. **Decision model** appears below them. Enable the Jev group in Plugins to use **Off / Jev**; **Configure Jev** opens its write-only API-key editor. Off stops new advisory `browser_decide` calls without deleting the key or interrupting an active request. Jev chooses among supplied actions; the ordinary browser tools still execute actions under Hydra permissions.
+**Image model** and **Video model** follow the chat default and keep their Apply/Discard controls.
+
+### Choose a decision model
+
+Under **Settings → Models → Decision model**, choose **Follow session model** to let each agent and subagent consult its own model. Choose a specific provider and model to send all requests for advice to that route. The selector lists conversation models from this Host and omits known unavailable and media-only routes. If a saved route becomes unavailable, select a replacement. Hydra never silently substitutes another provider.
+
+**Jev** appears when the Host offers its dedicated decision service. On the Node Host, enable Jev in **Plugins** and restart when prompted. Select **Jev** and use **Configure Jev** to save a key. A configured key does not establish that the provider accepts requests.
+
+The agent can use `process_decide` for task choices or `browser_decide` for browser actions. Each request sends the supplied state, question and candidate labels to the selected provider and may incur usage charges. The agent receives advice and uses its normal tools and permissions to act. **Off** is the default. It stops new requests and preserves the saved route, credentials and calls already in progress.
 
 ## Configure DeepSeek
 

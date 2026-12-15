@@ -207,7 +207,8 @@ export function HookRecordCatalog({ active = true, controls, query, t }: {
     <section className={css.userHooks} aria-label={t('hooksTab')} aria-busy={state.status === 'loading' || busy}>
       <div className={css.userHooksHeading}>
         <Button
-          variant="toolbar"
+          variant="primary"
+          data-plugin-add
           size="sm"
           icon={<IconPlusOutline16 aria-hidden="true" />}
           disabled={busy}

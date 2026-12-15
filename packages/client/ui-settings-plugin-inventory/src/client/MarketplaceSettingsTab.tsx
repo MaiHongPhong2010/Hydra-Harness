@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type {
   AddPluginMarketplaceRequest,
   PluginMarketplaceSnapshot,
@@ -18,7 +18,7 @@ import css from './PluginInventorySettingsTab.module.css'
 
 /** Registration-side Remote face used by the marketplace tab. */
 export interface MarketplaceSettingsTabInjected {
-  /** Only used to stage the just-added source's plugin; the installed list lives in the Plugins tab. */
+  /** Import selected marketplace entries; the installed list lives in the Plugins tab. */
   importedPlugins: ImportedPluginControls
   /** Read every configured marketplace. */
   listMarketplaces: () => Promise<PluginMarketplaceSnapshot>
@@ -67,7 +67,7 @@ function sameMarketplaceRequest(left: SavedMarketplaceRequest, right: SavedMarke
     && left.sparsePaths.every((path, index) => path === right.sparsePaths[index])
 }
 
-/** Add and inspect configured marketplace sources. */
+/** Manage marketplace sources and import their plugins without enabling them. */
 export function MarketplaceSettingsTab({
   active,
   addMarketplace,
@@ -96,13 +96,19 @@ export function MarketplaceSettingsTab({
   const [removing, setRemoving] = useState<string>()
   const [toggling, setToggling] = useState<string>()
   const [mutationFailure, setMutationFailure] = useState<MutationFailure>()
+  const [installSource, setInstallSource] = useState<Marketplace>()
+  const [installName, setInstallName] = useState('')
+  const [installing, setInstalling] = useState(false)
+  const [installed, setInstalled] = useState(false)
+  const snapshotRevision = useRef(0)
 
   useEffect(() => {
     if (!active) return undefined
     let current = true
+    const revision = ++snapshotRevision.current
     void Promise.resolve().then(() => listMarketplaces()).then(
-      (snapshot) => { if (current) setState({ status: 'ready', snapshot }) },
-      () => { if (current) setState({ status: 'error' }) },
+      (snapshot) => { if (current && revision === snapshotRevision.current) setState({ status: 'ready', snapshot }) },
+      () => { if (current && revision === snapshotRevision.current) setState({ status: 'error' }) },
     )
     return () => { current = false }
   }, [active, listMarketplaces, request])
@@ -112,10 +118,24 @@ export function MarketplaceSettingsTab({
     setRequest(value => value + 1)
   }
 
+  const acceptSnapshot = (snapshot: PluginMarketplaceSnapshot): void => {
+    ++snapshotRevision.current
+    setState({ status: 'ready', snapshot })
+  }
+
   const closeAdd = (): void => {
     if (adding) return
     setAddOpen(false)
     setSource('')
+    setGitRef('')
+    setSparsePaths('')
+    setPluginName('')
+    setSavedRequest(undefined)
+    setMutationFailure(undefined)
+  }
+
+  const chooseSource = (source: string): void => {
+    setSource(source)
     setGitRef('')
     setSparsePaths('')
     setPluginName('')
@@ -139,6 +159,8 @@ export function MarketplaceSettingsTab({
     }
     const normalizedSource = source.trim()
     if (normalizedSource.length === 0) return
+    ++snapshotRevision.current
+    setInstalled(false)
     const normalizedGitRef = gitRef.trim()
     const normalizedPluginName = pluginName.trim()
     const request: SavedMarketplaceRequest = {
@@ -150,7 +172,7 @@ export function MarketplaceSettingsTab({
     setMutationFailure(undefined)
     const saveSource = async (): Promise<void> => {
       if (savedRequest !== undefined && sameMarketplaceRequest(savedRequest, request)) return
-      setState({ status: 'ready', snapshot: await addMarketplace(request) })
+      acceptSnapshot(await addMarketplace(request))
       setSavedRequest(request)
     }
     void saveSource().then(
@@ -175,11 +197,11 @@ export function MarketplaceSettingsTab({
     ).finally(() => { setAdding(false) })
   }
 
-  const busy = adding || removing !== undefined || toggling !== undefined
+  const busy = adding || installing || removing !== undefined || toggling !== undefined
   const normalizedQuery = query.trim().toLocaleLowerCase()
   const visibleMarketplaces = state.status === 'ready'
     ? state.snapshot.marketplaces.filter(marketplace => matchesQuery(
-      [marketplace.source, marketplaceOwnerLabel(marketplace.source)],
+      [marketplace.source, marketplaceOwnerLabel(marketplace.source), ...(marketplace.status === 'ready' ? marketplace.pluginNames ?? [] : [])],
       normalizedQuery,
     ))
     : []
@@ -190,9 +212,11 @@ export function MarketplaceSettingsTab({
       return
     }
     setRemoving(marketplace.source)
+    ++snapshotRevision.current
+    setInstalled(false)
     setMutationFailure(undefined)
     void removeMarketplace(marketplace.source).then(
-      (snapshot) => { setState({ status: 'ready', snapshot }) },
+      acceptSnapshot,
       () => { setMutationFailure('add') },
     ).finally(() => { setRemoving(undefined) })
   }
@@ -203,11 +227,40 @@ export function MarketplaceSettingsTab({
       return
     }
     setToggling(marketplace.source)
+    ++snapshotRevision.current
+    setInstalled(false)
     setMutationFailure(undefined)
     void setMarketplaceEnabled({ source: marketplace.source, enabled: !marketplace.enabled }).then(
-      (snapshot) => { setState({ status: 'ready', snapshot }) },
+      acceptSnapshot,
       () => { setMutationFailure('add') },
     ).finally(() => { setToggling(undefined) })
+  }
+
+  const closeInstall = (): void => {
+    if (installing) return
+    setInstallSource(undefined)
+    setInstallName('')
+    setMutationFailure(undefined)
+  }
+
+  const install = (event: FormEvent<HTMLFormElement>): void => {
+    event.preventDefault()
+    if (installSource === undefined || installing || installName.trim() === '') return
+    if (hasPendingImportedChanges()) {
+      setMutationFailure('pending-plugin')
+      return
+    }
+    setInstalling(true)
+    setMutationFailure(undefined)
+    setInstalled(false)
+    void importedPlugins.import({
+      source: installSource.source,
+      ...(installSource.gitRef === undefined ? {} : { ref: installSource.gitRef }),
+      plugin: installName.trim(),
+    }).then(
+      () => { setInstallSource(undefined); setInstallName(''); setInstalled(true) },
+      () => { setMutationFailure('import') },
+    ).finally(() => { setInstalling(false) })
   }
 
   return (
@@ -219,12 +272,13 @@ export function MarketplaceSettingsTab({
           <button type="button" onClick={retry}>{t('retry')}</button>
         </div>
       ) : null}
-      {!addOpen && mutationFailure === 'pending-plugin'
+      {!addOpen && installSource === undefined && mutationFailure === 'pending-plugin'
         ? <p className={css.mutationFailure} role="alert">{t('marketplacePendingPluginChanges')}</p>
         : null}
-      {!addOpen && mutationFailure === 'add'
+      {!addOpen && installSource === undefined && mutationFailure === 'add'
         ? <p className={css.mutationFailure} role="alert">{t('marketplaceMutationError')}</p>
         : null}
+      {installed ? <p className={css.status} role="status">{t('marketplaceInstalled')}</p> : null}
       {state.status === 'ready' ? (
         <div className={css.catalog}>
           <div className={css.catalogHeading}>
@@ -234,7 +288,8 @@ export function MarketplaceSettingsTab({
           <div className={css.marketplaceToolbar}>
             <p className={css.marketplaceWarning}>{t('marketplaceTrust')}</p>
             <Button
-              variant="toolbar"
+              variant="primary"
+              data-plugin-add
               size="sm"
               icon={<IconPlusOutline16 aria-hidden="true" />}
               disabled={busy}
@@ -275,6 +330,21 @@ export function MarketplaceSettingsTab({
                     onClick={() => { toggle(marketplace) }}
                   />
                 </label>
+                {marketplace.status === 'ready' ? (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || !marketplace.enabled}
+                    onClick={() => {
+                      setInstallSource(marketplace)
+                      setInstallName('')
+                      setMutationFailure(undefined)
+                      setInstalled(false)
+                    }}
+                  >
+                    {t('marketplaceInstall')}
+                  </Button>
+                ) : null}
                 <Button
                   variant="outline"
                   size="sm"
@@ -313,6 +383,14 @@ export function MarketplaceSettingsTab({
         )}
       >
         <form id="marketplace-add-form" className={css.marketplaceForm} onSubmit={add}>
+          <div className={css.marketplaceShortcuts} role="group" aria-label={t('marketplaceSuggested')}>
+            <Button variant="outline" size="sm" disabled={adding} onClick={() => { chooseSource('anthropics/claude-plugins-official') }}>
+              {t('marketplaceAnthropic')}
+            </Button>
+            <Button variant="outline" size="sm" disabled={adding} onClick={() => { chooseSource('openai/plugins') }}>
+              {t('marketplaceCodex')}
+            </Button>
+          </div>
           <label htmlFor="marketplace-source">{t('marketplaceSource')}</label>
           <Input
             id="marketplace-source"
@@ -320,7 +398,7 @@ export function MarketplaceSettingsTab({
             required
             autoFocus
             value={source}
-            placeholder="openai/plugins or git@github.com:org/repo.git"
+            placeholder="anthropics/claude-plugins-official"
             disabled={adding}
             onChange={(event) => { setSource(event.currentTarget.value) }}
           />
@@ -360,6 +438,51 @@ export function MarketplaceSettingsTab({
           ) : mutationFailure === 'pending-plugin' ? (
             <p className={css.mutationFailure} role="alert">{t('marketplacePendingPluginChanges')}</p>
           ) : null}
+        </form>
+      </Modal>
+      <Modal
+        open={installSource !== undefined}
+        onClose={closeInstall}
+        title={t('marketplaceInstall')}
+        closeLabel={t('marketplaceClose')}
+        description={t('marketplaceInstallDescription')}
+        footer={(
+          <>
+            <Button variant="outline" disabled={installing} onClick={closeInstall}>{t('marketplaceCancel')}</Button>
+            <Button variant="primary" type="submit" form="marketplace-install-form" disabled={installing || installName.trim() === ''}>
+              {installing ? t('marketplaceInstalling') : t('marketplaceInstall')}
+            </Button>
+          </>
+        )}
+      >
+        <form id="marketplace-install-form" className={css.marketplaceForm} onSubmit={install}>
+          <p className={css.marketplaceLocation}>{installSource === undefined ? '' : marketplaceSourceLabel(installSource)}</p>
+          <label htmlFor="marketplace-install-name">{t('marketplaceChoosePlugin')}</label>
+          {installSource?.status === 'ready' && installSource.pluginNames !== undefined ? (
+            <select
+              id="marketplace-install-name"
+              data-hydra-control="field"
+              value={installName}
+              disabled={installing}
+              required
+              autoFocus
+              onChange={(event) => { setInstallName(event.currentTarget.value) }}
+            >
+              <option value="">{t('marketplaceChoosePlugin')}</option>
+              {installSource.pluginNames.map(name => <option key={name} value={name}>{name}</option>)}
+            </select>
+          ) : (
+            <Input
+              id="marketplace-install-name"
+              value={installName}
+              required
+              autoFocus
+              disabled={installing}
+              onChange={(event) => { setInstallName(event.currentTarget.value) }}
+            />
+          )}
+          {mutationFailure === 'import' ? <p className={css.mutationFailure} role="alert">{t('marketplaceInstallError')}</p>
+            : mutationFailure === 'pending-plugin' ? <p className={css.mutationFailure} role="alert">{t('marketplacePendingPluginChanges')}</p> : null}
         </form>
       </Modal>
     </div>

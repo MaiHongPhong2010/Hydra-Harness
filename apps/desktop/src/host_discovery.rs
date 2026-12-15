@@ -50,6 +50,9 @@ impl Request {
 
     pub async fn run(&self, catalog: &Catalog, client: &Client) -> Result<Value, String> {
         if self.uses_deepseek_account() {
+            if !catalog.deepseek_account_enabled() {
+                return Err("The DeepSeek account provider is disabled. Add it in Models settings to use it.".into());
+            }
             if self
                 .provider
                 .as_deref()

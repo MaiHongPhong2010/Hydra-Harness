@@ -213,6 +213,19 @@
   background: var(--dsw-alias-interactive-bg-hover-danger);
 }
 
+.dangerChoice {
+  color: var(--hydra-risk-label);
+}
+
+.dangerChoice .itemIcon,
+.dangerChoice .check {
+  color: inherit;
+}
+
+.dangerChoice.selected {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+}
+
 /* Heading row: non-interactive small grey text, padding aligned with items. */
 .label {
   padding: 8px 10px;

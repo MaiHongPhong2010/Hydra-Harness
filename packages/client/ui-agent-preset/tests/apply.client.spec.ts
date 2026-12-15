@@ -195,7 +195,7 @@ describe('ui-agent-preset apply', () => {
     const navigation = ctx.get('settingsNavigation')
     const availability = navigation?.availability
     const open = navigation === undefined ? undefined : vi.spyOn(navigation, 'open')
-    navigation?.register({ getSnapshot: () => true, subscribe: () => () => {} })
+    navigation?.register({ getSnapshot: () => ({ plugins: true, connectorAccounts: false }), subscribe: () => () => {} })
     ctx.provide('conversation', {} as never)
     ctx.provide('sessions', sessionsDouble({ byId: {} }) as never)
     ctx.provide('workspaces', { ...workspacesDouble(), prepareSessionDraft } as never)
@@ -211,7 +211,7 @@ describe('ui-agent-preset apply', () => {
       const entry = slots.entries(name)[0]!
       expect(entry, name).toBeDefined()
       const props = (entry.inject as unknown as () => Face)()
-      expect(props.hooks.entryNavigation.getSnapshot()).toEqual({ plugins })
+      expect(props.hooks.entryNavigation.getSnapshot()).toEqual(plugins ? { plugins, connectorAccounts: false } : { plugins })
       expect(await props.openPlugins()).toBe(plugins)
       await props.prepareDraft(name)
       if (plugins) expect(props.hooks.entryNavigation).toBe(availability)

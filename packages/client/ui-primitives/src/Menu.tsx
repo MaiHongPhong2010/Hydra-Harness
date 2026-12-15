@@ -27,7 +27,7 @@ export interface MenuItem {
   title?: string
   /** Leading icon (figma .Menu_cell gap 8). */
   icon?: ReactNode
-  /** Destructive row: error-colored text/icon and danger hover fill. */
+  /** Mark a destructive action or a high-risk choice in red. */
   danger?: boolean
   /** Nested card opened to the right on hover/focus. */
   submenu?: readonly MenuItem[]
@@ -280,7 +280,8 @@ export function Menu({ open, anchor, items, selectedId, selectedIds, onSelect, o
         <button
           type="button"
           role="menuitem"
-          className={clsx(css.item, selected && css.selected, entry.danger === true && css.danger)}
+          className={clsx(css.item, selected && css.selected, entry.danger === true && css.danger,
+            entry.danger === true && selectedId !== undefined && css.dangerChoice)}
           disabled={entry.disabled}
           title={entry.title}
           aria-haspopup={hasSub ? 'menu' : undefined}

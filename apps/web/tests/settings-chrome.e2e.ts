@@ -89,6 +89,43 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 30_000)
 
+  it('shows linked dependency licenses even in a narrow dialog', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-licenses'))
+    await page.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('button', { name: 'General', exact: true }).click()
+    await settings.getByRole('button', { name: 'View', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Open source licenses' })
+    const table = dialog.getByRole('table').first()
+    const vendored = dialog.getByText('Vendored Cordis libraries: MIT.', { exact: true })
+    try {
+      const snapshot = [
+        await dialog.getByRole('heading', { name: 'Open source licenses' }).ariaSnapshot(),
+        await table.getByRole('row').first().ariaSnapshot(),
+        await table.getByRole('row', { name: '@babel/code-frame MIT', exact: true }).ariaSnapshot(),
+        await vendored.ariaSnapshot(),
+      ].join('\n\n')
+      await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'licenses.expected.md'), snapshot, MODE)
+      for (const width of [1280, 372]) {
+        await page.setViewportSize({ width, height: 760 })
+        await expect.poll(() => dialog.evaluate((element) => {
+          const bounds = element.getBoundingClientRect()
+          const containers = element.querySelectorAll('div:has(table), table')
+          return bounds.left >= 0 && bounds.right <= innerWidth && element.scrollWidth <= element.clientWidth
+            && [...containers].every(container => container.scrollWidth <= container.clientWidth)
+        })).toBe(true)
+        await vendored.scrollIntoViewIfNeeded()
+      }
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({ state: 'hidden' })
+      expect(await settings.isVisible()).toBe(true)
+      expect(tripwire.pageErrors).toEqual([])
+    } finally {
+      await page.keyboard.press('Escape')
+      await page.setViewportSize({ width: 1680, height: 1000 })
+    }
+  }, 30_000)
+
   it('keeps the expanded settings panel inside the viewport across sections', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-settings-size'))
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
@@ -610,6 +647,7 @@ describe('web e2e: settings modal and General preferences', () => {
     await assertFixtureInventory(SNAPSHOT_DIR, [
       'dialog-en.expected.md',
       'dialog.expected.md',
+      'licenses.expected.md',
       'mcp.expected.md',
       'plugin-toggle.expected.md',
       'plugin-draft.expected.md',

@@ -15,7 +15,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 | Tool package | Model-visible names | Requires | Writes / affects | Shipped aliases | Deployment note |
 | --- | --- | --- | --- | --- | --- |
-| `@hydraharness/harness-browser-decisions` | `browser_decide` | `ctx.tools`, `ctx.jev (optional, execution time)` | `tool/call`, `tool/result` | - | Advisory candidate selection only; unavailable Jev returns available:false and ordinary browser execution remains independent. |
+| `@hydraharness/harness-browser-decisions` | `browser_decide`, `process_decide` | `ctx.tools`, `agent.ctx.llm or ctx.jev (execution time)` | `tool/call`, `decision/request (chat models)`, `tool/result` | - | An agent can request advice between supplied actions. The calling agent retains responsibility for execution and permissions. |
 | `@hydraharness/harness-tool-ask-user` | `ask_user_question` | `ctx.tools`, `ctx.userQuestions` | `tool/call`, `tool/result after a UI/provider answers the question` | - | ask_user_question pauses the tool call until the active UI provider returns a human answer. |
 | `@hydraharness/harness-tools` | `run_code` | `ctx.tools`, `ctx.codeRuntime (execution time)`, `ctx.systemPrompt` | `tool/call`, `one tool/code-dispatch-start + tool/code-dispatch pair per bridged sub-call`, `tool/result` | - | Owned by the tool registry as a reserved transport outside filterable capability layers under `mode: code` / `mode: both` (see the Code Mode Agent Note). Under `code` it is the registry's only wire contribution; the other visible capabilities are declared in a generated SDK section in the loaded runtime's language, and a program calls them through bindings scheduled under the native concurrency contract (submission-ordered starts and policy; concurrency-safe bodies overlap up to `maxParallelSubCalls`) that re-enter the complete guarded tool pipeline and link each nested execution to this outer result. |
 | `@hydraharness/harness-plan-mode` | `exit_plan_mode` | `ctx.tools`, `ctx.systemPrompt`, `ctx.userQuestions (execution time, opportunistic)` | `tool/call`, `plan/mode inactive on an approved review`, `tool/result` | - | exit_plan_mode stays in the model-facing schema while planning is inactive so transitions add no tool-catalog churn on top of the plan-policy change. Its execute path rejects calls outside plan mode; in plan mode it presents the plan over the user-questions seam (approve / keep planning with feedback), and approval logs plan mode inactive at the step boundary. |
@@ -53,7 +53,7 @@ This table connects model-visible tool names to the plugin package and service s
 
 ### `browser_decide`
 
-Ask the optional Jev decision provider to choose one candidate action from the current browser state. This tool only returns advice; it never navigates, clicks, or changes permissions.
+Ask the selected decision model to choose one supplied browser action from observed state. Returns advice only; browser permissions and execution remain required.
 
 ```json
 {
@@ -61,7 +61,7 @@ Ask the optional Jev decision provider to choose one candidate action from the c
   "properties": {
     "state": {
       "type": "string",
-      "description": "Observed browser state relevant to the choice."
+      "description": "Observed state relevant to the choice."
     },
     "question": {
       "type": "string",
@@ -84,7 +84,40 @@ Ask the optional Jev decision provider to choose one candidate action from the c
 
 Source: [`packages/browser/browser-decisions/src/index.ts`](../packages/browser/browser-decisions/src/index.ts)
 
-Advisory candidate selection only; unavailable Jev returns available:false and ordinary browser execution remains independent.
+### `process_decide`
+
+Ask the selected decision model to choose one supplied action for the current task. Returns advice only; the calling agent must validate and execute the action through its ordinary tools and permissions.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "state": {
+      "type": "string",
+      "description": "Observed state relevant to the choice."
+    },
+    "question": {
+      "type": "string",
+      "description": "The decision to make."
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "state",
+    "question",
+    "choices"
+  ]
+}
+```
+
+Source: [`packages/browser/browser-decisions/src/index.ts`](../packages/browser/browser-decisions/src/index.ts)
+
+An agent can request advice between supplied actions. The calling agent retains responsibility for execution and permissions.
 
 <a id="hydraharness-tool-ask-user"></a>
 

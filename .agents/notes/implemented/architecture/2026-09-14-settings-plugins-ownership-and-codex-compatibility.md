@@ -36,7 +36,7 @@ Codex ecosystem compatibility is intentionally recorded by component instead of 
 | Plugin commands | Partial | Hydra loads root TOML and Markdown command files, including Claude's shared root `commands/` form; manifest-declared or custom command paths are rejected. |
 | `agents/openai.yaml` metadata | Partial | OpenAI presentation and `policy.allow_implicit_invocation` are projected; custom `agents/*.md` definitions are not executed. |
 | Apps and interface metadata | Metadata only | Files are parsed for projections or path validation; no executable Codex app/interface runtime is mounted. |
-| Marketplace catalogs | Partial | `.agents/plugins/marketplace.json`, `.agents/plugins/api_marketplace.json`, root `marketplace.json`, local roots, and Git sources are supported; daily sync, marketplace policy, upgrade selection, and rollback selection are not. |
+| Marketplace catalogs | Partial | [Claude and Codex catalogs](2026-12-15-claude-codex-marketplaces.md) support local and Git sources. Daily sync, marketplace policy, upgrade selection and rollback selection remain outside the importer. |
 | Claude plugin manifest and unsupported components | Partial | `.claude-plugin/plugin.json` imports the shared subset; unsupported manifest fields (`commands`, `agents`, `lspServers`, `monitors`, `outputStyles`, `themes`, `settings`, `dependencies`, `bin`, `apps`, and `interface`) and filesystem components (`agents`, `output-styles`, `themes`, `monitors`, `bin`, `.lsp.json`, and `settings.json`) fail explicitly instead of being silently ignored. |
 | Codex browser/UI extensions | Unsupported as imported runtime | Hydra UI plugins use its own `hydra.client` slot system; imported bundle UI metadata does not execute a browser component. |
 

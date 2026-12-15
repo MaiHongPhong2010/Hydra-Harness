@@ -1,9 +1,9 @@
 {
   "name": "@hydraharness/harness-browser-decisions",
-  "description": "Optional model-facing browser decision tool backed by Jev",
+  "description": "Optional advisory action decisions through configured conversation models or Jev",
   "hydra": {
     "plugin": {
-      "application": "Ask Jev for optional browser action guidance when the browser_decide tool is enabled and configured."
+      "application": "Choose among supplied browser or process actions through the selected decision model when enabled and configured."
     }
   },
   "version": "0.1.1-rc.13",
@@ -25,6 +25,8 @@
   "files": ["lib/index.js", "lib/invariant.js", "lib/types/**/*.d.ts"],
   "license": "MIT",
   "peerDependencies": {
+    "@hydraharness/harness-llm": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-settings": "workspace:^",
     "@hydraharness/schemastery": "workspace:^",
@@ -33,6 +35,8 @@
     "@hydraharness/cordis": "workspace:^"
   },
   "devDependencies": {
+    "@hydraharness/harness-llm": "workspace:^",
+    "@hydraharness/harness-session": "workspace:^",
     "@hydraharness/harness-invariants": "workspace:^",
     "@hydraharness/harness-settings": "workspace:^",
     "@hydraharness/schemastery": "workspace:^",

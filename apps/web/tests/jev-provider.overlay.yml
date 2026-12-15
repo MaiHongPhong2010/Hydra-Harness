@@ -10,3 +10,7 @@
 
 - id: browser-decisions
   disabled: false
+  config:
+    enabled: true
+    provider: jev
+    model: ''

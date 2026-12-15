@@ -1,0 +1,10 @@
+{
+  "transport": "streamable-http",
+  "beforeSignIn": ["required", "required"],
+  "accountsIsolated": true,
+  "restartGrants": ["connected", "connected"],
+  "toolCalls": [1, 1],
+  "afterSignOut": ["required", "connected"],
+  "remainingAccounts": [1, 0],
+  "privateTokenVisible": false
+}

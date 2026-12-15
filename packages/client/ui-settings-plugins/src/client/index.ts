@@ -270,6 +270,9 @@ export function apply(ctx: ClientContext): void {
       ...(importedMcp === undefined ? {} : { importedMcp }),
       ...(nativeMcp === undefined ? {} : { nativeMcp }),
       ...(userMcp === undefined ? {} : { userMcp }),
+      ...(!connection.isLoopback ? {} : {
+        openMcpAccounts: () => ctx.settingsNavigation.open({ section: 'plugins', tab: 'connector-accounts', target: {} }),
+      }),
     }),
   }, McpSettingsTab))
 

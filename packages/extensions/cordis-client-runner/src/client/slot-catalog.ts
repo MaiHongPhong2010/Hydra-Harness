@@ -1457,8 +1457,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'layout.rightTools.actions',
     kind: 'single',
     scope: 'root',
-    summary: 'Optional actions below the right-panel guide, or beside its tools while a tab is open.',
-    doc: 'Optional actions below the right-panel guide, or beside its tools while a tab is open.',
+    summary: 'Optional actions in the right-panel header while a tab is open.',
+    doc: 'Optional actions in the right-panel header while a tab is open.',
     registerOptions: [],
     ownerProps: [],
     ownerPropsReferences: [],
@@ -2073,8 +2073,8 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     key: 'settings.models.decision',
     kind: 'list',
     scope: 'root',
-    summary: 'Decision preferences and credential editors owned by their provider plugins.',
-    doc: 'Decision preferences and credential editors owned by their provider plugins.',
+    summary: 'Credential editors contributed by decision providers.',
+    doc: 'Credential editors contributed by decision providers.',
     registerOptions: [
       {
         name: 'id',
@@ -2096,7 +2096,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       },
     ],
     ownerProps: [
-      '/** Owner props for a decision provider\'s preferences and credential editor. */\nexport interface ModelsDecisionOwnerProps {\n  /** Value-free states from the page\'s refreshed credential describe. */\n  credentials: Readonly<Record<string, CredentialView>>\n  /** Whether the host settings provider is read-only. */\n  readOnly: boolean\n  /** Navigate to another Settings section. */\n  openSection: (id: string) => void\n}',
+      '/** Owner props for a decision provider\'s credential editor. */\nexport interface ModelsDecisionOwnerProps {\n  /** Value-free states from the page\'s refreshed credential describe. */\n  credentials: Readonly<Record<string, CredentialView>>\n  /** Whether the host settings provider is read-only. */\n  readOnly: boolean\n  /** Navigate to another Settings section. */\n  openSection: (id: string) => void\n}',
     ],
     ownerPropsReferences: [
       'CredentialView',

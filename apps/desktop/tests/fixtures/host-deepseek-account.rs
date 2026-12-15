@@ -593,3 +593,5 @@ async fn platform_pkce_grant_catalog_and_model_route_stay_isolated_from_api_keys
 mod catalog;
 #[path = "host-deepseek-account-details.rs"]
 mod details;
+#[path = "host-deepseek-account-removal.rs"]
+mod removal;

@@ -64,7 +64,7 @@
       - listitem:
         - text: fixture@example.test
         - button "Hide usage for fixture@example.test" [expanded]: Usage
-        - button "Refresh usage for fixture@example.test": ↻
+        - button "Refresh usage for fixture@example.test"
         - button "Remove fixture@example.test": Remove
         - text: Usage unavailable from provider
     - text: 1–1 of 1

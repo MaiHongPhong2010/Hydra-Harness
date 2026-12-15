@@ -71,6 +71,92 @@ function props(
 }
 
 describe('MarketplaceSettingsTab', () => {
+  it('fills suggested marketplace sources without starting an Add or import', async () => {
+    const face = props()
+    render(<MarketplaceSettingsTab {...face} />)
+    await screen.findByText(en.marketplaceEmpty)
+    fireEvent.click(screen.getByRole('button', { name: en.marketplaceAdd }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByLabelText(en.marketplaceGitRef), { target: { value: 'old-ref' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceAnthropic }))
+    expect(dialog.getByLabelText<HTMLInputElement>(en.marketplaceSource).value).toBe('anthropics/claude-plugins-official')
+    expect(dialog.getByLabelText<HTMLInputElement>(en.marketplaceGitRef).value).toBe('')
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceCodex }))
+    expect(dialog.getByLabelText<HTMLInputElement>(en.marketplaceSource).value).toBe('openai/plugins')
+    expect(face.addMarketplace).not.toHaveBeenCalled()
+    expect(face.importedPlugins.import).not.toHaveBeenCalled()
+  })
+
+  it('imports a selected catalog plugin from a saved source without enabling it', async () => {
+    const catalog: PluginMarketplaceSnapshot = { marketplaces: [{ ...READY.marketplaces[0]!, status: 'ready', pluginNames: ['alpha', 'toolkit'] }] }
+    const face = props({ listMarketplaces: async () => catalog })
+    render(<MarketplaceSettingsTab {...face} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.marketplaceInstall }))
+    const dialog = within(screen.getByRole('dialog', { name: en.marketplaceInstall }))
+    fireEvent.change(dialog.getByRole('combobox', { name: en.marketplaceChoosePlugin }), { target: { value: 'toolkit' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceInstall }))
+    await screen.findByText(en.marketplaceInstalled)
+    expect(face.importedPlugins.import).toHaveBeenCalledWith({ source: SOURCE, ref: 'main', plugin: 'toolkit' })
+    expect(face.importedPlugins.enable).not.toHaveBeenCalled()
+    expect(face.addMarketplace).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('retains a manually entered plugin on failure and retries its import', async () => {
+    const face = props({ listMarketplaces: async () => READY })
+    vi.mocked(face.importedPlugins.import).mockRejectedValueOnce(new Error('unavailable'))
+    render(<MarketplaceSettingsTab {...face} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.marketplaceInstall }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox', { name: en.marketplaceChoosePlugin }), { target: { value: 'toolkit' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceInstall }))
+    expect((await dialog.findByRole('alert')).textContent).toBe(en.marketplaceInstallError)
+    expect(dialog.getByRole<HTMLInputElement>('textbox', { name: en.marketplaceChoosePlugin }).value).toBe('toolkit')
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceInstall }))
+    await screen.findByText(en.marketplaceInstalled)
+    expect(face.importedPlugins.import).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears the installation confirmation when its marketplace is removed', async () => {
+    const face = props({ listMarketplaces: async () => READY })
+    render(<MarketplaceSettingsTab {...face} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.marketplaceInstall }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox', { name: en.marketplaceChoosePlugin }), { target: { value: 'toolkit' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceInstall }))
+    await screen.findByText(en.marketplaceInstalled)
+    fireEvent.click(screen.getByRole('button', { name: en.marketplaceRemove }))
+    await screen.findByText(en.marketplaceEmpty)
+    expect(screen.queryByText(en.marketplaceInstalled)).toBeNull()
+  })
+
+  it('blocks catalog imports while plugin drafts are pending', async () => {
+    const face = props({ listMarketplaces: async () => READY, hasPendingImportedChanges: () => true })
+    render(<MarketplaceSettingsTab {...face} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.marketplaceInstall }))
+    const dialog = within(screen.getByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox', { name: en.marketplaceChoosePlugin }), { target: { value: 'toolkit' } })
+    fireEvent.click(dialog.getByRole('button', { name: en.marketplaceInstall }))
+    expect((await dialog.findByRole('alert')).textContent).toBe(en.marketplacePendingPluginChanges)
+    expect(face.importedPlugins.import).not.toHaveBeenCalled()
+  })
+
+  it('keeps the acknowledged source removal when an older listing finishes later', async () => {
+    const pending = Promise.withResolvers<PluginMarketplaceSnapshot>()
+    const listMarketplaces = vi.fn().mockResolvedValueOnce(READY).mockReturnValue(pending.promise)
+    const face = props({ listMarketplaces, removeMarketplace: async () => EMPTY })
+    const view = render(<MarketplaceSettingsTab {...face} />)
+    await screen.findByText(`${SOURCE} @ main`)
+    view.rerender(<MarketplaceSettingsTab {...face} active={false} />)
+    view.rerender(<MarketplaceSettingsTab {...face} active />)
+    await waitFor(() => { expect(listMarketplaces).toHaveBeenCalledTimes(2) })
+    fireEvent.click(screen.getByRole('button', { name: en.marketplaceRemove }))
+    await screen.findByText(en.marketplaceEmpty)
+    await act(async () => { pending.resolve(READY) })
+    expect(screen.queryByText(`${SOURCE} @ main`)).toBeNull()
+    expect(screen.getByText(en.marketplaceEmpty)).toBeTruthy()
+  })
+
   it.each([false, true])('loads only when active and ignores late replies (reject: %s)', async (reject) => {
     const pending = Promise.withResolvers<PluginMarketplaceSnapshot>()
     const face = props({ listMarketplaces: vi.fn(() => pending.promise) })

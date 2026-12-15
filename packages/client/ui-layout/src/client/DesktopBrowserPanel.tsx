@@ -1606,9 +1606,6 @@ export function DesktopBrowserPanel(props: {
               activeKind={activeTab?.kind} creating={creating} workspaceOnly={workspaceOnly} onSelect={selectPanel}
               filesAvailable={filesAvailable} terminalAvailable={terminalAvailable} browserAvailable={browserAvailable}
             />
-            {terminalGroup === undefined && <div className={css.rightToolsActions} data-right-tools-actions>
-              {props.renderSlot?.('layout.rightTools.actions', {})}
-            </div>}
           </div>
         )}
       </div>

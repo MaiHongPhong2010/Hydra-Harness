@@ -1,0 +1,34 @@
+- dialog "Review plugin hooks":
+  - heading "Review plugin hooks" [level=2]
+  - button "Close hook review":
+    - img
+  - paragraph: Hooks can run commands on your computer using your account permissions. Trust them only after reviewing their definitions and the plugin source.
+  - paragraph: Inspect the hook definitions in the plugin folder before granting trust. Trust applies to the current definitions and does not enable a disabled plugin.
+  - table:
+    - rowgroup:
+      - row "Plugin claude-hook-review":
+        - rowheader "Plugin"
+        - cell "claude-hook-review"
+      - row "Version 1.0.0":
+        - rowheader "Version"
+        - cell "1.0.0"
+      - row "Source {{source}}":
+        - rowheader "Source"
+        - cell "{{source}}":
+          - code: {{source}}
+      - row "Plugin folder {{pluginRoot}}":
+        - rowheader "Plugin folder"
+        - cell "{{pluginRoot}}":
+          - code: {{pluginRoot}}
+      - row "Hook definitions hooks/hooks.json":
+        - rowheader "Hook definitions"
+        - cell "hooks/hooks.json":
+          - list:
+            - listitem:
+              - code: hooks/hooks.json
+      - row "Definition digest deb56e94a8459529d0a6714d471ce7480dc015ed600ea5de97486735c6379510":
+        - rowheader "Definition digest"
+        - cell "deb56e94a8459529d0a6714d471ce7480dc015ed600ea5de97486735c6379510":
+          - code: deb56e94a8459529d0a6714d471ce7480dc015ed600ea5de97486735c6379510
+  - button "Cancel"
+  - button "Trust hooks"

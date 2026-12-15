@@ -33,7 +33,7 @@ use super::{
     fs_tools::{self, Observations},
     imported,
     inbox::{Inbox, Splice, Target},
-    jobs, mcp, mcp_config, mcp_resources,
+    jobs, marketplace, mcp, mcp_config, mcp_resources,
     model::{Model, Part, RequestSession, Update},
     native_plugins::{self, Id as NativePlugin},
     policy::{Approval, Policy, Preset},
@@ -52,6 +52,10 @@ const MAX_REPLY_BYTES: usize = 4 * 1024 * 1024;
 mod browser_callbacks;
 #[path = "host_browser_pageagent.rs"]
 mod browser_pageagent;
+#[path = "host_decision_runtime.rs"]
+mod decision_runtime;
+#[path = "host_chat_hooks.rs"]
+mod command_hooks;
 #[path = "host_browser_delegation.rs"]
 mod browser_delegation;
 #[path = "host_agent_preset_runtime.rs"]
@@ -138,6 +142,7 @@ pub(super) struct Chat {
     tasks: AsyncMutex<JoinSet<()>>,
     mcp: Arc<mcp::Runtime>,
     imported: Arc<imported::Runtime>,
+    marketplace_queue: AsyncMutex<()>,
     native_plugins: Arc<native_plugins::Registry>,
     cli_accounts: Option<Arc<super::cli_accounts::Registry>>,
     connector_account_changes: watch::Sender<()>,
@@ -229,6 +234,7 @@ impl Decision {
 
 struct Live {
     header: Option<Header>,
+    hooks_started: bool,
     suggestion_batch: Option<Value>,
     goal: goal_runtime::LiveGoal,
     cwd: String,
@@ -572,6 +578,7 @@ impl Chat {
             Default::default()
         };
         let mcp = Arc::new(mcp::Runtime::new(
+            profile.clone(),
             Arc::clone(&settings),
             Arc::clone(&credentials),
             connectors,
@@ -627,6 +634,7 @@ impl Chat {
             tasks: AsyncMutex::new(JoinSet::new()),
             mcp,
             imported,
+            marketplace_queue: AsyncMutex::new(()),
             native_plugins,
             cli_accounts,
             connector_account_changes,
@@ -917,6 +925,64 @@ impl Chat {
             .await
     }
 
+    pub async fn configure_marketplace(
+        self: &Arc<Self>,
+        operation: marketplace::Operation,
+        args: &Value,
+    ) -> Value {
+        if !args.is_object() && !args.is_null() {
+            return bad_request("invalid marketplace request");
+        }
+        let args = args.clone();
+        let chat = Arc::clone(self);
+        self.managed(async move {
+            // A pending checkout must not hold the shared session disk lock.
+            let _guard = chat.marketplace_queue.lock().await;
+            let result = marketplace::execute(
+                chat.profile.clone(),
+                Arc::clone(&chat.imported),
+                operation,
+                args,
+            )
+            .await;
+            let view = match result {
+                Ok(view) => view,
+                Err(error) => return failure("plugin-rejected", &error.to_string(), json!({})),
+            };
+            if matches!(operation, marketplace::Operation::List | marketplace::Operation::Add) {
+                return ok(view);
+            }
+            let (catalog, _) = match chat.imported_servers().await {
+                Ok(result) => result,
+                Err(_) => return internal("could not read imported plugins"),
+            };
+            chat.notify_imported_changes();
+            if view.is_null() {
+                chat.imported_snapshot(&catalog, None).await
+            } else {
+                ok(view)
+            }
+        })
+        .await
+    }
+
+    fn notify_imported_changes(&self) {
+        for event in ["commands/change", "skills/change"] {
+            let _ = self.host.send(remote_event(event, json!([])));
+        }
+    }
+
+    async fn imported_snapshot(&self, catalog: &imported::Catalog, selected: Option<&str>) -> Value {
+        match self
+            .imported
+            .snapshot(catalog, &self.mcp, selected, self.native_plugins.enabled(NativePlugin::Mcp))
+            .await
+        {
+            Ok(view) => ok(view),
+            Err(_) => internal("could not describe imported plugins"),
+        }
+    }
+
     pub async fn configure_imported(
         self: &Arc<Self>,
         operation: imported::Operation,
@@ -965,23 +1031,9 @@ impl Chat {
                 operation,
                 imported::Operation::Enable | imported::Operation::Disable
             ) {
-                for event in ["commands/change", "skills/change"] {
-                    let _ = chat.host.send(remote_event(event, json!([])));
-                }
+                chat.notify_imported_changes();
             }
-            match chat
-                .imported
-                .snapshot(
-                    &catalog,
-                    &chat.mcp,
-                    selected.as_deref(),
-                    chat.native_plugins.enabled(NativePlugin::Mcp),
-                )
-                .await
-            {
-                Ok(view) => ok(view),
-                Err(_) => internal("could not describe imported plugins"),
-            }
+            chat.imported_snapshot(&catalog, selected.as_deref()).await
         })
         .await
     }
@@ -1228,6 +1280,7 @@ impl Chat {
         Ok(tokio::task::spawn_blocking(move || {
             let settings = settings.snapshot();
             let credentials = credentials.snapshot();
+            let account_enabled = settings.deepseek_account_catalog().enabled;
             let account = account.map(|(catalog, authorization, runtime)| {
                 deepseek_account_runtime::provider(&settings, &credentials, &catalog, authorization, runtime)
                     .map_err(|error| error.to_string())
@@ -1242,7 +1295,7 @@ impl Chat {
                 &owner,
             );
             if let Some(account) = account {
-                catalog.set_deepseek_account(account);
+                catalog.set_deepseek_account(account_enabled, account);
             }
             catalog
         })
@@ -1663,10 +1716,12 @@ impl Chat {
             };
         }
         let settings = Arc::clone(&self.settings);
+        let decisions = self.native_plugins.enabled(NativePlugin::Decisions);
         match tokio::task::spawn_blocking(move || {
             let snapshot = settings.snapshot();
             Namespace::PUBLIC
                 .into_iter()
+                .filter(|ns| decisions || !matches!(ns, Namespace::Decisions | Namespace::Jev))
                 .map(|ns| settings.descriptor(&snapshot, ns))
                 .collect::<Vec<_>>()
         })
@@ -1884,6 +1939,12 @@ impl Chat {
             .await
             {
                 Ok(Ok(Some((mut view, changed)))) => {
+                    if changed
+                        && namespace == Namespace::DeepSeekAccount
+                        && target.workspace_id.is_none()
+                    {
+                        chat.deepseek_account.invalidate();
+                    }
                     if changed && namespace == Namespace::Repeat {
                         chat.reset_repeat_guards();
                     }
@@ -3755,6 +3816,7 @@ impl Chat {
             id.to_owned(),
             Live {
                 header: seed.header,
+                hooks_started: false,
                 suggestion_batch: None,
                 goal: goal_runtime::LiveGoal::default(),
                 cwd: seed.cwd,
@@ -4096,13 +4158,20 @@ impl Chat {
     }
 
     async fn drive(self: &Arc<Self>, id: &str, driver: &mut Driver) -> io::Result<()> {
-        while let Some(mut cancel) = self.open_turn(id, driver).await? {
+        loop {
+            driver.command_hooks = self.load_command_hooks(id).await?;
+            let Some(mut cancel) = self.open_turn(id, driver).await? else {
+                return Ok(());
+            };
             let mut completion = "completed";
             let mut step = 1;
             loop {
                 let end = self.step(id, driver, step, &mut cancel).await?;
                 if matches!(end, StepEnd::Normal("max-tokens")) {
                     completion = "max-tokens";
+                }
+                if matches!(end, StepEnd::Normal("completed")) && !*cancel.borrow() {
+                    self.stopping_hooks(id, driver, &cancel).await?;
                 }
                 match self.advance_turn(id, driver, step, end, completion).await? {
                     AfterStep::Next(events) => {
@@ -4115,7 +4184,6 @@ impl Chat {
                 }
             }
         }
-        Ok(())
     }
 
     fn reset_repeat_chain(&self, id: &str, messages: &[Value]) {
@@ -4267,6 +4335,12 @@ impl Chat {
             };
         let _disk = disk;
         let mut claim = self.live.lock().unwrap()[id].inbox.claim(true);
+        let first = {
+            let mut live = self.live.lock().unwrap();
+            let session = live.get_mut(id).expect("driver owns an attached session");
+            !std::mem::replace(&mut session.hooks_started, true)
+        };
+        driver.command_hooks.start(first, child, driver.turn);
         self.reset_job_wakes(id, &claim.1);
         self.reset_repeat_chain(id, &claim.1);
         let prepared = self
@@ -4281,7 +4355,7 @@ impl Chat {
         );
         let plan = self.prepare_plan_boundary(id, driver, &mut claim.1, &mut rows);
         let reminder_time = append_latest_reminder(driver, &mut claim.1, &cancel)?;
-        rows.extend(step_rows(driver.turn, 1, claim));
+        rows.extend(driver.command_hooks.step_rows(driver.turn, 1, claim));
         let events = self
             .commit_locked_with_time(id, &driver.writer, rows, reminder_time, None)
             .await?;
@@ -4436,7 +4510,7 @@ impl Chat {
                 &mut claim.1,
                 continuation.as_ref().expect("step claim owns cancellation"),
             )?;
-            rows.extend(step_rows(driver.turn, step + 1, claim));
+            rows.extend(driver.command_hooks.step_rows(driver.turn, step + 1, claim));
             let events = self
                 .commit_locked_with_time(id, &driver.writer, rows, reminder_time, None)
                 .await?;
@@ -4501,6 +4575,9 @@ impl Chat {
         step: u64,
         cancel: &mut watch::Receiver<bool>,
     ) -> io::Result<StepEnd> {
+        if let Some(end) = self.prompt_hooks(id, driver, step, cancel).await? {
+            return Ok(end);
+        }
         self.ensure_title(id, &driver.writer).await?;
         let mut instruction_generation = driver.writer.lock().unwrap().context.generation;
         if !driver
@@ -5959,6 +6036,11 @@ impl Chat {
             )
             .with_browser_debug((cef && !browser_child && child_mode.is_none()).then(|| settings.browser_debug()))
             .with_browser_lab(browser_parent.then(browser_delegation::schema), browser_child, lab_enabled)
+            .with_decisions(
+                scoped(NativePlugin::Decisions)
+                    && self.native_plugins.enabled(NativePlugin::Decisions)
+                    && self.settings.read_snapshot(|snapshot| snapshot.decisions().enabled),
+            )
             .with_composition(Arc::clone(&composition));
         let offered = if creator { offered.for_creator() } else { offered };
         model.normalized_image_access = model.images
@@ -6462,6 +6544,7 @@ impl Chat {
                 drop(_disk);
                 let coordinates = Step {
                     session: id,
+                    model: &model,
                     turn: turn_no,
                     number: step,
                     turn_seq: driver.turn_seq,
@@ -6516,8 +6599,15 @@ impl Chat {
                             .await?;
                         (vec![result], None, None)
                     } else {
-                        Box::pin(self.tool_rows(&coordinates, driver, &offered, invocation, cancel))
-                            .await?
+                        Box::pin(self.tool_rows(
+                            &coordinates,
+                            driver,
+                            &offered,
+                            invocation,
+                            &mut additional_contexts,
+                            cancel,
+                        ))
+                        .await?
                     };
                     if let (Some(config), Some(tool), Some(result)) = (
                         mutations.as_ref(),
@@ -6615,17 +6705,14 @@ impl Chat {
         cancel: &watch::Receiver<bool>,
     ) -> io::Result<Row> {
         if let Some(reason) = self
-            .check_tool_hooks(step, &driver.writer, &invocation, cancel)
+            .check_tool_hooks(step, driver, &invocation, cancel)
             .await?
         {
             return Ok(invocation.refused(step, &reason));
         }
-        let Invocation {
-            call,
-            seq,
-            arguments,
-            ..
-        } = invocation;
+        let call = invocation.call;
+        let seq = invocation.seq.clone();
+        let arguments = invocation.arguments;
         let result =
             |text: &str| tool_result(step.turn, step.number, call, seq.clone(), text, true);
         if *cancel.borrow() {
@@ -6673,14 +6760,17 @@ impl Chat {
         };
         worker.stop().await?;
         let (content, error) = execution?;
-        Ok(tool_result_blocks(
+        let mut row = tool_result_blocks(
             step.turn,
             step.number,
             call,
             seq,
             json!(content),
             error,
-        ))
+        );
+        self.post_tool_hooks(step, driver, &invocation, &mut row, additional_contexts, &cancel)
+            .await?;
+        Ok(row)
     }
 
     async fn code_dispatches(
@@ -6754,7 +6844,7 @@ impl Chat {
             };
             let observe = !*signal.borrow();
             let (mut rows, change, raw_value) = Box::pin(self
-                .tool_rows(step, driver, offered, invocation, signal))
+                .tool_rows(step, driver, offered, invocation, additional_contexts, signal))
                 .await?;
             additional_contexts.extend(self.take_goal_contexts(step.session, root));
             if observe {
@@ -6883,16 +6973,37 @@ impl Chat {
         driver: &Driver,
         offered: &Offered,
         invocation: Invocation<'_>,
+        additional_contexts: &mut Vec<Value>,
         cancel: &watch::Receiver<bool>,
     ) -> io::Result<(Vec<Row>, Option<Change>, Option<Value>)> {
         if invocation.tool.is_some() {
             if let Some(reason) = self
-                .check_tool_hooks(step, &driver.writer, &invocation, cancel)
+                .check_tool_hooks(step, driver, &invocation, cancel)
                 .await?
             {
                 return Ok((vec![invocation.refused(step, &reason)], None, None));
             }
         }
+        let (mut rows, change, value) = self
+            .dispatch_tool(step, driver, offered, invocation.clone(), cancel)
+            .await?;
+        if invocation.tool.is_some() {
+            if let Some(result) = rows.iter_mut().rev().find(|row| row.0 == "tool/result") {
+                self.post_tool_hooks(step, driver, &invocation, result, additional_contexts, cancel)
+                    .await?;
+            }
+        }
+        Ok((rows, change, value))
+    }
+
+    async fn dispatch_tool(
+        self: &Arc<Self>,
+        step: &Step<'_>,
+        driver: &Driver,
+        offered: &Offered,
+        invocation: Invocation<'_>,
+        cancel: &watch::Receiver<bool>,
+    ) -> io::Result<(Vec<Row>, Option<Change>, Option<Value>)> {
         if matches!(invocation.tool, Some(Tool::Workflow | Tool::Ralph)) {
             let outcome = if matches!(invocation.tool, Some(Tool::Ralph)) {
                 self.ralph_tool(step, driver, &invocation, cancel).await
@@ -6931,6 +7042,11 @@ impl Chat {
             seq,
             ..
         } = invocation;
+        if let Some(Tool::Decision(_)) = tool {
+            let output = Box::pin(self.decide(step, &driver.writer, call, arguments, cancel)).await?;
+            let result = tool_result(step.turn, step.number, call, seq, &output.text, false);
+            return Ok((vec![result], None, Some(output.value)));
+        }
         if let Some(Tool::Lsp(config)) = tool {
             let cwd = self.session_cwd(step.session).filter(|value| !value.is_empty());
             let profile = self.profile.clone();
@@ -7766,7 +7882,7 @@ impl Chat {
     async fn check_tool_hooks(
         &self,
         step: &Step<'_>,
-        writer: &Arc<Mutex<Writer>>,
+        driver: &Driver,
         invocation: &Invocation<'_>,
         cancel: &watch::Receiver<bool>,
     ) -> io::Result<Option<String>> {
@@ -7802,7 +7918,7 @@ impl Chat {
             audit["outcome"] = json!(outcome);
             self.commit(
                 step.session,
-                writer,
+                &driver.writer,
                 vec![("wasm/hook", audit, json!({"ignorable":true}))],
             )
             .await?;
@@ -7810,7 +7926,7 @@ impl Chat {
                 return Ok(reason);
             }
         }
-        Ok(None)
+        self.pre_tool_hooks(step, driver, invocation, cancel).await
     }
 
     async fn prepare_skills(
@@ -8308,6 +8424,7 @@ impl Chat {
 
 struct Step<'a> {
     session: &'a str,
+    model: &'a Model,
     turn: u64,
     number: u64,
     turn_seq: u64,
@@ -8326,6 +8443,7 @@ enum FileOutcome {
     Image(fs_tools::ImageRead),
 }
 
+#[derive(Clone)]
 struct Invocation<'a> {
     call: &'a str,
     root: &'a str,
@@ -8837,6 +8955,7 @@ fn prior_call_ids(events: &[Value]) -> HashSet<String> {
 
 struct Driver {
     writer: Arc<Mutex<Writer>>,
+    command_hooks: command_hooks::Turn,
     agent_preset: Option<agent_presets::Resolved>,
     settings: Option<super::profile::Snapshot>,
     turn: u64,
@@ -8976,6 +9095,7 @@ fn admit(
             events,
             driver: Driver {
                 writer: Arc::new(Mutex::new(writer)),
+                command_hooks: Default::default(),
                 agent_preset,
                 settings: None,
                 turn,
@@ -9037,6 +9157,7 @@ fn admit(
         events,
         driver: Driver {
             writer: Arc::new(Mutex::new(writer)),
+            command_hooks: Default::default(),
             agent_preset,
             settings: None,
             turn: 0,

@@ -50,6 +50,16 @@
       - text: Video model
       - combobox "Video model":
         - option "Automatic fallback" [selected]
+    - region "Decision model":
+      - text: Decision model
+      - combobox "Decision model":
+        - option "Off"
+        - option "Follow session model"
+        - option "Jev" [selected]
+      - paragraph: Advises agent and subagent loops when they request a choice between actions. Existing tool permissions apply.
+      - paragraph: "Model: typesafe-ai/jev"
+      - status: API key configured
+      - button "Configure Jev"
   - region "Provider catalogs":
     - heading "Provider catalogs" [level=3]
     - searchbox "Search configured providers"
@@ -71,13 +81,3 @@
       - button "Add provider":
         - img
         - text: Add provider
-  - region "Decision model":
-    - heading "Decision model" [level=3]
-    - text: Decision model
-    - combobox "Decision model":
-      - option "Off"
-      - option "Jev" [selected]
-    - paragraph: Jev advises browser_decide on candidate actions. It does not execute them.
-    - paragraph: "Model: typesafe-ai/jev"
-    - status: API key configured
-    - button "Configure Jev"

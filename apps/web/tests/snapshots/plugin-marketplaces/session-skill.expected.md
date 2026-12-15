@@ -1,0 +1,6 @@
+- region "Current session skills":
+  - heading "Current session skills" [level=4]
+  - list:
+    - listitem:
+      - strong: office
+      - paragraph: Load this skill to enable Render Document, Convert Document and Recalculate Workbook.

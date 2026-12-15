@@ -1,0 +1,28 @@
+- tabpanel "MCP":
+  - heading "MCP connections" [level=3]
+  - paragraph: Manage your servers and the connections provided by installed plugins.
+  - button "Refresh MCP servers"
+  - region "Your MCP servers":
+    - heading "Your MCP servers" [level=3]
+    - text: "0"
+    - button "Refresh your MCP servers"
+    - button "Add server":
+      - img
+      - text: Add server
+    - paragraph: Saved in your settings file, so they come back the next time you start.
+    - paragraph: You have not added any MCP servers.
+  - region "Plugin MCP servers":
+    - heading "Plugin MCP servers" [level=3]
+    - text: "2"
+    - paragraph: Claude and Codex plugins keep their own server settings. Enable the plugin and the server to use its tools.
+    - article:
+      - strong: figma
+      - text: codex-design · 1.0.0
+      - code: {{codexSource}}
+      - text: Remote HTTP
+      - code: https://mcp.example.invalid
+      - text: Sign-in unavailable on this Host
+      - paragraph: OAuth sign-in for imported MCP servers requires the native Host. This server has not been connected.
+      - text: Connection failed
+      - switch "Disable figma" [checked]
+      - group: Tools and permissions (0)

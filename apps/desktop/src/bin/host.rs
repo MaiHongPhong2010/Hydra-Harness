@@ -180,10 +180,18 @@ mod image_codec;
 mod image_normalization;
 #[path = "../host_image_offload.rs"]
 mod image_offload;
+#[path = "../host_hooks.rs"]
+mod hooks;
+#[path = "../host_user_hooks.rs"]
+mod user_hooks;
 #[path = "../host_imported.rs"]
 mod imported;
 #[path = "../host_imported_content.rs"]
 mod imported_content;
+#[path = "../host_marketplace.rs"]
+mod marketplace;
+#[path = "../host_marketplace_git.rs"]
+mod marketplace_git;
 #[path = "../host_inbox.rs"]
 mod inbox;
 #[path = "../host_inspection.rs"]
@@ -336,6 +344,8 @@ mod skills;
 mod stdio;
 #[path = "../host_subagents.rs"]
 mod subagents;
+#[path = "../host_decision_config.rs"]
+mod decision_config;
 #[path = "../host_suggestions.rs"]
 mod suggestions;
 #[path = "../host_time_context.rs"]
@@ -529,7 +539,9 @@ enum RpcMethod {
     OpenAgentPreset,
     RemoveAgentPreset,
     McpConfig(mcp_config::Operation),
+    UserHooks(user_hooks::Operation),
     Imported(imported::Operation),
+    Marketplace(marketplace::Operation),
     NativePlugins(native_plugins::Operation),
     Authorization(authorization::Operation),
     Goal(goals::Operation),
@@ -544,7 +556,7 @@ enum RpcMethod {
 }
 
 impl RpcMethod {
-    const ALL: [Self; 119] = [
+    const ALL: [Self; 131] = [
         Self::AgentTeam(AgentTeamRpc::Get),
         Self::AgentTeam(AgentTeamRpc::SetEnabled),
         Self::Schedule(ScheduleRpc::Catalog),
@@ -648,12 +660,24 @@ impl RpcMethod {
         Self::McpConfig(mcp_config::Operation::Define),
         Self::McpConfig(mcp_config::Operation::Enable),
         Self::McpConfig(mcp_config::Operation::Remove),
+        Self::UserHooks(user_hooks::Operation::List),
+        Self::UserHooks(user_hooks::Operation::Define),
+        Self::UserHooks(user_hooks::Operation::SetEnabled),
+        Self::UserHooks(user_hooks::Operation::Remove),
         Self::Imported(imported::Operation::List),
         Self::Imported(imported::Operation::Info),
         Self::Imported(imported::Operation::Enable),
         Self::Imported(imported::Operation::Disable),
+        Self::Imported(imported::Operation::Trust),
+        Self::Imported(imported::Operation::Untrust),
         Self::Imported(imported::Operation::Server),
         Self::Imported(imported::Operation::Approval),
+        Self::Marketplace(marketplace::Operation::List),
+        Self::Marketplace(marketplace::Operation::Add),
+        Self::Marketplace(marketplace::Operation::SetEnabled),
+        Self::Marketplace(marketplace::Operation::Remove),
+        Self::Marketplace(marketplace::Operation::ImportPlugin),
+        Self::Marketplace(marketplace::Operation::RemovePlugin),
         Self::NativePlugins(native_plugins::Operation::List),
         Self::NativePlugins(native_plugins::Operation::Enable),
         Self::Goal(goals::Operation::Create),
@@ -707,10 +731,12 @@ impl RpcMethod {
         matches!(
             self,
             Self::McpConfig(_)
+                | Self::UserHooks(_)
                 | Self::DeepSeekChatImportLimits
                 | Self::ConnectorAccounts(_)
                 | Self::AnswerContinuedQuestion
                 | Self::Imported(_)
+                | Self::Marketplace(_)
                 | Self::Schedule(_)
                 | Self::NativePlugins(_)
                 | Self::PluginRecommendationInfo
@@ -879,11 +905,27 @@ impl RpcMethod {
                 mcp_config::Operation::Enable => "pluginInventory/setMcpServerEnabled",
                 mcp_config::Operation::Remove => "pluginInventory/removeMcpServer",
             },
+            Self::UserHooks(operation) => match operation {
+                user_hooks::Operation::List => "pluginInventory/listHookRecords",
+                user_hooks::Operation::Define => "pluginInventory/defineHookRecord",
+                user_hooks::Operation::SetEnabled => "pluginInventory/setHookRecordEnabled",
+                user_hooks::Operation::Remove => "pluginInventory/removeHookRecord",
+            },
+            Self::Marketplace(operation) => match operation {
+                marketplace::Operation::List => "pluginInventory/listMarketplaces",
+                marketplace::Operation::Add => "pluginInventory/addMarketplace",
+                marketplace::Operation::SetEnabled => "pluginInventory/setMarketplaceEnabled",
+                marketplace::Operation::Remove => "pluginInventory/removeMarketplace",
+                marketplace::Operation::ImportPlugin => "pluginInventory/importPlugin",
+                marketplace::Operation::RemovePlugin => "pluginInventory/removePlugin",
+            },
             Self::Imported(operation) => match operation {
                 imported::Operation::List => "pluginInventory/listImportedPlugins",
                 imported::Operation::Info => "pluginInventory/infoPlugin",
                 imported::Operation::Enable => "pluginInventory/enablePlugin",
                 imported::Operation::Disable => "pluginInventory/disablePlugin",
+                imported::Operation::Trust => "pluginInventory/trustPlugin",
+                imported::Operation::Untrust => "pluginInventory/untrustPlugin",
                 imported::Operation::Server => "pluginInventory/setPluginMcpServerEnabled",
                 imported::Operation::Approval => "pluginInventory/setPluginMcpToolApproval",
             },
@@ -1891,6 +1933,20 @@ impl Host {
                         .as_ref()
                         .unwrap()
                         .configure_mcp(operation, &body["payload"]["args"])
+                        .await
+                }
+                RpcMethod::UserHooks(operation) => {
+                    self.chat
+                        .as_ref()
+                        .unwrap()
+                        .configure_user_hooks(operation, &body["payload"]["args"])
+                        .await
+                }
+                RpcMethod::Marketplace(operation) => {
+                    self.chat
+                        .as_ref()
+                        .unwrap()
+                        .configure_marketplace(operation, &body["payload"]["args"])
                         .await
                 }
                 RpcMethod::Imported(operation) => {

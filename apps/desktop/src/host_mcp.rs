@@ -1,5 +1,6 @@
 //! Lazy discovery and supervised invocation of enabled MCP servers.
 
+use super::mcp_connectors::{self, ToolLoading};
 use futures_util::{stream, StreamExt};
 use process_wrap::tokio::{CommandWrap, KillOnDrop};
 use reqwest::{header, redirect, Url};
@@ -31,16 +32,15 @@ use tokio::{
     sync::{watch, Mutex},
     time::timeout,
 };
-use super::mcp_connectors::{self, ToolLoading};
 
-#[path = "host_mcp_resource_runtime.rs"]
-mod resource_runtime;
 #[path = "host_mcp_oauth.rs"]
 pub(super) mod oauth;
 #[path = "host_mcp_oauth_protocol.rs"]
 mod oauth_protocol;
 #[path = "host_mcp_oauth_transport.rs"]
 mod oauth_transport;
+#[path = "host_mcp_resource_runtime.rs"]
+mod resource_runtime;
 
 const MAX_MATCHES: usize = 6;
 const MAX_PAGES: usize = 8;
@@ -89,12 +89,14 @@ pub(super) struct PluginPolicy {
 
 type Client = RunningService<RoleClient, ()>;
 pub(super) struct Runtime {
+    profile: PathBuf,
     reload: Mutex<()>,
     slots: Mutex<HashMap<SlotKey, Arc<Slot>>>,
     settings: Arc<super::profile::Settings>,
     connectors: mcp_connectors::Config,
     pub(super) oauth: Arc<oauth::Manager>,
     oauth_watcher: StdMutex<Option<(watch::Sender<bool>, tokio::task::JoinHandle<()>)>>,
+    imported_account_labels: StdMutex<BTreeMap<String, String>>,
 }
 
 struct Slot {
@@ -206,6 +208,8 @@ pub(super) struct Server {
     grant_id: Option<uuid::Uuid>,
     #[serde(skip)]
     connector: Option<(oauth::Connector, ToolLoading)>,
+    #[serde(skip)]
+    imported_label: Option<String>,
     #[serde(flatten)]
     transport: Transport,
     #[serde(default = "default_call_timeout")]
@@ -227,9 +231,15 @@ impl Server {
 
     pub(super) fn oauth_binding(&self) -> Option<oauth::Binding> {
         match &self.transport {
-            Transport::StreamableHttp { url, oauth: Some(config), .. } => {
-                Some(oauth::Binding::new(self.name.clone(), url.clone(), config.clone()))
-            }
+            Transport::StreamableHttp {
+                url,
+                oauth: Some(config),
+                ..
+            } => Some(oauth::Binding::new(
+                self.name.clone(),
+                url.clone(),
+                config.clone(),
+            )),
             _ => None,
         }
     }
@@ -312,10 +322,32 @@ pub(super) fn servers(rows: &[Value], scope: &Scope) -> io::Result<Vec<Server>> 
 
 pub(super) fn unique_oauth_keys(rows: &[Value]) -> bool {
     let mut keys = HashSet::new();
-    rows.iter().filter_map(|row| row["oauth"]["credentialKey"].as_str()).all(|key| keys.insert(key))
+    rows.iter()
+        .filter_map(|row| row["oauth"]["credentialKey"].as_str())
+        .all(|key| keys.insert(key))
 }
 
 pub(super) fn definition(row: &Value, scope: &Scope) -> io::Result<Server> {
+    if row["oauth"]["credentialKey"]
+        .as_str()
+        .is_some_and(imported_credential_key)
+    {
+        return Err(invalid_settings());
+    }
+    parse_definition(row, scope)
+}
+
+fn imported_credential_key(key: &str) -> bool {
+    key.strip_prefix("mcp-client/plugin-")
+        .is_some_and(|suffix| {
+            suffix.len() == 64
+                && suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        })
+}
+
+fn parse_definition(row: &Value, scope: &Scope) -> io::Result<Server> {
     if !row.is_object() {
         return Err(invalid_settings());
     }
@@ -377,7 +409,9 @@ pub(super) fn definition(row: &Value, scope: &Scope) -> io::Result<Server> {
                     !config.valid()
                         || !oauth_endpoint(&address)
                         || bearer_token_env_var.is_some()
-                        || headers.keys().any(|name| name.eq_ignore_ascii_case("authorization"))
+                        || headers
+                            .keys()
+                            .any(|name| name.eq_ignore_ascii_case("authorization"))
                 })
             {
                 return Err(invalid_settings());
@@ -395,10 +429,14 @@ pub(super) fn registered_connector(
     loading: ToolLoading,
     url: &str,
 ) -> Server {
-    let mut server = definition(&json!({
-        "name":vendor.server_name(), "transport":"streamable-http", "url":url,
-        "oauth":{"credentialKey":vendor.credential_key()}
-    }), &None).expect("validated managed MCP connector");
+    let mut server = definition(
+        &json!({
+            "name":vendor.server_name(), "transport":"streamable-http", "url":url,
+            "oauth":{"credentialKey":vendor.credential_key()}
+        }),
+        &None,
+    )
+    .expect("validated managed MCP connector");
     server.owner = Owner::Connector;
     server.connector = Some((vendor, loading));
     server
@@ -410,11 +448,20 @@ pub(super) fn imported(
     revision: &str,
     policy: PluginPolicy,
 ) -> io::Result<Server> {
-    let mut server = definition(row, &None)?;
-    if server.oauth_binding().is_some() {
+    let mut server = parse_definition(row, &None)?;
+    if server
+        .oauth_binding()
+        .is_some_and(|binding| !imported_credential_key(binding.key()))
+    {
         return Err(invalid_settings());
     }
     server.owner = Owner::Imported(identity.to_owned());
+    server.imported_label = row["pluginServerName"].as_str().map(|name| {
+        format!(
+            "{} · {name}",
+            identity.split('@').next().unwrap_or(identity)
+        )
+    });
     server.policy = Some(policy);
     server.revision = revision.to_owned();
     Ok(server)
@@ -435,6 +482,7 @@ pub(super) fn external(
         revision,
         grant_id: None,
         connector: None,
+        imported_label: None,
         transport: Transport::Confined { spec },
         tool_call_timeout_ms,
     }
@@ -456,6 +504,7 @@ pub(super) fn invalid_settings() -> io::Error {
 
 impl Runtime {
     pub fn new(
+        profile: PathBuf,
         settings: Arc<super::profile::Settings>,
         credentials: Arc<super::credentials::Credentials>,
         connectors: mcp_connectors::Config,
@@ -465,17 +514,60 @@ impl Runtime {
             connectors.check_rows(&settings.mcp_rows()?)?;
         }
         Ok(Self {
+            profile,
             reload: Mutex::new(()),
             slots: Mutex::new(HashMap::new()),
             settings,
             connectors,
             oauth: oauth::Manager::new(credentials, account_changes),
             oauth_watcher: StdMutex::new(None),
+            imported_account_labels: StdMutex::new(BTreeMap::new()),
         })
     }
 
     pub fn connectors(&self) -> &mcp_connectors::Config {
         &self.connectors
+    }
+
+    fn observe_imported_account_labels(&self, servers: &[Server]) {
+        *self.imported_account_labels.lock().unwrap() = servers
+            .iter()
+            .filter_map(|server| Some((server.name.clone(), server.imported_label.clone()?)))
+            .collect();
+    }
+
+    /// Project imported account provenance over the shared resource-bound authorization state.
+    pub async fn account_view(&self, binding: &oauth::Binding) -> Value {
+        let mut view = self.oauth.account_view(binding).await;
+        if let Some(label) = self
+            .imported_account_labels
+            .lock()
+            .unwrap()
+            .get(binding.name())
+        {
+            view["title"] = json!(label);
+            view["hint"] = json!("MCP account supplied by an installed plugin");
+        }
+        view
+    }
+
+    /// Return observed authorization without exposing a grant or an authorization link.
+    pub async fn imported_authentication(&self, server: &Server) -> &'static str {
+        let Some(binding) = server.oauth_binding() else {
+            return match &server.transport {
+                Transport::Stdio { .. } => "not-applicable",
+                _ => "unknown",
+            };
+        };
+        let view = self.oauth.account_view(&binding).await;
+        if view["active"].is_object() {
+            return "connecting";
+        }
+        match view["state"].as_str() {
+            Some("connected") => "connected",
+            Some("disconnected") => "reconnect",
+            _ => "required",
+        }
     }
 
     pub fn watch_oauth(self: &Arc<Self>) {
@@ -505,11 +597,18 @@ impl Runtime {
                         initial = false;
                     }
                     runtime.retire_stale_oauth().await;
-                    runtime.sync_connectors(runtime.connectors.definitions()).await
+                    runtime
+                        .sync_connectors(runtime.connectors.definitions())
+                        .await
                 };
-                let eager: Vec<_> = connectors.into_iter().filter(|server| {
-                    server.connector().is_some_and(|(_, loading)| loading == ToolLoading::Eager)
-                }).collect();
+                let eager: Vec<_> = connectors
+                    .into_iter()
+                    .filter(|server| {
+                        server
+                            .connector()
+                            .is_some_and(|(_, loading)| loading == ToolLoading::Eager)
+                    })
+                    .collect();
                 if !eager.is_empty() {
                     runtime.connector_catalog(&eager, &stopped).await;
                 }
@@ -528,14 +627,29 @@ impl Runtime {
     async fn refresh_oauth(&self) -> io::Result<Vec<oauth::Binding>> {
         let settings = Arc::clone(&self.settings);
         let connectors = self.connectors.clone();
+        let profile = self.profile.clone();
         let current = tokio::task::spawn_blocking(move || {
             let mut servers = super::mcp_config::effective(&settings, &None, &connectors)?;
             servers.extend(connectors.definitions());
-            Ok::<_, io::Error>(servers.iter().filter_map(Server::oauth_binding).collect::<Vec<_>>())
-        }).await?;
-        let bindings = current.as_ref().cloned().unwrap_or_default();
-        self.oauth.reconcile(bindings).await.map_err(io::Error::other)?;
-        current
+            servers.extend(super::imported::Catalog::read(&profile)?.servers()?);
+            Ok::<_, io::Error>(servers)
+        })
+        .await?;
+        if let Ok(servers) = &current {
+            self.observe_imported_account_labels(servers);
+        }
+        let bindings: Vec<_> = current
+            .as_ref()
+            .into_iter()
+            .flatten()
+            .filter_map(Server::oauth_binding)
+            .collect();
+        let result = bindings.clone();
+        self.oauth
+            .reconcile(bindings)
+            .await
+            .map_err(io::Error::other)?;
+        current.map(|_| result)
     }
 
     pub async fn refresh(
@@ -547,9 +661,24 @@ impl Runtime {
         let (scope, current) = tokio::task::spawn_blocking(load).await??;
         let registered = self.connectors.definitions();
         if scope.is_none() {
-            let bindings = current.as_ref().into_iter().flatten().chain(&registered)
-                .filter_map(Server::oauth_binding).collect();
-            self.oauth.reconcile(bindings).await.map_err(io::Error::other)?;
+            let profile = self.profile.clone();
+            let imported = tokio::task::spawn_blocking(move || {
+                super::imported::Catalog::read(&profile)?.servers()
+            })
+            .await??;
+            self.observe_imported_account_labels(&imported);
+            let bindings = current
+                .as_ref()
+                .into_iter()
+                .flatten()
+                .chain(&registered)
+                .chain(&imported)
+                .filter_map(Server::oauth_binding)
+                .collect();
+            self.oauth
+                .reconcile(bindings)
+                .await
+                .map_err(io::Error::other)?;
         } else {
             // Scratch and workspace rows can select a profile grant only by its exact binding.
             let _ = self.refresh_oauth().await;
@@ -575,10 +704,13 @@ impl Runtime {
 
     async fn sync_connectors(&self, mut registered: Vec<Server>) -> Vec<Arc<Server>> {
         for server in &mut registered {
-            let binding = server.oauth_binding().expect("named MCP connector has OAuth");
+            let binding = server
+                .oauth_binding()
+                .expect("named MCP connector has OAuth");
             server.grant_id = self.oauth.generation(&binding).await;
         }
-        self.reconcile_where(|server| server.owner == Owner::Connector, registered).await
+        self.reconcile_where(|server| server.owner == Owner::Connector, registered)
+            .await
     }
 
     pub async fn shutdown(&self) {
@@ -606,7 +738,11 @@ impl Runtime {
 
     pub async fn retire_oauth(&self, binding: &oauth::Binding) {
         let _reload = self.reload.lock().await;
-        self.reconcile_where(|server| server.oauth_binding().as_ref() == Some(binding), Vec::new()).await;
+        self.reconcile_where(
+            |server| server.oauth_binding().as_ref() == Some(binding),
+            Vec::new(),
+        )
+        .await;
     }
 
     pub async fn retry_oauth(&self, binding: &oauth::Binding) -> Result<(), &'static str> {
@@ -616,9 +752,26 @@ impl Runtime {
         self.retire_oauth(binding).await;
         let settings = Arc::clone(&self.settings);
         let connectors = self.connectors.clone();
-        let servers = self.refresh(move || Ok((None, super::mcp_config::effective(&settings, &None, &connectors))))
-            .await.map_err(|_| "Unable to load MCP server settings.")?;
-        let server = servers.into_iter().find(|server| server.oauth_binding().as_ref() == Some(binding))
+        let mut servers = self
+            .refresh(move || {
+                Ok((
+                    None,
+                    super::mcp_config::effective(&settings, &None, &connectors),
+                ))
+            })
+            .await
+            .map_err(|_| "Unable to load MCP server settings.")?;
+        let profile = self.profile.clone();
+        let (_, imported) = self
+            .refresh_imported(move || {
+                Ok(((), super::imported::Catalog::read(&profile)?.servers()?))
+            })
+            .await
+            .map_err(|_| "Unable to load imported MCP servers.")?;
+        servers.extend(imported);
+        let server = servers
+            .into_iter()
+            .find(|server| server.oauth_binding().as_ref() == Some(binding))
             .ok_or("MCP server settings changed.")?;
         let (_signal, cancel) = watch::channel(false);
         if server.connector().is_some() {
@@ -632,7 +785,11 @@ impl Runtime {
     }
 
     async fn retire_stale_oauth(&self) {
-        let servers: Vec<_> = self.slots.lock().await.values()
+        let servers: Vec<_> = self
+            .slots
+            .lock()
+            .await
+            .values()
             .filter_map(|slot| Some((Arc::clone(&slot.server), slot.server.oauth_binding()?)))
             .collect();
         let mut stale = Vec::new();
@@ -642,7 +799,11 @@ impl Runtime {
             }
         }
         if !stale.is_empty() {
-            self.reconcile_where(|server| stale.iter().any(|old| std::ptr::eq(old.as_ref(), server)), Vec::new()).await;
+            self.reconcile_where(
+                |server| stale.iter().any(|old| std::ptr::eq(old.as_ref(), server)),
+                Vec::new(),
+            )
+            .await;
         }
     }
 
@@ -651,16 +812,48 @@ impl Runtime {
         load: impl FnOnce() -> io::Result<(T, Vec<Server>)> + Send + 'static,
     ) -> io::Result<(T, Vec<Arc<Server>>)> {
         let _reload = self.reload.lock().await;
-        let loaded = tokio::task::spawn_blocking(load).await?.and_then(|(value, servers)| {
-            self.connectors.check_names(servers.iter().map(Server::name))?;
-            Ok((value, servers))
-        });
+        let loaded = tokio::task::spawn_blocking(load)
+            .await?
+            .and_then(|(value, servers)| {
+                self.connectors
+                    .check_names(servers.iter().map(Server::name))?;
+                Ok((value, servers))
+            });
         match loaded {
-            Ok((value, servers)) => Ok((
-                value,
-                self.reconcile_where(|server| matches!(server.owner, Owner::Imported(_)), servers)
+            Ok((value, mut servers)) => {
+                self.observe_imported_account_labels(&servers);
+                let settings = Arc::clone(&self.settings);
+                let connectors = self.connectors.clone();
+                let profile = tokio::task::spawn_blocking(move || {
+                    let mut servers = super::mcp_config::effective(&settings, &None, &connectors)?;
+                    servers.extend(connectors.definitions());
+                    Ok::<_, io::Error>(servers)
+                })
+                .await??;
+                let bindings = profile
+                    .iter()
+                    .chain(&servers)
+                    .filter_map(Server::oauth_binding)
+                    .collect();
+                self.oauth
+                    .reconcile(bindings)
+                    .await
+                    .map_err(io::Error::other)?;
+                self.retire_stale_oauth().await;
+                for server in &mut servers {
+                    if let Some(binding) = server.oauth_binding() {
+                        server.grant_id = self.oauth.generation(&binding).await;
+                    }
+                }
+                Ok((
+                    value,
+                    self.reconcile_where(
+                        |server| matches!(server.owner, Owner::Imported(_)),
+                        servers,
+                    )
                     .await,
-            )),
+                ))
+            }
             Err(error) => {
                 self.reconcile_where(
                     |server| matches!(server.owner, Owner::Imported(_)),
@@ -690,8 +883,10 @@ impl Runtime {
     ) -> io::Result<Vec<Arc<Server>>> {
         let _reload = self.reload.lock().await;
         let loaded = tokio::task::spawn_blocking(move || super::external::scan(&profile))
-            .await?.and_then(|servers| {
-                self.connectors.check_names(servers.iter().map(Server::name))?;
+            .await?
+            .and_then(|servers| {
+                self.connectors
+                    .check_names(servers.iter().map(Server::name))?;
                 Ok(servers)
             });
         match loaded {
@@ -744,10 +939,9 @@ impl Runtime {
                 if !keep {
                     slot.retired.send_replace(true);
                     // An idle connection can retain its process while its policy instance is revoked.
-                    if current
-                        .iter()
-                        .any(|server| server.oauth_binding().is_none() && server.connection_eq(&slot.server))
-                        && slot.client.try_lock().is_ok()
+                    if current.iter().any(|server| {
+                        server.oauth_binding().is_none() && server.connection_eq(&slot.server)
+                    }) && slot.client.try_lock().is_ok()
                     {
                         reusable.insert(
                             (slot.server.owner.clone(), slot.server.name.clone()),
@@ -796,8 +990,12 @@ impl Runtime {
         let slots = self.slots.lock().await;
         let Some(slot) = slots
             .get(&(server.owner.clone(), server.name.clone()))
-            .filter(|slot| slot.server.as_ref() == server
-                || server.oauth_binding().is_some_and(|binding| slot.server.oauth_binding().as_ref() == Some(&binding)))
+            .filter(|slot| {
+                slot.server.as_ref() == server
+                    || server.oauth_binding().is_some_and(|binding| {
+                        slot.server.oauth_binding().as_ref() == Some(&binding)
+                    })
+            })
         else {
             return ("stopped", Vec::new());
         };
@@ -906,7 +1104,11 @@ impl Runtime {
         let images = value["content"]
             .as_array()
             .is_some_and(|rows| rows.iter().any(|row| row["type"] == "image"));
-        let limit = if images { image_response_limit } else { MAX_TOOL_BYTES };
+        let limit = if images {
+            image_response_limit
+        } else {
+            MAX_TOOL_BYTES
+        };
         if value.to_string().len() > limit {
             return Err("MCP tool result exceeds the Host limit");
         }
@@ -945,7 +1147,9 @@ impl Runtime {
         for entry in entries.items {
             let raw_name = entry.name.into_owned();
             let name = qualified(&server.name, &raw_name);
-            if server.connector.is_some_and(|(_, loading)| loading == ToolLoading::OnDemand)
+            if server
+                .connector
+                .is_some_and(|(_, loading)| loading == ToolLoading::OnDemand)
                 && name == qualified(&server.name, "load_tools")
             {
                 return Err("MCP server uses its reserved connector loader name");
@@ -990,7 +1194,8 @@ impl Runtime {
         servers: &[Arc<Server>],
         cancel: &watch::Receiver<bool>,
     ) -> Vec<(Arc<Server>, Vec<Tool>)> {
-        let granted: Vec<_> = servers.iter()
+        let granted: Vec<_> = servers
+            .iter()
             .filter(|server| server.connector.is_some() && server.grant_id.is_some())
             .cloned()
             .collect();
@@ -1036,7 +1241,8 @@ fn endpoint(url: &str) -> Option<Url> {
 
 fn oauth_endpoint(url: &Url) -> bool {
     url.scheme() == "https"
-        || url.host_str()
+        || url
+            .host_str()
             .map(|host| host.trim_matches(['[', ']']))
             .and_then(|host| host.parse::<std::net::IpAddr>().ok())
             .is_some_and(|host| host.is_loopback())
@@ -1073,7 +1279,15 @@ async fn connect<'a>(
     let mut client = cancellable(cancel, retired, DISCOVERY_TIMEOUT, slot.client.lock()).await?;
     if client.as_ref().is_none_or(|client| client.is_closed()) {
         slot.attempted.store(true, Ordering::Relaxed);
-        *client = Some(cancellable(cancel, retired, DISCOVERY_TIMEOUT, open(&slot.server, oauth)).await??);
+        *client = Some(
+            cancellable(
+                cancel,
+                retired,
+                DISCOVERY_TIMEOUT,
+                open(&slot.server, oauth),
+            )
+            .await??,
+        );
     }
     Ok(client)
 }
@@ -1167,7 +1381,8 @@ async fn open(server: &Server, manager: &Arc<oauth::Manager>) -> Result<Client, 
             if let Some(binding) = server.oauth_binding() {
                 let generation = server.grant_id.ok_or("MCP server requires authorization")?;
                 let http = oauth_protocol::resource_http(&endpoint, DISCOVERY_TIMEOUT).await?;
-                let client = oauth_transport::Client::new(http, Arc::clone(manager), binding, generation);
+                let client =
+                    oauth_transport::Client::new(http, Arc::clone(manager), binding, generation);
                 let transport = StreamableHttpClientTransport::with_client(client, config);
                 return ().serve(transport).await.map_err(|_| failure);
             }
@@ -1253,4 +1468,86 @@ pub(super) fn qualified(server: &str, raw_name: &str) -> String {
     let hash = Sha256::digest(format!("{server}\0{raw_name}"));
     let hash: String = hash[..6].iter().map(|byte| format!("{byte:02x}")).collect();
     format!("{}_{hash}", &normalized[..normalized.len().min(51)])
+}
+
+#[cfg(test)]
+mod imported_oauth_tests {
+    use super::*;
+
+    fn row(key: &str) -> Value {
+        json!({"name":"p0123456789-0123456789","transport":"streamable-http",
+            "url":"http://127.0.0.1:17171/mcp", "pluginServerName":"figma",
+            "oauth":{"credentialKey":key}})
+    }
+
+    #[test]
+    fn profile_and_workspace_definitions_cannot_claim_a_plugin_grant() {
+        let key = format!("mcp-client/plugin-{}", "a".repeat(64));
+        assert!(definition(&row(&key), &None).is_err());
+        assert!(definition(&row(&key), &Some("/workspace".into())).is_err());
+        let imported = imported(
+            &row(&key),
+            "design@source",
+            "revision",
+            PluginPolicy::default(),
+        )
+        .unwrap();
+        assert_eq!(imported.oauth_binding().unwrap().key(), key);
+        assert_eq!(imported.imported_label.as_deref(), Some("design · figma"));
+    }
+
+    #[test]
+    fn ordinary_existing_keys_remain_valid_and_cannot_be_used_by_plugins() {
+        for key in [
+            "mcp-client/plugin-personal",
+            "mcp-client/plugin-",
+            "mcp-client/personal",
+        ] {
+            assert!(definition(&row(key), &None).is_ok(), "{key}");
+            assert!(imported(
+                &row(key),
+                "design@source",
+                "revision",
+                PluginPolicy::default()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn imported_grants_remain_bound_to_the_endpoint_and_options() {
+        let key = format!("mcp-client/plugin-{}", "b".repeat(64));
+        let configured = row(&key);
+        let original = imported(
+            &configured,
+            "design@source",
+            "revision",
+            PluginPolicy::default(),
+        )
+        .unwrap()
+        .oauth_binding()
+        .unwrap();
+        for (field, value) in [
+            ("endpoint", json!("http://127.0.0.1:17172/mcp")),
+            ("scope", json!("files.write")),
+            ("clientId", json!("different-client")),
+        ] {
+            let mut changed = configured.clone();
+            if field == "endpoint" {
+                changed["url"] = value;
+            } else {
+                changed["oauth"][field] = value;
+            }
+            let changed = imported(
+                &changed,
+                "design@source",
+                "revision",
+                PluginPolicy::default(),
+            )
+            .unwrap()
+            .oauth_binding()
+            .unwrap();
+            assert!(original != changed, "{field}");
+        }
+    }
 }

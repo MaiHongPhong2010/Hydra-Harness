@@ -1,4 +1,4 @@
-/** Decision preference and write-only Jev credential editor. */
+/** Write-only Jev credential editor in the shared decision settings. */
 import { useState, type ReactNode } from 'react'
 import { Button } from '@hydraharness/harness-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
@@ -10,13 +10,12 @@ import styles from './JevProviderOption.module.css'
 export interface JevProviderInjected {
   hooks: { settings: SettingsDescribeFace }
   saveKey: (ref: string, value: string) => Promise<boolean>
-  saveEnabled: (enabled: boolean, revision: number) => Promise<void>
 }
 
 type Props = PropsRuntime<'settings.models.decision'> & InjectFace<JevProviderInjected> & PropsLocale<'settings.models'>
 
 /**
- * Render Off/Jev and an explicitly opened credential editor.
+ * Render an explicitly opened Jev credential editor when its provider is mounted.
  * @param props - global settings, value-free credentials, and acknowledged writes.
  * @returns the advisory decision settings and credential controls.
  */
@@ -27,30 +26,12 @@ export function JevProviderOption(props: Props): ReactNode {
   const [savingKey, setSavingKey] = useState(false)
   const [keyError, setKeyError] = useState<string>()
   const [keySaved, setKeySaved] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [pending, setPending] = useState<boolean>()
-  const [failure, setFailure] = useState<{ message: string; value: boolean }>()
-  const [saved, setSaved] = useState(false)
   const settings = props.useSettings(value => value)
   const config = settings.view?.namespaces.find(row => row.ns === 'jev')?.value as
     { apiKeyEnv: string; model: string } | undefined
-  const decision = settings.view?.namespaces.find(row => row.ns === 'browser-decisions')
-  const ready = settings.error === null && config !== undefined && decision !== undefined
-  const enabled = (decision?.value as { enabled?: boolean } | undefined)?.enabled !== false
-  const disabled = props.readOnly || busy || !ready
-  const select = async (next: boolean): Promise<void> => {
-    if (disabled) return
-    setPending(next)
-    setBusy(true)
-    setFailure(undefined)
-    setSaved(false)
-    try {
-      await props.saveEnabled(next, decision.revision)
-      setPending(undefined)
-      setSaved(true)
-    } catch (error) { setFailure({ message: error instanceof Error ? error.message : String(error), value: next }) }
-    finally { setBusy(false) }
-  }
+  const route = settings.view?.namespaces.find(row => row.ns === 'browser-decisions')?.value as
+    { enabled: boolean; provider: string; model: string } | undefined
+  const ready = settings.error === null && config !== undefined
   const saveKey = async (): Promise<void> => {
     if (config === undefined || !ready || props.readOnly || savingKey) return
     const value = key.trim()
@@ -65,17 +46,8 @@ export function JevProviderOption(props: Props): ReactNode {
     } catch { setKeyError(t('decisionKeyError')) }
     finally { setSavingKey(false) }
   }
+  if (config === undefined || !route?.enabled || route.provider !== 'jev' || route.model !== '') return null
   return <div className={styles['editor']}>
-    <label className={styles['field']}>
-      <span>{t('decisionModel')}</span>
-      <select data-hydra-control="field" aria-label={t('decisionModel')} disabled={disabled}
-        value={ready && (pending ?? enabled) ? 'jev' : 'off'}
-        onChange={(event) => { void select(event.currentTarget.value === 'jev') }}>
-        <option value="off">{t('decisionOff')}</option>
-        <option value="jev" disabled={!ready}>Jev</option>
-      </select>
-    </label>
-    <p className={styles['description']}>{t('decisionHint')}</p>
     {!ready ? <>
       <p className={styles['description']} role="status">{t(settings.status === 'loading' || settings.status === 'idle'
         ? 'decisionLoading' : 'decisionSettingsUnavailable')}</p>
@@ -86,15 +58,6 @@ export function JevProviderOption(props: Props): ReactNode {
         ? t('credentialConfigured') : t('credentialMissing')}</p>
       <Button variant="outline" disabled={props.readOnly || savingKey}
         onClick={() => { setEditing(true); setKeySaved(false) }}>{t('configureDecision')}</Button>
-    </>}
-    {busy ? <p role="status">{t('saving')}</p> : saved && <p role="status">{t('decisionSaved')}</p>}
-    {failure !== undefined && <>
-      <p className={styles['error']} role="alert">{failure.message}</p>
-      <div className={styles['actions']}>
-        <Button variant="outline" disabled={disabled} onClick={() => { void select(failure.value) }}>{t('retry')}</Button>
-        <Button variant="outline" disabled={busy}
-          onClick={() => { setPending(undefined); setFailure(undefined) }}>{t('discard')}</Button>
-      </div>
     </>}
     {editing && <>
       <label className={styles['field']}>

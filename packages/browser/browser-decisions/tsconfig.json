@@ -8,6 +8,8 @@
     { "path": "../../../vendor/schemastery" },
     { "path": "../../core/tools" },
     { "path": "../../llm/jev" },
+    { "path": "../../llm/llm" },
+    { "path": "../../core/session" },
     { "path": "../../settings/settings" },
     { "path": "../../runtime-diagnostics/invariants" }
   ]

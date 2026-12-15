@@ -332,6 +332,7 @@ fn cordis_document(snapshot: &profile::Snapshot, enabled: &BTreeSet<Id>) -> io::
         Id::Ralph,
         Id::Questions,
         Id::SessionControl,
+        Id::Decisions,
         Id::ToolWeb,
         Id::SkillTools,
         Id::WorkspaceDependencies,
@@ -363,6 +364,9 @@ fn chat_document(enabled: &BTreeSet<Id>) -> io::Result<String> {
             json!({"id":"latest-reminder","name":Id::LatestReminder.module(),"config":{"tools":[]}}),
         );
     }
+    if enabled.contains(&Id::Decisions) {
+        rows.push(json!({"id":"decisions","name":Id::Decisions.module(),"config":{"tools":["process_decide","browser_decide"]}}));
+    }
     if enabled.contains(&Id::ToolWeb) {
         rows.push(json!({"id":"tool-web","name":Id::ToolWeb.module(),"config":{
             "tools":["web_search","web_fetch"],
@@ -388,6 +392,9 @@ fn minimal_document(enabled: &BTreeSet<Id>) -> io::Result<String> {
         rows.push(
             json!({"id":"image","name":Id::Files.module(),"config":{"tools":["read_image"]}}),
         );
+    }
+    if enabled.contains(&Id::Decisions) {
+        rows.push(json!({"id":"decisions","name":Id::Decisions.module(),"config":{"tools":["process_decide","browser_decide"]}}));
     }
     if enabled.contains(&Id::Shell) {
         let shell = if cfg!(windows) {
@@ -723,6 +730,57 @@ mod tests {
                 .compile("empty", "[]")
                 .unwrap_or_else(|_| panic!("empty authored preset must compile"));
             assert!(authored.tools.is_empty());
+        }
+    }
+
+    #[test]
+    fn decision_tools_share_one_registration_across_all_presets_without_a_browser() {
+        let base = snapshot(json!({}));
+        for enabled in [
+            BTreeSet::from([Id::Runtime]),
+            BTreeSet::from([Id::Runtime, Id::Decisions]),
+        ] {
+            let environment = fixture(&base, &enabled);
+            for preset in super::super::agent_presets::ALL {
+                let plan = environment
+                    .compile(
+                        preset.id,
+                        environment.builtin_preset_document(preset.id).unwrap(),
+                    )
+                    .unwrap_or_else(|errors| panic!("{}", serde_json::to_string(&errors).unwrap()));
+                let registrations: Vec<_> = plan
+                    .tools
+                    .iter()
+                    .filter(|(_, registration)| registration.module() == Id::Decisions)
+                    .collect();
+                assert_eq!(
+                    registrations.len(),
+                    if enabled.contains(&Id::Decisions) { 2 } else { 0 },
+                    "{}",
+                    preset.id
+                );
+                assert!(!plan.required_providers.contains(&Id::Browser));
+                for (name, registration) in registrations {
+                    assert_eq!(name.as_str(), registration.slot());
+                    assert!(matches!(name.as_str(), "process_decide" | "browser_decide"));
+                }
+            }
+            let duplicate = json!([
+                {"id":"first","name":Id::Decisions.module(),"config":{"tools":["process_decide"]}},
+                {"id":"second","name":Id::Decisions.module(),"config":{"tools":["process_decide"]}}
+            ]);
+            if enabled.contains(&Id::Decisions) {
+                let errors = environment
+                    .compile("duplicate", &duplicate.to_string())
+                    .err()
+                    .unwrap();
+                assert!(errors.iter().any(|error| error.code == "duplicate-tool-name"));
+            }
+            assert!(environment
+                .compile("empty", "[]")
+                .unwrap_or_else(|_| panic!("empty authored preset must compile"))
+                .tools
+                .is_empty());
         }
     }
 

@@ -1,0 +1,21 @@
+{
+  "offeredAfterOff": [],
+  "pinned": {
+    "model": "same-model-id",
+    "provider": "decision-advisor",
+    "result": "Decision model chose stop (75% confidence)."
+  },
+  "purposes": [
+    "conversation",
+    "auxiliary",
+    "conversation",
+    "auxiliary",
+    "conversation"
+  ],
+  "requestCount": 2,
+  "session": {
+    "model": "same-model-id",
+    "provider": "decision-main",
+    "result": "Decision model chose continue (90% confidence)."
+  }
+}

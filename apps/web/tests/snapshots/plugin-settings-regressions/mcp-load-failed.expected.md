@@ -1,24 +1,31 @@
 - tabpanel "MCP":
-  - list:
-    - alert: MCP servers could not be loaded.
-    - button "Retry"
-    - region "Your MCP servers":
-      - heading "Your MCP servers" [level=3]
-      - button "Add server":
-        - img
-        - text: Add server
-      - paragraph: Saved in your settings file, so they come back the next time you start.
-      - strong: regression-server
-      - code: original-command
-      - text: Disabled Disabled
-      - switch "Enable regression-server"
-      - button "Edit"
-      - button "Remove"
-    - listitem:
-      - 'button "Show settings: Obsidian MCP"':
-        - text: Obsidian MCP Knowledge access through the local Obsidian MCP server at 127.0.0.1:27123.
-        - img
-      - text: Enabled
-    - region "Imported OpenAI/Codex MCP servers":
-      - heading "Imported OpenAI/Codex MCP servers" [level=3]
-      - paragraph: No imported plugins provide MCP servers.
+  - heading "MCP connections" [level=3]
+  - paragraph: Manage your servers and the connections provided by installed plugins.
+  - button "Refresh MCP servers"
+  - alert: MCP servers could not be loaded.
+  - button "Retry"
+  - region "Your MCP servers":
+    - heading "Your MCP servers" [level=3]
+    - text: "1"
+    - button "Refresh your MCP servers"
+    - button "Add server":
+      - img
+      - text: Add server
+    - paragraph: Saved in your settings file, so they come back the next time you start.
+    - strong: regression-server
+    - code: original-command
+    - text: Local command Disabled Disabled
+    - switch "Enable regression-server"
+    - button "Edit"
+    - button "Remove"
+    - group: Server details (0 tools)
+  - listitem:
+    - 'button "Show settings: Obsidian MCP"':
+      - text: Obsidian MCP Knowledge access through the local Obsidian MCP server at 127.0.0.1:27123.
+      - img
+    - text: Enabled
+  - region "Plugin MCP servers":
+    - heading "Plugin MCP servers" [level=3]
+    - text: "0"
+    - paragraph: Claude and Codex plugins keep their own server settings. Enable the plugin and the server to use its tools.
+    - paragraph: No imported plugins provide MCP servers.

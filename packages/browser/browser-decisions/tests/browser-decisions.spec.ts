@@ -6,6 +6,7 @@ import { SettingsProvider, settingsNamespace, type SettingsNamespace } from '@hy
 import { apply, type Config } from '../src/index.ts'
 
 let context: Context | undefined
+let registered = new Map<string, ToolDefinition>()
 
 const args = { state: 'button', question: 'next', choices: ['click', 'stop'] }
 const execution = { callId: 'test', signal: new AbortController().signal }
@@ -20,17 +21,17 @@ class MemorySettings extends SettingsProvider {
   }
 }
 
-async function mount(systemOne?: Jev.JevService['systemOne'], config: Config = {}): Promise<ToolDefinition> {
+async function mount(systemOne?: Jev.JevService['systemOne'], config: Config = { enabled: true, provider: 'jev' }): Promise<ToolDefinition> {
   context = new Context()
   await context.plugin(MemorySettings).await()
-  let tool: ToolDefinition | undefined
+  registered = new Map()
   context.reflect.provide('tools', { register: (definition: ToolDefinition) => {
-    tool = definition
-    return () => {}
+    registered.set(definition.name, definition)
+    return () => { registered.delete(definition.name) }
   } })
   if (systemOne !== undefined) context.reflect.provide('jev', { systemOne })
   await context.plugin({ inject: ['tools'], apply }, config).await()
-  return tool!
+  return registered.get('browser_decide')!
 }
 
 afterEach(async () => {
@@ -45,11 +46,13 @@ describe('browser decisions', () => {
     const tool = await mount(systemOne)
     const pending = tool.execute(args, execution as never)
     await context!.settings.update(settingsNamespace('browser-decisions'), { enabled: false })
+    expect([...registered.keys()]).toEqual([])
     await expect(tool.execute(args, execution as never)).resolves.toEqual({ available: false, reason: 'Decision model is Off.' })
     expect(systemOne).toHaveBeenCalledTimes(1)
     finish({ model: 'jev', answers: { decision: { type: 'choice', choice: 'click', confidence: 0.9 } } })
     await expect(pending).resolves.toEqual({ available: true, decision: 'click', confidence: 0.9 })
     await context!.settings.update(settingsNamespace('browser-decisions'), { enabled: true })
+    expect([...registered.keys()]).toEqual(['browser_decide', 'process_decide'])
     systemOne.mockResolvedValue({ model: 'jev', answers: { decision: { type: 'choice', choice: 'click', confidence: 0.9 } } })
     await expect(tool.execute(args, execution as never)).resolves.toMatchObject({ available: true })
     expect(systemOne).toHaveBeenCalledTimes(2)
@@ -58,7 +61,7 @@ describe('browser decisions', () => {
   it('honors an explicitly disabled composition without a settings write', async () => {
     const systemOne = vi.fn<Jev.JevService['systemOne']>()
     const tool = await mount(systemOne, { enabled: false })
-    await expect(tool.execute(args, execution as never)).resolves.toMatchObject({ available: false })
+    expect(tool).toBeUndefined()
     expect(systemOne).not.toHaveBeenCalled()
   })
 
@@ -68,15 +71,16 @@ describe('browser decisions', () => {
     })
     const tool = await mount(systemOne)
     const result = await tool.execute(args, execution as never)
-    expect(systemOne).toHaveBeenCalledWith({ state: 'button', questions: {
+    expect(systemOne.mock.calls[0]?.[0]).toEqual({ state: 'button', questions: {
       decision: { type: 'choice', instructions: 'next', criteria: { click: 'click', stop: 'stop' } },
-    } }, { signal: execution.signal })
+    } })
+    expect(systemOne.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal)
     expect(result).toEqual({ available: true, decision: 'click', confidence: 0.925 })
     expect(tool.output.render(args, result as never)).toEqual([{ type: 'text', text: 'Jev chose click (93% confidence).' }])
-    expect(tool.presentCall?.(args)).toEqual({ card: 'generic', title: 'Ask Jev for a browser decision', kind: 'other' })
+    expect(tool.presentCall?.(args)).toEqual({ card: 'generic', title: 'Ask for a browser decision', kind: 'other' })
     expect(tool.output.render(args, { available: true })).toEqual([{ type: 'text', text: 'Jev chose no action.' }])
-    expect(tool.output.render(args, { available: false })).toEqual([{ type: 'text', text: 'Jev decision unavailable: provider not configured' }])
-    expect(tool.output.render(args, { available: false, reason: 'offline' })).toEqual([{ type: 'text', text: 'Jev decision unavailable: offline' }])
+    expect(tool.output.render(args, { available: false })).toEqual([{ type: 'text', text: 'Decision model unavailable: provider not configured' }])
+    expect(tool.output.render(args, { available: false, reason: 'offline' })).toEqual([{ type: 'text', text: 'Decision model unavailable: offline' }])
   })
 
   it.each([
@@ -104,8 +108,8 @@ describe('browser decisions', () => {
   })
 
   it.each([
-    [new Jev.JevError('secret upstream message', 'AUTH'), 'Jev unavailable (AUTH). Continue with the existing browser tools.'],
-    [new Error('secret upstream message'), 'Jev request failed. Continue with the existing browser tools.'],
+    [new Jev.JevError('secret upstream message', 'AUTH'), 'Jev unavailable (AUTH). Continue with the existing tools.'],
+    [new Error('secret upstream message'), 'Jev request failed. Continue with the existing tools.'],
   ] as const)('contains provider failures without exposing upstream text', async (error, reason) => {
     const tool = await mount(async () => { throw error })
     await expect(tool.execute(args, execution as never)).resolves.toEqual({ available: false, reason })
@@ -118,7 +122,7 @@ describe('browser decisions', () => {
       registered = definition
       return () => {}
     } })
-    await context.plugin({ inject: ['tools'], apply }).await()
+    await context.plugin({ inject: ['tools'], apply }, { enabled: true, provider: 'jev' }).await()
     const tool = registered!
     const result = await tool.execute({ state: 'button', question: 'next', choices: ['click', 'stop'] }, {
       callId: 'test', signal: new AbortController().signal,
@@ -134,7 +138,7 @@ describe('browser decisions', () => {
       return () => {}
     } })
     await context.plugin(Jev, { apiKeyEnv: '__HYDRA_TEST_TYPESAFE_KEY_MISSING__' }).await()
-    await context.plugin({ inject: ['tools'], apply }).await()
+    await context.plugin({ inject: ['tools'], apply }, { enabled: true, provider: 'jev' }).await()
     const result = await registered!.execute({ state: 'button', question: 'next', choices: ['click', 'stop'] }, {
       callId: 'test', signal: new AbortController().signal,
     } as never)

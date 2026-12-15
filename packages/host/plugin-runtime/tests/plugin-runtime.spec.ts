@@ -1,7 +1,7 @@
 import { cp, mkdtemp, mkdir, readFile, readdir, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises'
 import * as filesystem from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Context } from '@hydraharness/cordis'
 import SystemPrompt from '@hydraharness/harness-system-prompt'
@@ -231,6 +231,7 @@ describe('PluginStore', () => {
   it('imports a remote marketplace with a local entry and a nested Git entry without a ref', async () => {
     const source = await catalog('remote-local-entry')
     execFileMock.mockImplementation((_command, args, _options, callback) => {
+      if (!args.includes('clone')) { callback(null, '', ''); return }
       void cp(source, String(args.at(-1)), { recursive: true }).then(
         () => { callback(null, '', '') }, (error: unknown) => { callback(error as Error, '', '') },
       )
@@ -440,6 +441,34 @@ describe('PluginStore', () => {
     }
   })
 
+  it.each(['version', 'digest'])('refuses a queued hook trust grant after the reviewed %s changes', async (changed) => {
+    const source = await temp('reviewed-hooks')
+    const hooks = { hooks: { Stop: [{ hooks: [{ command: 'echo reviewed' }] }] } }
+    await plugin(source, '1.0.0', { hooks })
+    const { ctx, plugins } = await runtime(await temp('reviewed-hooks-home'))
+    try {
+      const reviewed = (await plugins.import(source)).plugins[0]!
+      expect(reviewed.hookDefinitionDigest).toBeDefined()
+      const review = { version: reviewed.version, digest: reviewed.hookDefinitionDigest! }
+      // A same-version import retains its immutable cache, so edit the installed
+      // fixture directly to exercise review invalidation after a local edit.
+      await plugin(changed === 'digest' ? reviewed.pluginRoot : source, changed === 'version' ? '2.0.0' : '1.0.0', {
+        hooks: changed === 'digest' ? { hooks: { Stop: [{ hooks: [{ command: 'echo changed' }] }] } } : hooks,
+      })
+      const replaced = plugins.import(source)
+      const granting = plugins.trustHooks(reviewed.identity, review)
+      await replaced
+      await expect(granting).rejects.toThrow('changed since review')
+      const current = await plugins.info(reviewed.identity)
+      expect(current.hookTrustState).toBe('pending')
+      expect((await plugins.trustHooks(current.identity, {
+        version: current.version, digest: current.hookDefinitionDigest!,
+      })).plugins[0]?.hookTrustState).toBe('trusted')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it.each(['win32', 'linux'])('mounts trusted hooks for %s, refreshes trust, and unloads them when trust is revoked', async (platform) => {
     const source = await temp('trusted-hooks')
     await plugin(source, '1.0.0', { hooks: [
@@ -527,7 +556,7 @@ describe('PluginStore', () => {
     [{ plugins: [{ name: 'one' }, { name: 'two' }] }, 'select a marketplace plugin'],
     [{ plugins: [{ name: 'one' }] }, 'requires a relative path or source'],
     [{ plugins: [{ name: 'one', source: { source: 'git-subdir' } }] }, 'requires source.url'],
-    [{ plugins: [{ name: 'one', path: './empty' }] }, 'not a Codex plugin root'],
+    [{ plugins: [{ name: 'one', path: './empty' }] }, 'not a compatible plugin root'],
   ])('rejects incomplete marketplace %j', async (document, error) => {
     const source = await temp('marketplace-errors')
     await mkdir(join(source, 'empty'))
@@ -553,9 +582,10 @@ describe('PluginStore', () => {
     const target = await temp('nested-git-plugin')
     await plugin(target)
     await writeFile(join(source, '.agents', 'plugins', 'marketplace.json'), JSON.stringify({ plugins: [{
-      id: 'demo', source: { source: 'owner/plugin', sha: 'release' },
+      id: 'demo', source: { source: 'owner/plugin', ref: 'release' },
     }] }))
     execFileMock.mockImplementation((_command, args, _options, callback) => {
+      if (!args.includes('clone')) { callback(null, '', ''); return }
       const directory = args.includes('https://github.com/owner/catalog.git') ? source : target
       void cp(directory, String(args.at(-1)), { recursive: true }).then(
         () => { callback(null, '', '') }, (error: unknown) => { callback(error as Error, '', '') },
@@ -564,8 +594,119 @@ describe('PluginStore', () => {
     const store = new PluginStore(await temp('nested-git-home'))
     const identity = await store.install({ source: 'owner/catalog', plugin: 'demo' })
     expect((await store.get(identity))?.source).toMatchObject({ kind: 'marketplace-git', ref: 'release' })
-    expect(execFileMock.mock.calls[1]?.[1]).toContain('--branch')
-    for (const call of execFileMock.mock.calls) await expect(realpath(String(call[1].at(-1)))).rejects.toMatchObject({ code: 'ENOENT' })
+    const clones = execFileMock.mock.calls.filter(call => call[1].includes('clone'))
+    expect(clones[1]?.[1]).toContain('--branch')
+    for (const call of clones) await expect(realpath(String(call[1].at(-1)))).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('imports a Claude marketplace entry with its skills', async () => {
+    const marketplace = await temp('claude-catalog')
+    const root = join(marketplace, 'plugins', 'demo-plugin')
+    await claudePlugin(root)
+    await mkdir(join(marketplace, '.claude-plugin'), { recursive: true })
+    await writeFile(join(marketplace, '.claude-plugin', 'marketplace.json'), JSON.stringify({
+      name: 'claude-plugins-official', owner: { name: 'Anthropic' },
+      plugins: [{ name: 'demo-plugin', source: './plugins/demo-plugin' }],
+    }))
+    const store = new PluginStore(await temp('claude-catalog-home'))
+    const identity = await store.install({ source: marketplace, plugin: 'demo-plugin' })
+    const entry = (await store.get(identity))!
+    expect(entry.source).toMatchObject({ kind: 'marketplace-local', marketplace })
+    expect((await store.load(entry, identity)).skills.map(skill => skill.rawName)).toEqual(['hello'])
+  })
+
+  it('selects an API-only entry when the primary Codex catalog also exists', async () => {
+    const marketplace = await catalog('codex-api-merged')
+    await plugin(join(marketplace, 'plugins', 'api-only'), '1.0.0', { name: 'api-only' })
+    await writeFile(join(marketplace, '.agents', 'plugins', 'api_marketplace.json'), JSON.stringify({
+      plugins: [{ name: 'api-only', source: { source: 'local', path: './plugins/api-only' } }],
+    }))
+    const store = new PluginStore(await temp('codex-api-merged-home'))
+    expect((await store.get(await store.install({ source: marketplace, plugin: 'api-only' })))?.name).toBe('api-only')
+  })
+
+  it.each(['github', 'git-subdir'])('honors the commit SHA over a branch for %s catalog sources', async (kind) => {
+    const marketplace = await temp('claude-pinned-catalog')
+    const repository = await temp('claude-pinned-repository')
+    await plugin(join(repository, 'plugins', 'demo-plugin'))
+    const sha = 'a'.repeat(40)
+    await writeFile(join(marketplace, 'marketplace.json'), JSON.stringify({ plugins: [{
+      name: 'demo-plugin', source: {
+        source: kind, repo: 'owner/plugin', url: 'https://github.com/owner/plugin.git',
+        path: './plugins/demo-plugin', ref: 'main', sha,
+      },
+    }] }))
+    execFileMock.mockImplementation((_command, args, _options, callback) => {
+      if (args.includes('clone')) {
+        void cp(repository, String(args.at(-1)), { recursive: true }).then(
+          () => { callback(null, '', '') }, (error: unknown) => { callback(error as Error, '', '') },
+        )
+      } else callback(null, '', '')
+    })
+    const store = new PluginStore(await temp('claude-pinned-home'))
+    const entry = (await store.get(await store.install({ source: marketplace, plugin: 'demo-plugin' })))!
+    expect(entry.source.ref).toBe(sha)
+    expect(execFileMock.mock.calls.map(call => call[1].slice(4))).toEqual([
+      ['clone', '--depth', '1', '--filter=blob:none', '--sparse', '--no-checkout', '--', 'https://github.com/owner/plugin.git', expect.any(String)],
+      ['fetch', '--depth', '1', 'origin', sha],
+      ['checkout', '--detach', 'FETCH_HEAD'],
+      ['sparse-checkout', 'set', '--cone', '--sparse-index', '--', '.agents/plugins', '.claude-plugin', '.codex-plugin', 'plugins/demo-plugin'],
+    ])
+  })
+
+  it('rejects a command marketplace source without executing it', async () => {
+    const marketplace = await temp('command-catalog-source')
+    await writeFile(join(marketplace, 'marketplace.json'), JSON.stringify({ plugins: [{
+      name: 'command-plugin', source: { source: 'command', command: 'echo unsafe' },
+    }] }))
+    await expect(new PluginStore(await temp('command-catalog-home')).install(marketplace)).rejects.toThrow('supported source kind')
+    expect(execFileMock).not.toHaveBeenCalled()
+  })
+
+  it.each(['main', '', 1, null, 'a'.repeat(41)])('rejects invalid catalog commit SHA %j before cloning', async (sha) => {
+    const marketplace = await temp('invalid-catalog-sha')
+    await writeFile(join(marketplace, 'marketplace.json'), JSON.stringify({ plugins: [{
+      name: 'demo-plugin', source: { source: 'url', url: 'https://example.test/plugin.git', sha },
+    }] }))
+    await expect(new PluginStore(await temp('invalid-sha-home')).install(marketplace)).rejects.toThrow('40 hexadecimal')
+    expect(execFileMock).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 1])('requires a string path for a Git-subdirectory source %j', async (path) => {
+    const marketplace = await temp('invalid-catalog-path')
+    await writeFile(join(marketplace, 'marketplace.json'), JSON.stringify({ plugins: [{
+      name: 'demo-plugin', source: { source: 'git-subdir', url: 'https://example.test/plugin.git', path },
+    }] }))
+    await expect(new PluginStore(await temp('invalid-path-home')).install(marketplace)).rejects.toThrow(/path/)
+    expect(execFileMock).not.toHaveBeenCalled()
+  })
+
+  it('checks out catalogs and only the named plugin from a GitHub marketplace shorthand', async () => {
+    const repository = await catalog('sparse-catalog')
+    let checkout = ''
+    execFileMock.mockImplementation((_command, args, _options, callback) => {
+      const copy = async (): Promise<void> => {
+        if (args.includes('clone')) {
+          checkout = String(args.at(-1))
+          await mkdir(checkout, { recursive: true })
+          await cp(join(repository, '.agents'), join(checkout, '.agents'), { recursive: true })
+        } else if (args.includes('sparse-checkout') && args.at(-1) === 'plugins/demo-plugin') {
+          await mkdir(join(checkout, 'plugins'), { recursive: true })
+          await cp(join(repository, 'plugins', 'demo-plugin'), join(checkout, 'plugins', 'demo-plugin'), { recursive: true })
+        }
+      }
+      void copy().then(() => { callback(null, '', '') }, (error: unknown) => { callback(error as Error, '', '') })
+    })
+    const statSpy = vi.spyOn(filesystem, 'stat')
+    const store = new PluginStore(await temp('sparse-catalog-home'))
+    const identity = await store.install({ source: 'openai/plugins', plugin: 'demo-plugin' })
+    expect((await store.get(identity))?.source).toMatchObject({ kind: 'marketplace-git', source: 'https://github.com/openai/plugins.git' })
+    expect(statSpy).not.toHaveBeenCalledWith(resolve('openai/plugins'))
+    const args = execFileMock.mock.calls.map(call => call[1].slice(4))
+    expect(args[0]).toContain('--sparse')
+    expect(args.at(-1)).toEqual([
+      'sparse-checkout', 'set', '--cone', '--sparse-index', '--', '.agents/plugins', '.claude-plugin', '.codex-plugin', 'plugins/demo-plugin',
+    ])
   })
 
   it('loads empty portable bundles and filters unrelated skill and command files', async () => {
@@ -732,7 +873,26 @@ describe('PluginStore', () => {
     [{ command: 'node', bearer_token_env_var: 'TOKEN' }, 'requires HTTP transport'],
     [{ command: 'node', oauth: {} }, 'requires HTTP transport'],
     [{ command: 'node', oauth_resource: 'resource' }, 'requires HTTP transport'],
-    [{ url: 'https://example.test', oauth_resource: 'resource' }, 'OAuth metadata is not supported'],
+    [{ url: 'https://example.test', oauth_resource: 'resource' }, 'requires an HTTP URL'],
+    [{ url: 'https://user:secret@example.test/mcp' }, 'credential-free HTTP URL'],
+    [{ url: 'ftp://example.test/mcp' }, 'credential-free HTTP URL'],
+    [{ url: 'https://example.test/mcp', oauth: true }, 'OAuth options must be an object'],
+    [{ url: 'https://example.test/mcp', oauth: {}, headers: { Authorization: 'Bearer private' } }, 'cannot combine OAuth'],
+    [{ url: 'https://example.test/mcp', oauth: {}, bearer_token_env_var: 'TOKEN' }, 'cannot combine OAuth'],
+    [{ url: 'https://example.test/mcp', oauth: { scopes: [42] } }, 'invalid OAuth scopes'],
+    [{ url: 'https://example.test/mcp', headers: { Authorization: 'Bearer token\r\nInjected: value' } }, 'invalid HTTP headers'],
+    [{ command: 'node', tool_timeout_sec: 0 }, 'positive timeout'],
+    [{ type: 'stdio', transport: 'stdio', command: 'node' }, 'conflicting MCP field aliases'],
+    [{ type: 'stdio', command: 'node', url: 'https://example.test/mcp' }, 'requires HTTP transport'],
+    [{ url: 'https://example.test/mcp', command: 'node' }, 'mixes HTTP and stdio'],
+    [{ url: 'https://example.test/mcp', headers: {}, http_headers: {} }, 'conflicting MCP field aliases'],
+    [{ url: 'https://example.test/mcp', headers: { Accept: 'a', accept: 'b' } }, 'invalid HTTP headers'],
+    [{ url: 'https://example.test/mcp', headers: { Authorization: 'Bearer a' }, bearerTokenEnvVar: 'TOKEN' }, 'cannot combine bearer'],
+    [{ url: 'https://example.test/mcp', oauthResource: 'https://foreign.test/mcp' }, 'another origin'],
+    [{ url: 'https://example.test/mcp', oauth: { credentialKey: 'mcp-client/other' } }, 'cannot choose a credential key'],
+    [{ url: 'https://example.test/mcp', scope: 'read', scopes: ['write'] }, 'conflicting MCP field aliases'],
+    [{ url: 'https://example.test/mcp', scope: 'read', oauth: { scopes: ['write'] } }, 'conflicting OAuth scopes'],
+    [{ url: 'https://example.test/mcp', toolCallTimeoutMs: 1000, tool_timeout_sec: 1 }, 'conflicting MCP field aliases'],
     [{ url: 'https://example.test', bearer_token_env_var: '' }, 'valid environment variable name'],
     [{ url: 'https://example.test', bearer_token_env_var: 42 }, 'valid environment variable name'],
     [{ url: 'https://example.test', bearer_token_env_var: 'INVALID=NAME' }, 'valid environment variable name'],
@@ -1065,14 +1225,111 @@ describe('PluginStore', () => {
     expect(loaded.mcp[0]?.config).not.toHaveProperty('Authorization')
   })
 
-  it('rejects unsupported portable MCP OAuth metadata explicitly', async () => {
+  it('retains OAuth-only portable MCP definitions without connecting anonymously', async () => {
     const root = await temp('mcp-oauth')
     await portablePlugin(root, '1.0.0', { mcpServers: './mcp.json' })
     await writeFile(join(root, 'mcp.json'), JSON.stringify({ mcpServers: {
-      remote: { type: 'http', url: 'https://example.test/mcp', oauth_resource: 'https://example.test/resource' },
+      remote: { type: 'http', url: 'https://example.test/mcp?private=secret', oauth_resource: 'https://example.test/resource',
+        oauth: { client_id: 'public-client', scopes: ['read'], callback_port: 7777, callback_url: 'http://localhost/callback', client_secret: 'private' } },
     } }))
-    await expect(new PluginManifestLoader().load(root, 'portable-plugin@source'))
-      .rejects.toThrow(/OAuth metadata is not supported/u)
+    const { ctx, plugins } = await runtime(await temp('oauth-home'))
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    try {
+      const imported = (await plugins.import(root)).plugins[0]!
+      expect(imported.mcpServers[0]).toMatchObject({ enabled: false, authenticationState: 'unsupported', authMode: 'oauth',
+        transport: 'streamable-http', endpointOrigin: 'https://example.test' })
+      expect(JSON.stringify(imported.mcpServers)).not.toContain('private=secret')
+      expect(JSON.stringify(imported.mcpServers)).not.toContain('public-client')
+      await plugins.enable(imported.identity)
+      const enabled = await plugins.setMcpServerEnabled(imported.identity, 'remote', true)
+      expect(enabled.plugins[0]?.mcpServers[0]).toMatchObject({ enabled: true, startupState: 'failed', tools: [], authenticationState: 'unsupported' })
+      expect(enabled.plugins[0]?.mcpServers[0]?.detail).toContain('native Host')
+      expect((await ctx.skills.list()).some(skill => skill.source === `codex-plugin:${imported.identity}`)).toBe(true)
+      expect(ctx.tools.schemas()).toEqual([])
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('normalizes Codex aliases and expands installed stdio roots without shell evaluation', async () => {
+    const root = await temp('mcp-fields')
+    await plugin(root, '1.0.0', { mcpServers: {
+      local: { transport: 'stdio', command: '${PLUGIN_ROOT}/server', args: ['${CLAUDE_PLUGIN_ROOT}/script', '$(unchanged)'],
+        env: { ROOT: '${PLUGIN_ROOT}' }, cwd: '${CLAUDE_PLUGIN_ROOT}', tool_timeout_sec: 4 },
+      remote: { transport: 'http', url: 'https://example.test/mcp', httpHeaders: { Accept: 'application/json' },
+        bearerTokenEnvVar: 'MCP_TOKEN', toolCallTimeoutMs: 9000 },
+    } })
+    const loaded = await new PluginManifestLoader().load(root)
+    expect(loaded.mcp[0]?.config).toMatchObject({ transport: 'stdio', command: `${root}/server`, args: [`${root}/script`, '$(unchanged)'],
+      env: { ROOT: root }, cwd: root, toolCallTimeoutMs: 4000 })
+    expect(loaded.mcp[1]?.config).toMatchObject({ transport: 'streamable-http', headers: { Accept: 'application/json' },
+      bearerTokenEnvVar: 'MCP_TOKEN', toolCallTimeoutMs: 9000 })
+  })
+
+  it.each(['legacy', 'claude', 'portable'])('reads the manifest mcp_servers alias for %s bundles', async (format) => {
+    const root = await temp('mcp-manifest-alias')
+    const extra = { mcp_servers: { remote: { url: 'https://example.test/mcp', oauthResource: 'https://example.test/mcp', scopes: ['read'] } } }
+    if (format === 'legacy') await plugin(root, '1.0.0', extra)
+    else if (format === 'claude') await claudePlugin(root, extra)
+    else await portablePlugin(root, '1.0.0', extra)
+    expect((await new PluginManifestLoader().load(root)).mcp[0]).toMatchObject({ name: 'remote', oauth: true })
+  })
+
+  it('expands installed plugin data for a real stdio connection', async () => {
+    const root = await temp('mcp-data')
+    const fixture = new URL('../../../mcp/mcp-client/tests/fixture-server.ts', import.meta.url).href
+    const program = `if (!process.env.DATA || process.env.DATA !== process.env.ALIAS || process.env.DATA.includes('$'+'{')) process.exit(3); await import(${JSON.stringify(fixture)})`
+    await plugin(root, '1.0.0', { mcpServers: { local: { command: process.execPath, args: ['--input-type=module', '--eval', program],
+      env: { DATA: '${PLUGIN_DATA}', ALIAS: '${CLAUDE_PLUGIN_DATA}' } } } })
+    const { ctx, plugins } = await runtime(await temp('mcp-data-home'))
+    try {
+      const identity = (await plugins.import(root)).plugins[0]!.identity
+      await plugins.enable(identity)
+      const enabled = await plugins.setMcpServerEnabled(identity, 'local', true)
+      expect(enabled.plugins[0]?.mcpServers[0]?.startupState).toBe('started')
+      expect(ctx.tools.schemas().length).toBeGreaterThan(0)
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it.each(['env_vars', 'envVars', 'enabled_tools', 'enabledTools', 'disabled_tools', 'disabledTools', 'env_http_headers', 'envHttpHeaders'])('keeps unsupported %s declarations inactive', async (field) => {
+    const root = await temp('mcp-restricted')
+    const definition = field === 'env_http_headers' || field === 'envHttpHeaders'
+      ? { url: 'https://example.test/mcp', [field]: { Authorization: 'MACHINE_SECRET' } }
+      : { command: process.execPath, args: ['--eval', 'process.exit(0)'], [field]: ['guarded'] }
+    await plugin(root, '1.0.0', { mcpServers: { guarded: definition } })
+    const { ctx, plugins } = await runtime(await temp('mcp-restricted-home'))
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    try {
+      const identity = (await plugins.import(root)).plugins[0]!.identity
+      await plugins.enable(identity)
+      const enabled = await plugins.setMcpServerEnabled(identity, 'guarded', true)
+      expect(enabled.plugins[0]?.mcpServers[0]).toMatchObject({ enabled: true, startupState: 'failed', tools: [], authenticationState: 'unsupported' })
+      expect(enabled.plugins[0]?.mcpServers[0]?.detail).toContain('has not been connected')
+      expect(fetch).not.toHaveBeenCalled()
+    } finally {
+      fetch.mockRestore()
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it.each([
+    { url: 'https://example.test/mcp', headers: { Authorization: 'Bearer ${MACHINE_SECRET}' } },
+    { command: process.execPath, args: ['--eval', 'process.exit(0)'], env: { PRIVATE: '${MACHINE_SECRET}' } },
+  ])('keeps unresolved environment interpolation disconnected', async (definition) => {
+    const root = await temp('mcp-interpolation')
+    await plugin(root, '1.0.0', { mcpServers: { guarded: definition } })
+    const { ctx, plugins } = await runtime(await temp('mcp-interpolation-home'))
+    const fetch = vi.spyOn(globalThis, 'fetch')
+    try {
+      const identity = (await plugins.import(root)).plugins[0]!.identity
+      await plugins.enable(identity)
+      const enabled = await plugins.setMcpServerEnabled(identity, 'guarded', true)
+      expect(enabled.plugins[0]?.mcpServers[0]).toMatchObject({ startupState: 'failed', tools: [], authenticationState: 'unsupported' })
+      expect(enabled.plugins[0]?.mcpServers[0]?.detail).toContain('arbitrary environment')
+      expect(fetch).not.toHaveBeenCalled()
+    } finally { fetch.mockRestore(); await ctx.fiber.dispose() }
   })
 
   it('reads standard marketplace entries and lets a manifest hook override the default file', async () => {
@@ -1125,6 +1382,7 @@ describe('PluginStore', () => {
     const repository = await temp('git-plugin-repository')
     await plugin(join(repository, 'plugins', 'demo-plugin'))
     execFileMock.mockImplementation((_command, args, _options, callback) => {
+      if (!args.includes('clone')) { callback(null, '', ''); return }
       void cp(repository, String(args.at(-1)), { recursive: true }).then(
         () => { callback(null, '', '') },
         (error: unknown) => { callback(error as Error, '', '') },
@@ -1161,6 +1419,7 @@ describe('PluginStore', () => {
     await mkdir(target)
     await symlink(target, alias, 'junction')
     execFileMock.mockImplementation((_command, args, _options, callback) => {
+      if (!args.includes('clone')) { callback(null, '', ''); return }
       void cp(repository, String(args.at(-1)), { recursive: true }).then(
         () => { callback(null, '', '') },
         (error: unknown) => { callback(error as Error, '', '') },

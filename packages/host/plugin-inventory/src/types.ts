@@ -105,6 +105,8 @@ export interface SetPluginMarketplaceEnablementRequest {
 export type PluginMarketplaceView = PluginMarketplaceSourceView & (
   | {
     readonly status: 'ready'
+    /** Names with supported source descriptors; bundle compatibility is checked during import. */
+    readonly pluginNames?: readonly string[]
   }
   | {
     readonly status: 'unavailable'

@@ -9,7 +9,7 @@ import { JevProviderOption } from './JevProviderOption.tsx'
 /** Slots, the Host connection, and the shared settings mirror own the contribution. */
 export const inject = ['slots', 'connection', 'settingsScope']
 
-/** Register and dispose the Jev decision preference and credential editor. */
+/** Register and dispose the Jev credential editor in shared decision settings. */
 export function apply(ctx: ClientContext): void {
   const settings = ctx.settingsScope.describe()
   const api = (ctx.get('connection') as ConnectionHandle).api
@@ -21,15 +21,6 @@ export function apply(ctx: ClientContext): void {
     locale: 'settings.models',
     inject: () => ({
       hooks: { settings },
-      saveEnabled: async (enabled: boolean, revision: number): Promise<void> => {
-        const response = await api.settings.mutate({ ns: 'browser-decisions', expectedRevision: revision,
-          ops: [{ op: 'set', path: ['enabled'], value: enabled }] })
-        if (!response.result.ok) {
-          ctx.settingsScope.refresh()
-          throw new Error(response.result.error.message)
-        }
-        settings.acceptView(response.result.value)
-      },
       saveKey: async (ref: string, value: string): Promise<boolean> => {
         const response = await api.credentials.set({ ref, value })
         return response.result.ok

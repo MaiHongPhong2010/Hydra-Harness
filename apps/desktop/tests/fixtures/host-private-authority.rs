@@ -296,11 +296,23 @@ async fn private_rpcs_reject_trusted_remote_authorities_without_effects_and_keep
         "pluginInventory/setMcpServerEnabled",
         "pluginInventory/removeMcpServer",
         "pluginInventory/listImportedPlugins",
+        "pluginInventory/listMarketplaces",
+        "pluginInventory/addMarketplace",
+        "pluginInventory/setMarketplaceEnabled",
+        "pluginInventory/removeMarketplace",
+        "pluginInventory/importPlugin",
+        "pluginInventory/removePlugin",
         "pluginInventory/infoPlugin",
         "pluginInventory/enablePlugin",
         "pluginInventory/disablePlugin",
         "pluginInventory/setPluginMcpServerEnabled",
         "pluginInventory/setPluginMcpToolApproval",
+        "pluginInventory/trustPlugin",
+        "pluginInventory/untrustPlugin",
+        "pluginInventory/listHookRecords",
+        "pluginInventory/defineHookRecord",
+        "pluginInventory/setHookRecordEnabled",
+        "pluginInventory/removeHookRecord",
     ] {
         cases.push((method, json!({"args":{"request":{}}})));
     }

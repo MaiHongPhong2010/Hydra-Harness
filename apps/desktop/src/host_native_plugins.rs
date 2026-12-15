@@ -21,6 +21,7 @@ pub(super) enum Id {
     Todo,
     Files,
     Browser,
+    Decisions,
     Skills,
     Mcp,
     Wasm,
@@ -81,13 +82,14 @@ pub(super) enum Id {
 }
 
 impl Id {
-    pub const ALL: [Self; 63] = [
+    pub const ALL: [Self; 64] = [
         Self::Runtime,
         Self::Shell,
         Self::Jobs,
         Self::Todo,
         Self::Files,
         Self::Browser,
+        Self::Decisions,
         Self::Skills,
         Self::Mcp,
         Self::Wasm,
@@ -159,6 +161,7 @@ impl Id {
             Self::Todo => "hydra-native:todo",
             Self::Files => "hydra-native:workspace-files",
             Self::Browser => "hydra-native:browser",
+            Self::Decisions => "hydra-native:browser-decisions",
             Self::Skills => "hydra-native:local-skills",
             Self::SkillTools => "hydra-native:tool-skills",
             Self::VersionTools => "hydra-native:session-version-tools",
@@ -239,6 +242,10 @@ impl Id {
             Self::Jobs => &["jobs", "tool-jobs"],
             Self::Todo => &[super::todo::NAMESPACE],
             Self::Browser => &["browser-electron"],
+            Self::Decisions => &[
+                super::decision_config::NAMESPACE,
+                super::decision_config::JEV_NAMESPACE,
+            ],
             Self::VersionTools => &[super::version_tools::NAMESPACE],
             Self::Knowledge => &[super::knowledge::NAMESPACE],
             Self::MediaTools => &[super::media::NAMESPACE],
@@ -389,6 +396,7 @@ impl Id {
             Self::Mcp => {
                 "Run user-defined and imported MCP servers through the shared tool dispatcher."
             }
+            Self::Decisions => "Advise Agent and browser actions with the selected decision model.",
             Self::Wasm => "Run local WASM tools and before-tool hooks.",
             Self::Retry => "Recover failed model requests with their provider's retry policy.",
             Self::Compaction => "Compact older conversation history and recover context overflow.",
@@ -749,7 +757,7 @@ mod web_reload_tests {
             "hydra-native:desktop-product-telemetry",
             "hydra-native:product-analytics",
         ];
-        for (desktop, pipe, count) in [(false, false, 62), (true, false, 62), (true, true, 63)] {
+        for (desktop, pipe, count) in [(false, false, 63), (true, false, 63), (true, true, 64)] {
             let profile = tempfile::tempdir().unwrap();
             let settings =
                 Settings::open(profile.path(), Selection::new("fixture", "model")).unwrap();
@@ -757,6 +765,7 @@ mod web_reload_tests {
             let snapshot = registry.snapshot(&settings).unwrap();
             let rows = snapshot["entries"].as_array().unwrap();
             assert_eq!(rows.len(), count);
+            assert!(registry.enabled(Id::Decisions));
             assert!(registry.enabled(Id::DeviceHub));
             assert!(registry.enabled(Id::Pruner));
             assert!(!registry
@@ -881,6 +890,23 @@ mod web_reload_tests {
 #[cfg(test)]
 mod image_offload_tests {
     use super::*;
+
+    #[test]
+    fn decisions_have_one_default_active_registration_and_global_settings() {
+        assert_eq!(
+            Id::ALL.into_iter().filter(|id| *id == Id::Decisions).count(),
+            1
+        );
+        assert_eq!(
+            Id::parse("hydra-native:browser-decisions"),
+            Some(Id::Decisions)
+        );
+        assert_eq!(Id::Decisions.namespaces(), ["browser-decisions", "jev"]);
+        assert!(desired_module(&Map::new(), Id::Decisions.module()));
+        let disabled = Map::from_iter([(Id::Decisions.module().into(), Value::Bool(false))]);
+        assert!(!desired_module(&disabled, Id::Decisions.module()));
+        assert!(validate(&disabled).is_ok());
+    }
 
     #[test]
     fn deepseek_chat_import_owns_one_default_active_host_registration() {

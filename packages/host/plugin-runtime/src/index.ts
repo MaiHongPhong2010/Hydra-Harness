@@ -88,6 +88,9 @@ interface HookDefinition {
 interface McpDefinition {
   readonly name: string
   readonly config: McpClientConfig
+  readonly oauth: boolean
+  readonly headerEnv: Readonly<Record<string, string>>
+  readonly unsupported?: string
 }
 
 interface LoadedPlugin {
@@ -153,6 +156,10 @@ interface MarketplaceGitPlugin {
   readonly ref?: string
   readonly selector: string
 }
+
+type MarketplacePluginLocation =
+  | { readonly kind: 'local'; readonly path: string }
+  | { readonly kind: 'git'; readonly source: string; readonly path?: string; readonly ref?: string }
 
 interface RuntimeComponent {
   skillDispose?: () => void
@@ -556,13 +563,18 @@ export class ImportedPluginRuntime extends Service {
   /**
    * Trust one plugin's current hook definition.
    * @param identityOrName - Plugin identity or unambiguous name.
+   * @param review - Reviewed version and definition digest; a mismatch rejects without granting trust.
    * @returns Refreshed installed-plugin projection.
    */
-  trustHooks(identityOrName: string): Promise<ImportedPluginSnapshot> {
+  trustHooks(identityOrName: string, review?: { version: string; digest: string }): Promise<ImportedPluginSnapshot> {
     return this.enqueue(async () => {
       const [identity, entry] = await this.resolve(identityOrName)
       const loaded = await this.store.load(entry, identity)
       if (loaded.hookDigest === undefined) throw new Error(`plugin runtime: ${identity} has no hooks to trust`)
+      if (review !== undefined && (review.version !== entry.activeVersion
+        || review.version !== loaded.manifest.version || review.digest !== loaded.hookDigest)) {
+        throw new Error('plugin runtime: plugin version or hook definitions changed since review; review the current definitions again')
+      }
       await this.trust.trust(identity, loaded.hookDigest)
       if (entry.enabled) await this.reload(identity, await this.require(identity))
       return await this.list()
@@ -769,12 +781,16 @@ export class ImportedPluginRuntime extends Service {
       // Imported MCP servers are opt-in: enabling the bundle must not start a
       // local command or remote connection before the user reviews it.
       if (entry.mcp[server.name]?.enabled !== true) continue
+      if (server.oauth || server.unsupported !== undefined) {
+        states.set(server.name, 'failed')
+        continue
+      }
       states.set(server.name, 'starting')
       const fiber = this.owner.plugin({
         name: `imported-mcp:${identity}:${server.name}`,
         inject: mcpClientInject,
         apply: applyMcpClient,
-      }, server.config)
+      }, mcpRuntimeConfig(server.config, this.store.dataPath(entry)))
       component.mcpFibers.set(server.name, fiber)
       pending.push(Promise.resolve(fiber).then(
         () => { states.set(server.name, 'started') },
@@ -839,7 +855,17 @@ export class ImportedPluginRuntime extends Service {
         name: server.name,
         enabled: entry.mcp[server.name]?.enabled === true,
         startupState: started?.get(server.name) ?? 'not-started',
-        authenticationState: server.config.transport === 'stdio' ? 'not-applicable' : 'unknown',
+        authenticationState: server.oauth || server.unsupported !== undefined
+          ? 'unsupported' : server.config.transport === 'stdio' ? 'not-applicable' : 'unknown',
+        transport: server.config.transport,
+        ...server.config.transport === 'stdio' ? {} : { endpointOrigin: new URL(server.config.url).origin },
+        authMode: server.oauth ? 'oauth' : server.config.transport === 'stdio' ? 'none'
+          : server.config.bearerTokenEnvVar !== undefined ? 'bearer'
+            : Object.keys(server.config.headers).length > 0 || Object.keys(server.headerEnv).length > 0 ? 'headers' : 'none',
+        ...server.unsupported !== undefined ? { detail: server.unsupported }
+          : server.oauth ? { detail: 'OAuth sign-in for imported MCP servers requires the native Host. This server has not been connected.' }
+            : started?.get(server.name) === 'failed'
+              ? { detail: 'The MCP server could not start. Check its executable, environment and connection settings.' } : {},
         defaultToolsApprovalMode: entry.mcp[server.name]?.defaultToolsApprovalMode ?? 'ask',
         toolApproval: entry.mcp[server.name]?.toolApproval ?? {},
         tools: this.ctx.tools.schemas().map(tool => tool.name)
@@ -1096,7 +1122,7 @@ async function materializeSource(input: PluginImportSource): Promise<SourceMater
   }
   const local = resolve(source)
   try {
-    if ((await stat(local)).isDirectory()) {
+    if (!GITHUB_SHORTHAND.test(source) && (await stat(local)).isDirectory()) {
       const base = await realpath(local)
       const marketplacePlugin = await marketplaceGitPlugin(base, request)
       if (marketplacePlugin !== undefined) {
@@ -1120,7 +1146,11 @@ async function materializeSource(input: PluginImportSource): Promise<SourceMater
   const temp = await mkdirTemp('hydra-imported-plugin-')
   const checkout = join(temp, 'repository')
   try {
-    await runGit(temp, ['clone', '--depth', '1', '--filter=blob:none', '--', remote, checkout], request.ref)
+    if (request.path !== undefined) assertRelativePluginPath(request.path, 'plugin path')
+    const sparse = request.plugin !== undefined || request.path !== undefined
+    const args = ['clone', '--depth', '1', '--filter=blob:none', ...sparse ? ['--sparse'] : [], '--', remote, checkout]
+    await runGit(temp, args, request.ref)
+    if (sparse) await prepareGitImport(checkout, request)
     const marketplacePlugin = await marketplaceGitPlugin(checkout, request)
     if (marketplacePlugin !== undefined) {
       const nested = await materializeMarketplaceGitPlugin('marketplace-git', remote, request.ref, marketplacePlugin)
@@ -1154,6 +1184,31 @@ async function mkdirTemp(prefix: string): Promise<string> {
   return await mkdtemp(join(tmpdir(), prefix))
 }
 
+async function prepareGitImport(checkout: string, request: ImportPluginRequest): Promise<void> {
+  const catalogPaths = ['.agents/plugins', '.claude-plugin', '.codex-plugin']
+  let path = request.path
+  if (path === undefined) {
+    await runGit(checkout, ['sparse-checkout', 'set', '--cone', '--sparse-index', '--', ...catalogPaths], undefined)
+    if (!await hasPluginManifest(checkout) && await optionalMarketplaceManifestPath(checkout) !== undefined) {
+      const entry = await selectMarketplacePlugin(checkout, request.plugin)
+      const location = marketplacePluginLocation(entry)
+      if (location.kind === 'git') return
+      path = location.path
+    }
+  }
+  if (path === undefined) {
+    await runGit(checkout, ['sparse-checkout', 'disable'], undefined)
+    return
+  }
+  assertRelativePluginPath(path, 'plugin path')
+  const directory = path.replaceAll('\\', '/').replace(/^(?:\.\/)+/u, '').replace(/\/+$/u, '')
+  if (directory === '' || directory === '.') {
+    await runGit(checkout, ['sparse-checkout', 'disable'], undefined)
+    return
+  }
+  await runGit(checkout, ['sparse-checkout', 'set', '--cone', '--sparse-index', '--', ...catalogPaths, directory], undefined)
+}
+
 function normalizeGitSource(source: string): string {
   const shorthand = GITHUB_SHORTHAND.exec(source)
   if (shorthand !== null) {
@@ -1172,6 +1227,13 @@ function normalizeGitSource(source: string): string {
 function runGit(cwd: string, args: string[], ref: string | undefined): Promise<void> {
   if (ref !== undefined && (ref.length === 0 || ref.length > 255 || ref.startsWith('-') || /[\u0000-\u0020\u007F]/u.test(ref))) {
     return Promise.reject(new Error('plugin runtime: Git ref is invalid'))
+  }
+  if (ref !== undefined && /^[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?$/u.test(ref)) {
+    const checkout = args.at(-1)
+    if (checkout === undefined) return Promise.reject(new Error('plugin runtime: Git clone destination is missing'))
+    return runGit(cwd, [...args.slice(0, -3), '--no-checkout', ...args.slice(-3)], undefined)
+      .then(async () => { await runGit(checkout, ['fetch', '--depth', '1', 'origin', ref], undefined) })
+      .then(async () => { await runGit(checkout, ['checkout', '--detach', 'FETCH_HEAD'], undefined) })
   }
   const cloneArgs = ref === undefined ? args : [...args.slice(0, -3), '--branch', ref, ...args.slice(-3)]
   const env: NodeJS.ProcessEnv = {}
@@ -1196,10 +1258,10 @@ async function selectPluginRoot(root: string, request: ImportPluginRequest): Pro
   const direct = await hasPluginManifest(candidate)
   if (direct) return candidate
   const selected = await selectMarketplacePlugin(candidate, request.plugin)
-  const location = marketplaceLocalPluginPath(selected)
-  if (location === undefined) throw new Error('plugin runtime: marketplace plugin requires a relative path or source')
-  const pluginRoot = await existingInside(candidate, location, 'marketplace plugin path')
-  if (!await hasPluginManifest(pluginRoot)) throw new Error('plugin runtime: marketplace entry is not a Codex plugin root')
+  const location = marketplacePluginLocation(selected)
+  if (location.kind !== 'local') throw new Error('plugin runtime: marketplace plugin requires a relative path or source')
+  const pluginRoot = await existingInside(candidate, location.path, 'marketplace plugin path')
+  if (!await hasPluginManifest(pluginRoot)) throw new Error('plugin runtime: marketplace entry is not a compatible plugin root')
   return pluginRoot
 }
 
@@ -1236,30 +1298,19 @@ async function marketplaceGitPlugin(root: string, request: ImportPluginRequest):
   if (direct) return undefined
   const marketplacePath = await optionalMarketplaceManifestPath(candidate)
   if (marketplacePath === undefined) return undefined
-  const selected = await selectMarketplacePlugin(candidate, request.plugin, marketplacePath)
-  const source = isRecord(selected.source) ? selected.source : undefined
-  if (source === undefined || source.source === 'local') return undefined
-  const remote = typeof source.url === 'string' ? source.url : typeof source.source === 'string' && source.source !== 'git-subdir'
-    ? source.source : undefined
-  if (remote === undefined) throw new Error('plugin runtime: marketplace Git plugin requires source.url')
-  const path = typeof source.path === 'string' ? source.path : undefined
-  const ref = typeof source.ref === 'string' ? source.ref : typeof source.sha === 'string' ? source.sha : undefined
+  const selected = await selectMarketplacePlugin(candidate, request.plugin)
+  const location = marketplacePluginLocation(selected)
+  if (location.kind === 'local') return undefined
   return {
-    source: remote,
-    ...path === undefined ? {} : { path },
-    ...ref === undefined ? {} : { ref },
+    source: location.source,
+    ...location.path === undefined ? {} : { path: location.path },
+    ...location.ref === undefined ? {} : { ref: location.ref },
     selector: typeof selected.id === 'string' ? selected.id : string(selected.name),
   }
 }
 
-async function selectMarketplacePlugin(root: string, plugin: string | undefined, knownPath?: string): Promise<Record<string, unknown>> {
-  const marketplace = await readBoundedJson(
-    knownPath ?? await marketplaceManifestPath(root),
-    MAX_MARKETPLACE_BYTES,
-    'marketplace manifest',
-  )
-  if (!isRecord(marketplace) || !Array.isArray(marketplace.plugins)) throw new Error('plugin runtime: marketplace.json requires a plugins array')
-  const plugins = marketplace.plugins.filter(isRecord)
+async function selectMarketplacePlugin(root: string, plugin: string | undefined): Promise<Record<string, unknown>> {
+  const { plugins } = await readPluginMarketplace(root)
   const selected = plugin === undefined
     ? plugins.length === 1 ? plugins[0] : undefined
     : plugins.find(entry => entry.name === plugin || entry.id === plugin)
@@ -1267,22 +1318,85 @@ async function selectMarketplacePlugin(root: string, plugin: string | undefined,
   return selected
 }
 
-function marketplaceLocalPluginPath(selected: Record<string, unknown>): string | undefined {
+function marketplacePluginLocation(selected: Record<string, unknown>): MarketplacePluginLocation {
   const source = isRecord(selected.source) ? selected.source : undefined
-  return typeof selected.path === 'string' ? selected.path
+  const path = typeof selected.path === 'string' ? selected.path
     : typeof selected.source === 'string' ? selected.source
       : typeof selected.directory === 'string' ? selected.directory
-        : source?.source === 'local' && typeof source.path === 'string' ? source.path : undefined
+        : (source?.source === 'local' || source?.source === 'path') && typeof source.path === 'string' ? source.path : undefined
+  if (path !== undefined) {
+    assertRelativePluginPath(path, 'marketplace plugin path')
+    return { kind: 'local', path }
+  }
+  if (source === undefined) throw new Error('plugin runtime: marketplace plugin requires a relative path or source')
+  const kind = source.source
+  const remote = kind === 'github' && typeof source.repo === 'string' ? source.repo
+    : typeof source.url === 'string' && (kind === undefined || kind === 'url' || kind === 'git' || kind === 'git-subdir') ? source.url
+      : typeof kind === 'string' && (GITHUB_SHORTHAND.test(kind) || /^(?:https:|ssh:)/u.test(kind) || SCP_GIT_SOURCE.test(kind)) ? kind : undefined
+  if (remote === undefined) throw new Error('plugin runtime: marketplace Git plugin requires source.url or a supported source kind')
+  const relativePath = typeof source.path === 'string' ? source.path : undefined
+  if (source.path !== undefined && relativePath === undefined) throw new Error('plugin runtime: marketplace plugin path must be a string')
+  if (kind === 'git-subdir' && relativePath === undefined) throw new Error('plugin runtime: Git-subdirectory source requires a path')
+  if (relativePath !== undefined) assertRelativePluginPath(relativePath, 'marketplace plugin path')
+  if (source.sha !== undefined && (typeof source.sha !== 'string' || !/^[a-fA-F0-9]{40}$/u.test(source.sha))) {
+    throw new Error('plugin runtime: marketplace source SHA must contain 40 hexadecimal characters')
+  }
+  if (source.ref !== undefined && typeof source.ref !== 'string') throw new Error('plugin runtime: Git ref is invalid')
+  const ref = typeof source.sha === 'string' ? source.sha : typeof source.ref === 'string' ? source.ref : undefined
+  if (ref !== undefined && (ref.length === 0 || ref.length > 255 || ref.startsWith('-') || /[\u0000-\u0020\u007F]/u.test(ref))) {
+    throw new Error('plugin runtime: Git ref is invalid')
+  }
+  return { kind: 'git', source: normalizeGitSource(remote), ...relativePath === undefined ? {} : { path: relativePath }, ...ref === undefined ? {} : { ref } }
 }
 
-async function marketplaceManifestPath(root: string): Promise<string> {
-  const path = await optionalMarketplaceManifestPath(root)
-  if (path !== undefined) return path
-  throw new Error('plugin runtime: marketplace.json is missing')
+const MARKETPLACE_MANIFEST_PATHS = ['.agents/plugins/marketplace.json', '.agents/plugins/api_marketplace.json', '.claude-plugin/marketplace.json', 'marketplace.json']
+
+/**
+ * Read compatible marketplace catalogs, merging duplicate selectors in file order.
+ * @param root - Marketplace root containing Codex, Claude, or root catalog files.
+ * @returns Catalog records and names with supported source descriptors. Bundle compatibility is checked during import.
+ * @throws When no catalog exists, a catalog is invalid, or the combined catalog exceeds 500 entries.
+ */
+export async function readPluginMarketplace(root: string): Promise<{
+  readonly plugins: readonly Record<string, unknown>[]
+  readonly pluginNames: readonly string[]
+}> {
+  const plugins = new Map<string, Record<string, unknown>>()
+  let found = false
+  for (const relativePath of MARKETPLACE_MANIFEST_PATHS) {
+    if (!await exists(join(root, relativePath))) continue
+    const metadata = await lstat(join(root, relativePath))
+    if (metadata.isDirectory()) continue
+    found = true
+    const path = await existingInside(root, relativePath, 'marketplace manifest')
+    const marketplace = await readBoundedJson(path, MAX_MARKETPLACE_BYTES, 'marketplace manifest')
+    if (!isRecord(marketplace) || !Array.isArray(marketplace.plugins)
+      || marketplace.plugins.length > 500 || !marketplace.plugins.every(isRecord)) {
+      throw new Error('plugin runtime: marketplace.json requires a plugins array of at most 500 objects')
+    }
+    for (const entry of marketplace.plugins) {
+      const selector = string(entry.name) || string(entry.id)
+      if (!PLUGIN_NAME.test(selector)) throw new Error('plugin runtime: marketplace entry requires a valid name or id')
+      if (!plugins.has(selector)) plugins.set(selector, entry)
+    }
+    if (plugins.size > 500) throw new Error('plugin runtime: combined marketplace exceeds 500 entries')
+  }
+  if (!found) throw new Error('plugin runtime: marketplace.json is missing (expected a Codex or Claude catalog)')
+  const pluginNames: string[] = []
+  for (const [name, entry] of plugins) {
+    try {
+      marketplacePluginLocation(entry)
+    } catch (_unsupportedMarketplaceSource) {
+      // Unsupported entries stay selectable for a specific import error, without being offered for installation.
+      continue
+    }
+    pluginNames.push(name)
+  }
+  return { plugins: [...plugins.values()], pluginNames }
 }
 
 async function optionalMarketplaceManifestPath(root: string): Promise<string | undefined> {
-  for (const path of ['.agents/plugins/marketplace.json', '.agents/plugins/api_marketplace.json', 'marketplace.json']) {
+  for (const path of MARKETPLACE_MANIFEST_PATHS) {
     if (await exists(join(root, path))) return await existingInside(root, path, 'marketplace manifest')
   }
 }
@@ -1330,13 +1444,17 @@ async function findManifestLocation(root: string): Promise<ManifestLocation | un
   if (await exists(claudePath)) {
     return { path: await existingInside(root, '.claude-plugin/plugin.json', 'plugin manifest'), format: 'claude' }
   }
-  if (await exists(join(root, '.claude-plugin'))) {
+  if (await exists(join(root, '.claude-plugin')) && !await exists(join(root, '.claude-plugin', 'marketplace.json'))) {
     throw new Error('plugin runtime: Claude plugin manifest is missing (expected .claude-plugin/plugin.json)')
   }
   return undefined
 }
 
 function parseManifest(raw: unknown, format: ManifestFormat): PluginManifest {
+  if (isRecord(raw)) {
+    const servers = mcpField(raw, ['mcpServers', 'mcp_servers'])
+    raw = { ...raw, ...servers === undefined ? {} : { mcpServers: servers } }
+  }
   if (format === 'portable') return parsePortableManifest(raw)
   if (format === 'claude') return parseClaudeManifest(raw)
   if (!isRecord(raw) || !PLUGIN_NAME.test(string(raw.name)) || !VERSION.test(string(raw.version))) {
@@ -1667,7 +1785,7 @@ async function discoverMcp(root: string, manifest: PluginManifest, identity: str
     const map = normalizeMcpMap(document)
     for (const [name, definition] of Object.entries(map)) {
       if (!isRecord(definition)) throw new Error(`plugin runtime: MCP server ${name} must be an object`)
-      result.push({ name, config: normalizeMcpConfig(root, identity, name, definition) })
+      result.push({ name, ...normalizeMcpConfig(root, identity, name, definition) })
     }
   }
   const seen = new Set<string>()
@@ -1680,41 +1798,165 @@ async function discoverMcp(root: string, manifest: PluginManifest, identity: str
 
 function normalizeMcpMap(raw: unknown): Record<string, unknown> {
   if (!isRecord(raw)) throw new Error('plugin runtime: MCP configuration must be an object')
-  if (isRecord(raw.mcp_servers)) return raw.mcp_servers
-  if (isRecord(raw.mcpServers)) return raw.mcpServers
+  const wrapped = mcpField(raw, ['mcp_servers', 'mcpServers'])
+  if (wrapped !== undefined) {
+    if (!isRecord(wrapped)) throw new Error('plugin runtime: MCP server map must be an object')
+    return wrapped
+  }
   return raw
 }
 
-function normalizeMcpConfig(root: string, identity: string, name: string, raw: Record<string, unknown>): McpClientConfig {
+function mcpField(raw: Record<string, unknown>, keys: readonly string[]): unknown {
+  const present = keys.filter(key => raw[key] !== undefined)
+  if (present.length > 1) throw new Error(`plugin runtime: conflicting MCP field aliases ${present.join(', ')}`)
+  const [key] = present
+  return key === undefined ? undefined : raw[key]
+}
+
+function normalizeMcpConfig(root: string, identity: string, name: string, raw: Record<string, unknown>): Omit<McpDefinition, 'name'> {
   const serverName = mcpServerName(identity, name)
-  const type = raw.type === undefined ? undefined : string(raw.type).trim().toLowerCase()
-  if (raw.type !== undefined && type !== 'stdio' && type !== 'http' && type !== 'streamable_http' && type !== 'streamable-http') {
+  const transport = mcpField(raw, ['type', 'transport'])
+  const type = transport === undefined ? undefined : string(transport).trim().toLowerCase()
+  if (transport !== undefined && type !== 'stdio' && type !== 'http' && type !== 'streamable_http' && type !== 'streamable-http') {
     throw new Error(`plugin runtime: MCP server ${name} has unsupported transport type`)
   }
+  const configuredTimeout = mcpField(raw, ['toolCallTimeoutMs', 'tool_timeout_sec'])
+  const timeout = raw.tool_timeout_sec === undefined ? configuredTimeout
+    : typeof configuredTimeout === 'number' ? Math.ceil(configuredTimeout * 1000) : configuredTimeout
+  const toolCallTimeoutMs = timeout === undefined ? 60_000 : positiveMcpTimeout(timeout, name)
   const isHttp = type === 'http' || type === 'streamable_http' || type === 'streamable-http' || (type === undefined && typeof raw.url === 'string')
   if (isHttp) {
     if (typeof raw.url !== 'string' || raw.url.trim() === '') throw new Error(`plugin runtime: MCP server ${name} requires url for HTTP transport`)
-    if (raw.oauth !== undefined || raw.oauth_resource !== undefined) {
-      throw new Error(`plugin runtime: MCP server ${name} OAuth metadata is not supported by the local MCP client`)
+    if (['command', 'args', 'cwd', 'env'].some(key => raw[key] !== undefined)) {
+      throw new Error(`plugin runtime: MCP server ${name} mixes HTTP and stdio options`)
     }
-    const bearerTokenEnvVar = raw.bearer_token_env_var === undefined ? undefined : environmentVariableName(raw.bearer_token_env_var, `MCP ${name}.bearer_token_env_var`)
+    const endpoint = mcpEndpoint(raw.url, name)
+    const headers = stringRecord(mcpField(raw, ['headers', 'http_headers', 'httpHeaders']), `MCP ${name}.headers`)
+    const headerEnv = stringRecord(mcpField(raw, ['env_http_headers', 'envHttpHeaders']), `MCP ${name}.env_http_headers`)
+    const seenHeaders = new Set<string>()
+    for (const [key, value] of Object.entries({ ...headers, ...headerEnv })) {
+      if (seenHeaders.has(key.toLowerCase()) || !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/u.test(key) || /[\r\n\0]/u.test(value)) {
+        throw new Error(`plugin runtime: MCP server ${name} has invalid HTTP headers`)
+      }
+      seenHeaders.add(key.toLowerCase())
+    }
+    for (const value of Object.values(headerEnv)) environmentVariableName(value, `MCP ${name}.env_http_headers`)
+    const bearer = mcpField(raw, ['bearer_token_env_var', 'bearerTokenEnvVar'])
+    const bearerTokenEnvVar = bearer === undefined ? undefined : environmentVariableName(bearer, `MCP ${name}.bearer_token_env_var`)
+    const oauth = normalizeMcpOAuth(raw, endpoint, name)
+    const unsupported = mcpUnsupportedOptions(raw, headerEnv)
+      ?? (Object.values(headers).some(value => value.includes('${'))
+        ? 'Imported servers cannot request access to arbitrary environment variables.' : undefined)
+    if (bearerTokenEnvVar !== undefined && seenHeaders.has('authorization')) {
+      throw new Error(`plugin runtime: MCP server ${name} cannot combine bearer and static authorization`)
+    }
+    if (oauth && (bearerTokenEnvVar !== undefined || Object.keys({ ...headers, ...headerEnv }).some(key => key.toLowerCase() === 'authorization'))) {
+      throw new Error(`plugin runtime: MCP server ${name} cannot combine OAuth and static authorization`)
+    }
     return {
-      transport: 'streamable-http', serverName, url: raw.url,
-      headers: stringRecord(raw.headers ?? raw.http_headers, `MCP ${name}.headers`),
-      ...bearerTokenEnvVar === undefined ? {} : { bearerTokenEnvVar },
-      toolCallTimeoutMs: 60_000, failOnStartupError: true,
+      oauth, headerEnv, ...unsupported === undefined ? {} : { unsupported },
+      config: {
+        transport: 'streamable-http', serverName, url: raw.url,
+        headers,
+        ...bearerTokenEnvVar === undefined ? {} : { bearerTokenEnvVar },
+        toolCallTimeoutMs, failOnStartupError: true,
+      },
     }
   }
   if (typeof raw.command !== 'string' || raw.command.trim() === '') throw new Error(`plugin runtime: MCP server ${name} requires command or url`)
-  if (raw.bearer_token_env_var !== undefined || raw.oauth !== undefined || raw.oauth_resource !== undefined) {
+  if (['url', 'headers', 'http_headers', 'httpHeaders', 'bearer_token_env_var', 'bearerTokenEnvVar', 'oauth',
+    'oauth_resource', 'oauthResource', 'scope', 'scopes', 'env_http_headers', 'envHttpHeaders'].some(key => raw[key] !== undefined)) {
     throw new Error(`plugin runtime: MCP server ${name} authentication metadata requires HTTP transport`)
   }
-  const cwd = raw.cwd === undefined ? root : resolveInside(root, string(raw.cwd), `MCP ${name}.cwd`)
+  const expand = (text: string): string => text.replace(/\$\{(?:CLAUDE_)?PLUGIN_ROOT\}/gu, () => root)
+  const cwd = raw.cwd === undefined ? root
+    : resolveInside(root, string(raw.cwd).replace(/\$\{(?:CLAUDE_)?PLUGIN_ROOT\}/gu, '.'), `MCP ${name}.cwd`)
+  const env = Object.fromEntries(Object.entries(stringRecord(raw.env, `MCP ${name}.env`)).map(([key, value]) => [key, expand(value)]))
+  const unsupported = mcpUnsupportedOptions(raw, {})
+    ?? (Object.values(env).some(value => value.replace(/\$\{(?:CLAUDE_)?PLUGIN_DATA\}/gu, '').includes('${'))
+      ? 'Imported servers cannot request access to arbitrary environment variables.' : undefined)
   return {
-    transport: 'stdio', serverName, command: raw.command,
-    args: raw.args === undefined ? [] : stringArray(raw.args, `MCP ${name}.args`),
-    env: stringRecord(raw.env, `MCP ${name}.env`), cwd, toolCallTimeoutMs: 60_000, failOnStartupError: true,
+    oauth: false, headerEnv: {}, ...unsupported === undefined ? {} : { unsupported },
+    config: {
+      transport: 'stdio', serverName, command: expand(raw.command),
+      args: raw.args === undefined ? [] : stringArray(raw.args, `MCP ${name}.args`).map(expand),
+      env,
+      cwd, toolCallTimeoutMs, failOnStartupError: true,
+    },
   }
+}
+
+function positiveMcpTimeout(value: unknown, name: string): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > 2_147_483_647) {
+    throw new Error(`plugin runtime: MCP server ${name} requires a positive timeout in milliseconds`)
+  }
+  return value
+}
+
+function mcpEndpoint(value: string, name: string): URL {
+  let endpoint: URL
+  try { endpoint = new URL(value) } catch { throw new Error(`plugin runtime: MCP server ${name} requires an HTTP URL`) }
+  if (!['http:', 'https:'].includes(endpoint.protocol) || endpoint.username !== '' || endpoint.password !== '' || endpoint.hash !== '') {
+    throw new Error(`plugin runtime: MCP server ${name} requires a credential-free HTTP URL without a fragment`)
+  }
+  return endpoint
+}
+
+function normalizeMcpOAuth(raw: Record<string, unknown>, endpoint: URL, name: string): boolean {
+  const resourceValue = mcpField(raw, ['oauth_resource', 'oauthResource'])
+  let scopes = mcpField(raw, ['scope', 'scopes'])
+  if (raw.oauth === undefined && resourceValue === undefined && scopes === undefined) return false
+  if (raw.oauth !== undefined && !isRecord(raw.oauth)) throw new Error(`plugin runtime: MCP server ${name} OAuth options must be an object`)
+  if (endpoint.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(endpoint.hostname)) {
+    throw new Error(`plugin runtime: MCP server ${name} OAuth requires HTTPS or loopback HTTP`)
+  }
+  if (resourceValue !== undefined) {
+    if (typeof resourceValue !== 'string') throw new Error(`plugin runtime: MCP server ${name} OAuth resource must be an HTTP URL`)
+    const resource = mcpEndpoint(resourceValue, name)
+    if (resource.origin !== endpoint.origin) throw new Error(`plugin runtime: MCP server ${name} OAuth resource belongs to another origin`)
+    if (resource.protocol !== 'https:' && !['localhost', '127.0.0.1', '[::1]'].includes(resource.hostname)) {
+      throw new Error(`plugin runtime: MCP server ${name} OAuth resource requires HTTPS or loopback HTTP`)
+    }
+  }
+  if (isRecord(raw.oauth)) {
+    if (mcpField(raw.oauth, ['credentialKey', 'credential_key']) !== undefined) {
+      throw new Error(`plugin runtime: MCP server ${name} cannot choose a credential key`)
+    }
+    const client = mcpField(raw.oauth, ['clientId', 'client_id'])
+    if (client !== undefined && (typeof client !== 'string' || client.trim() === '' || /[\r\n\0]/u.test(client))) {
+      throw new Error(`plugin runtime: MCP server ${name} requires a nonempty OAuth client ID`)
+    }
+    const nested = mcpField(raw.oauth, ['scope', 'scopes'])
+    if (nested !== undefined) {
+      if (scopes !== undefined) throw new Error(`plugin runtime: MCP server ${name} has conflicting OAuth scopes`)
+      scopes = nested
+    }
+  }
+  if (scopes !== undefined && !(typeof scopes === 'string' && scopes.trim() !== '' && !/[\r\n\0]/u.test(scopes))
+    && !(Array.isArray(scopes) && scopes.every(value => typeof value === 'string' && value.length > 0 && !/\s/u.test(value)))) {
+    throw new Error(`plugin runtime: MCP server ${name} has invalid OAuth scopes`)
+  }
+  return true
+}
+
+function mcpUnsupportedOptions(raw: Record<string, unknown>, headerEnv: Readonly<Record<string, string>>): string | undefined {
+  let detail: string | undefined
+  for (const keys of [['env_vars', 'envVars'], ['enabled_tools', 'enabledTools'], ['disabled_tools', 'disabledTools']] as const) {
+    const value = mcpField(raw, keys)
+    if (value !== undefined) {
+      stringArray(value, `MCP ${keys[0]}`)
+      detail = `This Host cannot enforce the plugin's ${keys[0]} declaration. This server has not been connected.`
+    }
+  }
+  if (Object.keys(headerEnv).length > 0) return 'This Host cannot authorize environment-backed HTTP headers from a plugin. This server has not been connected.'
+  return detail
+}
+
+function mcpRuntimeConfig(config: McpClientConfig, data: string): McpClientConfig {
+  if (config.transport !== 'stdio') return config
+  const expand = (value: string): string => value.replace(/\$\{(?:CLAUDE_)?PLUGIN_DATA\}/gu, () => data)
+  return { ...config, command: expand(config.command), args: config.args.map(expand),
+    env: Object.fromEntries(Object.entries(config.env).map(([key, value]) => [key, expand(value)])) }
 }
 
 async function discoverHooks(root: string, manifest: PluginManifest): Promise<HookDefinition[]> {

@@ -32,10 +32,11 @@ export interface ProviderRow {
   configured: boolean
   /**
    * Whether this row can leave the configured list. Nested user-only profiles
-   * restore the composition base; the shipped official DeepSeek route records
-   * a durable hide flag instead of unsetting its composition section.
+   * restore the composition base. Built-in routes need a persisted switch.
    */
   removable: boolean
+  /** Revision for enabling or disabling a built-in account catalog in its own namespace. */
+  enabledRevision?: SettingsNamespaceView['revision']
   /** The credential reference the resolved profile names, when one does. */
   apiKeyEnv: string | undefined
   /** Credential state for {@link apiKeyEnv}, once described. */
@@ -221,6 +222,27 @@ export class ModelsSettingsStore {
   ) {}
 
   /**
+   * Change a built-in account catalog without replacing its overrides or authorization.
+   * @param ns - catalog settings namespace.
+   * @param revision - version shown when the user selected the provider.
+   * @param enabled - whether to offer the catalog for inference.
+   * @returns the failure to display, or undefined after the Host accepts the change.
+   */
+  async setCatalogEnabled(ns: string, revision: SettingsNamespaceView['revision'], enabled: boolean): Promise<string | undefined> {
+    try {
+      const response = await this.api.settings.mutate({
+        ns, expectedRevision: revision, ops: [{ op: 'set', path: ['enabled'], value: enabled }],
+      })
+      if (!response.result.ok) return response.result.error.message
+      this.describeFace.acceptView(response.result.value)
+      await this.load()
+      return undefined
+    } catch (error) {
+      return messageOf(error)
+    }
+  }
+
+  /**
    * Refresh the whole page snapshot: the provider directory and the mirror's
    * settings answer in parallel, then one batched credential describe over
    * every referenced ref. Provider failure or absence of an initial settings
@@ -262,8 +284,10 @@ export class ModelsSettingsStore {
       const pathConfigured = namespace !== undefined
         && (entry.settingsPath.length === 0 || this.schema.getPath(namespace.value, entry.settingsPath) !== undefined)
       const official = isOfficialDeepSeekEntry(entry)
-      const configured = pathConfigured && !(official && officialDeepSeekDeclined)
-      const removable = official
+      const enabled = entry.settingsPath.length === 0 && providerAccountKey(entry.settingsNs, entry.provider) !== undefined
+        ? this.schema.getPath(namespace?.value, ['enabled']) : undefined
+      const configured = pathConfigured && enabled !== false && !(official && officialDeepSeekDeclined)
+      const removable = official || typeof enabled === 'boolean'
         ? configured
         : namespace !== undefined
           && entry.settingsPath.length > 0
@@ -273,6 +297,7 @@ export class ModelsSettingsStore {
         entry,
         configured,
         removable,
+        ...typeof enabled === 'boolean' && namespace !== undefined ? { enabledRevision: namespace.revision } : {},
         apiKeyEnv: apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
         credential: undefined,
         fallbackCredentials: Object.fromEntries(

@@ -1,4 +1,11 @@
-//! Read versioned imported bundles and commit their existing lifecycle state.
+//! Read immutable imported bundles and publish their profile lifecycle state.
+
+#[path = "host_imported_hooks.rs"]
+mod hook_content;
+#[path = "host_imported_install.rs"]
+mod install;
+#[path = "host_imported_mcp.rs"]
+mod mcp_content;
 
 use hydra_desktop::files::WorkspaceFiles;
 use serde_json::{json, Map, Value};
@@ -10,7 +17,7 @@ use std::{
     time::Duration,
 };
 
-use super::{documents, imported_content, mcp, skills};
+use super::{documents, hooks, imported_content, mcp, skills};
 
 const MAX_DOCUMENT: usize = 256 * 1024;
 const MAX_REGISTRY: usize = 1024 * 1024;
@@ -26,6 +33,8 @@ pub(super) enum Operation {
     Disable,
     Server,
     Approval,
+    Trust,
+    Untrust,
 }
 
 pub(super) struct Runtime {
@@ -48,6 +57,17 @@ pub(super) struct Entry {
     supported: bool,
     servers: Vec<Definition>,
     content: imported_content::Content,
+    hooks: hook_content::Content,
+}
+
+#[derive(Clone)]
+pub(super) struct HookBundle {
+    pub identity: String,
+    pub revision: String,
+    pub digest: String,
+    pub plugin_root: PathBuf,
+    pub data_path: PathBuf,
+    pub definitions: Vec<hooks::Hook>,
 }
 
 #[derive(Clone)]
@@ -60,6 +80,7 @@ pub(super) struct Command {
 struct Definition {
     name: String,
     row: Value,
+    unsupported: Option<&'static str>,
     enabled: bool,
     policy: mcp::PluginPolicy,
 }
@@ -83,6 +104,45 @@ impl Runtime {
 
     pub fn read(&self) -> io::Result<Catalog> {
         Catalog::read(&self.profile)
+    }
+
+    /// Read only enabled trusted hook owners, keeping ordinary plugin reads out of dispatch.
+    pub fn active_hooks(&self) -> io::Result<Vec<HookBundle>> {
+        let files = WorkspaceFiles::open(self.profile.clone())?;
+        let registry = registry(&files)?;
+        let mut entries = Vec::new();
+        for (identity, record) in records(&registry)? {
+            if enabled(record)? && record["hookTrustDigest"].is_string() {
+                if let Ok(entry) = Entry::read(&files, identity, record) {
+                    entries.push(entry);
+                }
+            }
+        }
+        Ok(Catalog { registry, entries }.hooks())
+    }
+
+    /// Recheck only a selected hook owner after cheap registry revocation checks.
+    pub fn active_hook_bundle(
+        &self,
+        identity: &str,
+        revision: &str,
+        digest: &str,
+    ) -> io::Result<bool> {
+        let files = WorkspaceFiles::open(self.profile.clone())?;
+        let registry = registry(&files)?;
+        let Some(record) = records(&registry)?.get(identity) else {
+            return Ok(false);
+        };
+        if !enabled(record)? || record["hookTrustDigest"].as_str() != Some(digest) {
+            return Ok(false);
+        }
+        let entry = match Entry::read(&files, identity, record) {
+            Ok(entry) => entry,
+            Err(_) => return Ok(false), // An unreadable or changed bundle cannot execute hooks.
+        };
+        Ok(entry.supported
+            && entry.revision == revision
+            && entry.hooks.digest.as_deref() == Some(digest))
     }
 
     pub fn info(&self, args: &Value) -> io::Result<String> {
@@ -128,12 +188,15 @@ impl Runtime {
         }
         let server = if matches!(operation, Operation::Server | Operation::Approval) {
             let server = request["server"].as_str().ok_or_else(invalid)?;
-            if !entry
+            let definition = entry
                 .servers
                 .iter()
-                .any(|definition| definition.name == server)
-            {
-                return Err(invalid());
+                .find(|definition| definition.name == server)
+                .ok_or_else(invalid)?;
+            if matches!(operation, Operation::Server) && request["enabled"] == true {
+                if let Some(detail) = definition.unsupported {
+                    return Err(documents::invalid(detail));
+                }
             }
             Some(server.to_owned())
         } else {
@@ -143,7 +206,7 @@ impl Runtime {
             Operation::Enable => entry
                 .servers
                 .iter()
-                .filter(|server| server.enabled)
+                .filter(|server| server.enabled && server.unsupported.is_none())
                 .filter_map(|server| server.row["name"].as_str().map(str::to_owned))
                 .collect(),
             Operation::Server if request["enabled"] == true && entry.record["enabled"] == true => {
@@ -151,10 +214,29 @@ impl Runtime {
             }
             _ => Vec::new(),
         };
+        let hook_digest = entry.hooks.digest.clone();
         let record = &mut catalog.registry["plugins"][&identity];
         match operation {
             Operation::Enable => record["enabled"] = json!(true),
             Operation::Disable => record["enabled"] = json!(false),
+            Operation::Trust => {
+                let digest = hook_digest.as_ref().ok_or_else(|| {
+                    documents::invalid("this plugin has no runnable hooks to trust")
+                })?;
+                if args.get("review").is_some_and(|review| {
+                    review["version"] != record["activeVersion"]
+                        || review["digest"].as_str() != Some(digest.as_str())
+                }) {
+                    return Err(documents::invalid("plugin hooks changed during review"));
+                }
+                record["hookTrustDigest"] = json!(digest);
+            }
+            Operation::Untrust => {
+                record
+                    .as_object_mut()
+                    .ok_or_else(invalid)?
+                    .remove("hookTrustDigest");
+            }
             Operation::Server => {
                 let enabled = request["enabled"].as_bool().ok_or_else(invalid)?;
                 if enabled && !entry_supported(&catalog.entries, &identity) {
@@ -198,25 +280,21 @@ impl Runtime {
             let enabled = enabled(&entry.record)?;
             let mut servers = Vec::new();
             for definition in &entry.servers {
-                let (state, tools) = if available && enabled && definition.enabled {
-                    if entry.supported {
-                        runtime.imported_status(&entry.server(definition)?).await
-                    } else {
-                        ("failed", Vec::new())
-                    }
-                } else {
-                    ("not-started", Vec::new())
-                };
-                servers.push(json!({"name":definition.name,"enabled":definition.enabled,"startupState":state,
-                    "authenticationState":if definition.row["transport"] == "stdio" { "not-applicable" } else { "unknown" },
-                    "defaultToolsApprovalMode":definition.policy.default_tools_approval_mode,"toolApproval":definition.policy.tool_approval,"tools":tools}));
+                servers.push(
+                    definition
+                        .view(entry, runtime, available && enabled && definition.enabled)
+                        .await?,
+                );
             }
             let mut view = json!({"identity":entry.identity,"name":entry.record["name"],"version":entry.record["activeVersion"],
                 "source":entry.record["source"],"pluginRoot":entry.root,"dataPath":entry.data,"enabled":enabled,
                 "initialEnabled":self.initial.get(&entry.identity).copied().unwrap_or(false),
-                "lifecycle":if !enabled { "disabled" } else if entry.supported && (available || !entry.content.skills.is_empty() || !entry.content.commands.is_empty()) { "loaded" } else { "enabled" },
-                "hookTrustState":if entry.supported { "not-applicable" } else { "pending" },
-                "skills":entry.content.skills.iter().map(skills::Imported::name).collect::<Vec<_>>(),"hooks":[],"mcpServers":servers,"installationStatus":"installed"});
+                "lifecycle":if !enabled { "disabled" } else if entry.supported && (available || !entry.content.skills.is_empty() || !entry.content.commands.is_empty() || entry.hooks.trusted(&entry.record)) { "loaded" } else { "enabled" },
+                "hookTrustState":if entry.hooks.digest.is_none() { "not-applicable" } else if entry.hooks.trusted(&entry.record) { "trusted" } else { "pending" },
+                "skills":entry.content.skills.iter().map(skills::Imported::name).collect::<Vec<_>>(),"hooks":entry.hooks.labels,"mcpServers":servers,"installationStatus":"installed"});
+            if let Some(digest) = &entry.hooks.digest {
+                view["hookDefinitionDigest"] = json!(digest);
+            }
             if let Some(metadata) = &entry.content.agent_metadata {
                 view["agentMetadata"] = metadata.clone();
             }
@@ -278,7 +356,11 @@ impl Catalog {
             if !enabled(&entry.record)? {
                 continue;
             }
-            for definition in entry.servers.iter().filter(|definition| definition.enabled) {
+            for definition in entry
+                .servers
+                .iter()
+                .filter(|definition| definition.enabled && definition.unsupported.is_none())
+            {
                 servers.push(entry.server(definition)?);
             }
         }
@@ -293,6 +375,26 @@ impl Catalog {
                 identity: entry.identity.clone(),
                 revision: entry.revision.clone(),
                 entries: entry.content.skills.clone(),
+            })
+            .collect()
+    }
+
+    /// Project trusted enabled hooks from the already validated catalog.
+    pub fn hooks(&self) -> Vec<HookBundle> {
+        self.entries
+            .iter()
+            .filter(|entry| {
+                entry.supported
+                    && enabled(&entry.record).is_ok_and(|enabled| enabled)
+                    && entry.hooks.trusted(&entry.record)
+            })
+            .map(|entry| HookBundle {
+                identity: entry.identity.clone(),
+                revision: entry.revision.clone(),
+                digest: entry.hooks.digest.clone().unwrap(),
+                plugin_root: entry.root.clone(),
+                data_path: entry.data.clone(),
+                definitions: entry.hooks.definitions.clone(),
             })
             .collect()
     }
@@ -333,10 +435,26 @@ impl Catalog {
 impl Entry {
     fn read(files: &WorkspaceFiles, identity: &str, record: &Value) -> io::Result<Self> {
         let (root, data) = locations(files, identity, record)?;
+        Self::read_at(files, identity, record, root, data)
+    }
+
+    fn read_at(
+        files: &WorkspaceFiles,
+        identity: &str,
+        record: &Value,
+        root: PathBuf,
+        data: PathBuf,
+    ) -> io::Result<Self> {
         let name = record["name"].as_str().unwrap();
         let version = record["activeVersion"].as_str().unwrap();
         files.open_private_directory(&root, false)?;
         let revision = tree_digest(files, &root)?;
+        if record["versions"][version]
+            .get("sha256")
+            .is_some_and(|value| value.as_str() != Some(revision.as_str()))
+        {
+            return Err(invalid());
+        }
         let (mut manifest, portable, claude) = manifest(files, &root)?;
         let manifest_version = manifest["version"].as_str().unwrap_or(if portable {
             "1.0.0"
@@ -345,7 +463,12 @@ impl Entry {
         } else {
             ""
         });
-        if manifest["name"] != name || manifest_version != version {
+        if manifest["name"] != name
+            || manifest_version != version
+            || manifest
+                .get("version")
+                .is_some_and(|value| !value.is_string())
+        {
             return Err(invalid());
         }
         if !portable && !claude && semver::Version::parse(version).is_err() {
@@ -356,12 +479,13 @@ impl Entry {
                 return Err(invalid());
             }
         }
-        if portable && manifest.get("mcpServers").is_none() {
+        if portable && manifest.get("mcp_servers").is_none() && manifest.get("mcpServers").is_none()
+        {
             manifest["mcpServers"] = json!("./mcp.json");
         }
         let mut declarations = Vec::new();
-        match manifest.get("mcpServers") {
-            Some(Value::Object(_)) => declarations.push(manifest["mcpServers"].clone()),
+        match mcp_content::field(&manifest, &["mcpServers", "mcp_servers"])? {
+            Some(value @ Value::Object(_)) => declarations.push(value.clone()),
             Some(value) => {
                 for path in paths(value)? {
                     let path = inside(&root, &path)?;
@@ -378,39 +502,23 @@ impl Entry {
                 }
             }
         }
-        let extension = manifest
-            .get("extensions")
-            .and_then(|value| value.get("com.openai"));
-        let mut supported = record.get("hookTrustDigest").is_none()
-            && manifest.get("hooks").is_none()
-            && extension.is_none_or(|value| value.get("hooks").is_none());
-        for component in ["hooks"] {
-            let path = root.join(component);
-            if path.exists() && !files.list(&path)?.is_empty() {
-                supported = false;
-            }
-        }
-        for path in ["hooks.json"] {
-            if files.snapshot(&root.join(path), MAX_DOCUMENT)?.is_some() {
-                supported = false;
-            }
-        }
+        let hooks = hook_content::discover(files, &root, &manifest, claude)?;
         let content = imported_content::discover(files, &root, &manifest, portable, claude)?;
         let mut servers = BTreeMap::new();
         for declaration in declarations {
-            let object = declaration.as_object().ok_or_else(invalid)?;
-            let map = object
-                .get("mcp_servers")
-                .or_else(|| object.get("mcpServers"))
-                .map_or(Ok(object), |value| value.as_object().ok_or_else(invalid))?;
-            if map.len() > 50 {
+            let map = mcp_content::field(&declaration, &["mcp_servers", "mcpServers"])?
+                .unwrap_or(&declaration)
+                .as_object()
+                .ok_or_else(invalid)?;
+            if servers.len() + map.len() > 50 {
                 return Err(invalid());
             }
             for (raw, config) in map {
                 if raw.is_empty() || raw.len() > 1024 || servers.contains_key(raw) {
                     return Err(invalid());
                 }
-                let row = normalize(files, &root, identity, raw, config)?;
+                let mcp_content::Normalized { row, unsupported } =
+                    mcp_content::normalize(files, &root, &data, identity, raw, config)?;
                 let state = record["mcp"].get(raw).cloned().unwrap_or_else(
                     || json!({"enabled":false,"defaultToolsApprovalMode":"ask","toolApproval":{}}),
                 );
@@ -430,6 +538,7 @@ impl Entry {
                     Definition {
                         name: raw.clone(),
                         row,
+                        unsupported,
                         enabled: enabled(&state)?,
                         policy,
                     },
@@ -443,9 +552,10 @@ impl Entry {
             data,
             root,
             revision,
-            supported,
+            supported: true,
             servers: servers.into_values().collect(),
             content,
+            hooks,
         })
     }
 
@@ -459,6 +569,7 @@ impl Entry {
                 Ok(Definition {
                     name: name.clone(),
                     row: json!({}),
+                    unsupported: Some("The installed plugin is unavailable."),
                     enabled: enabled(state)?,
                     policy: serde_json::from_value(state.clone()).map_err(|_| invalid())?,
                 })
@@ -473,6 +584,7 @@ impl Entry {
             revision: String::new(),
             supported: false,
             servers,
+            hooks: hook_content::Content::default(),
             content: imported_content::Content {
                 skills: Vec::new(),
                 commands: Vec::new(),
@@ -664,9 +776,20 @@ fn manifest(files: &WorkspaceFiles, root: &Path) -> io::Result<(Value, bool, boo
 
 fn tree_digest(files: &WorkspaceFiles, root: &Path) -> io::Result<String> {
     let mut digest = Sha256::new();
-    let mut pending = vec![root.to_path_buf()];
+    let mut pending = vec![(root.to_path_buf(), 0)];
     let (mut count, mut total) = (0, 0);
-    while let Some(directory) = pending.pop() {
+    while let Some((directory, depth)) = pending.pop() {
+        if depth > 64 {
+            return Err(invalid());
+        }
+        let handle = files.open_private_directory(&directory, false)?;
+        for entry in handle.entries()? {
+            let entry = entry?;
+            let kind = entry.file_type()?;
+            if (!kind.is_dir() && !kind.is_file()) || entry.file_name().to_str().is_none() {
+                return Err(invalid());
+            }
+        }
         for entry in files.list(&directory)? {
             count += 1;
             if count > 4000 {
@@ -677,7 +800,7 @@ fn tree_digest(files: &WorkspaceFiles, root: &Path) -> io::Result<String> {
             digest.update([0, u8::from(entry.directory)]);
             if entry.directory {
                 files.open_private_directory(&entry.path, false)?;
-                pending.push(entry.path);
+                pending.push((entry.path, depth + 1));
             } else {
                 let snapshot = files.snapshot(&entry.path, MAX_FILE)?.ok_or_else(invalid)?;
                 total += snapshot.bytes.len();
@@ -693,65 +816,7 @@ fn tree_digest(files: &WorkspaceFiles, root: &Path) -> io::Result<String> {
     Ok(hex(&digest.finalize()))
 }
 
-fn normalize(
-    files: &WorkspaceFiles,
-    root: &Path,
-    identity: &str,
-    raw_name: &str,
-    config: &Value,
-) -> io::Result<Value> {
-    if !config.is_object()
-        || config.get("oauth").is_some()
-        || config.get("oauth_resource").is_some()
-    {
-        return Err(invalid());
-    }
-    let digest = |value: &str| hex(&Sha256::digest(serde_json::to_vec(value).unwrap()));
-    let name = format!("p{}-{}", &digest(identity)[..10], &digest(raw_name)[..10]);
-    let transport = config
-        .get("type")
-        .map(|value| {
-            value
-                .as_str()
-                .map(|value| value.trim().to_ascii_lowercase())
-                .ok_or_else(invalid)
-        })
-        .transpose()?;
-    if transport.as_ref().is_some_and(|value| {
-        !matches!(
-            value.as_str(),
-            "stdio" | "http" | "streamable_http" | "streamable-http"
-        )
-    }) {
-        return Err(invalid());
-    }
-    let http = transport
-        .as_ref()
-        .map_or(config["url"].is_string(), |value| value != "stdio");
-    if http {
-        let mut row = json!({"name":name,"transport":"streamable-http","url":config["url"],"headers":config.get("headers").or_else(|| config.get("http_headers")).cloned().unwrap_or_else(|| json!({}))});
-        if let Some(reference) = config.get("bearer_token_env_var") {
-            row["bearer_token_env_var"] = reference.clone();
-        }
-        Ok(row)
-    } else {
-        if config.get("bearer_token_env_var").is_some() {
-            return Err(invalid());
-        }
-        let cwd = inside(
-            root,
-            config
-                .get("cwd")
-                .map_or(Ok("."), |value| value.as_str().ok_or_else(invalid))?,
-        )?;
-        files.open_private_directory(&cwd, false)?;
-        Ok(
-            json!({"name":name,"transport":"stdio","command":config["command"],"args":config.get("args").cloned().unwrap_or_else(|| json!([])),"env":config.get("env").cloned().unwrap_or_else(|| json!({})),"cwd":cwd}),
-        )
-    }
-}
-
-fn hex(bytes: &[u8]) -> String {
+pub(super) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 

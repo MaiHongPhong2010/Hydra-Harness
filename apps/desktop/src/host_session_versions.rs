@@ -689,6 +689,7 @@ impl Chat {
         self.plan.forget(id);
         let driver = Driver {
             writer: Arc::clone(&writer),
+            command_hooks: Default::default(),
             agent_preset,
             settings: None,
             turn,

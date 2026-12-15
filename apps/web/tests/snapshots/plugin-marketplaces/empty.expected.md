@@ -1,0 +1,8 @@
+- tabpanel "Marketplace":
+  - heading "Marketplace" [level=3]
+  - text: "0"
+  - paragraph: Only add marketplaces and install Claude or Codex plugins from sources you trust.
+  - button "Add marketplace":
+    - img
+    - text: Add marketplace
+  - paragraph: No marketplaces have been added.

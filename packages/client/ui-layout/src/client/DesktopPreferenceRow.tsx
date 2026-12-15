@@ -1,6 +1,6 @@
 /** Layout-owned scalar preferences and OS startup status. */
 import { useEffect, useState } from 'react'
-import { Button, PreferenceRow } from '@hydraharness/harness-client-ui-primitives'
+import { Button, PreferenceActionRow, PreferenceRow } from '@hydraharness/harness-client-ui-primitives'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
 import type { SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
 import type { DesktopPreferences } from '../preferences.ts'
@@ -38,17 +38,16 @@ export function DesktopPreferenceRow({ field, title, description, applies, choic
   useEffect(() => { setError(undefined) }, [field])
   if (field === 'startup') {
     if (native.status?.startup.available !== true) return null
-    return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'center', padding: '14px 0' }}>
-      <div style={{ flex: 1, minWidth: 200 }}><div>{t(title)}</div><small>{t(description)}</small>
-        {native.status.startup.enabled !== undefined && <div>{t(native.status.startup.enabled ? 'startup.on' : 'startup.off')}</div>}
-        {error !== undefined && <div role="alert">{error}</div>}</div>
+    const { enabled } = native.status.startup
+    return <PreferenceActionRow title={t(title)} description={t(description)} error={error}
+      status={enabled === undefined ? undefined : t(enabled ? 'startup.on' : 'startup.off')}>
       <Button size="sm" disabled={opening} onClick={() => {
         setOpening(true)
         setError(undefined)
         void openStartup().catch((failure: unknown) => { setError(failure instanceof Error ? failure.message : String(failure)) })
           .finally(() => { setOpening(false) })
       }}>{t('startup.open')}</Button>
-    </div>
+    </PreferenceActionRow>
   }
   const value = state.value?.[field]
   if (value === undefined) return null

@@ -333,12 +333,12 @@
       pluginType: core
       pluginGroup: settings-ui
 
-    # One inventory toggle enables the Jev capability and its Models card.
+    # The credential editor renders only when the Host offers Jev.
     - id: ui-jev
       name: '@hydraharness/harness-client-ui-jev'
       pluginType: core
-      pluginGroup: jev
-      disabled: true
+      pluginGroup: settings-ui
+      pluginRequired: true
 
     - id: ui-settings-personalization
       name: '@hydraharness/harness-client-ui-settings-personalization'

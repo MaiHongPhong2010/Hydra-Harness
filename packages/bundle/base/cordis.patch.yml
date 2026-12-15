@@ -660,9 +660,6 @@
       pluginGroup: jev
       disabled: true
 
-    # Jev's bounded consumer: the model may ask for a candidate browser-action
-    # decision, while the existing browser executor retains authority.
+    # Global routing is independent of Jev. Off registers no decision tools.
     - id: browser-decisions
       name: '@hydraharness/harness-browser-decisions'
-      pluginGroup: jev
-      disabled: true

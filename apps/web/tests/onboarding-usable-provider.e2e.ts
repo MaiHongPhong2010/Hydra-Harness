@@ -90,6 +90,8 @@ describe.skipIf(MODE === 'record')('web e2e: another usable provider ends first-
     await pick.selectOption('minimax-cn')
     expect(await settings.getByRole('textbox', { name: 'API key', exact: true }).count()).toBe(1)
     expect(await settings.getByRole('button', { name: 'Edit DeepSeek (deepseek-official)' }).count()).toBe(0)
+    const decision = settings.getByRole('combobox', { name: 'Decision model', exact: true })
+    await expect.poll(() => decision.isEnabled(), { timeout: 10_000 }).toBe(true)
     const dismissed = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(DISMISSED_EXPECTED, dismissed, MODE)
 

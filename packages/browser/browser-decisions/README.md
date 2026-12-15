@@ -1,10 +1,14 @@
 # `@hydraharness/harness-browser-decisions`
 
-Optional model-facing `browser_decide` tool over `ctx.jev`. The base bundle places it in the `jev` plugin group, so enabling Jev exposes one bounded consumer with the provider and Models card. It receives observed browser text, a question, and at least two candidate labels, then returns Jev's selected label and confidence. When Jev is disabled, unconfigured, cancelled, or unavailable, the tool returns `available: false` so the agent can continue with its existing browser tools.
+Optional advisory `browser_decide` and `process_decide` tools choose among caller-supplied action labels. Both accept observed state, a question, and at least two distinct nonempty choices. The calling agent receives the advice through its ordinary logged tool result and retains responsibility for execution and permissions.
 
-The global `browser-decisions` settings namespace owns `enabled`, a boolean defaulting to `true` for an enabled Jev plugin group. **Settings → Models → Decision model → Off** blocks new calls before contacting Jev and returns `Decision model is Off.` Pending requests keep their original cancellation signal and may finish. Switching back to Jev affects the next call; it does not mount a disabled plugin or change the Jev credential, endpoint, or model.
+The global `browser-decisions` namespace owns `enabled` (default `false`), `provider` and `model` (both default empty), `timeoutMs` (default `30000`), and `maxOutputTokens` (default `512`). Off removes both tool definitions and rejects retained references before provider I/O. Pending requests keep their captured route and may complete. Plugin disposal cancels and drains owned requests.
 
-The tool is advisory. It never navigates, clicks, fills, executes JavaScript or CDP commands, changes permissions, or bypasses the browser executor and policy.
+When enabled with an empty provider and model, each invocation follows its calling agent's current request-header route, falling back to that agent's initial options before its first request. Main agents and subagents resolve their own sessions independently. A nonempty provider and model select that exact catalog entry. A provider named `jev` with an empty model uses `ctx.jev`; a chat provider literally named `jev` with a nonempty model uses the ordinary LLM adapter.
+
+Conversation decisions require an initiating agent and a registered catalog model that supports conversation endpoints. The selected adapter receives one independent request with no tools and no conversation history. Its output token budget is reduced to any smaller model default or context capacity. `decision/request` retains its exact normalized config, messages, system prompt, tools, and originating call id before streaming. Responses must finish normally and contain only a JSON object with a supplied `choice` and optional finite `confidence` in the range zero to one. The consumer abstains on missing routes, media-only models, malformed responses, cancellation, timeout, and provider failure without switching providers or exposing upstream diagnostics.
+
+The dedicated Jev route uses its existing validated choice API and requires confidence. Missing Jev or credentials returns an unavailable result. Jev's provider configuration owns its request timeout and model.
 
 ## Model Experience
 
@@ -12,31 +16,32 @@ The tool is advisory. It never navigates, clicks, fills, executes JavaScript or 
 
 #### What the model sees
 
-The generated [`browser_decide` schema](../../../docs/tool-catalog.md#hydraharness-browser-decisions) accepts observed state, a question, and distinct candidate labels. The tool remains callable without Jev and returns an unavailable result in that case.
+The generated [tool catalog](../../../docs/tool-catalog.md#hydraharness-browser-decisions) describes `browser_decide` for browser actions and `process_decide` for other task actions. Both provide advice only.
 
 #### Token effect
 
-One fixed tool definition is included wherever the plugin is mounted and visible.
+Two tool definitions join the calling agent's prompt while the preference is enabled. Each invocation submits one independent advisory request.
 
 #### KV Cache effect
 
-The definition is stable across provider availability changes. Mounting or disposing the consumer changes the tool prefix.
+Enabling or disabling the preference changes the tool prefix. Independent requests preserve the conversation prefix.
 
 ### Decision result
 
 #### What the model sees
 
-`Jev chose <label> (<confidence>% confidence).` or `Jev decision unavailable: <reason>` appears in the logged tool result. Only a supplied candidate with finite confidence between zero and one is accepted. The result authorizes no browser operation.
+Chat decisions render `Decision model chose <label> (<confidence>% confidence).`, omitting confidence when absent. Jev decisions retain `Jev chose <label> (<confidence>% confidence).` Unavailable decisions render `Decision model unavailable: <reason>`.
 
 #### Token effect
 
-Each call appends a short result; the observed state and candidates are retained in the tool call. The separate Jev request has its own token usage.
+The ordinary tool call retains observed state and candidate labels. Its short result appends to the calling session, while the independent model request has its own usage accounting.
 
 #### KV Cache effect
 
-Results append after the existing conversation prefix. Jev's independent request does not replace earlier conversation tokens.
+Advice appends after existing conversation messages. The auxiliary request does not replace or rewrite conversation history.
 
 ## Known Limitations and Deferred Work
 
-- The initial consumer supports candidate choices only; score and yes/no consumers can use `ctx.jev` directly.
-- Confidence thresholds and retries remain caller policy.
+- Decisions select among supplied candidates and execute through the caller's ordinary tools and policy.
+- The calling agent chooses when advice is useful. The plugin does not add an automatic request to every loop step.
+- Unknown endpoint metadata follows the shared conversation eligibility rules. Catalog presence does not establish live authentication, quota, or decision quality.

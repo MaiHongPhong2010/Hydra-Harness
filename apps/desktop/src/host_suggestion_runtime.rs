@@ -193,7 +193,7 @@ impl Chat {
         };
         let selection = self.selected(id).unwrap_or_else(|| catalog.default.clone());
         let mut model = catalog.resolve(&selection)?;
-        model.prepare_suggestions(config.max_tokens)?;
+        model.prepare_auxiliary(config.max_tokens)?;
         model.require_ready()?;
         let system = config.system();
         let mut record = {
@@ -211,7 +211,7 @@ impl Chat {
                 let seq = writer.lock().unwrap().next_seq() + 1;
                 let (record, row) = call_log::Record::start(
                     &model,
-                    call_log::Purpose::SuggestedPrompts,
+                    call_log::Purpose::Auxiliary,
                     1,
                     &[],
                     Some(&system),

@@ -683,8 +683,10 @@ describe('ImportedPluginCapabilitiesTab', () => {
     const props = { active: true, t, list, trust, capability: 'hooks', query: '' } as ImportedPluginCapabilitiesTabProps
     const view = render(<ImportedPluginCapabilitiesTab {...props} />)
     fireEvent.click(await screen.findByRole('button', { name: en.importedPluginTrust }))
+    expect(trust).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
     await waitFor(() => { expect(list).toHaveBeenCalledTimes(2) })
-    expect(screen.getByRole('alert').textContent).toBe(en.importedPluginMutationError)
+    expect((await screen.findByRole('alert')).textContent).toBe(en.importedPluginMutationError)
     list.mockResolvedValue({ plugins: [] })
     view.rerender(<ImportedPluginCapabilitiesTab {...props} active={false} />)
     view.rerender(<ImportedPluginCapabilitiesTab {...props} active />)
@@ -718,6 +720,28 @@ describe('ImportedPluginCapabilitiesTab', () => {
     expect(screen.getAllByText('toolkit-lint')).toHaveLength(1)
   })
 
+  it('shows readable Office tool labels and searches by either the labels or the tool identifiers', async () => {
+    const description = 'Load this skill to enable document_render, document_convert and document_recalculate.'
+    const label = 'Load this skill to enable Render Document, Convert Document and Recalculate Workbook.'
+    const skills = [
+      { name: 'office', description, modelInvocable: true },
+      { name: 'custom', description: 'Run document_render for document_render_extra.', modelInvocable: true },
+    ]
+    const props = {
+      active: true, t, list: async () => ({ plugins: [] }), capability: 'skills', query: '',
+      nativeSkills: { list: async () => ({ sessionId: 'session-1', skills }) },
+    } as ImportedPluginCapabilitiesTabProps
+    const view = render(<ImportedPluginCapabilitiesTab {...props} />)
+    expect(await screen.findByText(label)).toBeTruthy()
+    expect(screen.getByText('Run document_render for document_render_extra.')).toBeTruthy()
+    for (const query of ['recalculate workbook', 'document_convert']) {
+      view.rerender(<ImportedPluginCapabilitiesTab {...props} query={query} />)
+      expect(screen.getByText(label)).toBeTruthy()
+      expect(screen.queryByText('custom')).toBeNull()
+    }
+    expect(skills[0]?.description).toBe(description)
+  })
+
   it('explains that native skills need a selected session', async () => {
     const list = vi.fn(async () => ({ plugins: [] }))
     const nativeSkills = { list: vi.fn(async () => ({ skills: [] })) }
@@ -737,6 +761,7 @@ describe('ImportedPluginCapabilitiesTab', () => {
     expect(screen.getByText('PreToolUse')).toBeTruthy()
     expect(screen.getByText('Stop')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.importedPluginTrust }))
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
     await waitFor(() => { expect(trust).toHaveBeenCalledWith('toolkit@ex1') })
     expect(await screen.findByRole('button', { name: en.importedPluginUntrust })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.importedPluginUntrust }))
@@ -754,7 +779,68 @@ describe('ImportedPluginCapabilitiesTab', () => {
     rerender(<ImportedPluginCapabilitiesTab {...hooks} />)
     expect(await screen.findByText('PreToolUse')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: en.importedPluginTrust }))
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
     await waitFor(() => { expect(trust).toHaveBeenCalledWith('toolkit@local') })
+  })
+
+  it('shows hook provenance and the current digest without trusting until confirmation', async () => {
+    const snapshot: ImportedPluginSnapshot = { plugins: [{ ...MARKETPLACE_SNAPSHOT.plugins[0], hookDefinitionDigest: 'reviewed-digest' }] }
+    const trust = vi.fn(async () => snapshot)
+    const list = vi.fn(async () => snapshot)
+    render(<ImportedPluginCapabilitiesTab {...({ active: true, t, list, trust, capability: 'hooks', query: '' } as ImportedPluginCapabilitiesTabProps)} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.importedPluginTrust }))
+    const dialog = within(screen.getByRole('dialog', { name: en.importedHookReviewTitle }))
+    expect(dialog.getByText(en.importedHookReviewWarning)).toBeTruthy()
+    expect(dialog.getByText(MARKETPLACE_SNAPSHOT.plugins[0].name)).toBeTruthy()
+    expect(dialog.getByText(MARKETPLACE_SNAPSHOT.plugins[0].version)).toBeTruthy()
+    expect(dialog.getByText(MARKETPLACE_SNAPSHOT.plugins[0].source.source)).toBeTruthy()
+    expect(dialog.getByText(MARKETPLACE_SNAPSHOT.plugins[0].pluginRoot)).toBeTruthy()
+    expect(dialog.getByText('reviewed-digest')).toBeTruthy()
+    expect(dialog.getByText('PreToolUse')).toBeTruthy()
+    expect(trust).not.toHaveBeenCalled()
+    fireEvent.click(dialog.getByRole('button', { name: en.importedHookReviewCancel }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(trust).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en.importedPluginTrust }))
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
+    await waitFor(() => { expect(trust).toHaveBeenCalledExactlyOnceWith(MARKETPLACE_SNAPSHOT.plugins[0].identity, {
+      version: MARKETPLACE_SNAPSHOT.plugins[0].version, digest: 'reviewed-digest',
+    }) })
+  })
+
+  it.each(['digest', 'version', 'identity', 'hooks', 'removed'] as const)('refuses trust when the reviewed %s changes', async (changed) => {
+    const entry = { ...MARKETPLACE_SNAPSHOT.plugins[0], hookDefinitionDigest: 'reviewed-digest' }
+    const snapshot: ImportedPluginSnapshot = { plugins: [entry] }
+    const modified: ImportedPluginSnapshot = { plugins: changed === 'removed' ? [] : [{
+      ...entry,
+      ...(changed === 'digest' ? { hookDefinitionDigest: 'new-digest' } : {}),
+      ...(changed === 'version' ? { version: '3.0.0' } : {}),
+      ...(changed === 'identity' ? { identity: 'replacement@ex1' as never } : {}),
+      ...(changed === 'hooks' ? { hooks: ['Stop'] } : {}),
+    }] }
+    const list = vi.fn().mockResolvedValueOnce(snapshot).mockResolvedValue(modified)
+    const trust = vi.fn(async () => modified)
+    render(<ImportedPluginCapabilitiesTab {...({ active: true, t, list, trust, capability: 'hooks', query: '' } as ImportedPluginCapabilitiesTabProps)} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.importedPluginTrust }))
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
+    expect((await screen.findByRole('alert')).textContent).toBe(en.importedHookReviewChanged)
+    expect(trust).not.toHaveBeenCalled()
+    expect(list).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('does not grant hook trust after leaving the tab during its final recheck', async () => {
+    const pending = Promise.withResolvers<ImportedPluginSnapshot>()
+    const list = vi.fn().mockResolvedValueOnce(SNAPSHOT).mockReturnValue(pending.promise)
+    const trust = vi.fn(async () => SNAPSHOT)
+    const props = { active: true, t, list, trust, capability: 'hooks', query: '' } as ImportedPluginCapabilitiesTabProps
+    const view = render(<ImportedPluginCapabilitiesTab {...props} />)
+    fireEvent.click(await screen.findByRole('button', { name: en.importedPluginTrust }))
+    fireEvent.click(screen.getByRole('button', { name: en.importedHookReviewConfirm }))
+    view.rerender(<ImportedPluginCapabilitiesTab {...props} active={false} />)
+    await act(async () => { pending.resolve(SNAPSHOT) })
+    expect(trust).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('filters rows by the shared query and groups them by marketplace owner', async () => {

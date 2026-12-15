@@ -2,7 +2,7 @@
 
 import { execFile } from 'node:child_process'
 import type {} from '@hydraharness/harness-optional-plugins'
-import { lstat, mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, realpath, rm, stat } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -19,6 +19,7 @@ import { TypertRemoteService, Remote } from '@hydraharness/harness-typert-protoc
 import type {
   ImportedPluginEntry, ImportedPluginRuntime, ImportedPluginSnapshot, PluginImportSource,
 } from '@hydraharness/harness-plugin-runtime'
+import { readPluginMarketplace } from '@hydraharness/harness-plugin-runtime'
 import type {
   HookRecordDefinitionRequest, HookRecordEnablementRequest, HookRecordRegistry, HookRecordSnapshot,
 } from '@hydraharness/harness-hooks-registry'
@@ -95,9 +96,6 @@ const MARKETPLACE_GIT_TIMEOUT_MS = 30_000
 const MAX_MARKETPLACE_SPARSE_PATHS = 20
 const MAX_MARKETPLACE_SPARSE_PATH_LENGTH = 512
 const GITHUB_SHORTHAND_PATTERN = /^([A-Za-z0-9][A-Za-z0-9._-]*)\/([A-Za-z0-9][A-Za-z0-9._-]*)$/u
-const MarketplaceDocumentSchema = zod.object({
-  plugins: zod.array(zod.record(zod.string(), zod.unknown())).max(500),
-}).loose()
 
 const PluginMetadataSchema = zod.object({
   description: zod.string().trim().min(1).optional(),
@@ -140,7 +138,7 @@ async function pluginMetadata(moduleName: string, baseUrl: string | undefined, o
   }
 }
 
-type MarketplaceDocument = zod.infer<typeof MarketplaceDocumentSchema>
+type MarketplaceDocument = Awaited<ReturnType<typeof readPluginMarketplace>>
 
 interface PluginSettings {
   enabled: Record<string, boolean>
@@ -312,34 +310,12 @@ function runGit(cwd: string, args: readonly string[]): Promise<void> {
   })
 }
 
-async function readMarketplaceDocument(root: string): Promise<MarketplaceDocument> {
-  for (const relativePath of ['.agents/plugins/marketplace.json', '.agents/plugins/api_marketplace.json', 'marketplace.json']) {
-    const filename = join(root, relativePath)
-    try {
-      const metadata = await lstat(filename)
-      if (!metadata.isFile()) continue
-      if (metadata.size > MAX_MARKETPLACE_BYTES) {
-        throw new Error(`pluginInventory: marketplace exceeds ${String(MAX_MARKETPLACE_BYTES)} bytes`)
-      }
-      const body = await readFile(filename)
-      if (body.byteLength > MAX_MARKETPLACE_BYTES) {
-        throw new Error(`pluginInventory: marketplace exceeds ${String(MAX_MARKETPLACE_BYTES)} bytes`)
-      }
-      return MarketplaceDocumentSchema.parse(JSON.parse(body.toString('utf8')) as unknown)
-    } catch (error) {
-      if (missingPath(error)) continue
-      throw error
-    }
-  }
-  throw new Error('pluginInventory: OpenAI/Codex marketplace.json is missing')
-}
-
 /** Load and validate one marketplace root without retaining an executable checkout. */
 async function loadMarketplace(request: AddPluginMarketplaceRequest | MarketplaceSource): Promise<LoadedMarketplace> {
   const normalized = await normalizeMarketplaceSource(request)
   const { kind, ...source } = normalized
   if (kind === 'local') {
-    return { source, document: await readMarketplaceDocument(source.source) }
+    return { source, document: await readPluginMarketplace(source.source) }
   }
 
   // Temporary shallow clones avoid cache invalidation; add snapshots if list latency becomes material.
@@ -353,24 +329,21 @@ async function loadMarketplace(request: AddPluginMarketplaceRequest | Marketplac
         throw new Error('pluginInventory: Git ref is invalid', { cause })
       }
     }
-    const cloneArgs = ['clone', '--depth', '1', '--filter=blob:none']
-    if (source.sparsePaths.length > 0) cloneArgs.push('--sparse')
+    const cloneArgs = ['clone', '--depth', '1', '--filter=blob:none', '--sparse']
     if (source.gitRef !== '') cloneArgs.push('--no-checkout')
     cloneArgs.push('--', source.source, checkout)
     await runGit(tempRoot, cloneArgs)
     if (source.gitRef !== '') {
       await runGit(tempRoot, ['-C', checkout, 'fetch', '--depth', '1', 'origin', source.gitRef])
     }
-    if (source.sparsePaths.length > 0) {
-      await runGit(tempRoot, [
-        '-C', checkout, 'sparse-checkout', 'set', '--cone', '--sparse-index', '--',
-        '.agents/plugins', ...source.sparsePaths,
-      ])
-    }
+    await runGit(tempRoot, [
+      '-C', checkout, 'sparse-checkout', 'set', '--cone', '--sparse-index', '--',
+      '.agents/plugins', '.claude-plugin', ...source.sparsePaths,
+    ])
     if (source.gitRef !== '') {
       await runGit(tempRoot, ['-C', checkout, 'checkout', '--detach', 'FETCH_HEAD'])
     }
-    return { source, document: await readMarketplaceDocument(checkout) }
+    return { source, document: await readPluginMarketplace(checkout) }
   } finally {
     await rm(tempRoot, { recursive: true, force: true })
   }
@@ -509,8 +482,8 @@ export class PluginInventoryGateway extends TypertRemoteService {
         && typeof tree.filename === 'string')
   }
 
-  /** Project persisted OpenAI/Codex marketplace sources without exposing their entries here. */
-  private async marketplaceSnapshot(): Promise<PluginMarketplaceSnapshot> {
+  /** Project configured catalogs and names whose source descriptors support import. */
+  private async marketplaceSnapshot(loaded?: LoadedMarketplace): Promise<PluginMarketplaceSnapshot> {
     const sources = this.marketplaceSettings.get().sources
     if (sources.length === 0) return { marketplaces: [] }
     const marketplaces: PluginMarketplaceView[] = []
@@ -522,8 +495,8 @@ export class PluginInventoryGateway extends TypertRemoteService {
         enabled: source.enabled,
       }
       try {
-        await loadMarketplace(source)
-        marketplaces.push({ status: 'ready', ...sourceView })
+        const { document } = source.source === loaded?.source.source ? loaded : await loadMarketplace(source)
+        marketplaces.push({ status: 'ready', ...sourceView, pluginNames: document.pluginNames })
       } catch {
         marketplaces.push({ status: 'unavailable', ...sourceView })
       }
@@ -890,8 +863,8 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   /**
-   * Project every persisted OpenAI/Codex marketplace source.
-   * @returns OpenAI/Codex marketplace sources in persisted order.
+   * Project every persisted Codex or Claude marketplace source.
+   * @returns Marketplace sources in persisted order.
    */
   @Remote('listMarketplaces')
   listMarketplaces(): Promise<PluginMarketplaceSnapshot> {
@@ -899,9 +872,9 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   /**
-   * Persist one validated OpenAI/Codex marketplace source, replacing any source of the same location.
+   * Persist one validated Codex or Claude marketplace source, replacing any source of the same location.
    * @param request - marketplace location with its optional Git ref and sparse paths.
-   * @returns The refreshed OpenAI/Codex marketplace source list.
+   * @returns The refreshed marketplace source list.
    */
   @Remote('addMarketplace')
   addMarketplace(request: AddPluginMarketplaceRequest): Promise<PluginMarketplaceSnapshot> {
@@ -914,14 +887,14 @@ export class PluginInventoryGateway extends TypertRemoteService {
         ? [...sources, entry]
         : sources.map((source, index) => index === existing ? entry : source)
       await this.marketplaceSettings.update({ sources: next })
-      return this.marketplaceSnapshot()
+      return this.marketplaceSnapshot(loaded)
     })
   }
 
   /**
    * Enable or disable one marketplace slot, cascading to its imported plugins.
    * @param request - marketplace source and its desired enablement.
-   * @returns The refreshed OpenAI/Codex marketplace source list.
+   * @returns The refreshed marketplace source list.
    */
   @Remote('setMarketplaceEnabled')
   setMarketplaceEnabled(request: SetPluginMarketplaceEnablementRequest): Promise<PluginMarketplaceSnapshot> {
@@ -942,9 +915,9 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   /**
-   * Remove one persisted OpenAI/Codex marketplace source and uninstall its imported plugins.
+   * Remove one persisted marketplace source and uninstall its imported plugins.
    * @param source - the persisted marketplace location to delete.
-   * @returns The refreshed OpenAI/Codex marketplace source list.
+   * @returns The refreshed marketplace source list.
    */
   @Remote('removeMarketplace')
   removeMarketplace(source: string): Promise<PluginMarketplaceSnapshot> {
@@ -985,7 +958,7 @@ export class PluginInventoryGateway extends TypertRemoteService {
   }
 
   /**
-   * List source-qualified imported OpenAI/Codex plugin bundles.
+   * List source-qualified imported Codex and Claude plugin bundles.
    * @returns Current imported-plugin projection.
    */
   @Remote('listImportedPlugins')
@@ -1060,11 +1033,13 @@ export class PluginInventoryGateway extends TypertRemoteService {
   /**
    * Trust only the current hook definitions; MCP/tool approval remains independent.
    * @param identityOrName - Source-qualified identity or unambiguous plugin name.
+   * @param review - Reviewed version and definition digest; a mismatch rejects without granting trust.
    * @returns Current imported-plugin projection.
    */
   @Remote('trustPlugin')
-  trustPlugin(identityOrName: string): Promise<ImportedPluginSnapshot> {
-    return this.importedPlugins().trustHooks(identityOrName)
+  trustPlugin(identityOrName: string, review?: { version: string; digest: string }): Promise<ImportedPluginSnapshot> {
+    const runtime = this.importedPlugins()
+    return review === undefined ? runtime.trustHooks(identityOrName) : runtime.trustHooks(identityOrName, review)
   }
 
   /**

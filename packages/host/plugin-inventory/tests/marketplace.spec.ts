@@ -116,7 +116,7 @@ describe('OpenAI/Codex marketplace sources', () => {
     await writeFile(filename, '{"plugins":[]}')
     const { inventory } = await harness()
     vi.mocked(readFile).mockResolvedValueOnce(Buffer.alloc(1024 * 1024 + 1))
-    await expect(inventory.addMarketplace({ source: root })).rejects.toThrow('marketplace exceeds')
+    await expect(inventory.addMarketplace({ source: root })).rejects.toThrow('marketplace manifest is too large')
     await expect(inventory.addMarketplace({ source: join(filename, 'nested') })).rejects.toThrow('pluginInventory:')
   })
 
@@ -147,6 +147,8 @@ describe('OpenAI/Codex marketplace sources', () => {
       [() => inventory.disablePlugin('plugin'), imported.disable, ['plugin']],
       [() => inventory.removePlugin('plugin'), imported.remove, ['plugin']],
       [() => inventory.trustPlugin('plugin'), imported.trustHooks, ['plugin']],
+      [() => inventory.trustPlugin('plugin', { version: '1.0.0', digest: 'reviewed' }), imported.trustHooks,
+        ['plugin', { version: '1.0.0', digest: 'reviewed' }]],
       [() => inventory.untrustPlugin('plugin'), imported.untrustHooks, ['plugin']],
       [() => inventory.setPluginMcpServerEnabled({ identity: 'plugin', server: 'server', enabled: true }),
         imported.setMcpServerEnabled, ['plugin', 'server', true]],
@@ -378,21 +380,20 @@ describe('OpenAI/Codex marketplace sources', () => {
     }
   })
 
-  it.each([
-    { sparsePaths: [], sparseClone: false },
-    { sparsePaths: ['plugins/codex'], sparseClone: true },
-  ])('keeps the catalog readable with sparse clone $sparseClone', async ({ sparsePaths, sparseClone }) => {
+  it.each([{ sparsePaths: [] }, { sparsePaths: ['plugins/codex'] }])('reads catalogs with sparse paths $sparsePaths', async ({ sparsePaths }) => {
     stubGitMarketplace()
     const { inventory } = await harness()
 
     await inventory.addMarketplace({ source: 'example/plugins', sparsePaths })
 
     const cloneCalls = execFileMock.mock.calls.filter(call => call[1].includes('clone'))
-    expect(cloneCalls.length).toBeGreaterThan(0)
-    expect(cloneCalls.every(call => call[1].includes('--sparse'))).toBe(sparseClone)
+    expect(cloneCalls).toHaveLength(1)
+    expect(cloneCalls[0]?.[1]).toContain('--sparse')
     const sparseCalls = execFileMock.mock.calls.filter(call => call[1].includes('sparse-checkout'))
-    expect(sparseCalls).toHaveLength(sparseClone ? cloneCalls.length : 0)
-    if (sparseClone) expect(sparseCalls[0]?.[1]).toContain('.agents/plugins')
+    expect(sparseCalls).toHaveLength(1)
+    expect(sparseCalls[0]?.[1]).toEqual(expect.arrayContaining(['.agents/plugins', '.claude-plugin', ...sparsePaths]))
+    await inventory.listMarketplaces()
+    expect(execFileMock.mock.calls.filter(call => call[1].includes('clone'))).toHaveLength(2)
   })
 
   it('stores a standard marketplace source without treating its entries as Hydra packages', async () => {
@@ -406,7 +407,7 @@ describe('OpenAI/Codex marketplace sources', () => {
     const { inventory } = await harness()
 
     const added = await inventory.addMarketplace({ source: root })
-    expect(added).toEqual({ marketplaces: [{ status: 'ready', source: root, sparsePaths: [], enabled: true }] })
+    expect(added).toEqual({ marketplaces: [{ status: 'ready', source: root, sparsePaths: [], enabled: true, pluginNames: ['toolkit'] }] })
     await expect(inventory.removeMarketplace(root)).resolves.toEqual({ marketplaces: [] })
   })
 
@@ -434,7 +435,43 @@ describe('OpenAI/Codex marketplace sources', () => {
     directories.push(root)
     const { inventory } = await harness()
 
-    await expect(inventory.addMarketplace({ source: root })).rejects.toThrow('OpenAI/Codex marketplace.json is missing')
+    await expect(inventory.addMarketplace({ source: root })).rejects.toThrow('marketplace.json is missing')
+  })
+
+  it('projects Claude source names while retaining unsupported entries as catalog data', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'hydra-claude-marketplace-')))
+    directories.push(root)
+    await mkdir(join(root, '.claude-plugin'), { recursive: true })
+    await writeFile(join(root, '.claude-plugin', 'marketplace.json'), JSON.stringify({
+      name: 'claude-plugins-official', owner: { name: 'Anthropic' },
+      plugins: [
+        { name: 'frontend-design', source: './plugins/frontend-design' },
+        { name: 'external', source: { source: 'github', repo: 'example/plugin' } },
+        { name: 'command-source', source: { source: 'command', command: 'echo unused' } },
+        { name: 'outside', source: '../outside' },
+      ],
+    }))
+    const { inventory } = await harness()
+    await expect(inventory.addMarketplace({ source: root })).resolves.toMatchObject({ marketplaces: [{
+      status: 'ready', pluginNames: ['frontend-design', 'external'],
+    }] })
+  })
+
+  it('merges Codex primary and API catalog names in stable order', async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'hydra-codex-merged-marketplace-')))
+    directories.push(root)
+    await mkdir(join(root, '.agents', 'plugins'), { recursive: true })
+    for (const [filename, names] of [
+      ['marketplace.json', ['shared', 'primary']], ['api_marketplace.json', ['shared', 'api-only']],
+    ] as const) {
+      await writeFile(join(root, '.agents', 'plugins', filename), JSON.stringify({
+        plugins: names.map(name => ({ name, source: { source: 'local', path: `./plugins/${name}` } })),
+      }))
+    }
+    const { inventory } = await harness()
+    await expect(inventory.addMarketplace({ source: root })).resolves.toMatchObject({ marketplaces: [{
+      status: 'ready', pluginNames: ['shared', 'primary', 'api-only'],
+    }] })
   })
 })
 

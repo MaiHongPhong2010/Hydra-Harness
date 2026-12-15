@@ -417,6 +417,27 @@ Types: [ContentBlock](subsystems/core.md) · [TokenUsage](subsystems/llm-streami
 
 Source: [`packages/compaction/compaction/src/types.ts:33`](../packages/compaction/compaction/src/types.ts)
 
+### `decision/*`
+
+<a id="decisionrequest--log-only"></a>
+
+#### `decision/request` — log-only
+
+```ts persistence-catalog
+/** Exact auxiliary input submitted for one advisory action choice. */
+'decision/request': {
+  callId: CallId
+  config: LlmCallConfig
+  system: string
+  messages: Message[]
+  tools: ToolSchema[]
+}
+```
+
+Types: [CallId](subsystems/core.md)
+
+Source: [`packages/browser/browser-decisions/src/index.ts:38`](../packages/browser/browser-decisions/src/index.ts)
+
 ### `deliverables/*`
 
 <a id="deliverablespresented--log-only"></a>

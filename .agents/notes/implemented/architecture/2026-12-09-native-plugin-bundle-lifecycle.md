@@ -22,7 +22,7 @@ Copying directly into the active directory permits discovery of partial input an
 
 ## Consequences
 
-MCP executables and import-free WASM components share installation, revision selection, cache ownership and removal semantics. Existing authored directories remain useful for local development and cannot be shadowed by an installation with the same ID. The runtime's current permission limits still apply; installation does not grant workspace, network, credentials or subprocess access. Marketplace downloads, imported Codex/Claude bundle installation and UI extensions require their own implementations. The [native installation layout](2026-12-10-native-installation-layout.md) owns application packaging and the default data root shared with the bundle manager.
+MCP executables and import-free WASM components share installation, revision selection, cache ownership and removal semantics. Existing authored directories remain useful for local development and cannot be shadowed by an installation with the same ID. The runtime's current permission limits still apply. Installation does not grant workspace, network, credentials or subprocess access. [Claude and Codex marketplaces](2026-12-15-claude-codex-marketplaces.md) use the separate imported-plugin registry. The [native installation layout](2026-12-10-native-installation-layout.md) owns application packaging and the default data root shared with the bundle manager.
 
 ## Verification
 

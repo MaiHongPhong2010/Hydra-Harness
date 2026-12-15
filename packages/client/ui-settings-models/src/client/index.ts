@@ -42,12 +42,12 @@ declare module '@hydraharness/harness-client-ui-slots' {
   }
 
   interface SlotMap {
-    /** Decision preferences and credential editors owned by their provider plugins. */
+    /** Credential editors contributed by decision providers. */
     'settings.models.decision': { kind: 'list'; scope: 'root'; owner: ModelsDecisionOwnerProps }
   }
 }
 
-/** Owner props for a decision provider's preferences and credential editor. */
+/** Owner props for a decision provider's credential editor. */
 export interface ModelsDecisionOwnerProps {
   /** Value-free states from the page's refreshed credential describe. */
   credentials: Readonly<Record<string, CredentialView>>
@@ -109,10 +109,6 @@ export function apply(ctx: ClientContext): void {
     hooks: {
       snapshot: controller.store,
       selection: ctx.settingsScope.selection(),
-      decisions: {
-        getSnapshot: () => ctx.slots.entries('settings.models.decision').length,
-        subscribe: listener => ctx.slots.subscribe('settings.models.decision', listener),
-      },
     },
     api: connection.api,
     schema,

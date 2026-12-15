@@ -23,7 +23,7 @@ fn media_slot(name: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod session_control_tests {
+mod optional_tool_tests {
     use super::*;
 
     fn empty() -> Offered {
@@ -65,6 +65,39 @@ mod session_control_tests {
             tool.registration().unwrap().module(),
             super::super::native_plugins::Id::SessionControl
         );
+    }
+
+    #[test]
+    fn decision_tools_share_one_provider_and_follow_live_enablement() {
+        let snapshot = super::super::profile::composition_snapshot(
+            &serde_json::Map::new(),
+            &super::super::profile::Selection::new("fixture", "model"),
+        )
+        .unwrap();
+        let module = super::super::native_plugins::Id::Decisions;
+        assert!(!snapshot.decisions().enabled);
+        let owned = owned_registrations(module, &snapshot);
+        assert_eq!(owned.len(), 2);
+        let offered = empty().with_decisions(true).with_decisions(true);
+        assert_eq!(offered.schemas().len(), 2);
+        for (name, registration) in owned {
+            let tool = offered.resolve(&name).unwrap();
+            assert!(matches!(tool, Tool::Decision(_)));
+            assert_eq!(tool.registration(), Some(registration));
+            assert!(tool.direct_in_code());
+            let schema = offered
+                .schemas()
+                .into_iter()
+                .find(|schema| schema["name"] == name)
+                .unwrap();
+            assert_eq!(schema["parameters"]["properties"]["choices"]["minItems"], 2);
+            assert_eq!(schema["parameters"]["properties"]["choices"]["uniqueItems"], true);
+            assert_eq!(schema["parameters"]["additionalProperties"], false);
+        }
+        let off = offered.with_decisions(false);
+        assert!(off.schemas().is_empty());
+        assert!(off.resolve("process_decide").is_none());
+        assert!(off.resolve("browser_decide").is_none());
     }
 }
 
@@ -169,6 +202,10 @@ pub(super) fn owned_registrations(
         Id::Lsp => vec![(super::lsp::NAME.into(), super::lsp::NAME)],
         Id::Questions => vec![(questions::ASK.into(), questions::ASK)],
         Id::SessionControl => vec![(session_control::NAME.into(), session_control::NAME)],
+        Id::Decisions => ["process_decide", "browser_decide"]
+            .into_iter()
+            .map(|name| (name.into(), name))
+            .collect(),
         Id::Plan => vec![(plan::NAME.into(), plan::NAME)],
         Id::McpResources => mcp_resources::Tool::ALL
             .into_iter()
@@ -449,6 +486,7 @@ pub(super) enum Tool<'a> {
     Present(deliverables::Config),
     AskUser,
     SessionSendMessage,
+    Decision(&'static str),
     ExitPlan,
     McpResource(mcp_resources::Tool),
     Workflow,
@@ -465,7 +503,11 @@ impl Tool<'_> {
     pub fn direct_in_code(self) -> bool {
         matches!(
             self,
-            Self::AskUser | Self::SessionSendMessage | Self::ExitPlan | Self::WorkflowOutput
+            Self::AskUser
+                | Self::SessionSendMessage
+                | Self::Decision(_)
+                | Self::ExitPlan
+                | Self::WorkflowOutput
         )
     }
 
@@ -495,6 +537,7 @@ impl Tool<'_> {
             Self::Present(_) => (Id::Deliverables, deliverables::NAME),
             Self::AskUser => (Id::Questions, questions::ASK),
             Self::SessionSendMessage => (Id::SessionControl, session_control::NAME),
+            Self::Decision(name) => (Id::Decisions, name),
             Self::ExitPlan => (Id::Plan, plan::NAME),
             Self::McpResource(tool) => (Id::McpResources, tool.name()),
             Self::Workflow => (Id::Workflow, "workflow"),
@@ -974,6 +1017,36 @@ impl Offered {
                 Tool::SessionSendMessage,
                 session_control::schema(),
             ));
+        }
+        self
+    }
+
+    pub fn with_decisions(mut self, enabled: bool) -> Self {
+        self.native
+            .retain(|entry| !matches!(entry.tool, Tool::Decision(_)));
+        if enabled {
+            for name in ["process_decide", "browser_decide"] {
+                let description = if name == "browser_decide" {
+                    "Ask the selected decision model to choose one supplied candidate action from the observed browser state. This tool only returns advice. It never executes actions or grants permissions."
+                } else {
+                    "Ask the selected decision model to choose one supplied candidate action for the current task. Use when a discrete choice needs advice. This tool only returns advice. It never executes actions or grants permissions."
+                };
+                let schema = json!({
+                    "name":name,
+                    "description":description,
+                    "parameters":{
+                        "type":"object",
+                        "properties":{
+                            "state":{"type":"string","minLength":1,"pattern":"\\S","description":"Observed task state relevant to the choice."},
+                            "question":{"type":"string","minLength":1,"pattern":"\\S","description":"The decision to make."},
+                            "choices":{"type":"array","minItems":2,"uniqueItems":true,"items":{"type":"string","minLength":1,"pattern":"\\S"}}
+                        },
+                        "required":["state","question","choices"],
+                        "additionalProperties":false
+                    }
+                });
+                self.native.push(NativeEntry::new(Tool::Decision(name), schema));
+            }
         }
         self
     }

@@ -9,7 +9,7 @@
  * keeps the stored values rather than clearing them.
  */
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type {
   McpOAuthOptions, McpServerDefinitionRequest, McpServerSnapshot, McpServerTransport, McpServerView,
 } from '@hydraharness/harness-api-remotes/client'
@@ -195,7 +195,7 @@ function statusLabel(server: McpServerView, t: (key: PluginsSettingsLocaleKey) =
     case 'starting': return t('userMcpStarting')
     case 'failed': return t('userMcpFailed')
     case 'invalid': return t('userMcpInvalid')
-    default: return t('disabled')
+    default: return server.enabled ? t('mcpServerNotStarted') : t('disabled')
   }
 }
 
@@ -206,12 +206,14 @@ function statusLabel(server: McpServerView, t: (key: PluginsSettingsLocaleKey) =
  * @param props.t - the section's bound dictionary.
  * @returns the catalog, its add/edit dialog, and any failure notice.
  */
-export function McpServerCatalog({ active = true, controls, query, t, workspace = false }: {
+export function McpServerCatalog({ active = true, controls, query, t, workspace = false, refreshVersion = 0, openAccounts }: {
   active?: boolean
   controls: UserMcpControls
   query: string
   t: (key: PluginsSettingsLocaleKey) => string
   workspace?: boolean
+  refreshVersion?: number
+  openAccounts?: () => void
 }): ReactNode {
   const [request, setRequest] = useState(0)
   const [state, setState] = useState<ViewState>({ status: 'loading' })
@@ -219,17 +221,19 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
   const [saving, setSaving] = useState(false)
   const [mutating, setMutating] = useState<string>()
   const [failure, setFailure] = useState<'save' | 'mutate' | AssignmentFailure | 'name'>()
+  const readVersion = useRef(0)
 
   useEffect(() => {
     if (!active) return undefined
     let current = true
+    const version = ++readVersion.current
     setState({ status: 'loading' })
     void controls.list().then(
-      (snapshot) => { if (current) setState({ status: 'ready', snapshot }) },
-      () => { if (current) setState({ status: 'error' }) },
+      (snapshot) => { if (current && version === readVersion.current) setState({ status: 'ready', snapshot }) },
+      () => { if (current && version === readVersion.current) setState({ status: 'error' }) },
     )
     return () => { current = false }
-  }, [active, controls, request])
+  }, [active, controls, request, refreshVersion])
 
   const busy = saving || mutating !== undefined
   const oauthSupported = !workspace && state.status === 'ready' && state.snapshot.oauthSupported === true
@@ -260,6 +264,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
       return
     }
     setSaving(true)
+    readVersion.current += 1
     setFailure(undefined)
     void controls.define(definition).then(
       (snapshot) => {
@@ -273,6 +278,7 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
 
   const mutate = (name: string, action: () => Promise<McpServerSnapshot>): void => {
     setMutating(name)
+    readVersion.current += 1
     setFailure(undefined)
     void action().then(
       (snapshot) => {
@@ -286,16 +292,22 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
   return (
     <section className={css.userMcp} aria-labelledby="user-mcp-title" aria-busy={state.status === 'loading' || busy}>
       <div className={css.userMcpHeading}>
-        <h3 id="user-mcp-title">{t('userMcpTitle')}</h3>
-        <Button
-          variant="toolbar"
-          size="sm"
-          icon={<IconPlusOutline16 aria-hidden="true" />}
-          disabled={busy}
-          onClick={() => { setFailure(undefined); setDraft(EMPTY_DRAFT) }}
-        >
-          {t('userMcpAdd')}
-        </Button>
+        <div className={css.mcpSectionHeading}><h3 id="user-mcp-title">{t('userMcpTitle')}</h3>
+          <span>{state.status === 'ready' ? state.snapshot.servers.length : '—'}</span></div>
+        <div className={css.mcpSectionActions}>
+          <Button variant="outline" size="sm" disabled={busy || state.status === 'loading'}
+            onClick={() => { setRequest(value => value + 1) }}>{t('userMcpRefresh')}</Button>
+          <Button
+            variant="primary"
+            data-plugin-add
+            size="sm"
+            icon={<IconPlusOutline16 aria-hidden="true" />}
+            disabled={busy}
+            onClick={() => { setFailure(undefined); setDraft(EMPTY_DRAFT) }}
+          >
+            {t('userMcpAdd')}
+          </Button>
+        </div>
       </div>
       <p className={css.empty}>{t('userMcpDescription')}</p>
       {state.status === 'loading' ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
@@ -319,22 +331,17 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
             <code>{server.transport === 'stdio'
               ? [server.command, ...server.args ?? []].join(' ')
               : server.url}</code>
-            <span className={css.userMcpStatus}>{mutating === server.name ? t('saving') : statusLabel(server, t)}</span>
+            <div className={css.mcpMetadata}>
+              <span>{server.transport === 'stdio' ? t('mcpLocalTransport') : t('mcpRemoteTransport')}</span>
+              {server.oauth === undefined ? null : <span>{t('userMcpAuthenticationOAuth')}</span>}
+              <span>{mutating === server.name ? t('saving') : statusLabel(server, t)}</span>
+            </div>
             {server.detail === undefined ? null : <span className={css.userMcpDetail}>{server.detail}</span>}
-            {oauthSupported && server.oauth !== undefined
-              ? <span className={css.userMcpDetail}>{t('userMcpOAuthAccountsHint')}</span>
-              : null}
-            {server.tools.length === 0
-              ? null
-              : <span className={css.userMcpStatus}>{t('userMcpTools')}: {server.tools.join(', ')}</span>}
-            {server.envNames.length === 0
-              ? null
-              : <span className={css.userMcpStatus}>{t('userMcpEnvStored')}: {server.envNames.join(', ')}</span>}
-            {server.headerNames.length === 0
-              ? null
-              : <span className={css.userMcpStatus}>{t('userMcpHeadersStored')}: {server.headerNames.join(', ')}</span>}
           </div>
           <div className={css.userMcpActions}>
+            {oauthSupported && server.oauth !== undefined && openAccounts !== undefined
+              ? <Button variant="outline" size="sm" disabled={!server.enabled || busy} onClick={openAccounts}>{t('mcpManageSignIn')}</Button>
+              : null}
             <label className={css.switchControl}>
               <span>{server.enabled ? t('mcpEnabled') : t('disabled')}</span>
               <Switch
@@ -361,6 +368,15 @@ export function McpServerCatalog({ active = true, controls, query, t, workspace 
               {t('userMcpRemove')}
             </Button>
           </div>
+          <details className={css.mcpServerDetails}>
+            <summary>{t('mcpServerDetails')} ({server.tools.length} {t('mcpToolsCount')})</summary>
+            {oauthSupported && server.oauth !== undefined ? <p className={css.empty}>{t('userMcpOAuthAccountsHint')}</p> : null}
+            {server.tools.length === 0 ? <p className={css.empty}>{t('mcpToolsUnavailable')}</p> : (
+              <ul className={css.mcpUserTools}>{server.tools.map(tool => <li key={tool}><code>{tool}</code></li>)}</ul>
+            )}
+            {server.envNames.length === 0 ? null : <p className={css.userMcpStatus}>{t('userMcpEnvStored')} · {server.envNames.join(', ')}</p>}
+            {server.headerNames.length === 0 ? null : <p className={css.userMcpStatus}>{t('userMcpHeadersStored')} · {server.headerNames.join(', ')}</p>}
+          </details>
         </div>
       ))}
 

@@ -36,6 +36,14 @@
   align-items: center;
 }
 
+.selector[data-auto-pilot] {
+  color: var(--hydra-risk-label);
+}
+
+.row [role='switch'][data-auto-pilot] {
+  background: var(--hydra-risk-label);
+}
+
 .chevron {
   flex: none;
 }

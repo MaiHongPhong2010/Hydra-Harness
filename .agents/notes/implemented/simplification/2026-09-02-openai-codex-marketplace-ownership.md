@@ -8,7 +8,7 @@ The native Hydra marketplace modeled npm packages and invoked `hydra plugin`, wh
 
 ## Decision
 
-`pluginInventory` accepts OpenAI/Codex marketplace sources only. It validates `.agents/plugins/marketplace.json` or root `marketplace.json`, persists the source, and removes it without changing any imported bundle. It no longer projects package metadata or invokes `hydra plugin` to install a catalog package.
+`pluginInventory` validates and persists imported bundle sources. The [Claude and Codex marketplace decision](../architecture/2026-12-15-claude-codex-marketplaces.md) covers accepted catalogs and the lifecycle of their installed entries. Marketplace installation does not invoke `hydra plugin`.
 
 The imported-plugin runtime remains the only marketplace-entry importer. It stages the selected OpenAI/Codex bundle, validates `.codex-plugin/plugin.json`, and keeps source-qualified lifecycle, MCP approval, and hook trust. The Settings ownership split is recorded in [Plugin source and capability separation](../feature/2026-09-02-plugin-source-and-capability-separation.md). Chat `/plugin marketplace` verbs persist those same sources and are recorded in [`/plugin marketplace` and `/plugin install` slash verbs](../feature/2026-09-04-plugin-marketplace-slash-verbs.md).
 
@@ -20,4 +20,4 @@ The imported-plugin runtime remains the only marketplace-entry importer. It stag
 
 ## Consequences
 
-Marketplace sources must use the OpenAI/Codex bundle catalog format. Existing Hydra runtime bundles remain part of the application composition, but Settings no longer installs Hydra package plugins. Focused Host and client tests verify source validation, source removal, direct bundle import, and the separated capability tabs.
+Existing Hydra runtime bundles remain part of the application composition. Settings imports compatible plugin bundles and leaves npm package installation to the CLI. Focused Host and client tests verify source validation, source removal, direct bundle import and the separate capability tabs.

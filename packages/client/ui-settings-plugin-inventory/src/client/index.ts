@@ -126,8 +126,10 @@ export function apply(ctx: ClientContext): void {
       if (!result.ok) throw new Error(`pluginInventory.disablePlugin failed: ${result.error.code}: ${result.error.message}`)
       return result.value
     }
-    const trustPlugin: NonNullable<ImportedPluginCapabilitiesTabInjected['trust']> = async (identity) => {
-      const result = await ctx.remote.pluginInventory.trustPlugin(identity)
+    const trustPlugin: NonNullable<ImportedPluginCapabilitiesTabInjected['trust']> = async (identity, review) => {
+      const result = review === undefined
+        ? await ctx.remote.pluginInventory.trustPlugin(identity)
+        : await ctx.remote.pluginInventory.trustPlugin(identity, review)
       if (!result.ok) throw new Error(`pluginInventory.trustPlugin failed: ${result.error.code}: ${result.error.message}`)
       return result.value
     }

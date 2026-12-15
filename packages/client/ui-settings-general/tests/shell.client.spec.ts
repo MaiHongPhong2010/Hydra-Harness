@@ -86,6 +86,29 @@ describe('ui-settings apply', () => {
     expect(navigation.availability.getSnapshot().plugins).toBe(false)
   })
 
+  it('advertises connector-account navigation only while its section and tab are registered', async () => {
+    const b = await bench()
+    declare(b.slots)
+    const fiber = b.ctx.plugin({ inject: [...inject], apply })
+    await fiber.await()
+    const navigation = b.ctx.settingsNavigation
+    expect(navigation.availability.getSnapshot().connectorAccounts).toBe(false)
+    const removePlugins = b.slots.register({ name: 'settings.section', id: 'plugins',
+      children: { 'settings.plugins.tab': { kind: 'list', scope: 'root' } },
+    } as never, () => null)
+    const removeAccounts = b.slots.register({ name: 'settings.plugins.tab', id: 'connector-accounts' } as never, () => null)
+    await vi.waitFor(() => { expect(navigation.availability.getSnapshot()).toEqual({ plugins: false, connectorAccounts: true }) })
+    expect(await navigation.open({ section: 'plugins', tab: 'connector-accounts', target: {} })).toBe(true)
+    expect(navigation.requests.getSnapshot()?.tab).toBe('connector-accounts')
+    removeAccounts()
+    await vi.waitFor(() => { expect(navigation.availability.getSnapshot().connectorAccounts).toBe(false) })
+    expect(await navigation.open({ section: 'plugins', tab: 'connector-accounts', target: {} })).toBe(false)
+    removePlugins()
+    await fiber.dispose()
+    expect(navigation.availability.getSnapshot()).toEqual({ plugins: false, connectorAccounts: false })
+    expect(navigation.requests.getSnapshot()).toBeNull()
+  })
+
   it('projects preference labels into a cached, ordered search source shared with General', async () => {
     const b = await bench()
     declare(b.slots)

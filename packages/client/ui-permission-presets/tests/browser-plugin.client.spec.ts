@@ -150,6 +150,7 @@ describe('ui-permission browser plugin', () => {
     expect(again.find(option => option.id === 'read-only')?.detail).toBe('Reads only.')
     // Built-ins use product labels; other kebab-case names title-case.
     expect(again.map(option => option.label)).toEqual(['Read only', 'Edit', 'Auto-Pilot'])
+    expect(again.filter(option => option.danger).map(option => option.id)).toEqual(['danger-full-access'])
     expect(again.find(option => option.id === 'danger-full-access')?.confirmation).toEqual({
       title: 'Enable Auto-Pilot?',
       description: accessEn['confirm.description'],

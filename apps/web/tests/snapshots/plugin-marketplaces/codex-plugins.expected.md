@@ -1,0 +1,4 @@
+- combobox "Plugin name":
+  - option "Plugin name" [selected]
+  - option "codex-review"
+  - option "codex-api-tools"

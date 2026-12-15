@@ -73,6 +73,11 @@
   color: var(--dsw-alias-label-primary);
 }
 
+.row[data-danger],
+.row[data-danger] .check {
+  color: var(--hydra-risk-label);
+}
+
 .status {
   padding: 8px 10px;
   font-size: 13px;

@@ -7,6 +7,9 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
 import { DefaultChatModel } from './DefaultChatModel.tsx'
+import { DecisionModel } from './DecisionModel.tsx'
+import type { PropsRenderSlots } from '@hydraharness/harness-client-ui-slots'
+import type { ModelsDecisionOwnerProps } from './index.ts'
 
 const fields = ['imageModel', 'videoModel'] as const
 type Field = typeof fields[number]
@@ -23,9 +26,15 @@ function selected(value: unknown): Selection | undefined {
  * @param props - complete-catalog wire face, settings snapshot, and acknowledgement callback.
  * @returns the shared generation settings section.
  */
-export function GenerationModels({ namespace, defaultNamespace, catalogRevision, schema, api, readOnly, onSaved, t }: {
+export function GenerationModels({ namespace, defaultNamespace, decisionNamespace, unavailableProviders = [], hasJev = false,
+  renderSlot, decisionOwner, catalogRevision, schema, api, readOnly, onSaved, t }: {
   namespace?: SettingsNamespaceView | undefined
   defaultNamespace?: SettingsNamespaceView | undefined
+  decisionNamespace?: SettingsNamespaceView | undefined
+  unavailableProviders?: readonly string[]
+  hasJev?: boolean
+  renderSlot?: PropsRenderSlots<'settings.models.decision'>['renderSlot']
+  decisionOwner?: ModelsDecisionOwnerProps
   catalogRevision: string
   schema: SettingsSchemaOperations
   api: Pick<IApiClient, 'llm' | 'settings'>
@@ -121,6 +130,16 @@ export function GenerationModels({ namespace, defaultNamespace, catalogRevision,
         {draft !== undefined && <EditorFooter t={t} busy={busy} submitDisabled={readOnly || busy || loading || unavailable}
           submitLabel="apply" submitBusyLabel="applying" cancelLabel="discard"
           onCancel={() => { setDraft(undefined); setFailure(undefined) }} onSubmit={() => { void apply(draft, namespace) }} />}
+      </section>}
+      {decisionNamespace !== undefined && <section className={styles['generationModels']} aria-label={t('decisionModel')} aria-busy={loading}>
+        <DecisionModel namespace={decisionNamespace} groups={groups} unavailableProviders={unavailableProviders} loading={loading}
+          hasJev={hasJev} readOnly={readOnly} api={api} onSaved={onSaved} t={t} />
+        {namespace === undefined && <>
+          <button type="button" className={styles['linkButton']} disabled={loading || busy}
+            onClick={() => { setAttempt(value => value + 1) }}>{t('refreshModels')}</button>
+          {catalogFailure !== undefined && <p className={styles['error']} role="alert">{catalogFailure}</p>}
+        </>}
+        {renderSlot !== undefined && decisionOwner !== undefined && renderSlot('settings.models.decision', decisionOwner)}
       </section>}
     </>
   )

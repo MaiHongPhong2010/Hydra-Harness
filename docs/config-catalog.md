@@ -398,14 +398,22 @@ Source: [`packages/shell/bash-sandbox/src/index.ts:35`](../packages/shell/bash-s
 Requires: `tools`
 
 ```ts config-catalog
-/** Global preference for new advisory browser decision calls. */
+/** Global preference captured before each advisory request. */
 export interface Config {
-  /** Whether browser_decide may call Jev; pending requests keep running. */
+  /** Whether advisory tools accept new calls. */
   enabled?: boolean
+  /** Exact provider route; empty follows the calling agent. Jev with an empty model uses its dedicated API. */
+  provider?: string
+  /** Exact catalog model id; empty with an empty provider follows the calling agent. */
+  model?: string
+  /** Deadline for an independent chat-model decision, in milliseconds. */
+  timeoutMs?: number
+  /** Maximum generated tokens, reduced to any smaller model default or context capacity. */
+  maxOutputTokens?: number
 }
 ```
 
-Source: [`packages/browser/browser-decisions/src/index.ts:11`](../packages/browser/browser-decisions/src/index.ts)
+Source: [`packages/browser/browser-decisions/src/index.ts:13`](../packages/browser/browser-decisions/src/index.ts)
 
 <a id="hydraharness-browser-runtime"></a>
 
@@ -1024,7 +1032,7 @@ export interface Config {
 }
 ```
 
-Source: [`packages/host/plugin-inventory/src/index.ts:380`](../packages/host/plugin-inventory/src/index.ts)
+Source: [`packages/host/plugin-inventory/src/index.ts:353`](../packages/host/plugin-inventory/src/index.ts)
 
 <a id="hydraharness-host-webserver"></a>
 

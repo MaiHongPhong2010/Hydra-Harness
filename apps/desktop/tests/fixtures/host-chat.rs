@@ -25,6 +25,8 @@ mod session_control;
 mod deepseek_account;
 #[path = "host-deepseek-messages.rs"]
 mod deepseek_messages;
+#[path = "host-decisions.rs"]
+mod decisions;
 #[path = "host-stream-framing.rs"]
 mod stream_framing;
 #[path = "host-pi-ai-image-budget.rs"]
@@ -90,6 +92,12 @@ mod image_offload;
 mod imported;
 #[path = "host-imported-content.rs"]
 mod imported_content;
+#[path = "host-imported-mcp.rs"]
+mod imported_mcp;
+#[path = "host-marketplaces.rs"]
+mod marketplaces;
+#[path = "host-hooks.rs"]
+mod hooks;
 #[path = "host-inspection.rs"]
 mod inspection;
 #[path = "host-instruction-access.rs"]

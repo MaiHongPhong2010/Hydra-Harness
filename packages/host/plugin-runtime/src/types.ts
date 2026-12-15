@@ -52,8 +52,18 @@ export interface ImportedMcpServerSnapshot {
   readonly name: string
   readonly enabled: boolean
   readonly startupState: 'not-started' | 'starting' | 'started' | 'failed'
-  /** Local stdio servers need no connection authentication; remote state is host-observed. */
-  readonly authenticationState: 'not-applicable' | 'unknown'
+  /** Transport and credential state observed by the Host. OAuth can require native Host support. */
+  readonly authenticationState: 'not-applicable' | 'unknown' | 'required' | 'connected' | 'connecting' | 'reconnect' | 'unsupported'
+  /** Normalized transport when the Host provides connection metadata. */
+  readonly transport?: 'stdio' | 'streamable-http'
+  /** HTTP origin only, excluding credentials, path, query and fragment. */
+  readonly endpointOrigin?: string
+  /** Credential source without credential values. */
+  readonly authMode?: 'none' | 'headers' | 'bearer' | 'oauth'
+  /** Account identity accepted by the Host's connector account operations. */
+  readonly accountId?: string
+  /** Host diagnostic without endpoint credentials or subprocess output. */
+  readonly detail?: string
   readonly defaultToolsApprovalMode: 'ask' | 'allow' | 'deny'
   readonly toolApproval: Readonly<Record<string, 'ask' | 'allow' | 'deny'>>
   /** Currently registered, host-qualified MCP tool names. */

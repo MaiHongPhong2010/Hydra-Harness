@@ -52,6 +52,8 @@
     "tests/lifecycle-chrome.e2e.ts",
     "tests/details-session-lifecycle.e2e.ts",
     "tests/plugin-config.e2e.ts",
+    "tests/plugin-marketplaces.e2e.ts",
+    "tests/plugin-mcp.e2e.ts",
     "tests/usage-dashboard.e2e.ts",
     "tests/slash-controls.e2e.ts",
     "tests/plugin-settings-regressions.e2e.ts",

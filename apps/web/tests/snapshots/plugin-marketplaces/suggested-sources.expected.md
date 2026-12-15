@@ -1,0 +1,23 @@
+- dialog "Add plugin marketplace":
+  - heading "Add plugin marketplace" [level=2]
+  - button "Close":
+    - img
+  - paragraph: Add a Claude or Codex marketplace from a GitHub repo, Git URL, or local folder. Naming a plugin installs it now. Leave it blank to browse the catalog after adding.
+  - group "Suggested marketplaces":
+    - button "Anthropic"
+    - button "Codex"
+  - text: Source
+  - textbox "Source":
+    - /placeholder: anthropics/claude-plugins-official
+    - text: openai/plugins
+  - text: Git ref
+  - textbox "Git ref":
+    - /placeholder: main
+  - text: Sparse paths
+  - textbox "Sparse paths":
+    - /placeholder: plugins/codex
+  - text: Install this plugin now (optional)
+  - textbox "Install this plugin now (optional)":
+    - /placeholder: toolkit
+  - button "Cancel"
+  - button "Add marketplace"

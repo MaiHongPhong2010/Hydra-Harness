@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser, type Page } from 'playwright'
+import { chromium, type Browser, type Locator, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { Context } from '@hydraharness/cordis'
 import FileSettingsProvider from '@hydraharness/harness-settings-file'
@@ -148,14 +148,25 @@ describe('web e2e: plugin settings regressions', () => {
     }
   })
 
+  async function openAddDialog(settings: Locator, label: string, title: string, save: string): Promise<Locator> {
+    const trigger = settings.getByRole('button', { name: label, exact: true })
+    await page.mouse.move(0, 0)
+    const fill = await trigger.evaluate(node => getComputedStyle(node).backgroundColor)
+    await trigger.click()
+    const dialog = page.getByRole('dialog', { name: title, exact: true })
+    const submit = dialog.getByRole('button', { name: save, exact: true })
+    expect(await submit.isDisabled()).toBe(true)
+    expect(fill).toBe(await submit.evaluate(node => getComputedStyle(node).backgroundColor))
+    return dialog
+  }
+
   it.each([
     { tab: 'MCP', add: 'Add server', title: 'Add MCP server', save: 'Save server', name: 'regression-server', field: 'Command', value: 'original-command', duplicate: 'A server with this name already exists. Edit it or choose another name.' },
     { tab: 'Hooks', add: 'Add hooks', title: 'Add hooks', save: 'Save hooks', name: 'regression-hooks', field: 'Hook definitions (JSON)', value: '{"Stop":[{"hooks":[{"type":"command","command":"echo original-hook"}]}]}', duplicate: 'A hook record with this name already exists. Edit it or choose another name.' },
   ])('refuses duplicate $tab records without replacing the saved definition', async (fixture) => {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await settings.getByRole('tab', { name: fixture.tab, exact: true }).click()
-    await settings.getByRole('button', { name: fixture.add, exact: true }).click()
-    const add = page.getByRole('dialog', { name: fixture.title, exact: true })
+    const add = await openAddDialog(settings, fixture.add, fixture.title, fixture.save)
     await add.getByLabel('Name', { exact: true }).fill(fixture.name)
     await add.getByLabel(fixture.field, { exact: true }).fill(fixture.value)
     await add.getByRole('button', { name: fixture.save, exact: true }).click()
@@ -177,11 +188,10 @@ describe('web e2e: plugin settings regressions', () => {
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     for (const tab of ['Plugins', 'Skills']) {
       await settings.getByRole('tab', { name: tab, exact: true }).click()
-      await settings.getByText(tab === 'Skills' ? 'No skills supplied by imported plugins.' : 'No OpenAI/Codex plugins have been imported.', { exact: true }).waitFor()
+      await settings.getByText(tab === 'Skills' ? 'No skills supplied by imported plugins.' : 'No Claude or Codex plugins have been imported.', { exact: true }).waitFor()
     }
     await settings.getByRole('tab', { name: 'Marketplace', exact: true }).click()
-    await settings.getByRole('button', { name: 'Add marketplace', exact: true }).click()
-    const add = page.getByRole('dialog', { name: 'Add plugin marketplace', exact: true })
+    const add = await openAddDialog(settings, 'Add marketplace', 'Add plugin marketplace', 'Add marketplace')
     await add.getByLabel('Source', { exact: true }).fill(marketplaceRoot)
     await add.getByLabel('Install this plugin now (optional)', { exact: true }).fill('regression-plugin')
     await add.getByRole('button', { name: 'Add marketplace', exact: true }).click()
@@ -198,7 +208,7 @@ describe('web e2e: plugin settings regressions', () => {
     await settings.getByText('No marketplaces have been added.', { exact: true }).waitFor()
     for (const tab of ['Plugins', 'Skills']) {
       await settings.getByRole('tab', { name: tab, exact: true }).click()
-      await settings.getByText(tab === 'Skills' ? 'No skills supplied by imported plugins.' : 'No OpenAI/Codex plugins have been imported.', { exact: true }).waitFor()
+      await settings.getByText(tab === 'Skills' ? 'No skills supplied by imported plugins.' : 'No Claude or Codex plugins have been imported.', { exact: true }).waitFor()
       expect(await settings.getByRole('tabpanel', { name: tab, exact: true }).getByText('regression-plugin', { exact: true }).count()).toBe(0)
     }
   })

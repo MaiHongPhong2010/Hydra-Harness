@@ -1476,6 +1476,7 @@ fn tool_bearing(id: Id) -> bool {
             | Id::MediaTools
             | Id::Questions
             | Id::SessionControl
+            | Id::Decisions
             | Id::Plan
             | Id::McpResources
             | Id::Workflow

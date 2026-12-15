@@ -150,7 +150,7 @@ pub(super) struct Model {
     pub normalized_file_access: bool,
     pub compaction: bool,
     title_cap: Option<u64>,
-    suggestion_cap: Option<u64>,
+    auxiliary_cap: Option<u64>,
     requested_reasoning: Option<String>,
     effective_reasoning: Option<super::reasoning::Resolved>,
 }
@@ -488,7 +488,7 @@ impl Model {
             normalized_file_access: false,
             compaction: false,
             title_cap: None,
-            suggestion_cap: None,
+            auxiliary_cap: None,
             requested_reasoning: None,
             effective_reasoning: None,
         }))
@@ -616,7 +616,7 @@ impl Model {
             normalized_file_access: false,
             compaction: false,
             title_cap: None,
-            suggestion_cap: None,
+            auxiliary_cap: None,
             requested_reasoning: None,
             effective_reasoning: None,
         }
@@ -675,10 +675,10 @@ impl Model {
         self.refresh_reasoning()
     }
 
-    /// Preserve the selected reasoning policy for an independent prompt suggestion request.
-    pub fn prepare_suggestions(&mut self, max_tokens: u64) -> io::Result<()> {
+    /// Preserve the selected reasoning policy for an independent, tool-free request.
+    pub fn prepare_auxiliary(&mut self, max_tokens: u64) -> io::Result<()> {
         self.title_cap = None;
-        self.suggestion_cap = Some(max_tokens);
+        self.auxiliary_cap = Some(max_tokens);
         self.compaction = false;
         self.max_tokens = (self.protocol != Protocol::Codex).then_some(max_tokens);
         if let Some(call) = &mut self.deepseek {
@@ -689,7 +689,7 @@ impl Model {
 
     /// The caller's cap, before an adapter adds a thinking budget or omits an unsupported wire field.
     pub fn requested_output_cap(&self) -> Option<u64> {
-        self.title_cap.or(self.suggestion_cap).or(self.max_tokens)
+        self.title_cap.or(self.auxiliary_cap).or(self.max_tokens)
     }
 
     /// Whether this request is an auxiliary session-title call.
@@ -698,7 +698,7 @@ impl Model {
     }
 
     pub fn is_auxiliary_call(&self) -> bool {
-        self.is_title_call() || self.suggestion_cap.is_some()
+        self.is_title_call() || self.auxiliary_cap.is_some()
     }
 
     pub fn select_reasoning(&mut self, requested: Option<&str>) -> io::Result<()> {

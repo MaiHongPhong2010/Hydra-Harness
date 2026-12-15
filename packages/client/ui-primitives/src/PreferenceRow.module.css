@@ -2,6 +2,7 @@
 .text { flex: 1; min-width: 0; }
 .title { display: block; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }
 .description { font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
+.status { font: var(--dsw-font-xs-strong-13); color: var(--dsw-alias-label-secondary); }
 .error { font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
 .control { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 50%; }
 .control input, .control select { min-width: 0; max-width: min(230px, 100%); }

@@ -351,9 +351,10 @@ disable(identityOrName: string): Promise<ImportedPluginSnapshot>
 /**
  * Trust one plugin's current hook definition.
  * @param identityOrName - Plugin identity or unambiguous name.
+ * @param review - Reviewed version and definition digest; a mismatch rejects without granting trust.
  * @returns Refreshed installed-plugin projection.
  */
-trustHooks(identityOrName: string): Promise<ImportedPluginSnapshot>
+trustHooks(identityOrName: string, review?: { version: string; digest: string }): Promise<ImportedPluginSnapshot>
 
 /**
  * Revoke one plugin's hook trust.

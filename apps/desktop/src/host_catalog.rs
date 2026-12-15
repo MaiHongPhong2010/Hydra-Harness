@@ -89,6 +89,7 @@ pub(super) struct Catalog {
     directory: Vec<Value>,
     failures: Vec<Value>,
     deepseek_account: Option<super::deepseek_account_catalog::Catalog>,
+    deepseek_account_enabled: bool,
     pub account_probe: Result<Probe, &'static str>,
     pub account_pool: std::sync::Arc<super::account_pool::Pool>,
 }
@@ -114,6 +115,7 @@ impl Catalog {
             directory: Vec::new(),
             failures: Vec::new(),
             deepseek_account: None,
+            deepseek_account_enabled: false,
             account_probe: Err("ChatGPT model listing is unavailable"),
             account_pool: std::sync::Arc::clone(&pool),
         };
@@ -296,6 +298,7 @@ impl Catalog {
 
     pub fn set_deepseek_account(
         &mut self,
+        enabled: bool,
         provider: Result<
             Option<(
                 super::deepseek::Provider,
@@ -304,6 +307,7 @@ impl Catalog {
             String,
         >,
     ) {
+        self.deepseek_account_enabled = enabled;
         let active = matches!(provider, Ok(Some(_)));
         let mut entry = json!({"provider":DEEPSEEK_ACCOUNT,"displayName":DEEPSEEK_ACCOUNT_NAME,
             "settingsNs":super::deepseek_account_catalog::NAMESPACE,"settingsPath":[],"active":active,"declared":false});
@@ -339,6 +343,10 @@ impl Catalog {
             .map_or(&[], |route| &route.entries)
     }
 
+    pub fn deepseek_account_enabled(&self) -> bool {
+        self.deepseek_account_enabled
+    }
+
     pub fn resolve(&self, selection: &Selection) -> io::Result<Model> {
         self.resolve_model(selection, true)
     }
@@ -350,6 +358,12 @@ impl Catalog {
 
     fn resolve_model(&self, selection: &Selection, require_ready: bool) -> io::Result<Model> {
         if selection.provider == DEEPSEEK_ACCOUNT {
+            if !self.deepseek_account_enabled {
+                return Err(super::model_failure::new(
+                    "PROVIDER_DISABLED",
+                    "The DeepSeek account provider is disabled. Add it in Models settings to use it.",
+                ));
+            }
             if let Some(error) = self
                 .deepseek_account
                 .as_ref()
@@ -802,6 +816,7 @@ mod media_tests {
             directory: vec![],
             failures: vec![],
             deepseek_account: None,
+            deepseek_account_enabled: false,
             account_probe: Err("unavailable"),
             account_pool: pool,
         };

@@ -1,6 +1,7 @@
 - strong: sync-kept
 - code: fixture-command
-- text: Disabled Disabled
+- text: Local command Disabled Disabled
 - switch "Enable sync-kept"
 - button "Edit"
 - button "Remove"
+- group: Server details (0 tools)

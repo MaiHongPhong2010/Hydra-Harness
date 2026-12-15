@@ -1,0 +1,11 @@
+{
+  "catalogs": [["writing"], ["main", "review"]],
+  "installed": [
+    {"name":"writing","status":"disabled","kind":"marketplace-local","version":"1.2.0","skills":["writing"]},
+    {"name":"review","status":"disabled","kind":"marketplace-local","version":"1.2.0","skills":["review"]}
+  ],
+  "restart": ["unavailable", "ready"],
+  "enabledAtRestart": [true, false],
+  "afterSourceRemoval": "review",
+  "afterUninstall": []
+}

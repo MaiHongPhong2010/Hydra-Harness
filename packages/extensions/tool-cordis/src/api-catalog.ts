@@ -1157,9 +1157,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Refreshed installed-plugin projection.',
       },
       {
-        signature: 'trustHooks(identityOrName: string): Promise<ImportedPluginSnapshot>',
+        signature: 'trustHooks(identityOrName: string, review?: { version: string; digest: string }): Promise<ImportedPluginSnapshot>',
         description: 'Trust one plugin\'s current hook definition.',
-        parameters: [{ name: 'identityOrName', description: 'Plugin identity or unambiguous name.' }],
+        parameters: [{ name: 'identityOrName', description: 'Plugin identity or unambiguous name.' }, { name: 'review', description: 'Reviewed version and definition digest; a mismatch rejects without granting trust.' }],
         returns: 'Refreshed installed-plugin projection.',
       },
       {
@@ -4365,7 +4365,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportedMcpServerSnapshot',
-    declaration: 'export interface ImportedMcpServerSnapshot {\n    readonly name: string;\n    readonly enabled: boolean;\n    readonly startupState: \'not-started\' | \'starting\' | \'started\' | \'failed\';\n    readonly authenticationState: \'not-applicable\' | \'unknown\';\n    readonly defaultToolsApprovalMode: \'ask\' | \'allow\' | \'deny\';\n    readonly toolApproval: Readonly<Record<string, \'ask\' | \'allow\' | \'deny\'>>;\n    readonly tools: readonly string[];\n}',
+    declaration: 'export interface ImportedMcpServerSnapshot {\n    readonly name: string;\n    readonly enabled: boolean;\n    readonly startupState: \'not-started\' | \'starting\' | \'started\' | \'failed\';\n    readonly authenticationState: \'not-applicable\' | \'unknown\' | \'required\' | \'connected\' | \'connecting\' | \'reconnect\' | \'unsupported\';\n    readonly transport?: \'stdio\' | \'streamable-http\';\n    readonly endpointOrigin?: string;\n    readonly authMode?: \'none\' | \'headers\' | \'bearer\' | \'oauth\';\n    readonly accountId?: string;\n    readonly detail?: string;\n    readonly defaultToolsApprovalMode: \'ask\' | \'allow\' | \'deny\';\n    readonly toolApproval: Readonly<Record<string, \'ask\' | \'allow\' | \'deny\'>>;\n    readonly tools: readonly string[];\n}',
   },
   {
     name: 'ImportedPluginAgentMetadata',
@@ -4385,7 +4385,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ImportedPluginRuntime',
-    declaration: 'export class ImportedPluginRuntime extends Service {\n    static inject;\n    readonly registry: PluginRegistry;\n    readonly trust: PluginTrustStore;\n    readonly lifecycle: PluginLifecycleManager;\n    constructor(ctx: Context, config: Config = {});\n    async list(): Promise<ImportedPluginSnapshot>;\n    async info(identityOrName: string): Promise<ImportedPluginEntry>;\n    import(source: PluginImportSource): Promise<ImportedPluginSnapshot>;\n    enable(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    disable(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    trustHooks(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    untrustHooks(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    remove(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    async setMcpServerEnabled(identityOrName: string, server: string, enabled: boolean): Promise<ImportedPluginSnapshot>;\n    async setMcpToolApproval(identityOrName: string, server: string, tool: string, approval: \'ask\' | \'allow\' | \'deny\'): Promise<ImportedPluginSnapshot>;\n    async unload(identity: string): Promise<void>;\n}',
+    declaration: 'export class ImportedPluginRuntime extends Service {\n    static inject;\n    readonly registry: PluginRegistry;\n    readonly trust: PluginTrustStore;\n    readonly lifecycle: PluginLifecycleManager;\n    constructor(ctx: Context, config: Config = {});\n    async list(): Promise<ImportedPluginSnapshot>;\n    async info(identityOrName: string): Promise<ImportedPluginEntry>;\n    import(source: PluginImportSource): Promise<ImportedPluginSnapshot>;\n    enable(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    disable(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    trustHooks(identityOrName: string, review?: {\n        version: string;\n        digest: string;\n    }): Promise<ImportedPluginSnapshot>;\n    untrustHooks(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    remove(identityOrName: string): Promise<ImportedPluginSnapshot>;\n    async setMcpServerEnabled(identityOrName: string, server: string, enabled: boolean): Promise<ImportedPluginSnapshot>;\n    async setMcpToolApproval(identityOrName: string, server: string, tool: string, approval: \'ask\' | \'allow\' | \'deny\'): Promise<ImportedPluginSnapshot>;\n    async unload(identity: string): Promise<void>;\n}',
   },
   {
     name: 'ImportedPluginSnapshot',

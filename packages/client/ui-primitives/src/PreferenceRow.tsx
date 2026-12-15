@@ -1,7 +1,32 @@
-/** Scalar preference chrome with acknowledged saves and responsive controls. */
+/** Responsive settings rows for editable preferences and actions. */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Switch } from './Switch.tsx'
 import css from './PreferenceRow.module.css'
+
+/**
+ * Present an action that opens another view or system settings.
+ * @param props - Localized copy, optional read-only status, action and failure message.
+ * @returns A settings row with the status beside the action.
+ */
+export function PreferenceActionRow({ title, description, status, error, children }: {
+  title: string
+  description: string
+  status?: string | undefined
+  error?: string | undefined
+  children: ReactNode
+}) {
+  return <div className={css.row}>
+    <div className={css.text}>
+      <div className={css.title}>{title}</div>
+      <div className={css.description}>{description}</div>
+      {error !== undefined && <div role="alert" className={css.error}>{error}</div>}
+    </div>
+    <div className={css.control}>
+      {status !== undefined && <span className={css.status}>{status}</span>}
+      {children}
+    </div>
+  </div>
+}
 
 /** Presentation and an owner-supplied scalar mutation. */
 export interface PreferenceRowProps {

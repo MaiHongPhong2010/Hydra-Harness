@@ -8,12 +8,12 @@ import { useState } from 'react'
 import type { ReactNode } from 'react'
 import type { IApiClient, SettingsNamespaceView } from '@hydraharness/harness-api-remotes/client'
 import { Button, IconPlusOutline16, Modal } from '@hydraharness/harness-client-ui-primitives'
-import type { HostObservable, InjectFace, PropsRenderSlots, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
+import type { InjectFace, PropsRenderSlots, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
 import { isManagedFallbackRef } from './FallbackKeysEditor.tsx'
 import { CustomProviderCard } from './CustomProviderCard.tsx'
 import { GenerationModels } from './GenerationModels.tsx'
 import {
-  deriveKeyRef, messageOf, protocolChoices, providerAccountKey, providerModelsEditable,
+  deriveKeyRef, messageOf, protocolChoices, providerAccountKey, providerModelsEditable, providerUsable,
 } from './store.ts'
 import type { ModelsSettingsStore, ProviderRow } from './store.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
@@ -35,8 +35,6 @@ export interface ModelsSectionInjected {
     /** Page snapshot bound by the UI renderer as useSnapshot. */
     snapshot: ModelsSettingsStore['store']
     selection: SnapshotStore<SettingsSelectionSnapshot>
-    /** Live count of decision contributions. */
-    decisions: HostObservable<number>
   }
   /** Wire faces the editor writes through. */
   api: Pick<IApiClient, 'settings' | 'credentials' | 'llm' | 'authorization'>
@@ -55,7 +53,7 @@ export interface ModelsSectionInjected {
 export type ModelsSectionProps = Partial<InjectFace<ModelsSectionInjected> & PropsRenderSlots<'settings.models.decision'>
   & PropsRuntime<'settings.section'>>
 
-type OptionalModelHooks = 'useDecisions' | 'useSelection' | 'acceptSettings'
+type OptionalModelHooks = 'useSelection' | 'acceptSettings'
 type ModelsSectionFace = Omit<InjectFace<ModelsSectionInjected>, OptionalModelHooks>
   & Partial<Pick<InjectFace<ModelsSectionInjected>, OptionalModelHooks>> & PropsRenderSlots<'settings.models.decision'>
   & Pick<ModelsSectionProps, 'openSection'>
@@ -72,6 +70,8 @@ export interface ProviderIdentity {
 interface EditorTarget extends ProviderIdentity {
   settingsNs: string
   settingsPath: readonly string[]
+  /** Built-in account catalogs persist a switch rather than a user-owned profile. */
+  enabledRevision?: SettingsNamespaceView['revision']
   /** Writable credential identified under this page's conventional reference. */
   credentialRef?: string
   /** Writable fallback credentials owned by this page. */
@@ -113,6 +113,7 @@ function hidesOfficialDeepSeek(target: {
  * Remove one configured provider and page-managed API keys; connected accounts are kept. Credential
  * removal comes first so a second-step failure leaves the provider row visible
  * and the whole operation safely retryable; both unsets are idempotent.
+ * Built-in account catalogs only change their enabled state.
  * Nested profiles unset their user-layer path. The shipped official DeepSeek
  * route records a durable hide flag instead of unsetting the composition
  * section, which would fight the base document and recreate the row.
@@ -128,10 +129,14 @@ export async function removeProviderProfile(
     provider?: string
     settingsNs: string
     settingsPath: readonly string[]
+    enabledRevision?: SettingsNamespaceView['revision']
     credentialRef?: string
     credentialRefs?: readonly string[]
   },
 ): Promise<string | undefined> {
+  if (target.enabledRevision !== undefined) {
+    return controller.setCatalogEnabled(target.settingsNs, target.enabledRevision, false)
+  }
   const namespace = controller.store.getSnapshot().namespaces.get(target.settingsNs)
   const selections = namespace?.value as Record<string, { provider?: string } | undefined> | undefined
   const generationFields = target.settingsNs === 'llm-pi-ai'
@@ -202,6 +207,7 @@ function targetOf(row: ProviderRow): EditorTarget {
     displayName: row.entry.displayName,
     settingsNs: row.entry.settingsNs,
     settingsPath: row.entry.settingsPath,
+    ...row.enabledRevision === undefined ? {} : { enabledRevision: row.enabledRevision },
     ...credentialRef === undefined ? {} : { credentialRef },
     credentialRefs: Object.entries(row.fallbackCredentials)
       .filter(([ref, state]) => isManagedFallbackRef(row.entry.provider, ref) && state?.configured === true && state.writable)
@@ -232,7 +238,7 @@ export function providerCopy(template: string, target: ProviderIdentity): string
  */
 export function ModelsSection(props: ModelsSectionProps): ReactNode {
   const {
-    controller, useSnapshot, useDecisions, useSelection, acceptSettings, api, schema, t, renderSlot, openSection,
+    controller, useSnapshot, useSelection, acceptSettings, api, schema, t, renderSlot, openSection,
   } = props
   if (controller === undefined || useSnapshot === undefined || api === undefined
     || schema === undefined || t === undefined) return null
@@ -240,7 +246,6 @@ export function ModelsSection(props: ModelsSectionProps): ReactNode {
   return <Loaded injected={{
     controller, useSnapshot, api, schema, t, renderSlot: optionalRenderSlot,
     ...openSection === undefined ? {} : { openSection },
-    ...useDecisions === undefined ? {} : { useDecisions },
     ...useSelection === undefined ? {} : { useSelection },
     ...acceptSettings === undefined ? {} : { acceptSettings },
   }} />
@@ -250,12 +255,13 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
   const { controller, api, schema, t, renderSlot } = injected
   const state = injected.useSnapshot(snapshot => snapshot)
   const workspace = injected.useSelection?.(snapshot => snapshot.target.workspaceId !== undefined) ?? false
-  const decisionCount = injected.useDecisions?.(count => count) ?? 0
   const [editing, setEditing] = useState<EditorTarget | undefined>(undefined)
   const [adding, setAdding] = useState<'apiKeys' | 'accountLogin' | false>(false)
   const [deleteTarget, setDeleteTarget] = useState<EditorTarget | undefined>(undefined)
   const [deleting, setDeleting] = useState(false)
   const [deleteFailure, setDeleteFailure] = useState<string | undefined>(undefined)
+  const [restoring, setRestoring] = useState(false)
+  const [restoreFailure, setRestoreFailure] = useState<string | undefined>(undefined)
   const [savedTarget, setSavedTarget] = useState<ProviderIdentity | undefined>(undefined)
   const [declaring, setDeclaring] = useState(false)
   const [providerSearch, setProviderSearch] = useState('')
@@ -288,6 +294,20 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
     if (deleting) return
     setDeleteTarget(undefined)
     setDeleteFailure(undefined)
+  }
+
+  const restoreCatalog = async (target: EditorTarget, revision: SettingsNamespaceView['revision']): Promise<void> => {
+    setRestoring(true)
+    setRestoreFailure(undefined)
+    const failure = await controller.setCatalogEnabled(target.settingsNs, revision, true)
+    setRestoring(false)
+    if (failure !== undefined) {
+      setRestoreFailure(failure)
+      return
+    }
+    setEditing(undefined)
+    setAdding(false)
+    setSavedTarget(target)
   }
 
   const confirmDelete = (): void => {
@@ -353,11 +373,15 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
         ? <p className={styles['notice']} role={workspace ? undefined : 'status'}>{notice}</p>
         : <>
           {!state.writable && state.status === 'ready' ? <p className={styles['notice']}>{t('readOnly')}</p> : null}
-          {(generationNamespace !== undefined || state.namespaces.has('agent-default-model')) && (
+          {(generationNamespace !== undefined || state.namespaces.has('agent-default-model') || state.namespaces.has('browser-decisions')) && (
             <section className={styles['settingsCard']} aria-label={t('modelDefaults')}>
               <h3 className={styles['sectionHeading']}>{t('modelDefaults')}</h3>
               <GenerationModels
                 namespace={generationNamespace} defaultNamespace={state.namespaces.get('agent-default-model')}
+                decisionNamespace={state.namespaces.get('browser-decisions')} hasJev={state.namespaces.has('jev')}
+                unavailableProviders={state.rows.filter(row => !providerUsable(row)).map(row => row.entry.provider)}
+                renderSlot={renderSlot} decisionOwner={{ readOnly: !state.writable, credentials: state.credentials,
+                  openSection: injected.openSection ?? (() => {}) }}
                 schema={schema} api={api} readOnly={!state.writable} catalogRevision={catalogRevision}
                 onSaved={(view) => { injected.acceptSettings?.(view); return controller.load() }} t={t} />
             </section>
@@ -387,6 +411,7 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
               const selectable = rows.filter(row =>
                 (!row.configured && row.entry.settingsNs !== '') || row.entry.provider === editing?.provider)
               const addTarget = adding && rows.some(row => row.entry.provider === editing?.provider) ? editing : undefined
+              const enabledRevision = addTarget?.enabledRevision
               const addNamespace = addTarget === undefined ? undefined : state.namespaces.get(addTarget.settingsNs)
               const showAdd = addTarget !== undefined || (adding === group && editing === undefined)
               return (
@@ -510,11 +535,13 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                             <select data-hydra-control="field"
                               className={styles['input']}
                               value={addTarget?.provider ?? ''}
+                              disabled={restoring}
                               aria-label={t('provider')}
                               onChange={(event) => {
                                 const row = selectable.find(candidate => candidate.entry.provider === event.target.value)
                                 /* v8 ignore next -- the select only lists addable rows */
                                 if (row === undefined) return
+                                setRestoreFailure(undefined)
                                 setEditing(targetOf(row))
                               }}
                             >
@@ -524,7 +551,18 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                               {addTarget === undefined ? <option value="" disabled>{t('provider')}</option> : null}
                             </select>
                           </div>
-                          {addTarget !== undefined && addNamespace !== undefined ? <ProviderEditor
+                          {addTarget !== undefined && enabledRevision !== undefined ? <>
+                            <p className={styles['advancedHint']}>{providerCopy(t('restoreCatalog'), addTarget)}</p>
+                            {restoreFailure === undefined ? null : <p role="alert" className={styles['error']}>{restoreFailure}</p>}
+                            <div className={styles['editorActions']}>
+                              <Button variant="outline" disabled={restoring} onClick={() => { closeEditor(false, addTarget) }}>
+                                {t('cancel')}
+                              </Button>
+                              <Button disabled={restoring || !state.writable} onClick={() => {
+                                void restoreCatalog(addTarget, enabledRevision)
+                              }}>{t(restoring ? 'applying' : 'apply')}</Button>
+                            </div>
+                          </> : addTarget !== undefined && addNamespace !== undefined ? <ProviderEditor
                             key={addTarget.provider}
                             provider={addTarget.provider}
                             displayName={addTarget.displayName}
@@ -595,12 +633,9 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
               )
             })}
           </section>
-          <section className={styles['settingsCard']} aria-label={t('decisionModel')}>
+          {!state.namespaces.has('browser-decisions') && <section className={styles['settingsCard']} aria-label={t('decisionModel')}>
             <h3 className={styles['sectionHeading']}>{t('decisionModel')}</h3>
-            {decisionCount > 0 ? renderSlot('settings.models.decision', {
-              readOnly: !state.writable, credentials: state.credentials,
-              openSection: injected.openSection ?? (() => {}),
-            }) : <div className={styles['sectionHeader']}>
+            <div className={styles['sectionHeader']}>
               <div className={styles['headingCopy']}>
                 <p className={styles['advancedHint']}>{t('decisionUnavailable')}</p>
                 <select data-hydra-control="compact" className={styles['input']} disabled aria-label={t('decisionModel')} value="off">
@@ -608,8 +643,8 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
                 </select>
               </div>
               <Button size="sm" variant="outline" onClick={() => { injected.openSection?.('plugins') }}>{t('managePlugins')}</Button>
-            </div>}
-          </section>
+            </div>
+          </section>}
           <Modal
             open={deleteTarget !== undefined}
             onClose={closeDelete}
@@ -618,8 +653,9 @@ function Loaded({ injected }: { injected: ModelsSectionFace }): ReactNode {
             description={deleteTarget === undefined
               ? ''
               : providerCopy(
-                t(deleteTarget.credentialRef === undefined && deleteTarget.credentialRefs.length === 0
-                  ? 'deleteDescription' : 'deleteDescriptionWithCredential'),
+                t(deleteTarget.enabledRevision !== undefined ? 'deleteCatalog'
+                  : deleteTarget.credentialRef === undefined && deleteTarget.credentialRefs.length === 0
+                    ? 'deleteDescription' : 'deleteDescriptionWithCredential'),
                 deleteTarget,
               )}
             className={styles['deleteDialog'] as string}

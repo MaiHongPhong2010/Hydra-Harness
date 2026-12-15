@@ -52,6 +52,25 @@
   white-space: nowrap;
 }
 
+.marketplaceShortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.marketplaceForm {
+  min-width: 0;
+}
+
+.marketplaceForm select {
+  width: 100%;
+}
+
+.marketplaceLocation {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
 .catalogHeading span,
 .status,
 .marketplaceWarning,
@@ -106,8 +125,21 @@
 }
 
 .importedPlugin,
+.nativeSkill,
 .marketplace {
   padding: 12px 14px;
+}
+
+.nativeSkill {
+  display: grid;
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+
+.skillDescription {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
 }
 
 .importedPlugin > code,
@@ -403,6 +435,21 @@
   color: inherit;
   font-size: 12px;
   line-height: 18px;
+}
+
+.hookReviewTable {
+  table-layout: fixed;
+  margin-top: 12px;
+}
+
+.hookReviewTable td {
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+.hookReviewTable ul {
+  margin: 0;
+  padding-left: 16px;
 }
 
 .related strong { font-size: 12px; }

@@ -107,6 +107,7 @@ export function PermissionSelect({ value, locked, command, t }: PermissionSelect
       return {
         id: option.value,
         label: permissionLabel(option.value, option.name, t),
+        danger: option.value === FULL_ACCESS,
         ...icon === undefined ? {} : { icon },
       }
     })
@@ -154,6 +155,7 @@ export function PermissionSelect({ value, locked, command, t }: PermissionSelect
           <button
             type="button"
             className={css.trigger}
+            data-auto-pilot={currentValue === FULL_ACCESS || undefined}
             aria-label={t('input.accessMode', { name: currentLabel })}
             title={current?.description}
             disabled={locked || busy}
@@ -172,6 +174,7 @@ export function PermissionSelect({ value, locked, command, t }: PermissionSelect
       />
       <RiskConfirmation
         open={confirmation !== null}
+        danger
         title={t('access.confirm.title')}
         description={t('access.confirm.description')}
         acknowledgeLabel={t('access.confirm.acknowledge')}

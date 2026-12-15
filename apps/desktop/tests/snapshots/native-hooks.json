@@ -1,0 +1,17 @@
+{
+  "created": [
+    {"name":"deny-tools","enabled":false,"status":"stopped"},
+    {"name":"post-context","enabled":false,"status":"stopped"},
+    {"name":"prompt-context","enabled":false,"status":"stopped"}
+  ],
+  "restart": [
+    {"name":"deny-tools","enabled":false,"status":"stopped"},
+    {"name":"post-context","enabled":true,"status":"started"},
+    {"name":"prompt-context","enabled":true,"status":"started"}
+  ],
+  "removed": [],
+  "promptContextLogged": true,
+  "preToolBlocked": true,
+  "postToolContextLogged": true,
+  "hookAuditLogged": true
+}

@@ -8,3 +8,4 @@
   - text: I understand the risks and want to continue
   - button "Cancel"
   - button "Enable Auto-Pilot" [disabled]
+- 'button "Access mode, current: Auto-Pilot"': Auto-Pilot

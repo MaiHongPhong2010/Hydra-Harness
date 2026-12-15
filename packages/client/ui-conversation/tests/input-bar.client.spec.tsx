@@ -1700,6 +1700,8 @@ describe('command launcher chrome and control seats', () => {
     expect(view.getByRole('dialog', { name: 'Enable Auto-Pilot?' })).toBeTruthy()
     const enable = view.getByRole('button', { name: 'Enable Auto-Pilot' }) as HTMLButtonElement
     expect(enable.disabled).toBe(true)
+    expect(enable.dataset.danger).toBe('true')
+    expect(view.getByLabelText(/^Access mode/).hasAttribute('data-auto-pilot')).toBe(false)
 
     fireEvent.click(view.getByRole('checkbox', { name: 'I understand the risks and want to continue' }))
     expect(enable.disabled).toBe(false)
@@ -1709,6 +1711,7 @@ describe('command launcher chrome and control seats', () => {
     expect(command).toHaveBeenCalledWith('/permission danger-full-access')
     expect(view.queryByRole('dialog')).toBeNull()
     expect((view.getByLabelText(/^Access mode/) as HTMLButtonElement).textContent).toBe('Auto-Pilot')
+    expect(view.getByLabelText(/^Access mode/).dataset.autoPilot).toBe('true')
     await act(async () => {})
   })
 

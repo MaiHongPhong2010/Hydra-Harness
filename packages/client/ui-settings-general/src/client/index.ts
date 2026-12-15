@@ -206,8 +206,14 @@ export function apply(ctx: ClientContext): void {
       inject: shellInjected,
     }, SettingsRoot)
     const stopNavigation = ctx.settingsNavigation.register({
-      getSnapshot: () => ctx.slots.entries('settings.section').some(entry => entry.options.id === 'plugins')
-        && ctx.slots.entries('settings.plugins.tab').some(entry => entry.options.id === 'all'),
+      getSnapshot: () => {
+        const section = ctx.slots.entries('settings.section').some(entry => entry.options.id === 'plugins')
+        const tabs = ctx.slots.entries('settings.plugins.tab')
+        return {
+          plugins: section && tabs.some(entry => entry.options.id === 'all'),
+          connectorAccounts: section && tabs.some(entry => entry.options.id === 'connector-accounts'),
+        }
+      },
       subscribe: (listener) => {
         const offSections = ctx.slots.subscribe('settings.section', listener)
         const offTabs = ctx.slots.subscribe('settings.plugins.tab', listener)

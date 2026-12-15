@@ -71,3 +71,9 @@
 .confirmAction {
   min-width: 136px;
 }
+
+.confirmAction[data-danger],
+.acknowledgement input[data-danger] {
+  --dsw-alias-button-primary-fill: var(--hydra-risk-label);
+  --dsw-alias-button-primary-hover: color-mix(in srgb, var(--hydra-risk-label) 88%, var(--dsw-alias-label-primary));
+}

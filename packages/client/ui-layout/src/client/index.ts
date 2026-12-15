@@ -148,7 +148,7 @@ declare module '@hydraharness/harness-client-ui-slots' {
      * than a side-chat session opened in a neighbouring tab.
      */
     'review': { kind: 'single'; scope: 'session' }
-    /** Optional actions below the right-panel guide, or beside its tools while a tab is open. */
+    /** Optional actions in the right-panel header while a tab is open. */
     'layout.rightTools.actions': { kind: 'single'; scope: 'root' }
     /**
      * Frame-wide floating layer, above every column and outside their scroll

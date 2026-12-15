@@ -62,6 +62,7 @@ function optionsOf(value: PermissionSelect, t: (key: string) => string): SelectO
       ...(option.value === value.currentValue ? { active: true } : {}),
       ...(option.value === FULL_ACCESS_PRESET
         ? {
+          danger: true,
           confirmation: {
             title: t('confirm.title'),
             description: t('confirm.description'),

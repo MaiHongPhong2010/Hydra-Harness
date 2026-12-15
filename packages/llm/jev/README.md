@@ -6,9 +6,9 @@ Configure `apiKeyEnv`, `model`, `baseURL`, and `timeoutMs` in the `jev` entry. T
 
 The provider validates the response, honors cancellation and timeout, and normalizes authentication, rate-limit, transport, and invalid-response failures. It does not retry requests or log response bodies.
 
-Enable the `jev` group in Plugins and save; the Web bundle enables the Host capability, its Models card, and the advisory `browser_decide` consumer together. The main model can call that tool when it needs a bounded choice, while browser execution and policy remain authoritative. All rows ship disabled. Without the UI, set `disabled: false` on the `jev`, `browser-decisions`, and (when present) `ui-jev` rows in a profile patch and supply the key through Credentials or `JEV_API_KEY`.
+Enable the `jev` provider in Plugins and restart when prompted. Without the UI, set `disabled: false` on the `jev` row in a profile patch and supply the key through Credentials or `JEV_API_KEY`. The base bundle mounts the [decision tools plugin](../../browser/browser-decisions/README.md) independently. To route its requests to Jev, set `browser-decisions.enabled` to true, `provider` to `jev`, and `model` to the empty string.
 
-**Settings → Models → Decision model** owns the Off/Jev preference and **Configure Jev** key editor. The [browser consumer](../../browser/browser-decisions/README.md) owns preference enforcement; direct `ctx.jev.systemOne()` callers remain independent of that preference.
+**Settings → Models → Decision model** selects the advisory route. **Configure Jev** opens the write-only key editor. Direct `ctx.jev.systemOne()` callers remain independent of the preference.
 
 `JevSystemOneRequest` carries JSON `state`, named `questions`, and an optional Jev model override. Questions discriminate on `type`: `choice` maps labels to criteria, `score` supplies an ordered rubric of at least two entries, and `noul` optionally describes true/false outcomes. `JevRequestOptions` accepts `signal` and `timeoutMs`. The provider unwraps Jev's `{ code, message, data }` response and validates answers keyed by the requested question names; usage is preserved when the API supplies it. Unloading the plugin cancels and drains pending requests.
 

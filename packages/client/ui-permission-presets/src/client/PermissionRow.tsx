@@ -80,6 +80,7 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
           {state.status === 'saving' && <div role="status">{t('saving')}</div>}
         </div>
         {fullAccess ? <Switch checked={state.currentValue === FULL_ACCESS_PRESET}
+          data-auto-pilot={state.currentValue === FULL_ACCESS_PRESET || undefined}
           aria-label={t('full.title')} disabled={busy || !state.writable}
           onClick={() => {
             if (state.currentValue === FULL_ACCESS_PRESET) { void select('workspace-write'); return }
@@ -88,7 +89,9 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
           }} /> : <Menu
           open={open}
           onClose={() => { setOpen(false) }}
-          items={state.options.map(option => ({ id: option.id, label: optionLabel(option) }))}
+          items={state.options.map(option => ({
+            id: option.id, label: optionLabel(option), danger: option.id === FULL_ACCESS_PRESET,
+          }))}
           selectedId={state.currentValue}
           onSelect={(id) => {
             setOpen(false)
@@ -106,6 +109,7 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
             <button data-hydra-control="field"
               type="button"
               className={css.selector}
+              data-auto-pilot={selected?.id === FULL_ACCESS_PRESET || undefined}
               aria-haspopup="menu"
               aria-expanded={open}
               disabled={busy || !state.writable || state.options.length === 0}
@@ -129,6 +133,7 @@ export function PermissionRow({ load, select, reset, usePermission, fullAccess =
           }}>{t('reset')}</Button>}
       </div>
       <RiskConfirmation
+        danger
         open={confirmingFullAccess}
         title={t('confirm.title')}
         description={t(workspace ? 'workspace.confirm' : 'confirm.description')}

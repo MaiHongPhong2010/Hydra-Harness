@@ -1,8 +1,8 @@
 /** Obsidian and imported-plugin MCP controls in the dedicated Plugins tab. */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ImportedPluginSnapshot, PluginInventorySnapshot } from '@hydraharness/harness-api-remotes/client'
-import { Switch } from '@hydraharness/harness-client-ui-primitives'
+import { Button, Switch } from '@hydraharness/harness-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
 import { SecretField } from './fields.tsx'
 import { McpServerCatalog, type UserMcpControls } from './McpServerCatalog.tsx'
@@ -20,6 +20,25 @@ const OBSIDIAN_MCP_MODULE = '@hydraharness/harness-obsidian-knowledge'
 
 type ImportedMcpStartupState = ImportedPluginSnapshot['plugins'][number]['mcpServers'][number]['startupState']
 type ImportedMcpApproval = 'ask' | 'allow' | 'deny'
+type ImportedMcpServer = ImportedPluginSnapshot['plugins'][number]['mcpServers'][number]
+
+function authenticationLabel(server: ImportedMcpServer, t: McpSettingsTabProps['t']): string | undefined {
+  switch (server.authenticationState) {
+    case 'required': return t('mcpAuthRequired')
+    case 'connected': return t('mcpAuthConnected')
+    case 'connecting': return t('mcpAuthConnecting')
+    case 'reconnect': return t('mcpAuthReconnect')
+    case 'unsupported': return t('mcpAuthUnsupported')
+    default:
+      switch (server.authMode) {
+        case 'oauth': return t('userMcpAuthenticationOAuth')
+        case 'headers': return t('mcpAuthHeaders')
+        case 'bearer': return t('mcpAuthBearer')
+        case 'none': return server.transport === 'stdio' ? undefined : t('mcpAuthNone')
+        default: return undefined
+      }
+  }
+}
 
 function importedMcpApprovalLabel(
   approval: ImportedMcpApproval,
@@ -65,6 +84,8 @@ export interface ImportedMcpSettingsFace {
 /** The user's own MCP server records; available only in the local desktop app. */
 export interface UserMcpSettingsFace {
   userMcp?: UserMcpControls
+  /** Open the locally mounted Connector accounts tab for MCP authorization. */
+  openMcpAccounts?: () => Promise<boolean>
 }
 
 /** Local controls for the native Obsidian MCP plugin. */
@@ -87,17 +108,23 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
   const [importedFailed, setImportedFailed] = useState(false)
   const [nativeLoadFailed, setNativeLoadFailed] = useState(false)
   const [importedLoadFailed, setImportedLoadFailed] = useState(false)
+  const [importedLoading, setImportedLoading] = useState(false)
+  const [accountsFailed, setAccountsFailed] = useState(false)
+  const importedRead = useRef(0)
 
   useEffect(() => {
     if (!active || importedMcp === undefined) return undefined
     let current = true
+    const generation = ++importedRead.current
+    setImportedLoading(true)
     setImportedLoadFailed(false)
     void importedMcp.list().then((snapshot) => {
-      if (current) {
+      if (current && generation === importedRead.current) {
         setImported(snapshot)
       }
-    }, () => { if (current) setImportedLoadFailed(true) })
-    return () => { current = false }
+    }, () => { if (current && generation === importedRead.current) setImportedLoadFailed(true) })
+      .finally(() => { if (current && generation === importedRead.current) setImportedLoading(false) })
+    return () => { current = false; importedRead.current += 1 }
   }, [active, importedMcp, request])
 
   useEffect(() => {
@@ -114,6 +141,8 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
   const setImportedEnabled = (identity: string, server: string, enabled: boolean): void => {
     /* v8 ignore if -- server switches render only while importedMcp is supplied. */
     if (importedMcp === undefined) return
+    importedRead.current += 1
+    setImportedLoading(false)
     setImportedMutating(`${identity}:${server}`)
     setImportedFailed(false)
     void importedMcp.setEnabled(identity, server, enabled).then(
@@ -131,6 +160,8 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
     const action = importedMcp?.setToolApproval
     /* v8 ignore if -- approval controls render only when the setter is supplied. */
     if (action === undefined) return
+    importedRead.current += 1
+    setImportedLoading(false)
     const mutation = `${identity}:${server}:${tool}`
     setImportedMutating(mutation)
     setImportedFailed(false)
@@ -156,11 +187,24 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
   )
 
   const importedRows = imported?.plugins.flatMap(plugin => plugin.mcpServers.map(server => ({ plugin, server })))
-    .filter(({ plugin, server }) => matchesQuery([server.name, plugin.name, plugin.identity])) ?? []
+    .filter(({ plugin, server }) => matchesQuery([server.name, plugin.name, plugin.identity,
+      plugin.source.marketplace ?? plugin.source.source, server.transport ?? '', server.endpointOrigin ?? '', ...server.tools])) ?? []
+  const importedCount = imported?.plugins.reduce((count, plugin) => count + plugin.mcpServers.length, 0) ?? 0
+  const openAccounts = (): void => {
+    if (props.openMcpAccounts === undefined) return
+    setAccountsFailed(false)
+    void props.openMcpAccounts().then((opened) => { setAccountsFailed(!opened) }, () => { setAccountsFailed(true) })
+  }
 
   if (!state.available && importedMcp === undefined && nativeMcp === undefined && props.userMcp === undefined) return <p className={css.empty}>{t('mcpUnavailable')}</p>
   return (
-    <div className={css.cards} role="list">
+    <div className={css.mcpPage}>
+      <div className={css.mcpToolbar}>
+        <div><h3>{t('mcpOverviewTitle')}</h3><p>{t('mcpOverviewDescription')}</p></div>
+        <Button variant="outline" size="sm" disabled={importedMutating !== undefined || importedLoading}
+          onClick={() => { setRequest(value => value + 1) }}>{t('mcpRefresh')}</Button>
+      </div>
+      {accountsFailed ? <p role="alert" className={css.saveFailed}>{t('mcpAccountsUnavailable')}</p> : null}
       {nativeLoadFailed || importedLoadFailed ? (
         <div>
           <p role="alert">{t('mcpLoadError')}</p>
@@ -169,7 +213,8 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
       ) : null}
       {props.userMcp === undefined
         ? null
-        : <McpServerCatalog active={active} controls={props.userMcp} query={props.query} t={t} workspace={props.workspace ?? false} />}
+        : <McpServerCatalog active={active} controls={props.userMcp} query={props.query} t={t} workspace={props.workspace ?? false}
+          refreshVersion={request} {...props.openMcpAccounts === undefined ? {} : { openAccounts }} />}
       {!props.workspace && (state.available || nativeEntry !== undefined) && nativeMatchesQuery ? <PluginCard
         t={t}
         titleKey="mcpTitle"
@@ -193,57 +238,83 @@ export function McpSettingsTab(props: McpSettingsTabProps) {
       {!state.available && native === undefined && !nativeLoadFailed && nativeMcp !== undefined ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
       {importedMcp !== undefined ? (
         <section className={css.importedMcp} aria-labelledby="imported-mcp-title">
-          <h3 id="imported-mcp-title">{t('importedMcpTitle')}</h3>
+          <div className={css.mcpSectionHeading}><h3 id="imported-mcp-title">{t('importedMcpTitle')}</h3><span>{importedCount}</span></div>
+          <p className={css.empty}>{t('importedMcpDescription')}</p>
           {imported === undefined && !importedLoadFailed ? <p className={css.empty}>{t('mcpLoading')}</p> : null}
           {imported !== undefined && importedRows.length === 0
-            ? <p className={css.empty}>{imported.plugins.length === 0 ? t('importedMcpEmpty') : t('importedMcpEmptySearch')}</p>
+            ? <p className={css.empty}>{importedCount === 0 ? t('importedMcpEmpty') : t('importedMcpEmptySearch')}</p>
             : null}
           {importedFailed ? <p className={css.empty} role="alert">{t('mcpToggleFailed')}</p> : null}
           {importedRows.map(({ plugin, server }) => (
-            <div className={css.importedMcpRow} key={`${plugin.identity}:${server.name}`}>
-              <div><strong>{server.name}</strong><code>{plugin.name} · {plugin.identity}</code></div>
-              <label className={css.switchControl}>
-                <span>{importedMutating === `${plugin.identity}:${server.name}`
-                  ? t('saving')
-                  : server.enabled ? importedMcpStatusLabel(server.startupState, t) : t('disabled')}</span>
-                <Switch
-                  checked={server.enabled}
-                  disabled={importedMutating !== undefined}
-                  aria-label={`${server.enabled ? t('disable') : t('enable')} ${server.name}`}
-                  onClick={() => { setImportedEnabled(plugin.identity, server.name, !server.enabled) }}
-                />
-              </label>
-              {importedMcp.setToolApproval === undefined || server.tools.length === 0 ? null : (
-                <ul className={css.importedMcpTools}>
-                  {server.tools.map((tool) => {
-                    const approval = server.toolApproval[tool] ?? server.defaultToolsApprovalMode
-                    const mutation = `${plugin.identity}:${server.name}:${tool}`
-                    return (
-                      <li key={tool} className={css.importedMcpTool}>
-                        <code>{tool}</code>
-                        <label>
-                          <span className={css.visuallyHidden}>{t('mcpToolApproval')} {tool}</span>
-                          <select
-                            data-hydra-control="field"
-                            aria-label={`${t('mcpToolApproval')} ${tool}`}
-                            value={approval}
-                            disabled={importedMutating !== undefined}
-                            onChange={(event) => {
-                              setImportedToolApproval(plugin.identity, server.name, tool, event.currentTarget.value as ImportedMcpApproval)
-                            }}
-                          >
-                            {(['ask', 'allow', 'deny'] as const).map(value => (
-                              <option key={value} value={value}>{importedMcpApprovalLabel(value, t)}</option>
-                            ))}
-                          </select>
-                        </label>
-                        {importedMutating === mutation ? <span>{t('saving')}</span> : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
+            <article className={css.importedMcpRow} key={`${plugin.identity}:${server.name}`} data-plugin-mcp={`${plugin.identity}:${server.name}`}>
+              <div className={css.mcpServerIdentity}>
+                <strong>{server.name}</strong>
+                <span>{plugin.name} · {plugin.version}</span>
+                <code>{plugin.source.marketplace ?? plugin.source.source}</code>
+                <div className={css.mcpMetadata}>
+                  {server.transport === undefined ? null : <span>{server.transport === 'stdio' ? t('mcpLocalTransport') : t('mcpRemoteTransport')}</span>}
+                  {server.endpointOrigin === undefined ? null : <code>{server.endpointOrigin}</code>}
+                  {authenticationLabel(server, t) === undefined ? null : <span>{authenticationLabel(server, t)}</span>}
+                </div>
+                {!plugin.enabled ? <p className={css.mcpNotice}>{t('mcpPluginDisabled')}</p> : null}
+                {server.detail === undefined ? null : <p className={css.mcpServerError}>{server.detail}</p>}
+              </div>
+              <div className={css.mcpServerActions}>
+                <label className={css.switchControl}>
+                  <span>{importedMutating === `${plugin.identity}:${server.name}`
+                    ? t('saving')
+                    : server.enabled ? importedMcpStatusLabel(server.startupState, t) : t('disabled')}</span>
+                  <Switch
+                    checked={server.enabled}
+                    disabled={importedMutating !== undefined || (!server.enabled && server.authenticationState === 'unsupported')}
+                    aria-label={`${server.enabled ? t('disable') : t('enable')} ${server.name}`}
+                    onClick={() => { setImportedEnabled(plugin.identity, server.name, !server.enabled) }}
+                  />
+                </label>
+                {server.accountId === undefined || props.openMcpAccounts === undefined ? null : (
+                  <Button variant="outline" size="sm" disabled={!server.enabled || !plugin.enabled}
+                    onClick={openAccounts}>{t('mcpManageSignIn')}</Button>
+                )}
+              </div>
+              <details className={css.mcpServerDetails}>
+                <summary>{t('mcpToolsAndPermissions')} ({server.tools.length})</summary>
+                <p className={css.empty}>{t('mcpPermissionsDescription')}</p>
+                {server.tools.length === 0 ? <p className={css.empty}>{t('mcpToolsUnavailable')}</p> : (
+                  <ul className={css.importedMcpTools}>
+                    {server.tools.map((tool) => {
+                      const approval = server.toolApproval[tool] ?? server.defaultToolsApprovalMode
+                      const mutation = `${plugin.identity}:${server.name}:${tool}`
+                      return (
+                        <li key={tool} className={css.importedMcpTool}>
+                          <code>{tool}</code>
+                          <label>
+                            <span className={css.visuallyHidden}>{t('mcpToolApproval')} {tool}</span>
+                            {importedMcp.setToolApproval === undefined ? (
+                              <span>{importedMcpApprovalLabel(approval, t)}</span>
+                            ) : <select
+                              data-hydra-control="field"
+                              aria-label={`${t('mcpToolApproval')} ${tool}`}
+                              value={approval}
+                              disabled={importedMutating !== undefined}
+                              onChange={(event) => {
+                                setImportedToolApproval(
+                                  plugin.identity, server.name, tool, event.currentTarget.value as ImportedMcpApproval,
+                                )
+                              }}
+                            >
+                              {(['ask', 'allow', 'deny'] as const).map(value => (
+                                <option key={value} value={value}>{importedMcpApprovalLabel(value, t)}</option>
+                              ))}
+                            </select>}
+                          </label>
+                          {importedMutating === mutation ? <span>{t('saving')}</span> : null}
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </details>
+            </article>
           ))}
         </section>
       ) : null}

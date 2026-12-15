@@ -217,6 +217,9 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
       if (payload === undefined) expect(method).toHaveBeenCalledWith()
       else expect(method).toHaveBeenCalledWith(payload)
     }
+    const review = { version: '1.0.0', digest: 'reviewed-digest' }
+    await hooks.trust!('plugin', review)
+    expect(b.trustPlugin).toHaveBeenLastCalledWith('plugin', review)
     await b.ctx.fiber.dispose()
   })
 

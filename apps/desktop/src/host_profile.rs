@@ -90,6 +90,8 @@ pub(super) enum Namespace {
     DeepSeekChatImport,
     CliAccounts,
     McpConnectors,
+    Decisions,
+    Jev,
     Personalization,
     Memory,
     AgentInstructions,
@@ -127,7 +129,7 @@ pub(super) enum Namespace {
 }
 
 impl Namespace {
-    pub const PUBLIC: [Self; 56] = [
+    pub const PUBLIC: [Self; 58] = [
         Self::DefaultModel,
         Self::Onboarding,
         Self::Theme,
@@ -183,9 +185,11 @@ impl Namespace {
         Self::TimeContext,
         Self::LatestReminder,
         Self::RequestImage,
+        Self::Decisions,
+        Self::Jev,
         Self::AgentTeam,
     ];
-    const ALL: [Self; 77] = [
+    const ALL: [Self; 79] = [
         Self::Shell,
         Self::Jobs,
         Self::ToolJobs,
@@ -259,6 +263,8 @@ impl Namespace {
         Self::TimeContext,
         Self::LatestReminder,
         Self::RequestImage,
+        Self::Decisions,
+        Self::Jev,
         Self::AgentTeam,
         Self::Deliverables,
         Self::OfficeTools,
@@ -286,6 +292,8 @@ impl Namespace {
 
     pub fn name(self) -> &'static str {
         match self {
+            Self::Decisions => super::decision_config::NAMESPACE,
+            Self::Jev => super::decision_config::JEV_NAMESPACE,
             Self::DeviceHub => "device-hub",
             Self::DeepSeekChatImport => "deepseek-chat-import",
             Self::CliAccounts => "cli-accounts",
@@ -410,6 +418,8 @@ impl Namespace {
             Self::AskUser => super::ask_user_config::Config::schema(),
             Self::MessageFeedback => super::chat::feedback_runtime::Config::schema(),
             Self::ActionCards => json!({"enabled":{"type":"boolean"}}),
+            Self::Decisions => super::decision_config::Config::schema(),
+            Self::Jev => super::decision_config::Jev::schema(),
             Self::ApiProxy => {
                 let mut fields = super::workspace_files::Config::schema();
                 fields.as_object_mut().unwrap().extend(Map::from_iter([
@@ -515,6 +525,8 @@ impl Namespace {
             Self::AskUser => super::ask_user_config::Config::defaults(),
             Self::MessageFeedback => super::chat::feedback_runtime::Config::defaults(),
             Self::ActionCards => json!({"enabled":true}),
+            Self::Decisions => super::decision_config::Config::defaults(),
+            Self::Jev => super::decision_config::Jev::defaults(),
             Self::ApiProxy => {
                 let mut value = super::workspace_files::Config::defaults();
                 value.as_object_mut().unwrap().extend(Map::from_iter([
@@ -594,6 +606,8 @@ impl Namespace {
             Self::Plan
                 | Self::MessageFeedback
                 | Self::ActionCards
+                | Self::Decisions
+                | Self::Jev
                 | Self::DeviceHub
                 | Self::DeepSeekChatImport
                 | Self::CliAccounts
@@ -624,6 +638,8 @@ impl Namespace {
                     super::mcp_connectors::parse(value.as_object().unwrap()).map(|_| ())?
                 }
                 Self::ActionCards => ActionCardsConfig::parse(&value).map(|_| ())?,
+                Self::Decisions => super::decision_config::Config::parse(&value).map(|_| ())?,
+                Self::Jev => super::decision_config::Jev::parse(&value).map(|_| ())?,
                 Self::TimeContext => super::time_context::Config::parse(&value).map(|_| ())?,
                 Self::LatestReminder => super::latest_reminder::Config::parse(&value)
                     .map_err(invalid)
@@ -1115,6 +1131,8 @@ pub(super) struct Snapshot {
     deepseek_import: Section,
     cli_accounts: Section,
     mcp_connectors: Section,
+    decisions: Section,
+    jev: Section,
     web_sections: HashMap<Namespace, Section>,
     shell: Section,
     jobs: Section,
@@ -1196,6 +1214,8 @@ impl Snapshot {
             Namespace::DeepSeekChatImport => &self.deepseek_import,
             Namespace::CliAccounts => &self.cli_accounts,
             Namespace::McpConnectors => &self.mcp_connectors,
+            Namespace::Decisions => &self.decisions,
+            Namespace::Jev => &self.jev,
             Namespace::TimeContext => &self.time_context,
             Namespace::LatestReminder => &self.latest_reminder,
             Namespace::RequestImage => &self.request_image,
@@ -1270,6 +1290,15 @@ impl Snapshot {
             Namespace::WorkspaceTrust => &self.workspace_trust,
             Namespace::Browser => &self.browser,
         }
+    }
+
+    pub fn decisions(&self) -> super::decision_config::Config {
+        super::decision_config::Config::parse(&self.decisions.value)
+            .expect("validated browser-decisions configuration")
+    }
+
+    pub fn jev(&self) -> super::decision_config::Jev {
+        super::decision_config::Jev::parse(&self.jev.value).expect("validated Jev configuration")
     }
 
     pub fn provider_settings(&self) -> &Value {
@@ -1652,6 +1681,8 @@ impl Observed {
             (&self.value.deepseek_import, &mut next.deepseek_import),
             (&self.value.cli_accounts, &mut next.cli_accounts),
             (&self.value.mcp_connectors, &mut next.mcp_connectors),
+            (&self.value.decisions, &mut next.decisions),
+            (&self.value.jev, &mut next.jev),
             (&self.value.personalization, &mut next.personalization),
             (&self.value.memory, &mut next.memory),
             (&self.value.agent_instructions, &mut next.agent_instructions),
@@ -2272,6 +2303,8 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
     let mut deepseek_import = Section::default();
     let mut cli_accounts = Section::default();
     let mut mcp_connectors = Section::default();
+    let mut decisions = Section::default();
+    let mut jev = Section::default();
     let mut personalization = Section::default();
     let mut memory = Section::default();
     let mut agent_instructions = Section::default();
@@ -2343,6 +2376,8 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
                 (Namespace::DeepSeekChatImport, &mut deepseek_import),
                 (Namespace::CliAccounts, &mut cli_accounts),
                 (Namespace::McpConnectors, &mut mcp_connectors),
+                (Namespace::Decisions, &mut decisions),
+                (Namespace::Jev, &mut jev),
                 (Namespace::Personalization, &mut personalization),
                 (Namespace::Memory, &mut memory),
                 (Namespace::AgentInstructions, &mut agent_instructions),
@@ -2449,6 +2484,8 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
     deepseek_import.value = Namespace::DeepSeekChatImport.resolve(&deepseek_import.raw, base)?;
     cli_accounts.value = Namespace::CliAccounts.resolve(&cli_accounts.raw, base)?;
     mcp_connectors.value = Namespace::McpConnectors.resolve(&mcp_connectors.raw, base)?;
+    decisions.value = Namespace::Decisions.resolve(&decisions.raw, base)?;
+    jev.value = Namespace::Jev.resolve(&jev.raw, base)?;
     personalization.value = Namespace::Personalization.resolve(&personalization.raw, base)?;
     memory.value = Namespace::Memory.resolve(&memory.raw, base)?;
     agent_instructions.value =
@@ -2488,6 +2525,8 @@ fn parse(text: &str, base: &Selection) -> io::Result<Snapshot> {
         deepseek_import,
         cli_accounts,
         mcp_connectors,
+        decisions,
+        jev,
         web_sections,
         shell,
         jobs,
@@ -3009,10 +3048,39 @@ mod tests {
     }
 
     #[test]
+    fn decision_settings_are_public_and_keep_exact_routes_after_profile_reload() {
+        let base = Selection::new("fixture", "model");
+        assert!(Namespace::PUBLIC.contains(&Namespace::Decisions));
+        assert!(Namespace::PUBLIC.contains(&Namespace::Jev));
+        let initial = parse("", &base).unwrap();
+        assert!(!initial.decisions().enabled);
+        assert_eq!(initial.decisions().timeout_ms, 30_000);
+        assert_eq!(initial.jev().api_key_env, "JEV_API_KEY");
+        let saved = parse("browser-decisions: {enabled: true, provider: other, model: model}\njev: {apiKeyEnv: OWN_JEV_KEY}", &base).unwrap();
+        assert!(saved.decisions().enabled);
+        assert_eq!(saved.decisions().provider, "other");
+        assert_eq!(saved.decisions().model, "model");
+        assert_eq!(saved.jev().api_key_env, "OWN_JEV_KEY");
+        let projected = composition_snapshot(&saved.composition_sections(), &base).unwrap();
+        assert_eq!(projected.decisions(), saved.decisions());
+        assert_eq!(projected.jev(), saved.jev());
+        for raw in [
+            json!({"provider":"other"}),
+            json!({"timeoutMs":0}),
+            json!({"unknown":true}),
+        ] {
+            assert!(resolve_namespace("browser-decisions", &raw, &base).is_err());
+        }
+        assert!(
+            resolve_namespace("jev", &json!({"baseURL":"https://other.example"}), &base).is_err()
+        );
+    }
+
+    #[test]
     fn optional_consumer_namespaces_validate_privately_and_capture_agent_bounds() {
         let base = Selection::new("fixture", "model");
         let public_names = Namespace::PUBLIC.map(|namespace| namespace.name());
-        assert_eq!(public_names.len(), 56);
+        assert_eq!(public_names.len(), 58);
         assert_eq!(
             public_names
                 .into_iter()

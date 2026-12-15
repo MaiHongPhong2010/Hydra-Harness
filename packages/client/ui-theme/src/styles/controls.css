@@ -1,5 +1,9 @@
 /* Native form controls and value-picker buttons share this chrome. Feature
  * modules own width and layout; editors and composite interiors opt out. */
+body {
+  --hydra-risk-label: color-mix(in srgb, var(--dsw-alias-state-error-primary) 76%, var(--dsw-alias-label-primary));
+}
+
 :where([data-hydra-control='field'], [data-hydra-control='compact']) {
   box-sizing: border-box;
   min-width: 0;

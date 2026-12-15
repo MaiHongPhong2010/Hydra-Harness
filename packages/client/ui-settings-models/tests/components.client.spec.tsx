@@ -29,32 +29,85 @@ import { settingsSchema } from './settings-schema.client.ts'
 
 afterEach(cleanup)
 
-it.each([true, false])('groups DeepSeek Account login without offering an unsupported editable models setting (navigation=%s)', async (withNavigation) => {
+const accountCatalog = {
+  provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account', settingsPath: [], active: false,
+}
+
+function accountCatalogFace(enabled?: boolean, writable = true) {
   const scripted = scriptedFace({})
-  scripted.face.llm.providers.mockResolvedValue(ok({ providers: [{
-    provider: 'deepseek-account', displayName: 'DeepSeek Account', settingsNs: 'llm-deepseek-account', settingsPath: [], active: true,
-  }] }))
-  scripted.face.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: true, namespaces: [{
-    ns: 'llm-deepseek-account', schema: Schema.object({ modelOverrides: Schema.dict(Schema.object({ name: Schema.string() })) }).toJSON(),
-    value: {}, base: {}, user: {}, revision: 0, applies: 'live', secrets: [],
-  }] }) as never)
+  const namespace = {
+    ns: accountCatalog.settingsNs, schema: Schema.object({
+      modelOverrides: Schema.dict(Schema.object({ name: Schema.string() })),
+      ...enabled === undefined ? {} : { enabled: Schema.boolean() },
+    }).toJSON(),
+    value: enabled === undefined ? {} : { enabled }, base: {}, user: {}, revision: 7, applies: 'live', secrets: [],
+  }
+  scripted.face.llm.providers.mockResolvedValue(ok({ providers: [accountCatalog] }))
+  scripted.face.settings.describe.mockResolvedValue(ok({ writable, hasDocument: true, namespaces: [namespace] }) as never)
   Object.assign(scripted.face.authorization, { list: async () => ok({ entries: [{
     key: 'deepseek-account-platform/default', label: 'DeepSeek', methods: [{ id: 'browser', label: 'DeepSeek' }],
     inFlight: false, accounts: [],
   }] }) })
+  return { scripted, namespace }
+}
+
+it.each([true, false])('groups DeepSeek Account login without offering an unsupported editable models setting (navigation=%s)', async (withNavigation) => {
+  const { scripted } = accountCatalogFace()
   const openSection = vi.fn()
   await mountFace(scripted, withNavigation ? { openSection } : {})
   const group = screen.getByRole('region', { name: en.accountLogin })
   expect(within(group).getByText('DeepSeek Account')).toBeTruthy()
   expect(within(group).getByText(en.accountMissing)).toBeTruthy()
-  expect(within(group).queryByRole('button', { name: providerCopy(en.editProvider, {
-    provider: 'deepseek-account', displayName: 'DeepSeek Account',
-  }) })).toBeNull()
+  expect(within(group).queryByRole('button', { name: providerCopy(en.editProvider, accountCatalog) })).toBeNull()
+  expect(within(group).queryByRole('button', { name: providerCopy(en.removeProvider, accountCatalog) })).toBeNull()
   expect(scripted.face.settings.mutate).not.toHaveBeenCalled()
   fireEvent.click(within(group).getByRole('button', { name: en.manageAccounts }))
   expect(openSection).toHaveBeenCalledTimes(withNavigation ? 1 : 0)
   fireEvent.change(screen.getByRole('searchbox', { name: en.providerSearch }), { target: { value: 'no matching provider' } })
   expect(within(group).getByText(en.providerNoMatches)).toBeTruthy()
+})
+
+it('removes and restores the signed-out account catalog without opening a model editor or touching credentials', async () => {
+  const { scripted, namespace } = accountCatalogFace(true)
+  const { mutate, face, unset } = await mountFace(scripted)
+  const group = within(screen.getByRole('region', { name: en.accountLogin }))
+  const remove = group.getByRole('button', { name: providerCopy(en.removeProvider, accountCatalog) })
+  fireEvent.click(remove)
+  const dialog = within(screen.getByRole('dialog', { name: providerCopy(en.deleteTitle, accountCatalog) }))
+  expect(dialog.getByText(providerCopy(en.deleteCatalog, accountCatalog))).toBeTruthy()
+  const confirm = dialog.getByRole('button', { name: providerCopy(en.deleteConfirm, accountCatalog) })
+  mutate.mockResolvedValueOnce(fail('Cannot save settings'))
+  fireEvent.click(confirm)
+  await dialog.findByText('Cannot save settings')
+  expect(group.getByText(en.accountMissing)).toBeTruthy()
+  mutate.mockResolvedValueOnce(ok({ ...namespace, revision: 8, user: { enabled: false }, value: { enabled: false } }))
+  fireEvent.click(confirm)
+  await group.findByText(en.providerEmpty)
+  expect(mutate).toHaveBeenLastCalledWith({ ns: namespace.ns, expectedRevision: 7, ops: [{ op: 'set', path: ['enabled'], value: false }] })
+  const select = (): void => {
+    fireEvent.click(group.getByRole('button', { name: en.add }))
+    fireEvent.change(group.getByRole('combobox', { name: en.provider }), { target: { value: accountCatalog.provider } })
+  }
+  select()
+  expect(group.getByText(providerCopy(en.restoreCatalog, accountCatalog))).toBeTruthy()
+  fireEvent.click(group.getByRole('button', { name: en.cancel }))
+  expect(mutate).toHaveBeenCalledTimes(2)
+  select()
+  mutate.mockRejectedValueOnce(new Error('Connection lost'))
+  fireEvent.click(group.getByRole('button', { name: en.apply }))
+  expect((await group.findByRole('alert')).textContent).toBe('Connection lost')
+  mutate.mockResolvedValueOnce(ok({ ...namespace, revision: 9 }))
+  fireEvent.click(group.getByRole('button', { name: en.apply }))
+  await group.findByText(en.accountMissing)
+  expect(mutate).toHaveBeenLastCalledWith({ ns: namespace.ns, expectedRevision: 8, ops: [{ op: 'set', path: ['enabled'], value: true }] })
+  expect(group.queryByRole('combobox')).toBeNull()
+  expect(unset).not.toHaveBeenCalled()
+  expect(face.authorization.logout).not.toHaveBeenCalled()
+})
+
+it('keeps account catalog removal disabled for read-only settings', async () => {
+  await mountFace(accountCatalogFace(true, false).scripted)
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: providerCopy(en.removeProvider, accountCatalog) }).disabled).toBe(true)
 })
 
 const t: ModelsSectionInjected['t'] = key => en[key]
@@ -310,7 +363,10 @@ describe('ModelsSection', () => {
       <button onClick={() => { props.openSection('plugins') }}>Decision configuration</button>
     ) as NonNullable<ModelsSectionProps['renderSlot']>
     const scripted = scriptedFace()
-    await mountFace(scripted, { renderSlot, ...withNavigation ? { openSection } : {}, useDecisions: selector => selector(1) })
+    scripted.face.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: true, namespaces: [...wireNamespaces(), {
+      ns: 'browser-decisions', value: { enabled: false, provider: '', model: '' }, revision: 0, schema: {}, applies: 'live', secrets: [],
+    }] }) as never)
+    await mountFace(scripted, { renderSlot, ...withNavigation ? { openSection } : {} })
     fireEvent.click(screen.getByRole('button', { name: 'Decision configuration' }))
     if (withNavigation) expect(openSection).toHaveBeenCalledWith('plugins')
     else expect(openSection).not.toHaveBeenCalled()
@@ -319,7 +375,7 @@ describe('ModelsSection', () => {
   })
 
   it('keeps partial presentation usable without a renderer and routes the unavailable decision shortcut', async () => {
-    await mountFace(scriptedFace(), { useDecisions: selector => selector(1) })
+    await mountFace(scriptedFace(), {})
     expect(screen.getByRole('region', { name: en.decisionModel })).toBeDefined()
     cleanup()
     const openSection = vi.fn()

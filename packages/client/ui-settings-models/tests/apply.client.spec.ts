@@ -57,7 +57,7 @@ function declare(slots: SlotRegistry): () => void {
 }
 
 describe('ui-settings-models apply', () => {
-  it('owns speed acknowledgements and observes decision contributions without changing the selected model', async () => {
+  it('owns speed acknowledgements without changing the selected model', async () => {
     let tier = 'standard'
     const namespace = () => ({ ns: 'llm-speed', value: { tier }, revision: 1, applies: 'live', secrets: [],
       schema: Schema.object({ tier: Schema.union(['standard', 'priority']) }).toJSON() })
@@ -85,12 +85,6 @@ describe('ui-settings-models apply', () => {
       () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected)()
     section.acceptSettings?.({ ...namespace(), value: { tier: 'standard' }, revision: 2 } as never)
     expect(speed.hooks.speed.getSnapshot().value?.tier).toBe('standard')
-    const changed = vi.fn()
-    const off = section.hooks.decisions.subscribe(changed)
-    const remove = slots.register({ name: 'settings.models.decision', id: 'fixture' } as never, () => null)
-    await vi.waitFor(() => { expect(changed).toHaveBeenCalled() })
-    off()
-    remove()
     await ctx.fiber.dispose()
   })
 
@@ -121,16 +115,16 @@ describe('ui-settings-models apply', () => {
     expect(accountsInjected.schema).toBe(injected.schema)
     expect(accountsInjected.hooks.snapshot).toBe(injected.controller.store)
     expect(injected.api).toBeDefined()
-    expect(injected.hooks.decisions.getSnapshot()).toBe(0)
+    expect(before.slots.entries('settings.models.decision')).toHaveLength(0)
     const changed = vi.fn()
-    const unsubscribe = injected.hooks.decisions.subscribe(changed)
+    const unsubscribe = before.slots.subscribe('settings.models.decision', changed)
     const removeOption = before.slots.register({ name: 'settings.models.decision', id: 'optional-provider' }, () => null)
-    expect(injected.hooks.decisions.getSnapshot()).toBe(1)
+    expect(before.slots.entries('settings.models.decision')).toHaveLength(1)
     await vi.waitFor(() => { expect(changed).toHaveBeenCalled() })
     unsubscribe()
     changed.mockClear()
     removeOption()
-    expect(injected.hooks.decisions.getSnapshot()).toBe(0)
+    expect(before.slots.entries('settings.models.decision')).toHaveLength(0)
     await Promise.resolve()
     expect(changed).not.toHaveBeenCalled()
     const onboarding = before.slots.entries('settings.onboarding')

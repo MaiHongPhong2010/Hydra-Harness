@@ -26,7 +26,7 @@
           - text: Extension Running
         - text: Enabled
         - switch "Disable plugin tool-media" [checked]
-  - region "Imported OpenAI/Codex plugins":
-    - heading "Imported OpenAI/Codex plugins" [level=3]
+  - region "Imported Claude and Codex plugins":
+    - heading "Imported Claude and Codex plugins" [level=3]
     - text: "0"
-    - paragraph: No OpenAI/Codex plugins have been imported.
+    - paragraph: No Claude or Codex plugins have been imported.

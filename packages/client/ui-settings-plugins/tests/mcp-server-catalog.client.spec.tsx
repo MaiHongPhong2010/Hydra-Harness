@@ -351,7 +351,8 @@ describe('McpServerCatalog', () => {
     fireEvent.click(await screen.findByRole('switch', { name: `${en.enable} notes` }))
     await waitFor(() => { expect(face.setEnabled).toHaveBeenCalledWith('notes', true) })
     expect(await screen.findByText(en.userMcpStarted)).toBeTruthy()
-    expect(screen.getByText(`${en.userMcpTools}: mcp__notes__read`)).toBeTruthy()
+    fireEvent.click(screen.getByText(`${en.mcpServerDetails} (1 ${en.mcpToolsCount})`))
+    expect(screen.getByText('mcp__notes__read')).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: en.userMcpRemove }))
     await waitFor(() => { expect(face.remove).toHaveBeenCalledWith('notes') })
@@ -409,4 +410,18 @@ it('creates a numeric-name OAuth key, preserves empty headers and clears OAuth f
   } finally {
     window.removeEventListener('hydra:connector-accounts-changed', changed)
   }
+})
+
+it('routes enabled user OAuth records to account management', async () => {
+  const snapshot: McpServerSnapshot = { oauthSupported: true, servers: [{
+    ...RUNNING.servers[0]!, transport: 'streamable-http', url: 'https://mcp.example.test',
+    oauth: { credentialKey: 'mcp-client/notes' },
+  }] }
+  const openAccounts = vi.fn()
+  const list = vi.fn(async () => snapshot)
+  render(<McpServerCatalog controls={controls({ list })} query="" t={t} openAccounts={openAccounts} />)
+  fireEvent.click(await screen.findByRole('button', { name: en.mcpManageSignIn }))
+  expect(openAccounts).toHaveBeenCalledOnce()
+  fireEvent.click(screen.getByRole('button', { name: en.userMcpRefresh }))
+  await waitFor(() => { expect(list).toHaveBeenCalledTimes(2) })
 })

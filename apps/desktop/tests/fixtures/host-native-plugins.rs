@@ -118,9 +118,9 @@ async fn native_plugin_inventory_persists_the_next_start_and_gates_real_tool_dis
     let initial = control(&origin, LIST, json!({})).await;
     assert_eq!(initial["ok"], true, "{initial}");
     let rows = initial["value"]["entries"].as_array().unwrap();
-    assert_eq!(rows.len(), 62);
+    assert_eq!(rows.len(), 63);
     assert_eq!(
-        rows[19..]
+        rows[20..]
             .iter()
             .map(|row| row["entryId"].as_str().unwrap())
             .collect::<Vec<_>>(),
@@ -172,6 +172,7 @@ async fn native_plugin_inventory_persists_the_next_start_and_gates_real_tool_dis
     );
     for module in [
         "hydra-native:shell",
+        "hydra-native:browser-decisions",
         "hydra-native:jobs",
         "hydra-native:deepseek-account",
         "hydra-native:action-cards",

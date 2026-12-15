@@ -16,6 +16,8 @@ export interface RiskConfirmationProps {
   confirmLabel: string
   acknowledged: boolean
   disabled?: boolean
+  /** Use red for the confirmation action without changing the acknowledgement requirement. */
+  danger?: boolean
   onAcknowledgedChange: (acknowledged: boolean) => void
   onCancel: () => void
   onConfirm: () => void
@@ -34,6 +36,7 @@ export function RiskConfirmation({
   confirmLabel,
   acknowledged,
   disabled = false,
+  danger = false,
   onAcknowledgedChange,
   onCancel,
   onConfirm,
@@ -53,6 +56,7 @@ export function RiskConfirmation({
           <Button
             variant="primary"
             className={css.confirmAction}
+            data-danger={danger || undefined}
             disabled={disabled || !acknowledged}
             onClick={onConfirm}
           >
@@ -68,6 +72,7 @@ export function RiskConfirmation({
       <label className={css.acknowledgement}>
         <input
           type="checkbox"
+          data-danger={danger || undefined}
           checked={acknowledged}
           disabled={disabled}
           autoFocus

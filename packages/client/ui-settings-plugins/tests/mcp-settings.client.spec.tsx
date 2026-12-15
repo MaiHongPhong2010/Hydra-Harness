@@ -214,8 +214,8 @@ describe('McpSettingsTab', () => {
   it.each([
     ['not-started', 'mcpServerNotStarted'], ['starting', 'mcpServerStarting'], ['failed', 'mcpServerFailed'],
   ] as const)('shows imported server state %s and refreshes after a failed toggle', async (status, label) => {
-    const snapshot = { plugins: [{ identity: 'tools', name: 'Tools', mcpServers: [
-      { name: 'server', enabled: true, startupState: status }, { name: 'off', enabled: false, startupState: 'not-started' },
+    const snapshot = { plugins: [{ identity: 'tools', name: 'Tools', version: '1.0.0', enabled: true, source: { source:'fixture' }, mcpServers: [
+      { name: 'server', enabled: true, startupState: status, tools: [] }, { name: 'off', enabled: false, startupState: 'not-started', tools: [] },
     ] }] } as never
     const list = vi.fn(async () => snapshot)
     renderTab({}, { list, setEnabled: vi.fn(async () => { throw new Error('refused') }) })
@@ -275,8 +275,8 @@ describe('McpSettingsTab', () => {
   it('lists and switches imported plugin MCP servers in the MCP tab', async () => {
     const snapshot = {
       plugins: [{
-        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true,
-        mcpServers: [{ name: 'toolkit-mcp', enabled: true, startupState: 'started' }],
+        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true, source: { source:'fixture' },
+        mcpServers: [{ name: 'toolkit-mcp', enabled: true, startupState: 'started', tools: [] }],
       }],
     } as never
     const setEnabled = vi.fn(async () => snapshot)
@@ -291,7 +291,7 @@ describe('McpSettingsTab', () => {
     const tool = 'mcp__toolkit@local__read'
     const snapshot = {
       plugins: [{
-        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true,
+        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true, source: { source:'fixture' },
         mcpServers: [{
           name: 'toolkit-mcp', enabled: true, startupState: 'started',
           authenticationState: 'not-applicable', defaultToolsApprovalMode: 'ask', toolApproval: {}, tools: [tool],
@@ -316,7 +316,7 @@ describe('McpSettingsTab', () => {
     const tool = 'mcp__toolkit@local__read'
     const snapshot = {
       plugins: [{
-        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true,
+        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true, source: { source:'fixture' },
         mcpServers: [{
           name: 'toolkit-mcp', enabled: true, startupState: 'started',
           authenticationState: 'not-applicable', defaultToolsApprovalMode: 'ask', toolApproval: {}, tools: [tool],
@@ -336,8 +336,8 @@ describe('McpSettingsTab', () => {
   it('filters imported MCP server rows by the shared search query', async () => {
     const snapshot = {
       plugins: [{
-        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true,
-        mcpServers: [{ name: 'toolkit-mcp', enabled: true, startupState: 'started' }],
+        identity: 'toolkit@local', name: 'Toolkit', version: '4.9.0', enabled: true, source: { source:'fixture' },
+        mcpServers: [{ name: 'toolkit-mcp', enabled: true, startupState: 'started', tools: [] }],
       }],
     } as never
     renderTab({}, { list: vi.fn(async () => snapshot), setEnabled: vi.fn() }, undefined, 'no-match')
@@ -407,4 +407,45 @@ it('uses only workspace-owned MCP controls in a workspace settings pane', async 
   await act(async () => { await Promise.resolve() })
   expect(imported.list).not.toHaveBeenCalled()
   expect(native.list).not.toHaveBeenCalled()
+})
+
+it('shows imported OAuth ownership and routes sign-in to Connector accounts', async () => {
+  const openMcpAccounts = vi.fn(async () => true)
+  const snapshot = { plugins: [{ identity: 'figma@codex', name: 'Figma', version: '1.0.0', enabled: true,
+    source: { source: 'openai/plugins' }, mcpServers: [{ name: 'figma', enabled: true,
+      startupState: 'not-started', authenticationState: 'required', transport: 'streamable-http',
+      authMode: 'oauth', endpointOrigin: 'https://mcp.figma.com', accountId: 'mcp:figma', tools: [] }] }] } as never
+  renderTab({}, { list: vi.fn(async () => snapshot), setEnabled: vi.fn() }, undefined, '', { openMcpAccounts })
+  await screen.findByText(en.mcpAuthRequired)
+  expect(screen.getByText('openai/plugins')).toBeTruthy()
+  expect(screen.getByText('https://mcp.figma.com')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: en.mcpManageSignIn }))
+  await vi.waitFor(() => { expect(openMcpAccounts).toHaveBeenCalledOnce() })
+})
+
+it('keeps unsupported imported servers inactive while allowing their saved enabled state to be disabled', async () => {
+  const snapshot = { plugins: [{ identity: 'tools', name: 'Tools', version: '1.0.0', enabled: true, source: { source:'fixture' }, mcpServers: [
+    { name: 'off', enabled: false, startupState: 'not-started', authenticationState: 'unsupported', tools: [], detail: 'This sign-in configuration is unavailable.' },
+    { name: 'on', enabled: true, startupState: 'failed', authenticationState: 'unsupported', tools: [] },
+  ] }] } as never
+  const setEnabled = vi.fn(async () => snapshot)
+  renderTab({}, { list: vi.fn(async () => snapshot), setEnabled })
+  await screen.findByText('off')
+  expect(screen.getByRole('switch', { name: `${en.enable} off` })).toHaveProperty('disabled', true)
+  expect(screen.getByText('This sign-in configuration is unavailable.')).toBeTruthy()
+  fireEvent.click(screen.getByRole('switch', { name: `${en.disable} on` }))
+  await vi.waitFor(() => { expect(setEnabled).toHaveBeenCalledWith('tools', 'on', false) })
+})
+
+it('refreshes imported servers and reports unavailable account navigation', async () => {
+  const snapshot = { plugins: [{ identity: 'tools', name: 'Tools', version: '1.0.0', enabled: true, source: { source:'fixture' }, mcpServers: [
+    { name: 'server', enabled: true, startupState: 'not-started', authenticationState: 'required', accountId: 'mcp:server', tools: [] },
+  ] }] } as never
+  const list = vi.fn(async () => snapshot)
+  renderTab({}, { list, setEnabled: vi.fn() }, undefined, '', { openMcpAccounts: async () => false })
+  await screen.findByText('server')
+  fireEvent.click(screen.getByRole('button', { name: en.mcpRefresh }))
+  await vi.waitFor(() => { expect(list).toHaveBeenCalledTimes(2) })
+  fireEvent.click(screen.getByRole('button', { name: en.mcpManageSignIn }))
+  expect(await screen.findByRole('alert')).toHaveProperty('textContent', en.mcpAccountsUnavailable)
 })

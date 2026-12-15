@@ -33,11 +33,9 @@ describe('web e2e: plugin configuration section', () => {
     await writeFile(join(marketplaceRoot, 'marketplace.json'), JSON.stringify({
       name: 'Fixture marketplace',
       plugins: [{
-        id: 'fixture-plugin',
-        name: 'Fixture plugin',
+        name: 'fixture-plugin',
         description: 'Exercises the composed marketplace add flow.',
-        package: '@example/hydra-plugin',
-        version: '1.2.3',
+        source: { source: 'local', path: './plugins/fixture-plugin' },
       }],
     }))
     browser = await chromium.launch()

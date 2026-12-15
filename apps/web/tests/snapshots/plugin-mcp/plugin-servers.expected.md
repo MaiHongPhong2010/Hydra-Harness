@@ -1,0 +1,45 @@
+- tabpanel "MCP":
+  - heading "MCP connections" [level=3]
+  - paragraph: Manage your servers and the connections provided by installed plugins.
+  - button "Refresh MCP servers"
+  - region "Your MCP servers":
+    - heading "Your MCP servers" [level=3]
+    - text: "0"
+    - button "Refresh your MCP servers"
+    - button "Add server":
+      - img
+      - text: Add server
+    - paragraph: Saved in your settings file, so they come back the next time you start.
+    - paragraph: You have not added any MCP servers.
+  - listitem:
+    - 'button "Show settings: Obsidian MCP"':
+      - text: Obsidian MCP Knowledge access through the local Obsidian MCP server at 127.0.0.1:27123.
+      - img
+    - text: Enabled
+  - region "Plugin MCP servers":
+    - heading "Plugin MCP servers" [level=3]
+    - text: "2"
+    - paragraph: Claude and Codex plugins keep their own server settings. Enable the plugin and the server to use its tools.
+    - article:
+      - strong: issues
+      - text: claude-tools · 1.0.0
+      - code: {{claudeSource}}
+      - text: Remote HTTP
+      - code: {{endpointOrigin}}
+      - text: Header authentication
+      - paragraph: Plugin is disabled. Enable it in the Plugins tab to connect.
+      - text: Disabled
+      - switch "Enable issues"
+      - group: Tools and permissions (0)
+    - article:
+      - strong: figma
+      - text: codex-design · 1.0.0
+      - code: {{codexSource}}
+      - text: Remote HTTP
+      - code: https://mcp.example.invalid
+      - text: Sign-in unavailable on this Host
+      - paragraph: Plugin is disabled. Enable it in the Plugins tab to connect.
+      - paragraph: OAuth sign-in for imported MCP servers requires the native Host. This server has not been connected.
+      - text: Disabled
+      - switch "Enable figma" [disabled]
+      - group: Tools and permissions (0)

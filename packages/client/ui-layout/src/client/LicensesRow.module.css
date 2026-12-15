@@ -1,0 +1,45 @@
+.dialog {
+  width: min(640px, 100%);
+}
+
+.notices {
+  max-height: 65vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-inline-end: 6px;
+}
+
+.notices p {
+  margin: 8px 0;
+  font: var(--dsw-font-s-14);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.notices p:first-child {
+  font: var(--dsw-font-s-strong-14);
+  color: var(--dsw-alias-label-primary);
+}
+
+.notices table :is(th, td) {
+  min-width: 0;
+  max-width: none;
+  padding-block: 8px;
+  padding-inline-end: 8px;
+}
+
+.notices table :is(th, td):last-child {
+  width: 6.5em;
+  padding-inline: 8px 0;
+}
+
+.notices table a {
+  font: var(--dsw-font-base-16);
+  color: color-mix(in srgb, var(--dsw-alias-state-business-primary) 68%, var(--dsw-alias-label-primary));
+}
+
+.notices table a code {
+  display: inline;
+  padding: 0;
+  background: transparent;
+  font-family: inherit;
+}

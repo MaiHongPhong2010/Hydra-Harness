@@ -1,0 +1,22 @@
+{
+  "provider": "deepseek-account",
+  "disabled": {
+    "active": false,
+    "enabledAfterRestart": false,
+    "accountsRetained": 1,
+    "selectionAccepted": false,
+    "promptAccepted": false,
+    "discoveryAccepted": false
+  },
+  "restoredModelName": "Retained account catalog",
+  "accountConversation": [
+    { "role": "user", "content": [{ "type": "text", "text": "before-account-catalog-removal" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "Account inference OK." }] },
+    { "role": "user", "content": [{ "type": "text", "text": "after-account-catalog-restore" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "Account inference OK." }] }
+  ],
+  "apiKeyConversation": [
+    { "role": "user", "content": [{ "type": "text", "text": "api-key-with-account-catalog-removed" }] },
+    { "role": "assistant", "content": [{ "type": "text", "text": "API key works while account catalog is removed." }] }
+  ]
+}

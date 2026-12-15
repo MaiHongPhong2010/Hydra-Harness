@@ -21,6 +21,7 @@ const MAX_TIMER_DELAY: Duration = Duration::from_millis(2_147_483_647);
 
 #[derive(Clone)]
 pub(super) struct Config {
+    pub enabled: bool,
     pub protocol: super::deepseek::Config,
     pub timeout_ms: f64,
     pub max_age_ms: u64,
@@ -36,6 +37,7 @@ impl Config {
     pub fn schema() -> Value {
         let mut schema = super::deepseek::Config::schema();
         let fields = schema.as_object_mut().expect("DeepSeek schema fields");
+        fields.insert("enabled".into(), json!({"type":"boolean","default":true}));
         let mut model = fields.remove("models").expect("DeepSeek model schema")["inner"].clone();
         for name in ["apiKeyEnv", "apiKeyFallbackEnvs"] {
             fields.remove(name);
@@ -60,6 +62,7 @@ impl Config {
         let config = Self::parse(value)?;
         let mut resolved = super::deepseek::Config::resolve(&config.raw).map_err(invalid)?;
         let fields = resolved.as_object_mut().expect("DeepSeek resolved fields");
+        fields.insert("enabled".into(), json!(config.enabled));
         for name in ["models", "apiKeyEnv", "apiKeyFallbackEnvs"] {
             fields.remove(name);
         }
@@ -74,6 +77,11 @@ impl Config {
             .as_object()
             .cloned()
             .ok_or_else(|| invalid("account route settings must be an object"))?;
+        let enabled = match raw.remove("enabled") {
+            None => true,
+            Some(Value::Bool(enabled)) => enabled,
+            Some(_) => return Err(invalid("enabled must be a boolean")),
+        };
         if raw.contains_key("models") {
             return Err(invalid(
                 "llm-deepseek-account models are supplied by /models; use modelOverrides.<model id>",
@@ -126,6 +134,7 @@ impl Config {
             overrides.insert(id.clone(), Value::Object(layer));
         }
         Ok(Self {
+            enabled,
             protocol,
             timeout_ms,
             max_age_ms,
@@ -1033,6 +1042,7 @@ mod tests {
             .get("id")
             .is_none());
         assert_eq!(schema["modelsTimeoutMs"]["type"], "number");
+        assert_eq!(schema["enabled"]["type"], "boolean");
     }
 
     fn row(id: &str) -> Value {
@@ -1122,8 +1132,11 @@ mod tests {
         assert!(defaults.get("apiKeyEnv").is_none());
         assert_eq!(defaults["modelsTimeoutMs"], 5000.0);
         assert_eq!(defaults["modelsMaxAgeMs"], 600000);
+        assert_eq!(defaults["enabled"], true);
         for value in [
             json!({"models":[]}),
+            json!({"enabled":"false"}),
+            json!({"enabled":null}),
             json!({"apiKeyEnv":"KEY"}),
             json!({"modelsTimeoutMs":0}),
             json!({"modelsMaxAgeMs":-1}),
@@ -1132,6 +1145,18 @@ mod tests {
         ] {
             assert!(Config::parse(&value).is_err());
         }
+        let disabled = Config::resolve(
+            &json!({"enabled":false,"modelOverrides":{"deepseek-v4-flash":{"name":"Custom"}}}),
+        )
+        .unwrap();
+        assert_eq!(disabled["enabled"], false);
+        assert_eq!(
+            disabled["modelOverrides"]["deepseek-v4-flash"]["name"],
+            "Custom"
+        );
+        let mut restored = disabled;
+        restored["enabled"] = json!(true);
+        assert!(Config::parse(&restored).unwrap().enabled);
         let config = Config::parse(&json!({"modelsMaxAgeMs":0.0,"maxTokens":128,"modelOverrides":{"deepseek-v4-flash":{"inputModalities":[],"name":"Custom"}}})).unwrap();
         assert_eq!(config.max_age_ms, 0);
         assert!(config.overrides["deepseek-v4-flash"]

@@ -41,6 +41,7 @@ const OPTIONS: SelectOption[] = [
 const GATED: SelectOption = {
   id: 'full',
   label: 'Auto-Pilot',
+  danger: true,
   confirmation: {
     title: 'Enable Auto-Pilot?',
     description: 'Sensitive operations.',
@@ -166,11 +167,14 @@ describe('PopupSelectView', () => {
       options: () => Promise.resolve([GATED]),
       onSelect,
     })
-    await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Auto-Pilot' })) })
+    const pilot = screen.getByRole('option', { name: 'Auto-Pilot' })
+    expect(pilot.dataset.danger).toBe('true')
+    await act(async () => { fireEvent.click(pilot) })
     expect(screen.queryByLabelText('/theme options')).toBeNull()
     expect(screen.getByRole('dialog', { name: 'Enable Auto-Pilot?' })).toBeTruthy()
     const enable = screen.getByRole('button', { name: 'Enable Auto-Pilot' }) as HTMLButtonElement
     expect(enable.disabled).toBe(true)
+    expect(enable.dataset.danger).toBe('true')
     expect(onSelect).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByRole('checkbox', { name: 'I understand the risks' }))

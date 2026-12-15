@@ -161,9 +161,15 @@ describe('web e2e: the composer model switch is the default for later sessions',
       const main = await open(page)
       const defaults = main.dialog.getByRole('region', { name: 'Model defaults', exact: true })
       const labels = await defaults.getByRole('combobox').evaluateAll(elements => elements.map(element => element.getAttribute('aria-label')))
-      expect(labels).toEqual(['Default model', 'Image model', 'Video model'])
+      expect(labels).toEqual(['Default model', 'Image model', 'Video model', 'Decision model'])
       const decision = main.dialog.getByRole('region', { name: 'Decision model', exact: true })
-      expect(await decision.getByRole('combobox', { name: 'Decision model', exact: true }).isDisabled()).toBe(true)
+      const advisor = decision.getByRole('combobox', { name: 'Decision model', exact: true })
+      expect(await advisor.isEnabled()).toBe(true)
+      expect(await advisor.inputValue()).toBe('off')
+      expect(await advisor.locator('option').allTextContents()).toEqual(expect.arrayContaining([
+        'Follow session model', 'Origin Large', 'Acme Large',
+      ]))
+      expect(await advisor.getByRole('option', { name: 'Jev', exact: true }).count()).toBe(0)
       let captured!: () => void
       let release!: () => void
       const intercepted = new Promise<void>((resolve) => { captured = resolve })

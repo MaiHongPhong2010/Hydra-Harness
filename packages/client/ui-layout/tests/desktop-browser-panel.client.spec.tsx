@@ -79,7 +79,7 @@ afterEach(() => {
 })
 
 describe('DesktopBrowserPanel', () => {
-  it('seats optional right-tool actions once beside open tools or below the empty guide', () => {
+  it('shows right-tool actions only in the header while a panel tab is open', () => {
     window.hydraDesktop = { browser: { setBounds: vi.fn() } }
     stubPanelObservers()
     const onMore = vi.fn()
@@ -96,10 +96,8 @@ describe('DesktopBrowserPanel', () => {
     expect(onMore).toHaveBeenCalledOnce()
     fireEvent.keyDown(view.getByRole('tab', { name: 'Browser' }), { key: 'Delete' })
     const guide = view.getByText('Choose a panel').parentElement!
-    expect(within(guide).getByRole('button', { name: 'More tools' })).toBeTruthy()
-    expect(view.getAllByRole('button', { name: 'More tools' })).toHaveLength(1)
-    expect(within(header).queryByRole('button', { name: 'More tools' })).toBeNull()
-    fireEvent.click(view.getByRole('button', { name: 'Browser' }))
+    expect(view.queryByRole('button', { name: 'More tools' })).toBeNull()
+    fireEvent.click(within(guide).getByRole('button', { name: 'Browser' }))
     expect(within(header).getByRole('button', { name: 'More tools' })).toBeTruthy()
   })
 

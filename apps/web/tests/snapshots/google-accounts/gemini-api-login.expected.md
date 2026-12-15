@@ -59,7 +59,7 @@
       - listitem:
         - text: google@example.test · fixture-project
         - button "Hide usage for google@example.test · fixture-project" [expanded]: Usage
-        - button "Refresh usage for google@example.test · fixture-project": ↻
+        - button "Refresh usage for google@example.test · fixture-project"
         - button "Sign out google@example.test · fixture-project": Sign out
         - text: Usage unavailable from provider
     - text: 1–1 of 1

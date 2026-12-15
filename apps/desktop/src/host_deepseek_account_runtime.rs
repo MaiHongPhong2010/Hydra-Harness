@@ -17,19 +17,22 @@ impl Connection {
     fn load(
         settings: &Snapshot,
         credentials: &credentials::CredentialSnapshot<'_>,
-    ) -> io::Result<Self> {
+    ) -> io::Result<Option<Self>> {
         let config = settings.deepseek_account_catalog();
+        if !config.enabled {
+            return Ok(None);
+        }
         let base = config.protocol.base_url(credentials);
         let listing = config.listing(&base)?;
         let credential = settings
             .deepseek_account()
             .request_credential(credentials, &listing.url)?;
-        Ok(Self {
+        Ok(Some(Self {
             config,
             base,
             listing,
             credential,
-        })
+        }))
     }
 }
 
@@ -40,7 +43,9 @@ pub(super) fn provider(
     authorization: Arc<authorization::Runtime>,
     deepseek: Arc<deepseek::Runtime>,
 ) -> io::Result<Option<(deepseek::Provider, account_catalog::Catalog)>> {
-    let connection = Connection::load(settings, credentials)?;
+    let Some(connection) = Connection::load(settings, credentials)? else {
+        return Ok(None);
+    };
     let Some(credential) = connection.credential else {
         return Ok(None);
     };
@@ -106,7 +111,7 @@ impl Chat {
             if !explicit && settings.default.provider != DEEPSEEK_ACCOUNT {
                 return Ok(None);
             }
-            Connection::load(&settings, &credentials.snapshot()).map(Some)
+            Connection::load(&settings, &credentials.snapshot())
         })
         .await??;
         let Some(connection) = connection else {

@@ -2,6 +2,12 @@
 
 /** Locale keys these surfaces render. */
 export type PluginsSettingsLocaleKey =
+  | 'mcpOverviewTitle' | 'mcpOverviewDescription' | 'mcpRefresh' | 'userMcpRefresh'
+  | 'importedMcpDescription' | 'mcpManageSignIn' | 'mcpAccountsUnavailable'
+  | 'mcpLocalTransport' | 'mcpRemoteTransport' | 'mcpPluginDisabled' | 'mcpServerDetails' | 'mcpToolsCount'
+  | 'mcpToolsAndPermissions' | 'mcpPermissionsDescription' | 'mcpToolsUnavailable'
+  | 'mcpAuthRequired' | 'mcpAuthConnected' | 'mcpAuthConnecting' | 'mcpAuthReconnect' | 'mcpAuthUnsupported'
+  | 'mcpAuthHeaders' | 'mcpAuthBearer' | 'mcpAuthNone'
   | 'mcpCommandDescription' | 'mcpCommandUnavailable' | 'mcpCommandFailed' | 'mcpCommandGlobal'
   | 'mcpCommandWorkspace' | 'mcpCommandBuiltin' | 'mcpCommandUnreported' | 'mcpCommandEmpty'
   | 'userMcpNameTaken' | 'userHooksNameTaken' | 'mcpLoadError' | 'mcpRetry'
@@ -48,6 +54,29 @@ export type PluginsSettingsLocaleKey =
 
 /** English copy. */
 export const en: Record<PluginsSettingsLocaleKey, string> = {
+  mcpOverviewTitle: 'MCP connections',
+  mcpOverviewDescription: 'Manage your servers and the connections provided by installed plugins.',
+  mcpRefresh: 'Refresh MCP servers',
+  userMcpRefresh: 'Refresh your MCP servers',
+  importedMcpDescription: 'Claude and Codex plugins keep their own server settings. Enable the plugin and the server to use its tools.',
+  mcpManageSignIn: 'Manage sign-in',
+  mcpAccountsUnavailable: 'Connector accounts is unavailable. Enable the server and try again.',
+  mcpLocalTransport: 'Local command',
+  mcpRemoteTransport: 'Remote HTTP',
+  mcpPluginDisabled: 'Plugin is disabled. Enable it in the Plugins tab to connect.',
+  mcpServerDetails: 'Server details',
+  mcpToolsCount: 'tools',
+  mcpToolsAndPermissions: 'Tools and permissions',
+  mcpPermissionsDescription: 'Choose whether each tool asks for approval, is allowed, or is blocked.',
+  mcpToolsUnavailable: 'Tools appear after the server connects.',
+  mcpAuthRequired: 'Sign-in required',
+  mcpAuthConnected: 'Signed in',
+  mcpAuthConnecting: 'Signing in…',
+  mcpAuthReconnect: 'Sign in again',
+  mcpAuthUnsupported: 'Sign-in unavailable on this Host',
+  mcpAuthHeaders: 'Header authentication',
+  mcpAuthBearer: 'Bearer token',
+  mcpAuthNone: 'No configured authentication',
   mcpCommandDescription: 'List configured MCP servers and their reported state',
   mcpCommandUnavailable: 'Inventory is unavailable on this connection.',
   mcpCommandFailed: 'Inventory could not be loaded. Open MCP settings to retry.',
@@ -131,7 +160,7 @@ export const en: Record<PluginsSettingsLocaleKey, string> = {
   mcpLoading: 'Reading MCP servers…',
   mcpEnabled: 'Enabled',
   mcpToggleFailed: 'The MCP plugin state could not be changed.',
-  importedMcpTitle: 'Imported OpenAI/Codex MCP servers',
+  importedMcpTitle: 'Plugin MCP servers',
   importedMcpEmpty: 'No imported plugins provide MCP servers.',
   importedMcpEmptySearch: 'No imported MCP servers match this search.',
   mcpToolApproval: 'Approval for tool',

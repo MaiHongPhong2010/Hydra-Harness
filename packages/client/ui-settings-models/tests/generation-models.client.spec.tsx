@@ -134,6 +134,18 @@ it.each(['rejected', 'throw'])('retries a failed catalog request: %s', async (ki
   await screen.findByRole('option', { name: 'image' })
   expect(screen.queryByRole('alert')).toBeNull()
 })
+it('exposes catalog failures and refresh for decision-only compositions', async () => {
+  const props = owner()
+  const models = vi.fn().mockRejectedValueOnce(new Error('Catalog offline'))
+    .mockResolvedValueOnce(ok({ groups, failures: [] }))
+  const decisionNamespace = { ...props.namespace, ns: 'browser-decisions', value: { enabled: false, provider: '', model: '' } }
+  render(<GenerationModels {...props} namespace={undefined} decisionNamespace={decisionNamespace} api={{ llm: { models } } as never} />)
+  expect((await screen.findByRole('alert')).textContent).toBe('Catalog offline')
+  await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>('button', { name: en.refreshModels }).disabled).toBe(false) })
+  fireEvent.click(screen.getByRole('button', { name: en.refreshModels }))
+  await waitFor(() => { expect(screen.getAllByRole('option', { name: 'Text' })).toHaveLength(2) })
+  expect(screen.queryByRole('alert')).toBeNull()
+})
 it('keeps a rejected settings write for correction and retry', async () => {
   const p = owner()
   render(<GenerationModels {...p} api={{ llm: { models: async () => ok({ groups, failures: [] }) }, settings: { mutate: async () => ({ result: { ok: false, error: { message: 'Revision conflict' } } }) } } as never} />)

@@ -33,6 +33,11 @@
   cursor: default;
 }
 
+.trigger[data-auto-pilot],
+.trigger[data-auto-pilot] .chevron {
+  color: var(--hydra-risk-label);
+}
+
 .triggerIcon {
   display: inline-flex;
   flex: 0 0 auto;

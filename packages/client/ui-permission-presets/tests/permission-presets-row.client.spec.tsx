@@ -109,9 +109,11 @@ describe('PermissionRow', () => {
     fireEvent.click(screen.getByRole('checkbox'))
     fireEvent.click(screen.getByRole('button', { name: 'Enable Auto-Pilot' }))
     await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('true') })
+    expect(toggle.dataset.autoPilot).toBe('true')
     expect(screen.getByText(en['full.description'])).toBeDefined()
     fireEvent.click(toggle)
     await waitFor(() => { expect(toggle.getAttribute('aria-checked')).toBe('false') })
+    expect(toggle.hasAttribute('data-auto-pilot')).toBe(false)
     expect(mutate.mock.calls.map(([request]) => request.ops[0]!.value)).toEqual(['danger-full-access', 'workspace-write'])
   })
 
@@ -204,6 +206,7 @@ describe('PermissionRow', () => {
     fireEvent.click(enable)
     await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
     expect(dialog.isConnected).toBe(false)
+    expect((await screen.findByRole('button', { name: 'Auto-Pilot' })).dataset.autoPilot).toBe('true')
   })
 
   it('hides an unavailable namespace and disables a read-only provider', async () => {

@@ -15,7 +15,9 @@ impl Chat {
     }
 
     pub async fn connector_account_snapshot(&self) -> Value {
-        let mut result = self.connector_accounts_rpc(Method::List, &json!({}), "").await;
+        let mut result = self
+            .connector_accounts_rpc(Method::List, &json!({}), "")
+            .await;
         if result["ok"] == true {
             result["value"].take()
         } else {
@@ -33,7 +35,9 @@ impl Chat {
             Some(registry) => registry.rpc(method, payload),
             None => super::super::cli_accounts::unavailable(),
         };
-        let mcp_id = payload["id"].as_str().and_then(|key| key.strip_prefix("mcp:"));
+        let mcp_id = payload["id"]
+            .as_str()
+            .and_then(|key| key.strip_prefix("mcp:"));
         let list = matches!(method, Method::List);
         if !list && mcp_id.is_none() {
             let result = cli(method, payload);
@@ -54,8 +58,15 @@ impl Chat {
             let Ok(bindings) = self.mcp.oauth_bindings().await else {
                 return internal("Could not load managed MCP accounts.");
             };
-            let Some(binding) = bindings.iter().find(|binding| Some(binding.name()) == mcp_id) else {
-                return failure("connector-account-not-found", "Connector account was not found.", json!({}));
+            let Some(binding) = bindings
+                .iter()
+                .find(|binding| Some(binding.name()) == mcp_id)
+            else {
+                return failure(
+                    "connector-account-not-found",
+                    "Connector account was not found.",
+                    json!({}),
+                );
             };
             let action = match method {
                 Method::Start => {
@@ -63,7 +74,9 @@ impl Chat {
                         return bad_request("Expected a connector and operation ID.");
                     };
                     match request.operation.as_str() {
-                        "connect" | "reconnect" => self.mcp.oauth.start(binding, origin).await.map(|_| ()),
+                        "connect" | "reconnect" => {
+                            self.mcp.oauth.start(binding, origin).await.map(|_| ())
+                        }
                         "sign-out" if request.confirmed => {
                             let result = self.mcp.oauth.sign_out(binding).await;
                             if result.is_ok() {
@@ -71,24 +84,44 @@ impl Chat {
                             }
                             result
                         }
-                        "sign-out" => return failure("confirmation-required", "Confirm signing out of this account.", json!({})),
+                        "sign-out" => {
+                            return failure(
+                                "confirmation-required",
+                                "Confirm signing out of this account.",
+                                json!({}),
+                            )
+                        }
                         "retry" => {
                             drop(_disk);
                             self.mcp.retry_oauth(binding).await
                         }
-                        _ => return failure("operation-not-found", "Connector operation was not found.", json!({})),
+                        _ => {
+                            return failure(
+                                "operation-not-found",
+                                "Connector operation was not found.",
+                                json!({}),
+                            )
+                        }
                     }
                 }
                 Method::Cancel => {
                     let Ok(request) = serde_json::from_value::<McpCancel>(payload.clone()) else {
                         return bad_request("Expected a connector and active operation ID.");
                     };
-                    self.mcp.oauth.cancel(binding, request.operation_id).await.map(|_| ())
+                    self.mcp
+                        .oauth
+                        .cancel(binding, request.operation_id)
+                        .await
+                        .map(|_| ())
                 }
                 Method::List => unreachable!(),
             };
             if let Err(message) = action {
-                let code = if matches!(method, Method::Cancel) { "operation-not-active" } else { "mcp-authorization-unavailable" };
+                let code = if matches!(method, Method::Cancel) {
+                    "operation-not-active"
+                } else {
+                    "mcp-authorization-unavailable"
+                };
                 return failure(code, message, json!({}));
             }
         }
@@ -104,8 +137,10 @@ impl Chat {
             if let Ok(bindings) = self.mcp.oauth_bindings().await {
                 for binding in &bindings {
                     let account = match self.mcp.connectors().vendor(binding.name()) {
-                        Some(vendor) => self.mcp.oauth.connector_account_view(binding, vendor).await,
-                        None => self.mcp.oauth.account_view(binding).await,
+                        Some(vendor) => {
+                            self.mcp.oauth.connector_account_view(binding, vendor).await
+                        }
+                        None => self.mcp.account_view(binding).await,
                     };
                     accounts.push(account);
                 }

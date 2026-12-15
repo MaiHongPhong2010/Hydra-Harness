@@ -53,6 +53,12 @@
       - text: Video model
       - combobox "Video model":
         - option "Automatic fallback" [selected]
+    - region "Decision model":
+      - text: Decision model
+      - combobox "Decision model":
+        - option "Off" [selected]
+        - option "Follow session model"
+      - paragraph: Advises agent and subagent loops when they request a choice between actions. Existing tool permissions apply.
   - region "Provider catalogs":
     - heading "Provider catalogs" [level=3]
     - searchbox "Search configured providers"
@@ -78,9 +84,3 @@
       - button "Add provider":
         - img
         - text: Add provider
-  - region "Decision model":
-    - heading "Decision model" [level=3]
-    - paragraph: Enable the Jev group in Plugins to use browser decisions.
-    - combobox "Decision model" [disabled]:
-      - option "Off" [selected]
-    - button "Manage plugins"

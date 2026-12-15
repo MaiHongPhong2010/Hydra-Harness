@@ -12,7 +12,7 @@ pub(super) enum Purpose {
     Conversation { turn: u64, step: u64 },
     Compaction,
     SessionTitle,
-    SuggestedPrompts,
+    Auxiliary,
     BrowserPageAgent,
 }
 
@@ -78,7 +78,7 @@ impl Record {
             }
             Purpose::Compaction => data["purpose"] = json!("compaction"),
             Purpose::SessionTitle => data["purpose"] = json!("session-title"),
-            Purpose::SuggestedPrompts => data["purpose"] = json!("auxiliary"),
+            Purpose::Auxiliary => data["purpose"] = json!("auxiliary"),
             Purpose::BrowserPageAgent => data["purpose"] = json!("browser-page-agent"),
         }
         let header = model.header(&[], None);

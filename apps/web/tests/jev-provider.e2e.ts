@@ -8,6 +8,7 @@ import { afterAll, beforeAll, describe, expect, it, onTestFailed, vi } from 'vit
 import { credentialRef } from '@hydraharness/harness-credentials'
 import { CallId } from '@hydraharness/harness-llm'
 import { SessionId } from '@hydraharness/harness-session'
+import { settingsNamespace } from '@hydraharness/harness-settings'
 import type {} from '@hydraharness/harness-jev'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold, watchConsole,
@@ -156,10 +157,8 @@ describe('web e2e: optional Jev provider', () => {
       const select = page.getByRole('combobox', { name: 'Decision model', exact: true })
       await select.selectOption('off')
       await page.getByText('Decision preference saved. Applies to new calls.', { exact: true }).waitFor()
-      const disabled = await scaffold.ctx.tools.execute({ agent: handle.agent, callId: CallId('jev-off-call'),
-        name: 'browser_decide', arguments: { state: 'Continue button is visible.', question: 'How to read more?', choices: ['continue', 'stop'] },
-        signal: new AbortController().signal })
-      expect(JSON.stringify(disabled)).toContain('Decision model is Off.')
+      expect(scaffold.ctx.tools.get('browser_decide')).toBeUndefined()
+      expect(scaffold.ctx.tools.get('process_decide')).toBeUndefined()
       expect(calls).toBe(1)
       expect(await scaffold.ctx.credentials.resolve(credentialRef('HYDRA_JEV_UI_TEST_KEY'))).toBeDefined()
       await page.reload({ waitUntil: 'load' })
@@ -167,10 +166,37 @@ describe('web e2e: optional Jev provider', () => {
       expect(await page.getByRole('combobox', { name: 'Decision model', exact: true }).inputValue()).toBe('off')
       await page.getByRole('combobox', { name: 'Decision model', exact: true }).selectOption('jev')
       await page.getByText('Decision preference saved. Applies to new calls.', { exact: true }).waitFor()
-
+      expect(scaffold.ctx.tools.get('browser_decide')).toBeDefined()
+      expect(scaffold.ctx.tools.get('process_decide')).toBeDefined()
     } finally {
       await handle.dispose()
       mock.mockRestore()
     }
+  })
+
+  it('persists session and exact chat routes alongside Jev without changing credentials', async () => {
+    const select = page.getByRole('combobox', { name: 'Decision model', exact: true })
+    await select.selectOption('session')
+    await page.getByText('Decision preference saved. Applies to new calls.', { exact: true }).waitFor()
+    await page.reload({ waitUntil: 'load' })
+    await openModels(page)
+    expect(await select.inputValue()).toBe('session')
+    const pinned = JSON.stringify(['deepseek-official', 'deepseek-v4-flash'])
+    await select.selectOption(pinned)
+    await page.getByText('Decision preference saved. Applies to new calls.', { exact: true }).waitFor()
+    await page.reload({ waitUntil: 'load' })
+    await openModels(page)
+    expect(await select.inputValue()).toBe(pinned)
+    const decision = settingsNamespace('browser-decisions')
+    const route = { provider: 'deepseek-official', model: 'deepseek-v4-flash' }
+    expect(scaffold.ctx.settings.get(decision)).toMatchObject({ enabled: true, ...route })
+    expect(await page.getByRole('button', { name: 'Configure Jev', exact: true }).count()).toBe(0)
+    expect(await scaffold.ctx.credentials.resolve(credentialRef('HYDRA_JEV_UI_TEST_KEY'))).toBeDefined()
+    await select.selectOption('off')
+    await page.getByText('Decision preference saved. Applies to new calls.', { exact: true }).waitFor()
+    await page.reload({ waitUntil: 'load' })
+    await openModels(page)
+    expect(await select.inputValue()).toBe('off')
+    expect(scaffold.ctx.settings.get(decision)).toMatchObject({ enabled: false, ...route })
   })
 })

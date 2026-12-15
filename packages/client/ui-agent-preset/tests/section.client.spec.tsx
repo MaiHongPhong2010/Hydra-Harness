@@ -51,6 +51,8 @@ function renderSection(
     view: vi.fn(() => Promise.resolve()),
     closeView: vi.fn(),
     beginCopy: vi.fn(),
+    editCopy: vi.fn(),
+    setComposition: vi.fn(),
     cancelCopy: vi.fn(),
     setCopyId: vi.fn(),
     setCopyName: vi.fn(),
@@ -143,18 +145,15 @@ describe('the preset list', () => {
     expect(actions.makeDefault).not.toHaveBeenCalled()
   })
 
-  it('offers View on a shipped row and the location on a custom one', () => {
+  it('offers View on both kinds of preset and a location only for custom ones', () => {
     renderSection()
 
-    // A shipped preset is the composition a copy starts from — reading it is
-    // the point. A custom preset is edited in its files, so its row leads
-    // there instead; there is no editor for either.
     const standard = rowFor('standard')
     expect(within(standard).getByRole('button', { name: `${en.view}: ${en.presetStandardName}` })).toBeTruthy()
     expect(within(standard).queryByRole('button', { name: `${en.openLocation}: ${en.presetStandardName}` })).toBeNull()
     const mine = rowFor('mine')
     expect(within(mine).getByRole('button', { name: `${en.openLocation}: mine` })).toBeTruthy()
-    expect(within(mine).queryByRole('button', { name: `${en.view}: mine` })).toBeNull()
+    expect(within(mine).getByRole('button', { name: `${en.view}: mine` })).toBeTruthy()
   })
 
   it('offers Delete only for a locally authored preset', () => {
@@ -384,6 +383,30 @@ describe('the copy dialog', () => {
 })
 
 describe('the read-only viewer', () => {
+  it('starts an editable copy on a capable Host', () => {
+    const actions = renderSection({ view: { id: 'standard', title: 'Standard', content: '[]', canEditCopy: true } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.edit }))
+    expect(actions.editCopy).toHaveBeenCalledOnce()
+  })
+
+  it('routes Hosts without inline editing to ordinary duplication', () => {
+    const actions = renderSection({ view: { id: 'standard', title: 'Standard', content: '[]' } })
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: en.duplicate }))
+    expect(actions.beginCopy).toHaveBeenCalledWith('standard')
+  })
+
+  it('edits the draft composition and saves as a new preset', () => {
+    const actions = renderSection({ copy: {
+      from: 'standard', fromTitle: 'Standard', id: 'new-mode', name: '', composition: '[]', error: null, saving: false,
+    } })
+    const dialog = within(screen.getByRole('dialog'))
+    const editor = dialog.getByRole('textbox', { name: en.composition })
+    fireEvent.change(editor, { target: { value: '- name: demo' } })
+    expect(actions.setComposition).toHaveBeenCalledWith('- name: demo')
+    fireEvent.click(dialog.getByRole('button', { name: en.saveCopy }))
+    expect(actions.confirmCopy).toHaveBeenCalledOnce()
+  })
+
   it('shows the composition text under the preset\'s name', () => {
     renderSection({ view: { id: 'standard', title: 'Standard Mode', content: '- id: tool-bash\n' } })
 

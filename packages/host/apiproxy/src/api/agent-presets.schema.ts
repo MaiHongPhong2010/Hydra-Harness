@@ -56,6 +56,7 @@ export const agentPresetReadValueSchema = z.object({
   content: z.string(),
   name: z.string().optional(),
   description: z.string().optional(),
+  canEditCopy: z.boolean().optional(),
 }) satisfies z.ZodType<Wire<ResponseValue<'agentPreset.read'>>>
 
 /** agentPreset.copy request payload. */
@@ -64,6 +65,7 @@ export const agentPresetCopyRequestSchema = z.object({
   from: z.string().min(1),
   agentPreset: z.string().min(1),
   name: z.string().optional(),
+  composition: z.string().optional(),
 }) satisfies z.ZodType<Wire<RequestPayload<'agentPreset.copy'>>>
 
 /** agentPreset.copy response value. */

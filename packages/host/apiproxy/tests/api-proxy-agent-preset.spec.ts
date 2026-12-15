@@ -503,6 +503,19 @@ describe('authoring over the wire', () => {
     expect(response.result.error.code).toBe('agent-preset-invalid')
   })
 
+  it.each(['', '- id: custom\n  name: custom\n'])('refuses supplied composition text before copying', async (composition) => {
+    const { api, ctx } = await harness(['standard'])
+    const copy = vi.spyOn(ctx.get('agentPresets')!, 'copy')
+
+    const response = await api.agentPresets.copy(request({ from: 'standard', agentPreset: 'mine', composition }))
+
+    expect(response.result).toMatchObject({ ok: false, error: { code: 'agent-preset-read-only' } })
+    expect(copy).not.toHaveBeenCalled()
+    const source = await api.agentPresets.read(request({ agentPreset: 'standard' }))
+    expect(source.result).toMatchObject({ ok: true, value: { content: '# standard\n- id: x\n  name: y\n' } })
+    if (source.result.ok) expect(source.result.value.canEditCopy).toBeUndefined()
+  })
+
   it('rejects a copy target the roster already supplies', async () => {
     const { api } = await harness(['standard', 'minimal'])
 

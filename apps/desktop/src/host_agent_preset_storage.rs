@@ -1,7 +1,7 @@
 //! Fixed-root, bounded authored preset discovery and atomic whole-directory copies.
 
 use super::super::documents;
-use super::{metadata, parsed, valid_id, Catalog, Entry, Error, Metadata};
+use super::{metadata, parsed, valid_id, Catalog, Entry, Error, Metadata, Resolved};
 use cap_std::fs::Dir;
 use hydra_desktop::files::WorkspaceFiles;
 use serde_json::json;
@@ -238,6 +238,7 @@ pub(super) fn copy(
     from: &str,
     id: &str,
     name: Option<&str>,
+    composition: Option<&str>,
 ) -> Result<(), Error> {
     if !valid_id(id) {
         return Err(Error::new(
@@ -260,6 +261,23 @@ pub(super) fn copy(
         Err(_) => return Err(unavailable(id)),
     }
     let source = latest.entry(from)?;
+    if let Some(content) = composition {
+        if content.len() > MAX_DOCUMENT {
+            return Err(Error::new(
+                "agent-preset-invalid",
+                id,
+                "The edited composition exceeds the 1 MiB document limit.",
+            ));
+        }
+        let environment = latest.environment.as_deref().ok_or_else(|| {
+            Error::new(
+                "agent-preset-invalid",
+                id,
+                "agent-composition-environment-required",
+            )
+        })?;
+        Resolved::compile(id, content.into(), false, environment)?;
+    }
     let mut tree = if let Some(source) = &source.directory {
         Tree::read(source).map_err(|_| unavailable(from))?
     } else {
@@ -277,6 +295,28 @@ pub(super) fn copy(
             ..Tree::default()
         }
     };
+    if let Some(content) = composition {
+        let previous = tree
+            .files
+            .iter()
+            .find(|file| file.path == Path::new(COMPOSITION))
+            .map_or(0, |file| file.bytes.len());
+        let updated = tree
+            .bytes
+            .saturating_sub(previous)
+            .saturating_add(content.len());
+        if updated > MAX_TREE {
+            return Err(unavailable(id));
+        }
+        tree.files
+            .retain(|file| file.path != Path::new(COMPOSITION));
+        tree.files.push(StoredFile {
+            path: COMPOSITION.into(),
+            bytes: content.as_bytes().to_vec(),
+            executable: false,
+        });
+        tree.bytes = updated;
+    }
     tree.metadata(name, &source.metadata)
         .map_err(|_| unavailable(id))?;
     let staging = path.join(format!(".copy-{}", uuid::Uuid::new_v4()));
@@ -389,6 +429,93 @@ mod tests {
             environment(home.path()).builtin_document(super::super::Mode::Code)
         );
         assert!(catalog.copy("code", "second", None).is_err());
+    }
+
+    #[test]
+    fn edited_copies_validate_before_publish_and_preserve_source_assets() {
+        let home = tempfile::tempdir().unwrap();
+        let catalog = catalog(home.path());
+        catalog.copy("code", "source", Some("Source")).unwrap();
+        let source = home.path().join(".agent-presets/source");
+        let original = std::fs::read(source.join(COMPOSITION)).unwrap();
+        std::fs::write(source.join("guide.md"), b"Keep the guide.").unwrap();
+        let content =
+            "- name: '@hydraharness/harness-agent-tool-presentation'\n  config: {mode: native}\n";
+        catalog
+            .copy_edited("source", "edited", Some("Edited"), content)
+            .unwrap();
+        let copied = home.path().join(".agent-presets/edited");
+        assert_eq!(
+            std::fs::read_to_string(copied.join(COMPOSITION)).unwrap(),
+            content
+        );
+        assert_eq!(
+            std::fs::read(copied.join("guide.md")).unwrap(),
+            b"Keep the guide."
+        );
+        assert_eq!(std::fs::read(source.join(COMPOSITION)).unwrap(), original);
+        let selected = catalog.refresh().unwrap().resolve("edited").unwrap();
+        assert!(!selected.builtin);
+        assert!(selected.plan.tools.is_empty());
+        assert_eq!(
+            catalog.refresh().unwrap().read("edited").unwrap()["name"],
+            "Edited"
+        );
+        assert!(catalog
+            .copy_edited("source", "edited", None, content)
+            .is_err());
+
+        let oversized = " ".repeat(MAX_DOCUMENT + 1);
+        for invalid in ["", "[", "- name: arbitrary-plugin\n", oversized.as_str()] {
+            let error = catalog
+                .copy_edited("source", "invalid", None, invalid)
+                .unwrap_err();
+            assert_eq!(error.code, "agent-preset-invalid", "{error}");
+            assert!(!home.path().join(".agent-presets/invalid").exists());
+        }
+        assert!(std::fs::read_dir(home.path().join(".agent-presets"))
+            .unwrap()
+            .all(|entry| !entry
+                .unwrap()
+                .file_name()
+                .to_string_lossy()
+                .starts_with('.')));
+    }
+
+    #[test]
+    fn edited_copies_require_authoring_trust_and_the_bound_compiler() {
+        let home = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let content =
+            "- name: '@hydraharness/harness-agent-tool-presentation'\n  config: {mode: native}\n";
+        let unbound = Catalog::open(home.path(), None, true).unwrap();
+        assert!(unbound
+            .copy_edited("code", "unbound", None, content)
+            .is_err());
+        let untrusted = Catalog::open(home.path(), Some(workspace.path()), false)
+            .unwrap()
+            .with_environment(environment(home.path()));
+        assert_eq!(untrusted.read("standard").unwrap()["canEditCopy"], false);
+        assert_eq!(
+            untrusted
+                .copy_edited("standard", "untrusted", None, content)
+                .unwrap_err()
+                .code,
+            "agent-preset-read-only"
+        );
+        assert!(!workspace.path().join(".hydra/agent-presets").exists());
+        let trusted = Catalog::open(home.path(), Some(workspace.path()), true)
+            .unwrap()
+            .with_environment(environment(home.path()));
+        assert_eq!(trusted.read("standard").unwrap()["canEditCopy"], true);
+        trusted
+            .copy_edited("standard", "trusted", None, content)
+            .unwrap();
+        assert!(workspace
+            .path()
+            .join(".hydra/agent-presets/trusted/agent.cordis.yml")
+            .is_file());
+        assert!(!home.path().join(".agent-presets/trusted").exists());
     }
 
     #[test]

@@ -627,6 +627,28 @@ describe('unary round trip (handler ⇄ client, no network)', () => {
     expect((await c.agentPresets.remove({ agentPreset: 'mine' })).result).toEqual({ ok: true, value: {} })
   })
 
+  it.each([true, false])('carries preset edit capability %s and edited copy text without stripping them', async (canEditCopy) => {
+    const api = fakeApi()
+    const composition = '[{"id":"viewer","name":"tool-presentation","config":{"mode":"native"}}]'
+    api.agentPresets.read = async request => ({
+      rpcId: request.rpcId,
+      result: { ok: true, value: { agentPreset: 'standard', trust: 'system', content: composition, canEditCopy } },
+    })
+    const copy = vi.fn<ApiProxy['agentPresets']['copy']>(async request => ({
+      rpcId: request.rpcId,
+      result: { ok: true, value: { agentPreset: request.payload.agentPreset } },
+    }))
+    api.agentPresets.copy = copy
+    const c = client(api)
+
+    expect((await c.agentPresets.read({ agentPreset: 'standard' })).result).toEqual({
+      ok: true, value: { agentPreset: 'standard', trust: 'system', content: composition, canEditCopy },
+    })
+    const edited = { from: 'standard', agentPreset: 'edited', name: 'Edited preset', composition }
+    expect((await c.agentPresets.copy(edited)).result).toEqual({ ok: true, value: { agentPreset: 'edited' } })
+    expect(copy).toHaveBeenCalledWith(expect.objectContaining({ payload: edited }))
+  })
+
   it('round-trips the native picker without the default unary timeout', async () => {
     const api = fakeApi()
     api.host.pickDirectory = async (request) => {

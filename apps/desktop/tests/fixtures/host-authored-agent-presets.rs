@@ -157,10 +157,51 @@ async fn authored_presets_copy_all_files_preserve_metadata_and_reject_overwrites
     let document = read(&origin, json!({}), "copied").await;
     assert_eq!(
         document["value"],
-        json!({"agentPreset":"copied","trust":"user","content":code_composition,"description":"Authored description"})
+        json!({"agentPreset":"copied","trust":"user","content":code_composition,"description":"Authored description","canEditCopy":true})
     );
     let metadata = fs::read_to_string(copied.join("preset.yml")).unwrap();
     assert!(!metadata.contains("Source display") && !metadata.contains("order"));
+    assert_eq!(builtin["value"]["canEditCopy"], true);
+    let edited = call(&origin, "agentPreset.copy", json!({
+        "from":"source", "agentPreset":"edited", "name":"Edited copy", "composition":NATIVE_COMPOSITION
+    })).await;
+    assert_eq!(edited["ok"], true, "{edited}");
+    let edited_path = profile.path().join(".agent-presets/edited");
+    assert_eq!(
+        fs::read_to_string(edited_path.join("agent.cordis.yml")).unwrap(),
+        NATIVE_COMPOSITION
+    );
+    assert_eq!(
+        fs::read(edited_path.join("skills/guide.md")).unwrap(),
+        b"Keep the complete directory.\r\n"
+    );
+    assert_eq!(
+        fs::read_to_string(source.join("agent.cordis.yml")).unwrap(),
+        code_composition
+    );
+    assert_eq!(
+        read(&origin, json!({}), "edited").await["value"]["name"],
+        "Edited copy"
+    );
+    for composition in [json!(null), json!(42), json!("- name: arbitrary-plugin\n")] {
+        let refused = call(
+            &origin,
+            "agentPreset.copy",
+            json!({
+                "from":"source", "agentPreset":"invalid-edited", "composition":composition
+            }),
+        )
+        .await;
+        assert!(
+            refused["error"]["code"] == "bad-request"
+                || refused["error"]["code"] == "agent-preset-invalid",
+            "{refused}"
+        );
+        assert!(!profile
+            .path()
+            .join(".agent-presets/invalid-edited")
+            .exists());
+    }
     let (first, second) = tokio::join!(
         copy(&origin, json!({}), "code", "race", Some("First")),
         copy(&origin, json!({}), "code", "race", Some("Second"))

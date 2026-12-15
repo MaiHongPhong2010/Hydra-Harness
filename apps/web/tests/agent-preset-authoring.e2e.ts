@@ -102,18 +102,25 @@ describe('web e2e: agent-preset authoring is a host-side copy', () => {
     expect(snapshot).not.toContain('Open folder')
   }, 60_000)
 
-  it('views a shipped composition read-only instead of editing it', async () => {
+  it('wraps the shipped composition in a wide viewer and offers file-based duplication on the Node Host', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-preset-authoring-view'))
     const dialog = settingsDialog()
     await dialog.getByRole('button', { name: 'View: Standard mode' }).click()
     const viewer = page.getByRole('dialog', { name: 'View · Standard mode' })
     await viewer.waitFor({ timeout: 10_000 })
 
-    // The real shipped composition, not a golden: the viewer shows whatever
-    // the deployment ships, and this lane only asserts it is shown read-only.
     const shipped = await readFile(join(SHIPPED_PRESETS, 'standard', 'agent.cordis.yml'), 'utf8')
     expect(await viewer.locator('pre').textContent()).toBe(shipped)
     expect(await viewer.getByRole('textbox').count()).toBe(0)
+    expect((await viewer.boundingBox())!.width).toBeGreaterThan(800)
+    await page.setViewportSize({ width: 390, height: 844 })
+    expect(await viewer.locator('pre').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    expect((await viewer.boundingBox())!.width).toBeLessThanOrEqual(390)
+    await page.setViewportSize({ width: 1680, height: 1000 })
+    await viewer.getByRole('button', { name: 'Duplicate', exact: true }).click()
+    const draft = page.getByRole('dialog', { name: 'Duplicate preset · Copied from Standard mode' })
+    await draft.getByRole('button', { name: 'Cancel' }).click()
+    await dialog.getByRole('button', { name: 'View: Standard mode' }).click()
     // The header X and the footer button share the Close name; the footer one
     // is last in the dialog.
     await viewer.getByRole('button', { name: 'Close' }).last().click()

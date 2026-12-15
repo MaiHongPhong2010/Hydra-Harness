@@ -1,19 +1,13 @@
 /**
- * Agent-presets settings section: the roster as cards, a copy dialog as the
- * only way a preset is created, and a read-only viewer over the shipped
- * compositions.
- *
- * The browser edits no composition text — a shipped preset opens read-only to
- * be READ (it is the known-good composition a copy starts from), and a custom
- * preset is edited in its own files, which is what the location action leads
- * to. Deleting a preset leaves running sessions alone: a composition is
- * mounted once at session creation and nothing re-reads the file.
+ * Inspect preset compositions and create custom copies. Inline edits require
+ * a Host that validates the new composition before publishing its directory.
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  Button, IconBrowseOutline16, IconCopyOutline16, IconFolderOpenOutline16, IconPlusOutline16, IconTrashOutline16, Modal, Tooltip,
+  Button, IconBrowseOutline16, IconCopyOutline16, IconEditOutline16, IconFolderOpenOutline16,
+  IconPlusOutline16, IconTrashOutline16, Modal, Tooltip,
 } from '@hydraharness/harness-client-ui-primitives'
 import type { SnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
@@ -29,12 +23,16 @@ export interface AgentPresetSectionInjected {
   }
   /** Read the roster; called once when the section first renders. */
   load: () => Promise<void>
-  /** Open one shipped preset's composition in the read-only viewer. */
+  /** Inspect one preset's composition. */
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
   /** Open the copy dialog over one preset. */
   beginCopy: (from: string) => void
+  /** Edit a new copy of the currently viewed preset. */
+  editCopy: () => void
+  /** Replace the edited copy's composition draft. */
+  setComposition: (value: string) => void
   /** Close the copy dialog, discarding the draft. */
   cancelCopy: () => void
   /** Name the preset the copy creates. */
@@ -70,7 +68,7 @@ interface CopyDialogProps {
   state: AgentPresetSectionState
   t: (key: AgentPresetSettingsKey) => string
   actions: Pick<AgentPresetSectionInjected,
-    'cancelCopy' | 'confirmCopy' | 'setCopyId' | 'setCopyName'>
+    'cancelCopy' | 'confirmCopy' | 'setCopyId' | 'setCopyName' | 'setComposition'>
 }
 
 function CopyDialog({ state, t, actions }: CopyDialogProps): ReactNode {
@@ -79,14 +77,16 @@ function CopyDialog({ state, t, actions }: CopyDialogProps): ReactNode {
   const message = draft === null ? null : draft.error ?? (blocker === undefined ? null : t(blocker))
   const source = draft === null ? undefined : state.rows.find(row => row.id === draft.from)
   const sourceTitle = source === undefined ? draft?.fromTitle : presetDisplayText(source, t).name
+  const editing = draft?.composition !== undefined
+  const title = editing ? t('edit') : t('copyTitle')
   return (
     <Modal
       open={draft !== null}
       onClose={() => { actions.cancelCopy() }}
-      title={draft === null ? t('copyTitle') : `${t('copyTitle')} · ${t('copyOf')} ${sourceTitle}`}
+      title={draft === null ? title : `${title} · ${editing ? '' : t('copyOf') + ' '}${sourceTitle}`}
       closeLabel={t('close')}
-      description={t('copyIntro')}
-      className={css.dialog as string}
+      description={editing ? t('editIntro') : t('copyIntro')}
+      className={(editing ? css.compositionDialog : css.dialog) as string}
       footer={(
         <>
           <Button
@@ -97,10 +97,11 @@ function CopyDialog({ state, t, actions }: CopyDialogProps): ReactNode {
             {t('cancel')}
           </Button>
           <Button
+            variant="primary"
             disabled={draft === null || draft.saving || blocker !== undefined}
             onClick={() => { void actions.confirmCopy() }}
           >
-            {draft?.saving === true ? t('creating') : t('create')}
+            {draft?.saving === true ? t('creating') : editing ? t('saveCopy') : t('create')}
           </Button>
         </>
       )}
@@ -108,13 +109,14 @@ function CopyDialog({ state, t, actions }: CopyDialogProps): ReactNode {
       {draft === null
         ? null
         : (
-          <div className={css.dialogFields}>
+          <div className={editing ? css.editFields : css.dialogFields}>
             <label className={css.field}>
               <span className={css.fieldLabel}>{t('presetId')}</span>
               <input data-hydra-control="field"
                 className={css.input}
                 value={draft.id}
-                autoFocus
+                disabled={draft.saving}
+                autoFocus={!editing}
                 spellCheck={false}
                 placeholder={t('presetIdPlaceholder')}
                 onChange={(event) => { actions.setCopyId(event.target.value) }}
@@ -125,11 +127,28 @@ function CopyDialog({ state, t, actions }: CopyDialogProps): ReactNode {
               <input data-hydra-control="field"
                 className={css.input}
                 value={draft.name}
+                disabled={draft.saving}
                 spellCheck={false}
                 placeholder={t('displayNamePlaceholder')}
                 onChange={(event) => { actions.setCopyName(event.target.value) }}
               />
             </label>
+            {editing && (
+              <label className={`${css.field} ${css.compositionField}`}>
+                <span className={css.fieldLabel}>{t('composition')}</span>
+                <textarea
+                  data-hydra-control="editor"
+                  className={`${css.viewerCode} ${css.editor}`}
+                  spellCheck={false}
+                  autoCapitalize="off"
+                  autoCorrect="off"
+                  autoFocus
+                  readOnly={draft.saving}
+                  value={draft.composition}
+                  onChange={(event) => { actions.setComposition(event.target.value) }}
+                />
+              </label>
+            )}
             {message === null ? null : <p className={css.error} role="alert">{message}</p>}
           </div>
         )}
@@ -287,38 +306,28 @@ export function AgentPresetSection(props: AgentPresetSectionProps): ReactNode {
                       <code className={css.cardId}>{row.id}</code>
                     </button>
                     <div className={css.cardFoot}>
-                      {/* Shipped presets are the compositions a copy starts
-                        from, so READING one is the point; a custom preset is
-                        edited in its files instead, which the location action
-                        leads to. A broken shipped preset has no readable
-                        composition to offer, so its viewer is withheld; a
-                        broken custom one keeps the location action — the
-                        files are where it gets fixed. */}
-                      {row.trust === 'system'
-                        ? row.broken === undefined
-                          ? (
-                            <button
-                              type="button"
-                              className={css.iconButton}
-                              data-tip={t('view')}
-                              aria-label={`${t('view')}: ${text.name}`}
-                              onClick={() => { void props.view(row.id) }}
-                            >
-                              <IconBrowseOutline16 />
-                            </button>
-                          )
-                          : null
-                        : (
-                          <button
-                            type="button"
-                            className={css.iconButton}
-                            data-tip={state.hasDocument ? t('openLocation') : t('showLocation')}
-                            aria-label={`${state.hasDocument ? t('openLocation') : t('showLocation')}: ${text.name}`}
-                            onClick={() => { void props.openLocation(row.id) }}
-                          >
-                            <IconFolderOpenOutline16 />
-                          </button>
-                        )}
+                      {row.broken === undefined && (
+                        <button
+                          type="button"
+                          className={css.iconButton}
+                          data-tip={t('view')}
+                          aria-label={`${t('view')}: ${text.name}`}
+                          onClick={() => { void props.view(row.id) }}
+                        >
+                          <IconBrowseOutline16 />
+                        </button>
+                      )}
+                      {row.trust === 'user' && (
+                        <button
+                          type="button"
+                          className={css.iconButton}
+                          data-tip={state.hasDocument ? t('openLocation') : t('showLocation')}
+                          aria-label={`${state.hasDocument ? t('openLocation') : t('showLocation')}: ${text.name}`}
+                          onClick={() => { void props.openLocation(row.id) }}
+                        >
+                          <IconFolderOpenOutline16 />
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={css.iconButton}
@@ -369,6 +378,7 @@ export function AgentPresetSection(props: AgentPresetSectionProps): ReactNode {
           confirmCopy: props.confirmCopy,
           setCopyId: props.setCopyId,
           setCopyName: props.setCopyName,
+          setComposition: props.setComposition,
         }}
       />
       <Modal
@@ -377,16 +387,31 @@ export function AgentPresetSection(props: AgentPresetSectionProps): ReactNode {
         title={state.view === null ? '' : `${t('view')} · ${viewedTitle}`}
         closeLabel={t('close')}
         description={t('composition')}
-        className={css.dialog as string}
+        className={css.compositionDialog as string}
         footer={(
-          <Button variant="outline" autoFocus onClick={() => { props.closeView() }}>
-            {t('close')}
-          </Button>
+          <>
+            <Button variant="outline" autoFocus onClick={() => { props.closeView() }}>
+              {t('close')}
+            </Button>
+            {viewedRow !== undefined && viewedRow.broken === undefined && (
+              <Button
+                variant="primary"
+                disabled={!state.authorable}
+                title={state.authorable ? undefined : t('duplicateUnavailable')}
+                onClick={() => {
+                  if (state.view?.canEditCopy) props.editCopy()
+                  else props.beginCopy(viewedRow.id)
+                }}
+              >
+                {state.view?.canEditCopy ? <><IconEditOutline16 />{t('edit')}</> : t('duplicate')}
+              </Button>
+            )}
+          </>
         )}
       >
         {state.view === null
           ? null
-          : <pre className={css.viewerCode}>{state.view.content}</pre>}
+          : <pre tabIndex={0} aria-label={t('composition')} className={css.viewerCode}>{state.view.content}</pre>}
       </Modal>
       <Modal
         open={state.pendingDelete !== null}

@@ -323,23 +323,65 @@
   gap: 12px;
 }
 
-/* A shipped composition can be long; the dialog scrolls it rather than grow. */
+.compositionDialog[role='dialog'] {
+  width: min(1040px, 100%);
+  overflow-wrap: anywhere;
+}
+
+.editFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.compositionField,
+.editFields > .error {
+  grid-column: 1 / -1;
+}
+
 .viewerCode {
+  box-sizing: border-box;
   margin: 0;
-  padding: 12px;
-  max-height: min(52vh, 480px);
+  padding: 14px 16px;
+  width: 100%;
+  height: clamp(140px, 100dvh - 245px, 720px);
   overflow: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 10px;
-  background: var(--dsw-alias-bg-layer-2);
-  color: var(--dsw-alias-label-secondary);
-  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 12.5px;
-  line-height: 1.5;
-  white-space: pre;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-markdown-code-block);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
   tab-size: 2;
   --hydra-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --hydra-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.viewerCode:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+
+.editor {
+  height: clamp(140px, 100dvh - 370px, 610px);
+  resize: vertical;
+}
+
+@media (max-width: 600px) {
+  .editFields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .viewerCode {
+    padding: 10px;
+  }
+
+  .editor {
+    height: max(140px, 100dvh - 435px);
+  }
 }
 
 .error {

@@ -1,13 +1,6 @@
 /**
- * Agent-preset management controller: the roster as a list, a copy dialog as
- * the only way a preset is created, and a read-only viewer over the shipped
- * compositions.
- *
- * The browser edits no composition text. A new preset is a host-side copy of
- * an existing one (`{ from, id, name? }` is all that crosses the wire), and
- * everything after creation happens in the preset's own files — which is why
- * the page's other job is getting the user TO those files: open the directory
- * where the host has a desktop, show its path where it does not.
+ * Agent-preset management controller. Hosts can offer validated composition
+ * edits when creating a copy. The original preset remains unchanged.
  *
  * The host stays the single fact source. Every mutation writes through the
  * wire and the page re-reads the roster afterwards, because a copy changes
@@ -46,6 +39,8 @@ export interface PresetRow {
 
 /** The copy dialog: a new id and optional display name over a fixed source. */
 export interface CopyDraft {
+  /** Present only when the Host offers an edited copy of the viewed composition. */
+  composition?: string
   /** The preset being copied. */
   from: string
   /** Display name of the source, for the dialog title. */
@@ -60,14 +55,26 @@ export interface CopyDraft {
   error: string | null
 }
 
-/** The read-only composition viewer over one shipped preset. */
+/** The composition loaded for inspection. */
 export interface PresetView {
   /** The preset whose composition is shown. */
   id: string
   /** Display name, for the dialog title. */
   title: string
-  /** Composition text exactly as stored. */
+  /** Generated JSON is indented for reading. Authored YAML keeps its formatting. */
   content: string
+  /** Whether the Host can validate and publish an edited copy. */
+  canEditCopy?: boolean
+}
+
+function readableComposition(content: string): string {
+  if (!content.trimStart().startsWith('[')) return content
+  try {
+    return JSON.stringify(JSON.parse(content), null, 2)
+  } catch {
+    // A YAML flow sequence may start with a bracket without being JSON.
+    return content
+  }
 }
 
 /** Page snapshot. */
@@ -120,12 +127,13 @@ const INITIAL: AgentPresetSectionState = {
 export function draftBlocker(
   draft: CopyDraft,
   rows: readonly PresetRow[],
-): 'idRequired' | 'idInvalid' | 'idTaken' | undefined {
+): 'idRequired' | 'idInvalid' | 'idTaken' | 'compositionRequired' | undefined {
   if (draft.id === '') return 'idRequired'
-  if (!PRESET_ID.test(draft.id)) return 'idInvalid'
+  if (!PRESET_ID.test(draft.id) || draft.id.length > 128) return 'idInvalid'
   // A copy never overwrites: landing on a name already in use would replace
   // something the user did not open.
   if (rows.some(row => row.id === draft.id)) return 'idTaken'
+  if (draft.composition?.trim() === '') return 'compositionRequired'
   return undefined
 }
 
@@ -154,6 +162,12 @@ export class AgentPresetSectionController {
 
   private set(patch: Partial<AgentPresetSectionState>): void {
     this.store.set({ ...this.store.getSnapshot(), ...patch })
+  }
+
+  /** Preset files belong to a workspace independently of its settings layer. */
+  private directoryTarget(): Pick<SettingsTarget, 'workspaceId'> {
+    const { workspaceId } = this.target
+    return workspaceId === undefined ? {} : { workspaceId }
   }
 
   private patchCopy(patch: Partial<CopyDraft>): void {
@@ -198,7 +212,7 @@ export class AgentPresetSectionController {
   }
 
   /**
-   * Open one shipped preset's composition in the read-only viewer.
+   * Open one preset's composition in the viewer.
    * @param id - the preset to view.
    * @returns once the composition loaded or the failure is on the page.
    */
@@ -210,8 +224,11 @@ export class AgentPresetSectionController {
         this.set({ error: response.result.error.message })
         return
       }
-      const { name, content } = response.result.value
-      this.set({ view: { id, title: name ?? id, content } })
+      const { name, content, trust, canEditCopy } = response.result.value
+      this.set({ view: {
+        id, title: name ?? id, content: trust === 'system' ? readableComposition(content) : content,
+        ...canEditCopy ? { canEditCopy } : {},
+      } })
     } catch (error) {
       this.set({ error: messageOf(error) })
     }
@@ -230,12 +247,36 @@ export class AgentPresetSectionController {
     const row = this.store.getSnapshot().rows.find(candidate => candidate.id === from)
     this.set({
       error: null,
+      view: null,
       copy: { from, fromTitle: row?.name ?? from, id: '', name: '', saving: false, error: null },
     })
   }
 
+  /** Start an editable copy only from the current Host-approved view. */
+  editCopy(): void {
+    const { view, rows, authorable } = this.store.getSnapshot()
+    if (!view?.canEditCopy || !authorable || !rows.some(row => row.id === view.id && row.broken === undefined)) return
+    const base = view.id.slice(0, 110) + '-custom'
+    const taken = new Set(rows.map(row => row.id))
+    let id = base
+    for (let next = 2; taken.has(id); next++) id = base + '-' + String(next)
+    this.set({
+      view: null, error: null,
+      copy: { from: view.id, fromTitle: view.title, id, name: '', composition: view.content, saving: false, error: null },
+    })
+  }
+
+  /** Keep the current draft until the Host acknowledges the copy.
+   * @param composition - the replacement composition text.
+   */
+  setComposition(composition: string): void {
+    const { copy } = this.store.getSnapshot()
+    if (copy?.composition !== undefined && !copy.saving) this.patchCopy({ composition, error: null })
+  }
+
   /** Close the copy dialog, discarding whatever was typed. */
   cancelCopy(): void {
+    if (this.store.getSnapshot().copy?.saving) return
     this.set({ copy: null })
   }
 
@@ -256,9 +297,8 @@ export class AgentPresetSectionController {
   }
 
   /**
-   * Submit the copy, re-read the roster, then take the user to the new
-   * preset's files — the directory opens where the host has a desktop, and
-   * its path appears on the new row where it does not.
+   * Submit the copy and refresh the roster. Plain duplicates also open the
+   * new directory or reveal its path for editing outside Settings.
    * @returns once the copy settled and the page reflects it.
    */
   async confirmCopy(): Promise<void> {
@@ -269,9 +309,10 @@ export class AgentPresetSectionController {
     try {
       const name = draft.name.trim()
       const response = await this.api.agentPresets.copy({
-        ...this.target,
+        ...this.directoryTarget(),
         from: draft.from,
         agentPreset: draft.id,
+        ...draft.composition === undefined ? {} : { composition: draft.composition },
         ...name === '' ? {} : { name },
       })
       if (!response.result.ok) {
@@ -281,9 +322,7 @@ export class AgentPresetSectionController {
       this.set({ copy: null })
       await this.load()
       this.rosterChanged()
-      // A preset is its files from here on (the dialog collected nothing
-      // else), so landing in them is the completion, not a follow-up.
-      await this.openLocation(draft.id)
+      if (draft.composition === undefined) await this.openLocation(draft.id)
     } catch (error) {
       this.patchCopy({ saving: false, error: messageOf(error) })
     }
@@ -297,7 +336,7 @@ export class AgentPresetSectionController {
    */
   async openLocation(id: string): Promise<void> {
     try {
-      const response = await this.api.agentPresets.openDocument({ ...this.target, agentPreset: id })
+      const response = await this.api.agentPresets.openDocument({ ...this.directoryTarget(), agentPreset: id })
       if (!response.result.ok) {
         this.set({ error: response.result.error.message })
         return
@@ -331,7 +370,7 @@ export class AgentPresetSectionController {
     if (pendingDelete === null || deleting) return
     this.set({ deleting: true, error: null })
     try {
-      const response = await this.api.agentPresets.remove({ ...this.target, agentPreset: pendingDelete })
+      const response = await this.api.agentPresets.remove({ ...this.directoryTarget(), agentPreset: pendingDelete })
       if (!response.result.ok) {
         this.set({ deleting: false, pendingDelete: null, error: response.result.error.message })
         return

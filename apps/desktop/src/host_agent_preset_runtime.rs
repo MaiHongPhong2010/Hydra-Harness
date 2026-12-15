@@ -118,7 +118,7 @@ impl Chat {
             return bad_request("invalid Agent preset request");
         };
         let allowed = match operation {
-            Operation::Copy => &["workspaceId", "from", "agentPreset", "name"][..],
+            Operation::Copy => &["workspaceId", "from", "agentPreset", "name", "composition"][..],
             _ => &["workspaceId", "agentPreset"][..],
         };
         if fields.keys().any(|key| !allowed.contains(&key.as_str())) {
@@ -132,9 +132,14 @@ impl Chat {
         };
         if matches!(operation, Operation::Copy)
             && (payload["from"].as_str().is_none_or(str::is_empty)
-                || payload.get("name").is_some_and(|value| !value.is_string()))
+                || payload.get("name").is_some_and(|value| !value.is_string())
+                || payload
+                    .get("composition")
+                    .is_some_and(|value| !value.is_string()))
         {
-            return bad_request("copy requires a source preset ID and an optional name string");
+            return bad_request(
+                "copy requires a source preset ID and optional name and composition strings",
+            );
         }
         let chat = Arc::clone(self);
         let payload = payload.clone();
@@ -150,7 +155,9 @@ impl Chat {
                 let _owner=owner;
                 let (catalog,workspace)=match addressed(&profile,&settings,&environment,&payload) {Ok(value)=>value,Err(error)=>return error};
                 match operation {
-                    Operation::Copy=>match catalog.copy(payload["from"].as_str().unwrap(),&id,payload["name"].as_str()) {
+                    Operation::Copy=>match if let Some(composition)=payload["composition"].as_str() {
+                        catalog.copy_edited(payload["from"].as_str().unwrap(),&id,payload["name"].as_str(),composition)
+                    } else {catalog.copy(payload["from"].as_str().unwrap(),&id,payload["name"].as_str())} {
                         Ok(())=>ok(json!({"agentPreset":id})),Err(error)=>error.response()
                     },
                     Operation::Document=>match catalog.authoring_directory(&id) {

@@ -5,8 +5,8 @@
  * `list` is ordinary: it carries ids and trust, and every preset picker needs
  * it. The authoring calls are privileged and loopback-pinned — a composition
  * names the plugins a session runs, so reading one is reconnaissance, and
- * although authoring is copy-only (no caller supplies composition text or a
- * path), copying and deleting still rearrange what the deployment offers.
+ * authoring copies and deletion change the deployment's available presets.
+ * Edited-copy support is advertised by the Host, and requests use preset ids.
  */
 
 import type { SessionId } from '@hydraharness/harness-session/types'
@@ -79,7 +79,7 @@ export interface AgentPresetsApi {
   Promise<RpcResponse<{ agentPreset: string }>>
 
   /**
-   * Read one preset's composition text, for the read-only viewer.
+   * Read one preset's composition text and whether the Host supports edited copies.
    *
    * Privileged: a composition names the plugins a session runs, so reading
    * one is reconnaissance.
@@ -91,24 +91,25 @@ export interface AgentPresetsApi {
     content: string
     name?: string
     description?: string
+    /** The Host validates supplied composition text when creating a new copy. */
+    canEditCopy?: boolean
   }>>
 
   /**
    * Create a locally authored preset by copying an existing one whole.
    *
-   * The only authoring write. No composition text and no path crosses the
-   * wire: `from` and `agentPreset` are ids the Host resolves against its own
-   * roots, so a copy is exactly as loadable as its source and grants nothing
-   * the roster did not already carry. The copy keeps the source's description
-   * (the file is the author's to edit afterwards) but not its name — `name`
-   * here or the id fallback is what distinguishes the rows.
+   * The Host resolves source and destination ids against its own roots. A Host
+   * advertising `canEditCopy` may accept edited composition text, validate it,
+   * and save it in the new copy. Other Hosts reject supplied composition text.
+   * Omitted text preserves the source composition and auxiliary files. The copy
+   * keeps the source's description and uses the supplied name or its new id.
    */
-  copy(request: RpcRequest<AgentPresetTarget & { from: string; agentPreset: string; name?: string }>):
+  copy(request: RpcRequest<AgentPresetTarget & { from: string; agentPreset: string; name?: string; composition?: string }>):
   Promise<RpcResponse<{ agentPreset: string }>>
 
   /**
    * Hand one locally authored preset's DIRECTORY to the platform opener, for
-   * editing the files that are now the only composition editor. The request
+   * editing its files in a native editor. The request
    * carries an id, never a path — the Host resolves it — so no browser
    * payload can select an arbitrary filesystem target. Where the deployment
    * has no native opener (`hasDocument: false` on `list`), the reply carries

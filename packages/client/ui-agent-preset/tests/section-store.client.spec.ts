@@ -15,6 +15,7 @@ interface FakePreset { trust: 'system' | 'user'; content: string; name?: string 
 interface Recorded { method: string; payload: unknown }
 
 interface FakeOptions {
+  canEditCopy?: boolean
   /** Every call the controller made, in order. */
   calls?: Recorded[]
   /** Reject `list` with this message. */
@@ -89,10 +90,11 @@ function fakeApi(
           agentPreset: payload.agentPreset,
           trust: preset.trust,
           content: preset.content,
+          canEditCopy: options.canEditCopy,
           ...preset.name === undefined ? {} : { name: preset.name },
         })
       },
-      copy: (payload: { from: string; agentPreset: string; name?: string }) => {
+      copy: (payload: { from: string; agentPreset: string; name?: string; composition?: string }) => {
         record('copy', payload)
         if (options.throwCopy === true) return Promise.reject(new Error('socket closed'))
         if (options.failCopy !== undefined) return fail(options.failCopy)
@@ -101,7 +103,7 @@ function fakeApi(
         if (source === undefined) return fail(`unknown preset ${payload.from}`)
         presets.set(payload.agentPreset, {
           trust: 'user',
-          content: source.content,
+          content: payload.composition ?? source.content,
           ...payload.name === undefined ? {} : { name: payload.name },
         })
         return ok({ agentPreset: payload.agentPreset })
@@ -158,6 +160,70 @@ function copyOf(controller: AgentPresetSectionController): CopyDraft {
   if (copy === null) throw new Error('expected an open copy dialog')
   return copy
 }
+
+describe('editing a composition as a copy', () => {
+  it('indents shipped JSON and saves a new composition without opening a folder or changing the default', async () => {
+    const { controller, calls, presets, defaultId, rosterChanges } = harness({ canEditCopy: true })
+    const original = '[{"id":"example","config":{"mode":"native"}}]'
+    presets.set('standard', { trust: 'system', content: original })
+    presets.set('standard-custom', { trust: 'user', content: '[]' })
+    await controller.load()
+    await controller.view('standard')
+    expect(controller.store.getSnapshot().view?.content).toBe(JSON.stringify(JSON.parse(original), null, 2))
+    controller.editCopy()
+    expect(controller.store.getSnapshot().view).toBeNull()
+    expect(copyOf(controller).id).toBe('standard-custom-2')
+    expect(copyOf(controller).composition).toContain('\n  {')
+    controller.setComposition('   ')
+    await controller.confirmCopy()
+    expect(calls.map(call => call.method)).toEqual(['list', 'read'])
+    controller.setComposition('- id: edited\n')
+    controller.setCopyName('New mode')
+    await controller.confirmCopy()
+    expect(calls.slice(2)).toEqual([
+      { method: 'copy', payload: { from: 'standard', agentPreset: 'standard-custom-2', name: 'New mode', composition: '- id: edited\n' } },
+      { method: 'list', payload: {} },
+    ])
+    expect(presets.get('standard-custom-2')?.content).toBe('- id: edited\n')
+    expect(presets.get('standard')?.content).toBe(original)
+    expect(defaultId.id).toBe('standard')
+    expect(rosterChanges()).toBe(1)
+    expect(controller.store.getSnapshot().copy).toBeNull()
+  })
+
+  it('keeps YAML and the draft after a validation error and only addresses the selected workspace', async () => {
+    const presets = seed()
+    const content = '[{name: test}]'
+    presets.set('standard', { trust: 'system', content })
+    const calls: Recorded[] = []
+    const api = fakeApi(presets, { id: 'standard' }, { canEditCopy: true, failCopy: 'Invalid plugin', calls })
+    const controller = new AgentPresetSectionController(api, undefined, { workspaceId: 'test' as never, layer: 'local' })
+    await controller.load()
+    await controller.view('standard')
+    controller.editCopy()
+    expect(copyOf(controller).composition).toBe(content)
+    controller.setComposition('broken')
+    const saving = controller.confirmCopy()
+    controller.cancelCopy()
+    controller.setComposition('late')
+    await saving
+    expect(copyOf(controller)).toMatchObject({ error: 'Invalid plugin', saving: false, composition: 'broken' })
+    expect(calls.at(-1)?.payload).toEqual({ workspaceId: 'test', from: 'standard', agentPreset: 'standard-custom', composition: 'broken' })
+    controller.setComposition(content)
+    expect(copyOf(controller).error).toBeNull()
+  })
+
+  it.each([{ canEditCopy: true, authorable: false }, { canEditCopy: false }])('requires both write capabilities', async (options) => {
+    const { controller } = harness(options)
+    await controller.load()
+    await controller.view('standard')
+    controller.editCopy()
+    expect(controller.store.getSnapshot().copy).toBeNull()
+    controller.beginCopy('standard')
+    controller.setComposition('unexpected')
+    expect(copyOf(controller).composition).toBeUndefined()
+  })
+})
 
 describe('loading the roster', () => {
   it('maps the roster onto rows with the capability flags', async () => {

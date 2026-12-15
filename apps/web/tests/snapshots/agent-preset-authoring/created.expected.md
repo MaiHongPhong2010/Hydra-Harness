@@ -81,6 +81,9 @@
       - 'button "Set as default: My Preset"':
         - text: My Preset Custom Two-tool coding Agent with only persistent bash and str_replace_editor.
         - code: my-agent
+      - 'button "View: My Preset"':
+        - img
+        - text: View
       - 'button "Show location: My Preset"':
         - img
         - text: Show location

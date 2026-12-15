@@ -3993,6 +3993,13 @@ export function createApiProxy(ctx: Context, defaults: ApiProxyDefaults): ApiPro
 
       async copy(request) {
         const { from, agentPreset, name } = request.payload
+        if (request.payload.composition !== undefined) {
+          return err(request, {
+            code: 'agent-preset-read-only',
+            message: 'This Host supports preset copies without composition edits. Edit the copied preset files instead.',
+            details: { agentPreset, reason: 'Composition edits are unavailable on this Host.' },
+          })
+        }
         const addressed = await writablePresetsForTarget(request.payload.workspaceId, agentPreset)
         if ('error' in addressed) return err(request, addressed.error)
         const { presets } = addressed

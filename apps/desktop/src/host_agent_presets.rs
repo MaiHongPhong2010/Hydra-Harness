@@ -317,7 +317,8 @@ impl Catalog {
             .content
             .as_ref()
             .ok_or_else(|| storage::unavailable(id))?;
-        let mut value = json!({"agentPreset":id,"trust":if entry.directory.is_some(){"user"}else{"system"},"content":content});
+        let mut value = json!({"agentPreset":id,"trust":if entry.directory.is_some(){"user"}else{"system"},"content":content,
+            "canEditCopy":self.owner().is_ok() && self.environment.is_some()});
         if let Some(name) = &entry.metadata.name {
             value["name"] = json!(name);
         }
@@ -328,7 +329,17 @@ impl Catalog {
     }
 
     pub fn copy(&self, from: &str, id: &str, name: Option<&str>) -> Result<(), Error> {
-        storage::copy(self, from, id, name)
+        storage::copy(self, from, id, name, None)
+    }
+    /// Validate edited composition bytes and copy the source's complete owned tree to a new id.
+    pub fn copy_edited(
+        &self,
+        from: &str,
+        id: &str,
+        name: Option<&str>,
+        composition: &str,
+    ) -> Result<(), Error> {
+        storage::copy(self, from, id, name, Some(composition))
     }
     pub fn authoring_directory(&self, id: &str) -> Result<PathBuf, Error> {
         storage::authoring_directory(self, id)

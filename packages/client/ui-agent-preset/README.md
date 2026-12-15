@@ -32,15 +32,15 @@ The row re-reads on `settings/changed` for its own namespace and on `connection/
 
 The General row and management section coalesce roster invalidations during an in-flight read into a fresh read before publication. Their mutation promises settle after the requested refresh, so an older list response cannot leave a successfully changed default displayed as its prior value.
 
-A fourth surface, its own settings page (`settings.section` id `agent-presets`, ordered after Models — choosing a model is routine, composing an agent is the deployment-shaping act behind it): the roster as cards, a copy dialog as the only way a preset is created, and a read-only viewer over the shipped compositions.
+**Settings → Agent presets** lists built-in and custom presets. **View** opens a wide, scrollable composition with line wrapping. Generated JSON uses two-space indentation. Authored files keep their original formatting.
 
 The **Default** badge identifies the preset selected for future sessions when no session choice is staged. It does not report which preset a current session has loaded.
 
-The browser edits no composition text. Editing YAML in a web textarea was a weak surface (no completion, no highlighting, no diff), so a new preset is a host-side copy of an existing one — the dialog collects an id (it becomes the directory name, which is why it must be named up front and cannot change later) and an optional display name, and `{ from, id, name? }` is all that crosses the wire. Everything else — description, composition, skills — is edited in the preset's own files, and the page's other job is getting the user TO those files: the copy completes by opening the new directory, and every custom row keeps a location action. Where the host has no desktop opener (`hasDocument: false` on the roster; remote and container deployments), the same actions answer the directory as text on the row instead of offering a button that would spawn into nothing.
+**Edit** opens a draft on Hosts that support validated composition edits. Choose an unused identifier, optionally supply a display name and edit the composition. **Save as copy** creates a custom preset with its own files. A failed validation leaves the draft open. The original preset, selected default and active sessions remain unchanged.
 
 A preset publishes its own description, of any length, and the grid sizes every card row alike — so an unbounded description would set the height of the whole roster. Cards clamp it to four lines and offer the rest in a tooltip, attached only while the text is actually cut off. The clamp is CSS, so the whole description stays in the accessibility tree whatever the card shows.
 
-A shipped preset opens in the read-only viewer. It is the known-good composition a copy starts from, so reading it is the point; it offers no location and no delete — its install is overwritten by upgrades and is not the user's to manage. The intro carries the guidance a create button used to imply: duplicate an existing preset and make it yours, or let the agent draft one in Creator mode.
+**Duplicate** creates a copy for editing on disk and opens its directory or reveals the path on Hosts without a desktop opener. Hosts without inline editing also offer **Duplicate** in the viewer. Only custom presets offer a folder action and deletion.
 
 Beside copying sits the conversational entry: when the roster carries the self-referential `cordis` preset, a dashed add-card (the Models page's affordance) stages it and starts a new session — the section closes the settings panel through the shell's owner-prop `close` and the new-session chip's own applier composes the blank session the workspace flow produces. The seat keeps a late roster load from regressing the display: staged pick first, then the composition the current session already carries, then the deployment default.
 
@@ -75,4 +75,4 @@ No direct invalidation. Changing the default never touches a running session's p
 
 - **A preset without metadata is listed by id** — display text is optional, and a copy given no name deliberately falls back to its directory name rather than presenting itself identically to its source.
 - **A revealed path is display text, not a link** — where the host has no desktop opener the row shows the directory to copy by hand; the browser cannot open a host filesystem location itself.
-- **Composition edits are invisible to the page** — the files are edited outside the browser and nothing on the wire announces a file change, so the roster re-reads on its own actions, `settings/changed`, and `connection/reset`, not on every disk edit.
+- **External edits require a refresh** — the Host sends no event for direct edits to files on disk. The roster reloads after its own actions, `settings/changed` and `connection/reset`.

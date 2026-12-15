@@ -300,6 +300,8 @@ export function apply(ctx: ClientContext): void {
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },
     beginCopy: (from: string) => { section.beginCopy(from) },
+    editCopy: () => { section.editCopy() },
+    setComposition: (value: string) => { section.setComposition(value) },
     cancelCopy: () => { section.cancelCopy() },
     setCopyId: (id: string) => { section.setCopyId(id) },
     setCopyName: (name: string) => { section.setCopyName(name) },

@@ -12,7 +12,7 @@ export type AgentPresetSettingsKey =
   | 'displayName' | 'displayNamePlaceholder'
   | 'inUse' | 'noDescription' | 'builtInGroup' | 'customGroup'
   | 'brokenBadge' | 'brokenNoCopy'
-  | 'composition' | 'cancel' | 'close' | 'retry'
+  | 'composition' | 'cancel' | 'close' | 'retry' | 'edit' | 'editIntro' | 'saveCopy' | 'compositionRequired'
   | 'copyTitle' | 'copyIntro' | 'create' | 'creating' | 'creatorDraft'
   | 'openLocation' | 'showLocation' | 'revealedPathLabel'
   | 'idRequired' | 'idInvalid' | 'idTaken'
@@ -38,6 +38,10 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   builtIn: 'Built-in',
   setDefault: 'Set as default',
   view: 'View',
+  edit: 'Edit',
+  editIntro: 'Save your changes as a new custom preset. The original and current sessions stay unchanged.',
+  saveCopy: 'Save as copy',
+  compositionRequired: 'Enter a preset composition.',
   presetStandardName: 'Standard mode',
   presetStandardDescription:
     'Full coding agent with file editing, shell, file and web search, skills, planning, goals, subagents, and workflows.',
@@ -79,7 +83,7 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   showLocation: 'Show location',
   revealedPathLabel: 'Preset files:',
   idRequired: 'Give the preset an identifier.',
-  idInvalid: 'Use lowercase letters, digits, and hyphens, starting with a letter or digit.',
+  idInvalid: 'Use up to 128 lowercase letters, digits and hyphens, starting with a letter or digit.',
   idTaken: 'A preset with this identifier already exists.',
   deleteTitle: 'Delete this preset?',
   deleteDescription:

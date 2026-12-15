@@ -1,7 +1,7 @@
 /** Trajectory toolbar: timeline and ledger fold controls. */
 
 import type { TranslateNS } from '@hydraharness/harness-client-ui-slots'
-import { IconSearchOutline16 } from '@hydraharness/harness-client-ui-primitives'
+import { IconCollapseAllOutline16, IconExpandAllOutline16, IconSearchOutline16 } from '@hydraharness/harness-client-ui-primitives'
 import type { NS } from './locales.ts'
 import css from './TrajectoryToolbar.module.css'
 
@@ -93,7 +93,7 @@ export function TrajectoryToolbar({
             onClick={onToggleAllTurns}
           >
             <span className={css.actionIcon} aria-hidden="true">
-              {allTurnsCollapsed ? '⊞' : '⊟'}
+              {allTurnsCollapsed ? <IconExpandAllOutline16 /> : <IconCollapseAllOutline16 />}
             </span>
             {t('toolbar.turns')}
           </button>
@@ -106,7 +106,7 @@ export function TrajectoryToolbar({
             onClick={onToggleAllAssistants}
           >
             <span className={css.actionIcon} aria-hidden="true">
-              {allAssistantsCollapsed ? '⊞' : '⊟'}
+              {allAssistantsCollapsed ? <IconExpandAllOutline16 /> : <IconCollapseAllOutline16 />}
             </span>
             {t('toolbar.calls')}
           </button>

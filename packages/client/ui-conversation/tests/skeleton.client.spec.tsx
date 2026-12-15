@@ -104,6 +104,7 @@ function mount(
     viewTabs?: ViewTab[]
     hasViewActions?: boolean
     renderViewActions?: boolean
+    mobile?: boolean
   } = {},
 ) {
   const root = sid('root')
@@ -284,6 +285,8 @@ function mount(
     renderSlot,
     renderSlotChain,
     selectWorkspace: retargetWorkspace,
+    openSession: open,
+    mobile: options.mobile,
     t,
   }
   const view = render(<ConversationRoot {...props} />)
@@ -306,12 +309,29 @@ describe('Hero chrome', () => {
     if (brandMarkOwner === undefined || !('size' in brandMarkOwner)) {
       throw new Error('hero brand-mark owner must provide size')
     }
-    expect(brandMarkOwner.size).toBe(34)
+    expect(brandMarkOwner.size).toBe(52)
     expect(renderSlot.mock.calls[0]?.[2]?.fallback).toBeTruthy()
   })
 })
 
 describe('ConversationRoot resident composer', () => {
+  it('keeps the phone draft while switching between recent chats and workspace actions', async () => {
+    const b = mount(conversationSnapshot({ composerPhase: 'blank', blank: true }), [
+      { ...workspace('one'), sessionIds: [SID] }, workspace('second'), { ...workspace('standalone'), kind: 'task' },
+    ], undefined, { mobile: true })
+    const input = b.view.getByRole('textbox') as HTMLTextAreaElement
+    fireEvent.change(input, { target: { value: 'Keep this draft' } })
+    fireEvent.click(b.view.getByRole('button', { name: 'Work' }))
+    expect(b.view.queryByRole('button', { name: 'standalone' })).toBeNull()
+    expect(b.retargetWorkspace).not.toHaveBeenCalled()
+    expect(b.view.getByRole('textbox')).toBe(input)
+    expect(input.value).toBe('Keep this draft')
+    await act(async () => { fireEvent.click(b.view.getByRole('button', { name: 'second' })) })
+    expect(b.retargetWorkspace).toHaveBeenCalledWith(wid('second'))
+    fireEvent.click(b.view.getByRole('button', { name: 'Root' }))
+    expect(b.open).toHaveBeenCalledWith(sid('root'))
+  })
+
   it('places View actions after tabs and folds only while rendered actions can offer the hidden Views', () => {
     const watched = new Map<Element, (width: number) => void>()
     class Observer implements ResizeObserver {

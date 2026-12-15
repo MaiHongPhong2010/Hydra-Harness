@@ -9,6 +9,12 @@ body,
 }
 
 body {
+  /* Available even if the theme bundle never loads. */
+  --hydra-boot-bg: #f7f7f5;
+  --hydra-boot-label-primary: #20201e;
+  --hydra-boot-label-secondary: #686864;
+  --hydra-boot-border: rgb(32 32 30 / 8%);
+  --hydra-boot-brand: #0096e8;
   font-family: var(
     --dsw-font-family,
     -apple-system,
@@ -26,8 +32,15 @@ body {
      Firefox macOS equivalent; other engines ignore both lines. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: var(--dsw-alias-label-primary, #0f1115);
-  background: var(--dsw-alias-bg-base, #fff);
+  color: var(--dsw-alias-label-primary, var(--hydra-boot-label-primary));
+  background: var(--dsw-alias-bg-base, var(--hydra-boot-bg));
+}
+
+body[data-ds-dark-theme] {
+  --hydra-boot-bg: #171716;
+  --hydra-boot-label-primary: #ecece8;
+  --hydra-boot-label-secondary: #aaa9a3;
+  --hydra-boot-border: rgb(255 255 255 / 7%);
 }
 
 /* Form controls don't inherit the body font (UA sheets pin their families —

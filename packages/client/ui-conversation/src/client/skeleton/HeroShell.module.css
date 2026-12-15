@@ -1,106 +1,58 @@
-/* NEW SESSION hero (figma Input_Bottom 75:8208): Hydra mark + title, workspace chip
-   above the shared InputBar card. The input itself is InputBar — only stack
-   geometry and the chip live here. */
-
 .root {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  min-width: 0;
-  padding: 0 24px;
+  padding: 0 var(--hydra-composer-side-clearance) 16px;
 }
 
-/* Cap matches the InputBar card. Glow may paint past the sides. */
 .stack {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  /* figma 75:8208: 12 between title block / workspace / card. */
-  gap: 12px;
-  width: 100%;
-  max-width: var(--hydra-composer-card-max-width);
-  overflow: visible;
+  container-type: inline-size;
 }
 
-/* figma 34:10411: Hydra mark + title, gap 10, centered; 26/32 wt500. The preview
-   badge is a product addition outside that source: a mono superscript pill
-   riding the title's top-right. */
 .headline {
   display: grid;
-  grid-template-columns: 34px auto auto;
-  column-gap: 10px;
-  align-items: center;
+  grid-template-columns: auto auto;
   justify-content: center;
-  font-size: 26px;
-  line-height: 32px;
-  font-weight: 500;
+  align-items: center;
+  gap: 12px;
   color: var(--dsw-alias-label-primary);
 }
 
+.brandHitbox {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-self: center;
+}
+
 .headlineText {
-  grid-row: 1;
-  grid-column: 2;
+  font-size: clamp(20px, 7cqi, 32px);
+  line-height: 1.25;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .previewBadge {
-  grid-row: 1;
-  grid-column: 3;
-  align-self: start;
-  margin-top: 2px;
-  margin-left: -3px;
-  padding: 1px 7px 0;
-  border: 1px solid var(--dsw-alias-interactive-bg-hover);
-  border-radius: 24px;
+  padding: 2px 8px;
+  border-radius: var(--dsw-radius-control);
   background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-label-primary-bluish);
-  font-family: var(--ds-font-family-code);
+  color: var(--dsw-alias-brand-text);
   font-size: 12px;
   line-height: 18px;
-  font-weight: 500;
-  white-space: nowrap;
+  font-weight: 600;
 }
 
-/* The mark shares the headline's first grid row. */
-.brandHitbox {
-  grid-row: 1;
-  grid-column: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-/* Workspace row sits 12px above the input card (figma y80 → y112). The blue
-   glow lives with the owner (ConversationRoot .heroGlow) so it can center on
-   the input card. */
-.body {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-width: 0;
-  overflow: visible;
-}
-
-.body > * {
-  position: relative;
-  z-index: 1;
-}
-
-/* Must beat `.body > :not(.glow)` specificity so the open Menu (and its
-   right-hand submenu) paints above the InputBar card. */
-.body > .workspaceRow {
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  min-width: 0;
-  /* figma 75:8208 workspace row: px 8 above the card. */
-  padding-left: 8px;
+@container (max-width: 260px) {
+  .headline {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    gap: 8px;
+  }
 }
 
 .workspace {
   display: inline-flex;
   align-items: center;
+  min-width: 0;
   max-width: min(100%, 360px);
 }
 
@@ -110,7 +62,7 @@
 
 .folder {
   flex: none;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-brand-text);
 }
 
 .workspaceLabel {
@@ -124,39 +76,30 @@
   color: var(--dsw-alias-label-caption);
 }
 
-/* Dialog field: 44 tall on the modal's 332 content column, r22, hairline
-   border, pad 14/7, 14/22 wt400 primary text, caption placeholder. Focus
-   keeps the resting border (design shows no focus ring). */
-.modalInput {
-  box-sizing: border-box;
-  width: 100%;
-  height: 44px;
-  padding: 7px 14px;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 22px;
-  outline: none;
-  background: transparent;
-  font-size: 14px;
-  font-weight: 400;
-  line-height: 22px;
-  color: var(--dsw-alias-label-primary);
+:global([data-layout-frame][data-mobile]) .root {
+  flex: 1 0 auto;
+  display: grid;
+  align-items: center;
+  padding-block: 20px;
 }
 
-.modalInput::placeholder {
-  color: var(--dsw-alias-label-caption);
+:global([data-layout-frame][data-mobile]) .headline {
+  grid-template-columns: 1fr;
+  gap: 14px;
 }
 
-.modalInput:disabled {
-  color: var(--dsw-alias-label-dimmed);
+:global([data-layout-frame][data-mobile]) .headlineText {
+  font-size: 24px;
+  font-weight: 550;
+  letter-spacing: -0.025em;
 }
 
-.modalAction {
-  min-width: 72px;
+:global([data-layout-frame][data-mobile]) .previewBadge {
+  display: none;
 }
 
-.modalError {
-  margin-top: 8px;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--dsw-alias-state-error-primary);
+@media (max-height: 540px) {
+  :global([data-layout-frame][data-mobile]) .root {
+    display: none;
+  }
 }

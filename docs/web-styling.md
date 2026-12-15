@@ -18,6 +18,18 @@ Global style sheets belong in `ui-theme/src/styles/`. Component styles live besi
 - Put presentation in CSS. Inline React styles may pass component-local custom-property values but must not encode theme branches.
 - Preserve keyboard focus visibility and reduced-motion behavior when adding transitions or hover-only controls.
 
+## Brand colors
+
+The workspace uses warm gray surfaces and the original blue accent in both modes. The [Hydra mark](../packages/client/ui-primitives/src/hydra-logo-paths.ts) keeps its own seven colors. Use the shared semantic aliases for actions, selection and focus.
+
+## Icons
+
+Choose a named [SVG primitive](../packages/client/ui-primitives/src/icons/index.tsx) for every action and status indicator. Keep artwork vector throughout. Avoid character glyphs, emoji, CSS triangles, icon fonts, bitmap favicons and SVG wrappers around images. Keep shortcut labels, units, diff content and user attachments as data. The OS launcher and website have separate [artwork](../assets/branding/README.md).
+
+Prefer 16px glyphs for actions, 14px for disclosures and 20px for navigation. Give an icon-only button a localized name, at least a 28px target and visible keyboard focus. Hide decorative artwork from assistive technology. Put expanded or pressed state on the control. Use text with color for errors and risk decisions.
+
+`pnpm run verify-ui-controls` checks literal icon substitutes directly inside buttons and summaries, and rejects embedded images in the shared icon and logo sources. Review conditional icons, nested markup, generated content and native templates separately.
+
 ## Form controls and dropdowns
 
 Native text inputs, selects, textareas, and value-picker buttons declare `data-hydra-control`. [`controls.css`](../packages/client/ui-theme/src/styles/controls.css) owns their border, fill, radius, typography, and interaction states. Feature CSS owns width, flex layout, textarea extent, and space reserved for an adjacent icon; it must not redefine the shared chrome.

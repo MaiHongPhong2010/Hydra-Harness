@@ -2,13 +2,14 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 122px;
+  flex: none;
+  white-space: nowrap;
   height: 32px;
   padding: 6px 12px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 18px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-primary);
-  background: transparent;
+  background: var(--dsw-alias-bg-layer-1);
   font: 400 13px/20px var(--dsw-font-family);
   cursor: pointer;
 }
@@ -20,13 +21,13 @@
   position: fixed;
   z-index: 1100;
   box-sizing: border-box;
-  width: 304px;
+  width: 336px;
   max-width: calc(100vw - 24px);
   max-height: min(640px, calc(100dvh - 24px));
   overflow: auto;
-  padding: 10px;
+  padding: 12px;
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 16px;
+  border-radius: var(--dsw-radius-panel);
   background: var(--dsw-specific-menu);
   box-shadow: var(--dsw-shadow-lv3);
   color: var(--dsw-alias-label-primary);
@@ -45,20 +46,20 @@
 .popover:focus { outline: none; }
 .section + .section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--dsw-alias-border-l2); }
 .heading { display: flex; align-items: center; justify-content: space-between; min-height: 28px; padding: 0 5px 4px; }
-.heading h3 { margin: 0; color: var(--dsw-alias-label-secondary); font: 400 12px/18px var(--dsw-font-family); }
+.heading h3 { margin: 0; color: var(--dsw-alias-label-primary); font: 600 14px/22px var(--dsw-font-family); }
 
 .item,
 .sources li {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   box-sizing: border-box;
   min-width: 0;
   width: 100%;
   min-height: 32px;
   padding: 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--dsw-radius-control);
   color: inherit;
   background: transparent;
   font: inherit;
@@ -81,7 +82,7 @@
 .item[aria-expanded="true"] .chevron { transform: rotate(180deg); }
 .iconButton { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; color: var(--dsw-alias-label-secondary); background: transparent; cursor: pointer; }
 .iconButton:disabled { opacity: .5; cursor: default; }
-.button:focus-visible, .item:focus-visible, .iconButton:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
+.button:focus-visible, .item:focus-visible, .iconButton:focus-visible { outline: 2px solid var(--dsw-alias-focus-ring); outline-offset: 2px; }
 
 .details { margin: 4px 6px 8px 34px; padding: 4px 0 4px 10px; border-left: 1px solid var(--dsw-alias-border-l2); color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 18px; overflow-wrap: anywhere; }
 .details dl, .details p { margin: 0; }

@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { IconChevronDownOutline14 } from '@hydraharness/harness-client-ui-primitives'
 import type { SettingsScope, SettingsScopeSnapshot, SnapshotStore } from '@hydraharness/harness-client-runtime/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
 import type { InstructionsState } from './instructions-store.ts'
@@ -87,6 +88,16 @@ const PERSONALITY_OPTIONS: readonly { value: Personality; key: PersonalizationKe
   { value: 'none', key: 'personalityNone' },
 ]
 
+function PromptSummary({ label, badge }: { label: string; badge: string | undefined }) {
+  return (
+    <summary className={css.summary}>
+      {label}
+      {badge !== undefined && <span className={css.badge}>{badge}</span>}
+      <span className={css.chevron} aria-hidden="true"><IconChevronDownOutline14 /></span>
+    </summary>
+  )
+}
+
 /**
  * Render the Personalization section content column.
  * @param props - composed slot props.
@@ -142,10 +153,7 @@ export function PersonalizationSection(props: PersonalizationSectionProps): Reac
       <section className={css.group} aria-label={t('promptsTitle')}>
         <h3 className={css.groupTitle}>{t('promptsTitle')}</h3>
         <details className={css.prompt}>
-          <summary className={css.summary}>
-            {t('instructionsTitle')}
-            {dirty ? <span className={css.badge}>{t('unsaved')}</span> : null}
-          </summary>
+          <PromptSummary label={t('instructionsTitle')} badge={dirty ? t('unsaved') : undefined} />
           <div className={css.group}>
             <div className={css.groupHead}>
               <p className={css.groupDesc}>{t('instructionsDescription')}</p>
@@ -184,10 +192,7 @@ export function PersonalizationSection(props: PersonalizationSectionProps): Reac
           </div>
         </details>
         {!workspace && <details className={css.prompt}>
-          <summary className={css.summary}>
-            {t('personalityTitle')}
-            {selectedPersonality !== currentPersonality ? <span className={css.badge}>{t('unsaved')}</span> : null}
-          </summary>
+          <PromptSummary label={t('personalityTitle')} badge={selectedPersonality !== currentPersonality ? t('unsaved') : undefined} />
           <div className={css.group}>
             <p className={css.groupDesc}>{t('personalityDescription')}</p>
             <div className={css.personalityRow}>

@@ -1,6 +1,7 @@
 // JsonBlock: collapsible JSON block (conversation side; independent from the RPC panel's PayloadJson to avoid cross-panel coupling).
 
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
+import { IconChevronDownOutline14, IconChevronRightOutline14 } from '../icons/index.tsx'
 import css from './JsonBlock.module.css'
 
 const MAX_CHARS = 20_000
@@ -18,6 +19,7 @@ export function JsonBlock({ label, payload, defaultOpen = false, truncatedLabel 
   truncatedLabel?: ((total: number) => string) | undefined
 }) {
   const [open, setOpen] = useState(defaultOpen)
+  const bodyId = useId()
   const body = useMemo(() => {
     if (!open) return ''
     let s: string
@@ -32,10 +34,10 @@ export function JsonBlock({ label, payload, defaultOpen = false, truncatedLabel 
   }, [open, payload, truncatedLabel])
   return (
     <div className={css.root}>
-      <button type="button" className={css.toggle} onClick={() => { setOpen(v => !v) }}>
-        {open ? '▾' : '▸'} {label}
+      <button type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={() => { setOpen(v => !v) }}>
+        <span aria-hidden="true">{open ? <IconChevronDownOutline14 /> : <IconChevronRightOutline14 />}</span> {label}
       </button>
-      {open && <pre className={css.body}>{body}</pre>}
+      {open && <pre id={bodyId} className={css.body}>{body}</pre>}
     </div>
   )
 }

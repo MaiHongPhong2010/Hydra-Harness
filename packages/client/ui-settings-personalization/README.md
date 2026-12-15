@@ -1,6 +1,6 @@
 # @hydraharness/harness-client-ui-settings-personalization
 
-Settings → Personalization section (nav order `1`): System prompts groups custom instructions and personality into separate native disclosure panels, collapsed on section entry. Each editor stages changes until its Save button is pressed. Registers `settings.section` (`id: 'personalization'`) using [`ui-settings`](../ui-settings/README.md)'s existing slot, `ctx.settingsScope`, and locale contracts.
+Settings → Personalization section (nav order `1`): System prompts groups custom instructions and personality into separate native disclosure panels, collapsed on section entry. The summaries use the same SVG chevron as Select model. It points down when closed and up when open. Each editor stages changes until its Save button is pressed. Registers `settings.section` (`id: 'personalization'`) using [`ui-settings`](../ui-settings/README.md)'s existing slot, `ctx.settingsScope`, and locale contracts.
 
 - **Custom instructions** load and save through the personalization RPC pair (`settings.readInstructions`/`writeInstructions`, [`@hydraharness/harness-host-apiproxy`](../../host/apiproxy/README.md)), which stores the document at `$HYDRA_HOME/AGENTS.md`. The editor's `expectedRevision` fences writes against the document's SHA-256 content hash; a stale write surfaces as a distinct `conflict` status with a reload affordance, never a silent overwrite.
 - **Memory** manages saved local memories and global memory defaults through the Host's memory RPCs and settings namespace.

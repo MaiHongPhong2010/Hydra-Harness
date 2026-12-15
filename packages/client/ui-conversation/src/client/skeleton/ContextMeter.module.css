@@ -112,15 +112,15 @@
 }
 
 .colorSystem {
-  --meter-tint: var(--dsw-static-neutral-bluish-400);
+  --meter-tint: var(--dsw-alias-label-tertiary);
 }
 
 .colorTools {
-  --meter-tint: var(--dsw-static-flow-accent-hover);
+  --meter-tint: var(--dsw-alias-button-primary-hover);
 }
 
 .colorMessages {
-  --meter-tint: var(--dsw-static-flow-accent);
+  --meter-tint: var(--dsw-alias-brand-primary);
 }
 
 .rows {

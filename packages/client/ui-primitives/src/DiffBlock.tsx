@@ -1,7 +1,7 @@
 // DiffBlock: the inline-diff surface for a file mutation (write/edit) — a copy
 // control over one or more per-file hunks, each a bold path header followed by
 // the removed block (`-`, error color) and the added block (`+`, success
-// color), with a dim `└ +A -R · N file(s)` footer. Unlike the TUI's exact
+// color), with a dim file and line count footer. Unlike the TUI's exact
 // changed-row comparison, this block renders the old and new sides in full.
 // Both front ends share the line-terminator rule and distinct-path file count.
 // Output never soft-wraps — an aligned source line keeps its indentation and
@@ -10,6 +10,7 @@
 
 import { useCallback, useMemo, useState } from 'react'
 import clsx from 'clsx'
+import { IconTreeCorner8x10 } from './icons/index.tsx'
 import { writeClipboard } from './clipboard.ts'
 import css from './DiffBlock.module.css'
 
@@ -189,7 +190,7 @@ export function DiffBlock({ diffs, maxLines = DEFAULT_DIFF_MAX_LINES, className 
           <div key={index} className={clsx(css.line, ROW_CLASS[row.kind])}>{row.text}</div>
         ))}
       </div>
-      <div className={css.footer}>└ +{added} -{removed} · {files} file{files === 1 ? '' : 's'}</div>
+      <div className={css.footer}><span aria-hidden="true"><IconTreeCorner8x10 /></span> +{added} -{removed} · {files} file{files === 1 ? '' : 's'}</div>
     </div>
   )
 }

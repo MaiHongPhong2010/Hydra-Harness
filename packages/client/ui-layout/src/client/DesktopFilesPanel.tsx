@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import {
   CodeBlock,
   IconBrowseOutline16,
@@ -11,6 +11,7 @@ import {
   IconCopyOutline16,
   IconDataOutline16,
   IconEditOutline16,
+  IconDotFill8,
   IconFolderClose16,
   IconFolderOpen16,
   IconPlusOutline16,
@@ -659,6 +660,7 @@ export function DesktopFilesPanel(props: {
     if (!window.confirm(`Discard unsaved changes in "${fileName(document.path)}"?`)) return
     updateDocument(current => current === undefined ? current : { ...current, draft: current.savedContent })
     setShowDiff(false)
+    setError(undefined)
   }, [dirty, document, updateDocument])
 
   const startCreate = (kind: CreateDraft['kind'], parent = selectedDirectory ?? rootPath) => {
@@ -1239,8 +1241,8 @@ export function DesktopFilesPanel(props: {
   const lineCount = document ? document.draft.split('\n').length : 1
 
   return (
-    <div className={css.surface} style={{ gridTemplateColumns: `${sidebarWidth}px 4px minmax(0, 1fr)` }} data-files-root={rootPath}>
-      <aside className={css.treePane} style={{ width: sidebarWidth }}>
+    <div className={css.surface} style={{ '--hydra-file-explorer-width': `${sidebarWidth}px` } as CSSProperties} data-files-root={rootPath}>
+      <aside className={css.treePane}>
         {/* OPEN EDITORS Section */}
         <div className={css.section}>
           <div
@@ -1306,7 +1308,7 @@ export function DesktopFilesPanel(props: {
                     <FileIcon path={doc.path} />
                     <span className={css.openEditorName}>{name}</span>
                     {dirPath !== '' && <span className={css.openEditorPath}>{dirPath}</span>}
-                    {isDocDirty && <span className={css.tabDirty} aria-hidden="true" title="Unsaved changes">●</span>}
+                    {isDocDirty && <span className={css.tabDirty} aria-hidden="true" title="Unsaved changes"><IconDotFill8 /></span>}
                     <button
                       type="button"
                       className={css.openEditorClose}
@@ -1326,7 +1328,7 @@ export function DesktopFilesPanel(props: {
         </div>
 
         {/* WORKSPACE FILES Section */}
-        <div className={css.section} style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+        <div className={`${css.section} ${css.workspaceSection}`}>
           <div
             className={css.sectionHeader}
             role="button"
@@ -1521,8 +1523,10 @@ export function DesktopFilesPanel(props: {
                         }
                       }}
                     >
-                      <span className={css.symbolBadge} data-kind={sym.kind}>
-                        {sym.kind === 'function' ? 'ƒ' : sym.kind === 'class' ? 'C' : sym.kind === 'interface' ? 'I' : sym.kind === 'type' ? 'T' : '#'}
+                      <span className={css.symbolBadge} data-kind={sym.kind} aria-hidden="true">
+                        {sym.kind === 'heading' ? <IconEditOutline16 size={14} />
+                          : sym.kind === 'function' ? <IconCodeOutline16 size={14} />
+                            : <IconDataOutline16 size={14} />}
                       </span>
                       <span className={css.symbolName}>{sym.name}</span>
                       <span className={css.symbolLine}>:{sym.line}</span>
@@ -1569,7 +1573,7 @@ export function DesktopFilesPanel(props: {
                   >
                     <FileIcon path={doc.path} />
                     <span className={css.tabName}>{fileName(doc.path)}</span>
-                    {isTabDirty && <span className={css.tabDirty} aria-hidden="true" title="Unsaved changes">●</span>}
+                    {isTabDirty && <span className={css.tabDirty} aria-hidden="true" title="Unsaved changes"><IconDotFill8 /></span>}
                     <button
                       type="button"
                       className={css.tabClose}
@@ -1701,7 +1705,7 @@ export function DesktopFilesPanel(props: {
                 )
               })}
             </div>
-            {dirty && <span className={css.dirty} aria-label="Unsaved changes">●</span>}
+            {dirty && <span className={css.dirty} role="img" aria-label="Unsaved changes"><IconDotFill8 /></span>}
           </nav>
         )}
 
@@ -1749,12 +1753,13 @@ export function DesktopFilesPanel(props: {
             <button
               type="button"
               className={css.gotoLineBtn}
+              aria-label="Close go to line"
               onClick={() => {
                 setShowGotoLine(false)
                 setGotoLineValue('')
               }}
             >
-              ✕
+              <span aria-hidden="true"><IconCloseOutline16 size={14} /></span>
             </button>
           </div>
         )}

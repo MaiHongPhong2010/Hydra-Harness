@@ -16,7 +16,11 @@ The host half registers the [`ui-theme.preference` settings section](2026-08-06-
 
 The bootstrap logic recognizes only the built-in `light`, `dark`, and `system` semantics. It registers no listeners and does not resolve third-party themes or token overrides. After the browser-side plugin tree activates, ThemeRuntime remains authoritative for theme state, and ThemePresenter writes the complete resolved result back to the same DOM state and owns subsequent updates and disposal.
 
+The packaged Rust Host reads its validated theme setting when rendering the local index. It supplies an explicit light or dark choice in `data-hydra-appearance` on the body. System and non-loopback pages omit the attribute. The shared bootstrap reads only the two known overrides. The shell supplies its own warm canvas and text colors and blue activity indicator until the theme stylesheet loads, including when loading fails.
+
 ## Verification
+
+The native settings test covers accepted values, revision conflicts, invalid edits and restart. The browser checks sample the loading page with the theme request held, confirm the original canvas and selected border, then verify preference changes after loading.
 
 ui-theme's unit tests cover activation without either optional Host service, the script position, Host-setting precedence, the OS preference, missing `matchMedia`, input without a body, live settings reads, and disposal of the Host registrations with the plugin fiber. A Chromium scenario for the real web composition selects the durable dark preference, holds the plugin bundle request open to keep the loading page observable, then asserts that the index response produces a dark background, the body attribute, and the root element's `color-scheme`. The change does not alter the accessibility tree, so it produces no new page golden.
 

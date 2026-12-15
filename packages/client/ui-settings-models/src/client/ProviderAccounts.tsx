@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import type {
   AuthorizationAttemptView, AuthorizationEntryView, AuthorizationUsageView, IApiClient,
 } from '@hydraharness/harness-api-remotes/client'
-import { Button, Modal, Tooltip } from '@hydraharness/harness-client-ui-primitives'
+import { Button, IconChevronRightOutline14, IconRefreshOutline14, Modal, Tooltip } from '@hydraharness/harness-client-ui-primitives'
 import { messageOf } from './store.ts'
 import type { en } from './locales.ts'
 import styles from './ModelsSection.module.css'
@@ -29,7 +29,7 @@ function CookieFileInput({ id, busy, failure, t, onValue, read }: {
   return <>
     <p id={`auth-${id}-hint`} className={styles['advancedHint']}>{t('geminiWebImportHint')}</p>
     <details className={styles['customized']}>
-      <summary className={styles['customizedSummary']}>{t('geminiWebCopyGuide')}</summary>
+      <summary className={styles['customizedSummary']}><span aria-hidden="true"><IconChevronRightOutline14 /></span>{t('geminiWebCopyGuide')}</summary>
       <ol className={styles['advancedHint']}>
         <li>{t('geminiWebCopyInstall')} <a href="https://cookie-editor.com/" target="_blank" rel="noopener noreferrer">Cookie-Editor</a>.</li>
         <li>{t('geminiWebCopyOpen')}</li>
@@ -595,7 +595,7 @@ export function ProviderAccounts({ flowKey, method, mode = 'manage', api, deepse
                       onClick={() => { setExpanded(open ? null : account.id) }}>{t(deepseekPlatform ? 'deepseekAccountDetailsButton' : 'accountUsageButton')}</Button>
                     {open && !platformDetails ? <Button size="sm" variant="outline" disabled={disabled || busy || running}
                       aria-label={t('accountUsageRefresh').replace('{account}', account.label)}
-                      onClick={() => { requestUsage(account.id) }}>↻</Button> : null}
+                      onClick={() => { requestUsage(account.id) }}><span aria-hidden="true"><IconRefreshOutline14 /></span></Button> : null}
                     <Button size="sm" variant="outline" className={styles['deleteConfirm']} disabled={disabled || busy || running}
                       aria-label={t(geminiWeb ? 'geminiWebRemoveLabel' : 'accountSignOutLabel').replace('{account}', account.label)}
                       onClick={() => { void removeAccounts([account]) }}>

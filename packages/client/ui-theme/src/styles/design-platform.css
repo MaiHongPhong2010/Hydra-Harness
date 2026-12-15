@@ -254,6 +254,7 @@ body {
   --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-100);
   --dsw-alias-toast-bg: var(--dsw-static-flow-ink);
   --dsw-alias-tooltip-bg: var(--dsw-static-flow-ink);
+  --dsw-alias-tooltip-label: var(--dsw-static-flow-surface);
   --dsw-specific-bubble-highlight: color-mix(in srgb, var(--dsw-static-flow-accent) 12%, var(--dsw-static-flow-surface));
   --dsw-specific-bubble: var(--dsw-static-flow-surface-muted);
   --dsw-specific-input-major: var(--dsw-alias-bg-layer-2);
@@ -347,6 +348,7 @@ body[data-ds-dark-theme] {
   --dsw-alias-state-warn-tertiary: var(--dsw-static-amber-900);
   --dsw-alias-toast-bg: var(--dsw-static-flow-surface-muted);
   --dsw-alias-tooltip-bg: var(--dsw-static-flow-surface-muted);
+  --dsw-alias-tooltip-label: var(--dsw-static-flow-ink);
   --dsw-specific-bubble-highlight: color-mix(in srgb, var(--dsw-static-flow-accent) 18%, var(--dsw-static-flow-surface-muted));
   --dsw-specific-bubble: var(--dsw-static-flow-surface-muted);
   --dsw-specific-input-major: var(--dsw-alias-bg-layer-2);

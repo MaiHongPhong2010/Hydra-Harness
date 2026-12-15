@@ -27,9 +27,11 @@
 }
 
 .sessionRow.selected .title {
-  font-weight: 500;
+  font-weight: 600;
 }
 
+.projectRow:focus-visible,
+.searchResultRow:focus-visible,
 .sessionRow:focus-visible {
   outline: 2px solid var(--dsw-alias-focus-ring);
   outline-offset: -2px;
@@ -57,7 +59,7 @@
   min-height: 48px;
   box-sizing: border-box;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--dsw-radius-control);
   padding: 4px 8px;
   background: transparent;
   cursor: pointer;
@@ -70,7 +72,11 @@
 }
 
 .searchResultRow.selected {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-specific-sidebar-nav-item-active);
+}
+
+.searchResultRow.selected .searchResultTitle {
+  font-weight: 600;
 }
 
 .searchResultHeading {
@@ -86,7 +92,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .searchResultMeta {
@@ -102,8 +108,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
-  line-height: 17px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .searchResultWorkspace {
@@ -126,7 +132,7 @@
 }
 
 .projectRow .rowActions {
-  height: 20px;
+  height: 28px;
 }
 
 /* Session cell (figma): pad 8, a 16px status slot, then a 4px title gap. */
@@ -176,8 +182,10 @@
 
 /* Project leading slot: folder by default, expand arrow on row hover. */
 .projectRow .chevron { display: none; }
-.projectRow:hover .chevron { display: inline-flex; }
-.projectRow:hover .folder { display: none; }
+.projectRow:hover .chevron,
+.projectRow:focus-within .chevron { display: inline-flex; }
+.projectRow:hover .folder,
+.projectRow:focus-within .folder { display: none; }
 
 /* Expand arrow (filled triangle): points right closed, rotates to point down open. */
 .arrow {
@@ -202,7 +210,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
-  line-height: 20px;
+  line-height: 22px;
 }
 
 .renameInput {
@@ -247,18 +255,20 @@
   flex: none;
   display: none;
   align-items: center;
-  gap: 12px;
+  gap: 4px;
 }
 
 .projectRow:hover .rowActions,
 .projectRow:focus-within .rowActions,
 .sessionRow:hover .rowActions,
+.sessionRow:focus-within .rowActions,
 .projectRow.menuOpen .rowActions,
 .sessionRow.menuOpen .rowActions {
   display: inline-flex;
 }
 
 .sessionRow:hover .time,
+.sessionRow:focus-within .time,
 .sessionRow.menuOpen .time {
   display: none;
 }
@@ -270,8 +280,7 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* Session drag insert marker: a leading chevron and 2px rule between rows,
-   absolutely positioned so it neither resembles a row border nor changes layout. */
+/* An insertion rule is positioned between rows without changing layout. */
 .sessionRow.dropBefore,
 .sessionRow.dropAfter {
   position: relative;
@@ -285,22 +294,8 @@
   left: 0;
   right: 4px;
   height: 12px;
-  background:
-    linear-gradient(
-      55deg,
-      transparent calc(50% - 1px),
-      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),
-      transparent calc(50% + 1px)
-    ) 0 0 / 5px 7px no-repeat,
-    linear-gradient(
-      125deg,
-      transparent calc(50% - 1px),
-      var(--dsw-alias-state-business-primary) calc(50% - 1px) calc(50% + 1px),
-      transparent calc(50% + 1px)
-    ) 0 5px / 5px 7px no-repeat,
-    linear-gradient(
-      var(--dsw-alias-state-business-primary) 0 0
-    ) 4px 5px / calc(100% - 4px) 2px no-repeat;
+  border-top: 2px solid var(--dsw-alias-state-business-primary);
+  transform: translateY(5px);
   pointer-events: none;
 }
 
@@ -312,7 +307,7 @@
   bottom: -7px;
 }
 
-/* Hover-card body (figma 169:16903): dark surface, fixed colors both themes. */
+/* Hover-card text follows the shared tooltip surface in either theme. */
 .hoverContent {
   display: flex;
   flex-direction: column;
@@ -322,21 +317,21 @@
 .hoverTitle {
   font-size: 14px;
   line-height: 20px;
-  color: #FFFFFF;
+  color: var(--dsw-alias-tooltip-label);
   overflow-wrap: break-word;
 }
 
 .hoverPath {
   font-size: 12px;
   line-height: 16px;
-  color: #CFD3D6;
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 80%, transparent);
   word-break: break-all;
 }
 
 .hoverTime {
   font-size: 12px;
   line-height: 16px;
-  color: #CFD3D6;
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 80%, transparent);
 }
 
 .hoverStatus {
@@ -345,7 +340,7 @@
   gap: 8px;
   font-size: 12px;
   line-height: 20px;
-  color: #ADB2B8;
+  color: color-mix(in srgb, var(--dsw-alias-tooltip-label) 72%, transparent);
 }
 
 .iconButton {
@@ -353,10 +348,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-control);
   padding: 0;
   background: transparent;
   cursor: pointer;
@@ -364,7 +359,13 @@
 }
 
 .iconButton:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
+}
+
+.iconButton:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: -2px;
 }
 
 /* Chevrons ride the caption grey (#ADB2B8); the folder glyph stays one step

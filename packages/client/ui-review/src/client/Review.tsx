@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import type { InjectFace, PropsRuntime } from '@hydraharness/harness-client-ui-slots'
 import type { ReviewChange, ReviewHunk, ReviewMode, WorkspaceReviewFile } from '@hydraharness/harness-fs-review/client'
 import type { ReviewHistory, ReviewSnapshot } from './history.ts'
+import { IconArrowDownOutline16, IconChevronDownOutline14, IconChevronLeftOutline14, IconChevronRightOutline14, IconPlusOutline16, IconSquareOutline16, IconUndoOutline16 } from '@hydraharness/harness-client-ui-primitives'
 import { DiffView } from './DiffView.tsx'
 import css from './Review.module.css'
 
@@ -170,9 +171,9 @@ function FileTreeView({
               >
                 <span className={css.folderChevron} aria-hidden="true">
                   {isCollapsed ? (
-                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M4.5 2.5L8 6L4.5 9.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                    <IconChevronRightOutline14 size={10} />
                   ) : (
-                    <svg width="10" height="10" viewBox="0 0 12 12" fill="none"><path d="M2.5 4.5L6 8L9.5 4.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                    <IconChevronDownOutline14 size={10} />
                   )}
                 </span>
                 <span className={css.folderName}>{node.name}</span>
@@ -213,13 +214,13 @@ function FileTreeView({
           >
             <span className={cx(css.treeBadge, statusClass)} aria-label={node.change.status}>
               {statusLetter}
-              {node.change.status === 'modified' && <span className={css.badgeArrow} aria-hidden="true">↓</span>}
+              {node.change.status === 'modified' && <span className={css.badgeArrow} aria-hidden="true"><IconArrowDownOutline16 size={10} /></span>}
             </span>
             <span className={css.fileName}>{node.name}</span>
             <span className={css.treeIndicator} aria-hidden="true">
-              {isDone && <span className={css.treeIconUndone}>U</span>}
-              {isAdd && <span className={css.treeIconAdd}>+</span>}
-              {!isDone && !isAdd && <span className={css.treeIconBox}>⊡</span>}
+              {isDone && <span className={css.treeIconUndone}><IconUndoOutline16 size={11} /></span>}
+              {isAdd && <span className={css.treeIconAdd}><IconPlusOutline16 size={11} /></span>}
+              {!isDone && !isAdd && <span className={css.treeIconBox}><IconSquareOutline16 size={9} /></span>}
             </span>
           </button>
         )
@@ -265,7 +266,7 @@ export function ChangeRow({ change, pending, act, diffMode = 'unified', wordWrap
         <summary>
           <span className={cx(css.statusBadge, statusClass)} aria-label={change.status}>
             {statusLetter}
-            {change.status === 'modified' && <span className={css.badgeArrow} aria-hidden="true">↓</span>}
+            {change.status === 'modified' && <span className={css.badgeArrow} aria-hidden="true"><IconArrowDownOutline16 size={10} /></span>}
           </span>
           <span className={completed ? css.undone : css.filePath}>{change.path}</span>
           <span className={css.additions}>+{change.additions}</span>
@@ -456,7 +457,7 @@ export function ReviewPanel({ useReview, act, refresh, ownerSessionId, useWorksp
           <button type="button" aria-label="Toggle view mode" onClick={() => { setSingleFile(value => !value) }}>{singleFile ? 'All files' : 'One file'}</button>
           <button type="button" aria-label={expansion.open ? 'Collapse all diffs' : 'Expand all diffs'} onClick={() => { setExpansion(value => ({ open: !value.open, revision: value.revision + 1 })) }}>{expansion.open ? 'Collapse all' : 'Expand all'}</button>
           <details className={css.preferences}>
-            <summary>Diff preferences</summary>
+            <summary>Diff preferences <span className={css.preferencesChevron} aria-hidden="true"><IconChevronDownOutline14 /></span></summary>
             <div className={css.popover}>
               <label className={css.prefRow}>
                 <span>Diff layout</span>
@@ -477,9 +478,9 @@ export function ReviewPanel({ useReview, act, refresh, ownerSessionId, useWorksp
       {paths.length > 0 && <div className={css.banner}>
         <span>{singleFile ? 'Showing one file at a time' : `Showing all ${paths.length} changed files`}</span>
         {singleFile && <div className={css.bannerNav}>
-          <button type="button" className={css.bannerNavBtn} aria-label="Previous file" disabled={currentIndex <= 0} onClick={() => { setSelectedPath(paths[currentIndex - 1]) }}>‹</button>
+          <button type="button" className={css.bannerNavBtn} aria-label="Previous file" disabled={currentIndex <= 0} onClick={() => { setSelectedPath(paths[currentIndex - 1]) }}><span aria-hidden="true"><IconChevronLeftOutline14 /></span></button>
           <span className={css.bannerNavCount}>{currentIndex + 1} of {paths.length}</span>
-          <button type="button" className={css.bannerNavBtn} aria-label="Next file" disabled={currentIndex >= paths.length - 1} onClick={() => { setSelectedPath(paths[currentIndex + 1]) }}>›</button>
+          <button type="button" className={css.bannerNavBtn} aria-label="Next file" disabled={currentIndex >= paths.length - 1} onClick={() => { setSelectedPath(paths[currentIndex + 1]) }}><span aria-hidden="true"><IconChevronRightOutline14 /></span></button>
         </div>}
       </div>}
       <div className={css.workspace}>

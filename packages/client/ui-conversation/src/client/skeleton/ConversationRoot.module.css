@@ -27,8 +27,9 @@
 
 .header {
   position: relative;
+  container-type: inline-size;
   flex: none;
-  padding: 16px 32px 0 24px;
+  padding: 12px clamp(12px, 2vw, 24px) 0;
   border-bottom: 1px solid transparent;
 }
 
@@ -53,7 +54,7 @@
 .titleRow {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: 8px;
   min-height: 32px;
 }
 
@@ -180,26 +181,25 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  margin-left: 20px;
+  margin-left: 8px;
 }
 
 .headerUtilities:empty {
   display: none;
 }
 
-/* figma Tab_Group 34:11441: 35px strip, gap 36, pad-left 8, tabs bottom-aligned. */
 .tabs {
   position: relative;
   z-index: 1;
   display: flex;
-  gap: 36px;
+  gap: 24px;
   margin-top: 4px;
   padding-left: 8px;
 }
 
 .viewTabs {
   display: flex;
-  gap: 36px;
+  gap: 24px;
   min-width: 0;
 }
 
@@ -217,15 +217,14 @@
   white-space: nowrap;
 }
 
-/* figma .Tab 34:11442: 13/16 text (figma wt510, rendered 500), gap 8 to the 2px bar. */
 .tab {
   position: relative;
-  padding: 0 0 11px;
+  padding: 0 0 10px;
   border: none;
   background: transparent;
   font-size: 13px;
-  line-height: 16px;
-  font-weight: 500;
+  line-height: 20px;
+  font-weight: 600;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
 }
@@ -241,9 +240,6 @@
   background: transparent;
 }
 
-/* Selected tab is blue, not ink: brand-primary resolves to neutral black in
-   this token sheet, so the selected state rides the business blue — the
-   nearest semantic token that stays blue in both themes. */
 .tabActive {
   color: var(--dsw-alias-state-business-primary);
 }
@@ -386,6 +382,7 @@
    NOT absolute+transform: a transform would make this box the containing
    block for position:fixed descendants (pickers/modals), shrinking them. */
 .composerHero {
+  container-type: inline-size;
   position: relative; /* .heroGlow positioning context */
   align-self: center;
   /* figma 75:8208 drew 12 between all three rows; the workspace row now sits
@@ -406,6 +403,7 @@
    it behind the in-flow hero content inside this stacking context. */
 .heroGlow {
   position: absolute;
+  color: var(--dsw-alias-brand-primary);
   left: 50%;
   bottom: 92px;
   z-index: -1;
@@ -418,18 +416,23 @@
 .heroWorkspaceRow {
   display: flex;
   align-items: center;
-  gap: 2px;
+  flex-wrap: wrap;
+  gap: 8px;
   min-width: 0;
-  margin-top: 4px;
-  /* figma drew px 8; nudged +12 so the chip's folder glyph lines up closer to
-     the card's inner controls below. */
-  padding-left: 20px;
+  padding-inline: var(--hydra-composer-side-clearance);
+}
+
+@container (max-width: 352px) {
+  .heroWorkspaceRow {
+    gap: 4px;
+    padding-inline: 8px;
+  }
 }
 
 /* Hero: the composer sits inside the session scroll body; center there so
    the tree seat matches active (sticky footer) without a Root remount. */
 .root[data-phase='hero'] .scrollBody {
-  justify-content: center;
+  justify-content: safe center;
   overflow-y: auto;
 }
 
@@ -437,4 +440,151 @@
    mounted but invisible so no wrong layout flashes before the phase lands. */
 .root[data-phase='settling'] .composerSeat {
   visibility: hidden;
+}
+
+@container (max-width: 440px) {
+  .titleRow,
+  .titleCluster,
+  .headerActions,
+  .headerUtilities {
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .titleCluster { flex: 1 1 100%; }
+  .headerUtilities { margin-left: 0; }
+  .crumbs { max-width: 100%; }
+
+  .tabs,
+  .viewTabs {
+    gap: 12px;
+    padding-left: 0;
+  }
+
+  .tab { min-width: 0; }
+}
+
+/* The phone's top controls live in the frame. Keep one resident composer
+   across both phases and give the space above it to the greeting. */
+:global([data-layout-frame][data-mobile]) .root {
+  flex: 1;
+  min-height: 0;
+  height: auto;
+}
+
+/* The title extends into the middle of the frame bar. The center column clips the outer edges. */
+:global([data-layout-frame][data-mobile]) .root[data-phase='active'] {
+  overflow: visible;
+}
+
+:global([data-layout-frame][data-mobile]) .header {
+  padding: 0 16px;
+}
+
+:global([data-layout-frame][data-mobile]) .titleRow {
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+}
+
+:global([data-layout-frame][data-mobile]) .titleCluster {
+  display: contents;
+}
+
+:global([data-layout-frame][data-mobile]) .crumbs {
+  position: absolute;
+  top: calc(-1 * var(--hydra-mobile-bar-height));
+  inset-inline: 56px;
+  justify-content: center;
+  height: var(--hydra-mobile-bar-height);
+}
+
+:global([data-layout-frame][data-mobile]) .crumbCurrent {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+:global([data-layout-frame][data-mobile]) .headerUtilities {
+  margin-left: 0;
+}
+
+:global([data-layout-frame][data-mobile]) .tabs {
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 0;
+}
+
+:global([data-layout-frame][data-mobile]) .viewTabs {
+  gap: 20px;
+}
+
+:global([data-layout-frame][data-mobile]) .tab {
+  padding-block: 10px;
+}
+
+:global([data-layout-frame][data-mobile]) .scrollBody {
+  scrollbar-gutter: auto;
+}
+
+:global([data-layout-frame][data-mobile]) .root[data-phase='hero'] .scrollBody {
+  justify-content: flex-start;
+}
+
+:global([data-layout-frame][data-mobile]) .composerSeat {
+  --hydra-composer-text-max-height: min(240px, 30dvh);
+  padding-bottom: max(16px, env(safe-area-inset-bottom, 0px));
+}
+
+:global([data-layout-frame][data-mobile]) .root[data-phase='hero'] .composerSeat,
+:global([data-layout-frame][data-mobile]) .composerHero {
+  flex: 1 0 auto;
+}
+
+:global([data-layout-frame][data-mobile]) .composerHero {
+  justify-content: safe flex-end;
+  gap: 8px;
+  padding-bottom: 0;
+}
+
+:global([data-layout-frame][data-mobile]) .heroGlow {
+  display: none;
+}
+
+:global([data-layout-frame][data-mobile]) .heroWorkspaceRow {
+  flex-wrap: nowrap;
+  justify-content: center;
+  gap: 4px;
+  padding-inline: var(--hydra-composer-side-clearance);
+}
+
+:global([data-layout-frame][data-mobile]) .heroWorkspaceRow :global(button[data-hydra-control='compact']) {
+  flex: 0 1 auto;
+  min-height: 40px;
+  min-width: 0;
+  gap: 6px;
+  padding: 0 clamp(4px, calc(10vw - 28px), 8px);
+  background: transparent;
+  border: 0;
+  color: var(--dsw-alias-label-secondary);
+}
+
+:global([data-layout-frame][data-mobile]) .heroWorkspaceRow :global(button[data-hydra-control='compact']:is(:hover, [aria-expanded='true'])) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+:global([data-layout-frame][data-mobile]) .heroWorkspaceRow :global([data-slot='conversation.hero.agentPreset']) > * {
+  min-width: 0;
+}
+
+:global([data-layout-frame][data-mobile]) .scrollBody:has([data-conversation-composer-overlay]) > .composerSeat {
+  right: 0;
+}
+
+.workspaceError {
+  padding-inline: var(--hydra-composer-side-clearance);
+  font-size: 14px;
+  color: var(--dsw-alias-state-error-primary);
 }

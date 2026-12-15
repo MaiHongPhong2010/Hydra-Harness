@@ -12,10 +12,12 @@ import { DEFAULT_PREFERENCE, type ThemePreference } from './theme-settings.ts'
 function bootThemeScript(preference: ThemePreference): string {
   return `(() => {
   const preference = ${JSON.stringify(preference)}
-  const systemDark = preference === 'system'
+  const native = document.body.dataset.hydraAppearance
+  const selected = native === 'light' || native === 'dark' ? native : preference
+  const systemDark = selected === 'system'
     && typeof matchMedia !== 'undefined'
     && matchMedia('(prefers-color-scheme: dark)').matches
-  const dark = preference === 'dark' || systemDark
+  const dark = selected === 'dark' || systemDark
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light'
   document.body.toggleAttribute('data-ds-dark-theme', dark)
 })()`

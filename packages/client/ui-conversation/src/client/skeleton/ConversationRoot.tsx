@@ -7,6 +7,7 @@ import clsx from 'clsx'
 import type { WorkspaceId } from '@hydraharness/harness-client-runtime/client'
 import type { ConversationSlotProps, InputZone } from '../contract/slots.ts'
 import { HeroGlow, HeroShell, WorkspaceChip, workspaceLabel } from './EmptyHero.tsx'
+import { HomeShortcuts, HomeSwitcher } from './MobileHome.tsx'
 import css from './ConversationRoot.module.css'
 
 /** Full props composed from the slot contract. */
@@ -14,7 +15,7 @@ export type ConversationRootProps = ConversationSlotProps
 
 export function ConversationRoot({
   sessionId, useSession, useSessions, useWorkspaces, useInput, useComposerBlock,
-  renderSlot, renderSlotChain, selectWorkspace, secondary = false, t,
+  renderSlot, renderSlotChain, selectWorkspace, openSession, inputActions, mobile = false, secondary = false, t,
 }: ConversationRootProps) {
   const openState = useSession(s => s.openState)
   const composerPhase = useSession(s => s.composerPhase)
@@ -29,6 +30,9 @@ export function ConversationRoot({
   const composerBlock = useComposerBlock(block => block)
 
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [work, setWork] = useState(false)
+  const [workspaceError, setWorkspaceError] = useState(false)
+  useEffect(() => { setWork(false); setWorkspaceError(false) }, [sessionId, mobile])
   const [pendingWorkspaceId, setPendingWorkspaceId] = useState<WorkspaceId | undefined>()
   const pickerAnchor = useRef<HTMLButtonElement>(null)
 
@@ -36,8 +40,10 @@ export function ConversationRoot({
   // body so floating controls (ChatView back-to-bottom) clear the composer as
   // it grows. Callback ref, not an effect; stable identity prevents observer
   // churn while the first blank session fills the resident body outlet.
+  const composerElement = useRef<HTMLDivElement | null>(null)
   const seatObserver = useRef<ResizeObserver | null>(null)
   const seatResizeRef = useCallback((seat: HTMLDivElement | null): void => {
+    composerElement.current = seat
     seatObserver.current?.disconnect()
     seatObserver.current = null
     const scroller = seat?.parentElement ?? null
@@ -102,6 +108,18 @@ export function ConversationRoot({
           ? undefined
           : workspaceLabel(cwd)))
 
+  const pickWorkspace = async (workspaceId: WorkspaceId): Promise<void> => {
+    setPickerOpen(false)
+    setWorkspaceError(false)
+    setPendingWorkspaceId(workspaceId)
+    try {
+      await selectWorkspace(workspaceId)
+      setWork(false)
+    } catch {
+      setPendingWorkspaceId(current => current === workspaceId ? undefined : current)
+      setWorkspaceError(true)
+    }
+  }
   const heroWorkspaceRow = (
     <div className={css.heroWorkspaceRow}>
       <WorkspaceChip
@@ -116,13 +134,7 @@ export function ConversationRoot({
         open: pickerOpen,
         anchorRef: pickerAnchor,
         selectedId: pendingWorkspaceId ?? sessionWorkspace?.workspaceId,
-        onPick: (workspaceId) => {
-          setPickerOpen(false)
-          setPendingWorkspaceId(workspaceId)
-          void selectWorkspace(workspaceId).catch(() => {
-            setPendingWorkspaceId(current => current === workspaceId ? undefined : current)
-          })
-        },
+        onPick: (workspaceId) => { void pickWorkspace(workspaceId) },
         onClose: () => { setPickerOpen(false) },
       })}
       {renderSlot('conversation.hero.agentPreset', {})}
@@ -165,14 +177,28 @@ export function ConversationRoot({
     footer: !hero && zone !== undefined ? renderSlot('conversation.composer.dock', zone) : null,
   })
 
+  const canStartDraft = !inert && !blocked && inputState?.phase === 'plain' && inputState.draft === ''
+    && inputState.imageIds.length === 0 && !inputState.fileIds?.length && !inputState.browserAnnotationIds?.length
+  const suggestions = hero && sessionId !== undefined && renderSlot('conversation.hero.suggestions', {})
   const composerBar = (
     <div className={clsx(css.composerStack, hero && css.composerHero)}>
       {hero && <HeroGlow className={css.heroGlow} />}
-      {hero && <HeroShell t={t} renderSlot={renderSlot} />}
+      {hero && <HeroShell t={t} renderSlot={renderSlot} work={mobile && work} />}
+      {mobile && hero && (
+        <HomeShortcuts t={t} work={work} useSessions={useSessions} workspaces={workspaces} openSession={openSession}
+          picking={pendingWorkspaceId !== undefined} pick={pickWorkspace} choose={() => { setPickerOpen(true) }}
+          startDraft={canStartDraft && inputActions !== undefined ? (text) => {
+            inputActions.setDraft(text)
+            composerElement.current?.querySelector<HTMLTextAreaElement>('[data-composer-card] textarea[data-quote-composer]')?.focus()
+          } : undefined}
+        />
+      )}
+      {mobile && suggestions}
+      {mobile && hero && workspaceError && <div className={css.workspaceError} role="alert">{t('hero.workspaceError')}</div>}
       {hero && heroWorkspaceRow}
       {zone !== undefined && renderSlot('conversation.input.dock', zone)}
       {inputBar}
-      {hero && sessionId !== undefined && renderSlot('conversation.hero.suggestions', {})}
+      {!mobile && suggestions}
     </div>
   )
 
@@ -195,6 +221,7 @@ export function ConversationRoot({
 
   return (
     <div className={css.root} data-phase={phase}>
+      {mobile && hero && <HomeSwitcher work={work} showWork={setWork} t={t} />}
       {!secondary && renderSlot('conversation.session.header', {})}
       <div className={css.scrollBody} data-conversation-scroll="">
         {renderSlot('conversation.session', {})}

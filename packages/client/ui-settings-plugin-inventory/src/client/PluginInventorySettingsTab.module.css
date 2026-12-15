@@ -12,7 +12,8 @@
 
 .section {
   width: 100%;
-  max-width: 760px;
+  min-width: 0;
+  max-width: 840px;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -42,8 +43,8 @@
 }
 
 .catalogHeading h3 {
-  font-size: 13px;
-  line-height: 20px;
+  font-size: 16px;
+  line-height: 24px;
 }
 
 .marketplaceToolbar > button {
@@ -95,7 +96,7 @@
 .marketplace {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 8px;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .card[data-restart-required='true'],
@@ -124,7 +125,8 @@
   padding: 1px 6px;
   background: var(--dsw-alias-bg-layer-1);
   color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .configTag[data-enabled='true'] {
@@ -204,7 +206,8 @@
   flex-direction: column;
   gap: 4px;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .coreBanner {
@@ -242,7 +245,8 @@
 .tableHeader {
   padding: 0 12px 6px;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 18px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
@@ -266,8 +270,8 @@
 
 .inventoryRow {
   min-height: 52px;
-  padding: 7px 12px;
-  background: var(--dsw-alias-bg-layer-3);
+  padding: 12px;
+  background: var(--dsw-alias-bg-layer-1);
 }
 
 .inventoryRow[data-selected='true'] {
@@ -306,7 +310,8 @@
 .pluginIdentity code {
   overflow: hidden;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -396,7 +401,8 @@
 .detailTable code {
   overflow-wrap: anywhere;
   color: inherit;
-  font-size: 11px;
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .related strong { font-size: 12px; }

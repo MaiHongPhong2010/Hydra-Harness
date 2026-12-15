@@ -94,7 +94,7 @@ export function HeroGlow({ className }: { className?: string | undefined }) {
         </filter>
       </defs>
       <g filter={`url(#${glowFilterId})`}>
-        <ellipse cx="525.5" cy="234" rx="425.5" ry="134" fill="#0096E8" fillOpacity="0.08" />
+        <ellipse cx="525.5" cy="234" rx="425.5" ry="134" fill="currentColor" fillOpacity="0.045" />
       </g>
     </svg>
   )
@@ -102,6 +102,8 @@ export function HeroGlow({ className }: { className?: string | undefined }) {
 
 /** Hero chrome props. The workspace row rides the InputBar accessory hole, not here. */
 export interface HeroShellProps {
+  /** On phones the Work view offers a project selection. */
+  work?: boolean | undefined
   /** The owner's locale seat, passed down as a plain prop. */
   t: HeroTranslate
   /** Authorized renderer for the hero brand-mark slot. */
@@ -116,25 +118,18 @@ export interface HeroShellProps {
  * @param props - see {@link HeroShellProps}.
  * @returns the centered hero element tree.
  */
-export function HeroShell({ t, renderSlot, children }: HeroShellProps) {
+export function HeroShell({ t, renderSlot, children, work }: HeroShellProps) {
   return (
     <div className={css.root}>
       <div className={css.stack}>
         <div className={css.headline}>
-          {/* Hydra mark 34×34 leading the headline, gap 10. */}
           <span className={css.brandHitbox}>
-            {renderSlot('conversation.hero.brand.mark', { size: 34 }, {
-              fallback: <HydraLogo size={34} />,
+            {renderSlot('conversation.hero.brand.mark', { size: 52 }, {
+              fallback: <HydraLogo size={52} />,
             })}
           </span>
-          <span className={css.headlineText}>{t('hero.headline')}</span>
+          <span className={css.headlineText}>{t(work ? 'hero.workspaceHeading' : 'hero.headline')}</span>
           <span className={css.previewBadge}>{t('hero.preview')}</span>
-        </div>
-        <div className={css.body}>
-          {/* The resident composer (ConversationRoot's root-owned scrollport;
-              the workspace row rides the stack above the card) is CSS-centered
-              in that scroll body during hero — see
-              ConversationRoot.module.css [data-phase='hero']. */}
         </div>
       </div>
       {children}

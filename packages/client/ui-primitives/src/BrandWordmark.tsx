@@ -27,7 +27,7 @@ export function BrandWordmark({ size = 24, className, includeMark = true }: Bran
       aria-hidden="true"
     >
       {includeMark && <HydraLogo size={24} />}
-      <text x="30" y="17" fill="currentColor" fontFamily="system-ui, sans-serif" fontSize="17" fontWeight="600" letterSpacing="0">
+      <text x="30" y="17" fill="currentColor" fontFamily="system-ui, sans-serif" fontSize="17" fontWeight="700" letterSpacing="-0.35">
         Hydra harness
       </text>
     </svg>

@@ -5,6 +5,18 @@ import type { SessionId, WorkspaceId } from '@hydraharness/harness-client-runtim
 import type { PropsRenderSlots } from '@hydraharness/harness-client-ui-slots'
 import {
   IconApiOutline14,
+  IconChevronDownOutline14,
+  IconChevronLeftOutline14,
+  IconChevronRightOutline14,
+  IconChevronUpOutline14,
+  IconDotFill8,
+  IconEllipsisOutline16,
+  IconMinusOutline16,
+  IconPlusOutline16,
+  IconRefreshOutline14,
+  IconStarFill16,
+  IconStarOutline16,
+  IconStopFill16,
   IconChecklistOutline14,
   IconCloseOutline16,
   IconFolderOpenOutline16,
@@ -305,11 +317,8 @@ export interface DesktopBrowserApi {
   autofillRemoveContact?(id: string): Promise<boolean>
 }
 
-function WebsiteIcon({ favicon }: { favicon: string | undefined }) {
-  const [failed, setFailed] = useState<string>()
-  return favicon === undefined || favicon === failed
-    ? <IconGlobeOutline14 className={css.websiteFavicon} />
-    : <img className={css.websiteFavicon} alt="" src={favicon} onError={() => { setFailed(favicon) }} />
+function WebsiteIcon() {
+  return <span aria-hidden="true"><IconGlobeOutline14 className={css.websiteFavicon} /></span>
 }
 
 const SITE_CONNECTION_LABEL = {
@@ -411,8 +420,8 @@ function LabFindBar({ tabId, find, close, error, focusVersion }: {
       }} />
     <span role="status">{pending && result === null ? 'Searching…' : result?.count === 0 ? 'No matches'
       : result === null ? '' : `${result.ordinal} of ${result.count}`}</span>
-    <button type="button" className={css.labAction} aria-label="Previous match" disabled={!canStep} onClick={() => { void run('previous') }}>↑</button>
-    <button type="button" className={css.labAction} aria-label="Next match" disabled={!canStep} onClick={() => { void run('next') }}>↓</button>
+    <button type="button" className={css.labAction} aria-label="Previous match" disabled={!canStep} onClick={() => { void run('previous') }}><IconChevronUpOutline14 /></button>
+    <button type="button" className={css.labAction} aria-label="Next match" disabled={!canStep} onClick={() => { void run('next') }}><IconChevronDownOutline14 /></button>
     <button type="button" className={css.labAction} aria-label="Close find in page" onClick={close}><IconCloseOutline16 size={14} /></button>
   </div>
 }
@@ -1328,7 +1337,7 @@ export function DesktopBrowserPanel(props: {
                 {tab.kind === 'terminal' && <IconApiOutline14 size={13} />}
                 {tab.kind === 'review' && <IconChecklistOutline14 size={13} />}
                 <span>{tab.label}</span>
-                {tab.kind === 'files' && filesDirty && <span className={css.dirtyMark} aria-hidden="true">●</span>}
+                {tab.kind === 'files' && filesDirty && <span className={css.dirtyMark} aria-hidden="true"><IconDotFill8 /></span>}
               </button>
               <button
                 type="button"
@@ -1361,7 +1370,7 @@ export function DesktopBrowserPanel(props: {
                   tabMenuAnchor.current = event.currentTarget
                   setTabMenuId(tab.id)
                 }}>
-                <WebsiteIcon favicon={tab.favicon} />
+                <WebsiteIcon />
                 <span>[{tab.id}] {tab.title}{tab.id === lab.tabId ? ' · Agent' : ''}{tab.dialog ? ' · Dialog' : ''}{tab.muted ? ' · Muted' : ''}</span>
               </button>
               <button type="button" className={css.tabClose} aria-label={`Close website tab ${tab.id}`}
@@ -1370,7 +1379,7 @@ export function DesktopBrowserPanel(props: {
               </button>
             </div>)}
             <button type="button" className={css.tabClose} aria-label="New website tab" disabled={labSubmitting}
-              onClick={() => { void runLabCommand(() => api?.newLabTab?.() ?? Promise.resolve()) }}>+</button>
+              onClick={() => { void runLabCommand(() => api?.newLabTab?.() ?? Promise.resolve()) }}><IconPlusOutline16 /></button>
           </div>}
         {lab.active && activeTab?.kind === 'browser' && tabMenu !== undefined && api?.actOnLabTab !== undefined && <div
           className={css.labToolbar} role="group" aria-label={`Actions for tab ${tabMenu.id}`}
@@ -1396,14 +1405,14 @@ export function DesktopBrowserPanel(props: {
             className={css.labNavigation} aria-label="Browser navigation"
             disabled={lab.running && visibleLabTab.id === lab.tabId}>
             {([
-              ['back', 'Back', '←', visibleLabTab.canGoBack === true],
-              ['forward', 'Forward', '→', visibleLabTab.canGoForward === true],
-              visibleLabTab.loading === true ? ['stop', 'Stop loading', '×', true] as const : ['reload', 'Reload', '↻', true] as const,
-            ] as const).map(([action, label, glyph, enabled]) => (
+              ['back', 'Back', IconChevronLeftOutline14, visibleLabTab.canGoBack === true],
+              ['forward', 'Forward', IconChevronRightOutline14, visibleLabTab.canGoForward === true],
+              visibleLabTab.loading === true ? ['stop', 'Stop loading', IconStopFill16, true] as const : ['reload', 'Reload', IconRefreshOutline14, true] as const,
+            ] as const).map(([action, label, Icon, enabled]) => (
               <button key={action} type="button" className={css.labAction} aria-label={label} title={label}
                 disabled={!enabled || (labSubmitting && action !== 'stop')}
                 onClick={() => { void runLabCommand(() => api.navigateLabTab?.(visibleLabTab.id, action) ?? Promise.resolve(), action !== 'stop') }}>
-                {glyph}
+                <span aria-hidden="true"><Icon size={14} /></span>
               </button>
             ))}
           </fieldset>}
@@ -1417,7 +1426,7 @@ export function DesktopBrowserPanel(props: {
           {api?.toggleLabBookmark !== undefined && <button type="button" className={css.labAction} aria-label="Bookmark this page"
             title={bookmarked ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)'} aria-pressed={bookmarked}
             disabled={operablePage === undefined || labSubmitting} onClick={toggleBookmark}>
-            <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
+            <span aria-hidden="true">{bookmarked ? <IconStarFill16 /> : <IconStarOutline16 />}</span>
           </button>}
           {api?.labBookmarks !== undefined && <button type="button" ref={bookmarksButton} className={css.labAction} aria-expanded={bookmarksOpen}
             onClick={() => { setBookmarksOpen(open => !open) }}>Bookmarks</button>}
@@ -1425,7 +1434,7 @@ export function DesktopBrowserPanel(props: {
             || api?.viewLabSource !== undefined || api?.toggleLabDevTools !== undefined) && <button type="button" className={css.labAction}
             ref={actionsButton} aria-label="Page actions" title="Page actions" aria-expanded={documentMenuOpen} disabled={actionsKey === undefined}
             onClick={() => { setDocumentMenuPage(documentMenuOpen ? undefined : actionsKey) }}>
-            <span aria-hidden="true">⋯</span>
+            <span aria-hidden="true"><IconEllipsisOutline16 /></span>
           </button>}
           {api?.findLabPage !== undefined && <button type="button" ref={findButton} className={css.labAction}
             aria-label="Find in page" title="Find in page (Ctrl+F)" aria-expanded={findOpen} disabled={findPageKey === undefined}
@@ -1481,7 +1490,7 @@ export function DesktopBrowserPanel(props: {
                     setBookmarksOpen(false)
                   })
                 }}>
-                <WebsiteIcon favicon={bookmark.favicon} />
+                <WebsiteIcon />
                 <span>{bookmark.title}</span>
               </button>
               <button type="button" className={css.labAction} aria-label={`Remove bookmark ${bookmark.title}`}
@@ -1496,11 +1505,11 @@ export function DesktopBrowserPanel(props: {
           <LabFindBar tabId={findablePage.id} find={api.findLabPage} close={closeFind} error={setPanelError} focusVersion={findFocus} />}
         {zoomOpen && <div className={css.labToolbar} role="group" aria-label="Page zoom">
           <button type="button" className={css.labAction} aria-label="Zoom page out" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) <= 30}
-            onClick={() => { zoomPage('out') }}>−</button>
+            onClick={() => { zoomPage('out') }}><IconMinusOutline16 /></button>
           <button type="button" className={css.labAction} aria-label="Reset page zoom" disabled={labSubmitting || operablePage.zoomPercent === 100}
             onClick={() => { zoomPage('reset') }}>Reset to 100%</button>
           <button type="button" className={css.labAction} aria-label="Zoom page in" disabled={labSubmitting || (operablePage.zoomPercent ?? 100) >= 300}
-            onClick={() => { zoomPage('in') }}>+</button>
+            onClick={() => { zoomPage('in') }}><IconPlusOutline16 /></button>
         </div>}
         {lab.active && activeTab?.kind === 'browser' && visibleLabTab !== undefined && visibleDialog !== undefined && api?.respondLabDialog !== undefined && (
           <LabDialogForm key={`${visibleLabTab.id}:${visibleDialog.id}`} dialog={visibleDialog}

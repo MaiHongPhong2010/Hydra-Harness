@@ -82,14 +82,14 @@ describe('DiffBlock structure', () => {
     // the footer counts one — the phantom `+ ` empty line the naive split drew.
     const { container } = render(<DiffBlock diffs={[{ path: 'n.txt', oldText: null, newText: 'hello\n' }]} />)
     expect(changeRows(container)).toEqual(['hello'])
-    expect(screen.getByText('└ +1 -0 · 1 file')).toBeTruthy()
+    expect(screen.getByText('+1 -0 · 1 file')).toBeTruthy()
   })
 
   it('renders a full deletion as removed-only with no phantom added line', () => {
     // newText '' is zero added lines: an empty string must contribute nothing.
     const { container } = render(<DiffBlock diffs={[{ path: 'gone.ts', oldText: 'a\nb', newText: '' }]} />)
     expect(container.querySelectorAll('[class*="_add_"]').length).toBe(0)
-    expect(screen.getByText('└ +0 -2 · 1 file')).toBeTruthy()
+    expect(screen.getByText('+0 -2 · 1 file')).toBeTruthy()
   })
 
   it('keeps a genuine interior blank line', () => {
@@ -102,7 +102,7 @@ describe('DiffBlock footer', () => {
   it('counts added and removed lines and one file', () => {
     const diffs: DiffHunk[] = [{ path: 'a.ts', oldText: 'a\nb', newText: 'c' }]
     render(<DiffBlock diffs={diffs} />)
-    expect(screen.getByText('└ +1 -2 · 1 file')).toBeTruthy()
+    expect(screen.getByText('+1 -2 · 1 file')).toBeTruthy()
   })
 
   it('pluralizes the distinct-file count', () => {
@@ -111,7 +111,7 @@ describe('DiffBlock footer', () => {
       { path: 'b.ts', oldText: null, newText: 'y' },
     ]
     render(<DiffBlock diffs={diffs} />)
-    expect(screen.getByText('└ +2 -0 · 2 files')).toBeTruthy()
+    expect(screen.getByText('+2 -0 · 2 files')).toBeTruthy()
   })
 })
 

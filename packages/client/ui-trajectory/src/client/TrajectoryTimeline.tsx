@@ -4,7 +4,7 @@ import {
   memo, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent,
   type PointerEvent,
 } from 'react'
-import { Tooltip } from '@hydraharness/harness-client-ui-primitives'
+import { IconEllipsisOutline16, Tooltip } from '@hydraharness/harness-client-ui-primitives'
 import type { TrajectoryTurnModel } from './layout.ts'
 import type { AssistantMetricDetail, TrajectoryCellKind, TrajectoryCellProps } from './trajectory-record.ts'
 import {
@@ -225,7 +225,7 @@ function EarlierHistoryBoundary({
         onPointerMove={(event) => { event.stopPropagation() }}
         onPointerDown={(event) => { event.stopPropagation() }}
       >
-        …
+        <span aria-hidden="true"><IconEllipsisOutline16 /></span>
       </button>
     </Tooltip>
   )

@@ -123,7 +123,7 @@ declare module '@hydraharness/harness-client-ui-slots' {
      *
      * Current-session-optional: the occupant owns both states without
      * changing its React identity, so it keeps its own state across a session
-     * switch. It receives no owner props; session facts arrive through the
+     * switch. It receives mobile and secondary-view flags; session facts arrive through the
      * framework hooks of the `session-maybe` scope.
      */
     'conversation': { kind: 'single'; scope: 'session-maybe'; owner: ConvOwnerProps }
@@ -176,11 +176,17 @@ export interface SidebarOwnerProps {
   collapsed: boolean
   /** Rendered column width in px (SIDEBAR_COLLAPSED when collapsed). */
   width: number
+  /** Close a transient navigation drawer instead of changing desktop column preferences. */
+  onToggleSidebar?: (() => void) | undefined
+  /** Dismiss transient navigation after starting a new session. */
+  onNavigate?: (() => void) | undefined
 }
 
 /** Conversation owner share: secondary occurrences suppress global navigation chrome. */
 export interface ConvOwnerProps {
   secondary?: boolean | undefined
+  /** Browser viewport uses the mobile navigation header. */
+  mobile?: boolean | undefined
 }
 
 /** Details owner share: empty — sessionId arrives as a framework-standard prop. */

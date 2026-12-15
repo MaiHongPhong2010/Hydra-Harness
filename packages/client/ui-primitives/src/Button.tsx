@@ -11,13 +11,13 @@ export type ButtonVariant = 'primary' | 'ghost' | 'outline' | 'toolbar'
 /**
  * Render a button.
  * @param props.variant - visual family (default 'ghost').
- * @param props.size - 'md' 36px capsule (figma Button) or 'sm' 28px compact.
- * @param props.icon - optional leading 16px icon node.
+ * @param props.size - Standard, compact, full-width sidebar row or collapsed icon rail.
+ * @param props.icon - Optional leading icon, 18px on the rail and 16px elsewhere.
  * @returns the button element; native button attributes pass through.
  */
 export function Button({ variant = 'ghost', size = 'md', icon, className, children, ...rest }: {
   variant?: ButtonVariant
-  size?: 'md' | 'sm'
+  size?: 'md' | 'sm' | 'sidebar' | 'rail'
   icon?: ReactNode
   className?: string | undefined
   children?: ReactNode

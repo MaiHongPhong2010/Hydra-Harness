@@ -2,15 +2,15 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  width: 34px;
-  height: 20px;
+  width: 40px;
+  height: 24px;
   flex: none;
   padding: 2px;
   border: 0;
   border-radius: 20px;
   background: var(--dsw-alias-label-dimmed);
   cursor: pointer;
-  transition: background 120ms ease;
+  transition: background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .switch[data-checked='true'] {
@@ -19,7 +19,7 @@
 
 .switch:disabled {
   cursor: default;
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 .switch:focus-visible {
@@ -28,15 +28,15 @@
 }
 
 .thumb {
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-shadow-lv1);
   transform: translateX(0);
-  transition: transform 120ms ease;
+  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .switch[data-checked='true'] .thumb {
-  transform: translateX(14px);
+  transform: translateX(16px);
 }

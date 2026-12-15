@@ -1,0 +1,83 @@
+.switcher {
+  position: absolute;
+  z-index: 2;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: min(192px, calc(100% - 120px));
+  padding: 3px;
+  box-sizing: border-box;
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-radius: 24px;
+}
+
+.switcher button,
+.shortcuts button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.switcher button {
+  justify-content: center;
+  height: 34px;
+  border-radius: inherit;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.switcher button[aria-pressed='true'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-shadow-lv1);
+}
+
+.shortcuts {
+  display: grid;
+  margin: 0 var(--hydra-composer-side-clearance) 12px;
+  max-height: min(144px, 30dvh);
+  overflow-y: auto;
+}
+
+.shortcuts button {
+  gap: 14px;
+  min-height: 48px;
+  padding: 6px 12px;
+  font-size: 15px;
+  line-height: 22px;
+  border-radius: var(--dsw-radius-control);
+}
+
+.shortcuts button:is(:hover, :active) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.shortcuts svg {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.shortcuts span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.switcher button:focus-visible,
+.shortcuts button:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: -2px;
+}
+
+@media (max-height: 540px) {
+  .shortcuts { margin-bottom: 0; max-height: max(40px, 100dvh - 280px); }
+  .shortcuts button { min-height: 40px; }
+}

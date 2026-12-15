@@ -33,7 +33,7 @@
   left: 0;
   z-index: 100;
   min-width: 218px;
-  max-width: 360px;
+  max-width: min(360px, calc(100vw - 24px));
 }
 
 /* Portal mode: fixed in the viewport, coordinates supplied inline from the
@@ -126,15 +126,15 @@
 .list.compactList,
 .submenu.compactList {
   min-width: 164px;
-  padding: 2px;
-  border-radius: 7px;
+  padding: 4px;
+  border-radius: var(--dsw-radius-panel);
 }
 
 .compactList .item {
-  min-height: 26px;
+  min-height: 28px;
   gap: 6px;
   padding: 3px 7px;
-  border-radius: 5px;
+  border-radius: var(--dsw-radius-control);
   font-size: 12px;
   line-height: 18px;
 }
@@ -189,10 +189,15 @@
   white-space: nowrap;
 }
 
-/* Selected cell keeps the plain fill (marker is the trailing check); the
- * class remains as a hook for owner-side emphasis. */
 .selected {
-  background: transparent;
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-brand-text);
+  font-weight: 600;
+}
+
+.item:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: -2px;
 }
 
 /* Destructive row: error text/icon, danger hover fill. */

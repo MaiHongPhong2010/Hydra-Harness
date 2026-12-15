@@ -1,26 +1,10 @@
 /* The framework-free boot page cannot depend on theme delivery succeeding. */
 
 .boot {
-  --hydra-boot-bg: #fff;
-  --hydra-boot-label-primary: #0f1115;
-  --hydra-boot-label-secondary: #61666b;
-  --hydra-boot-label-tertiary: #81858c;
-  --hydra-boot-border: rgb(0 0 0 / 10%);
-  --hydra-boot-brand: #0f1115;
-
   height: 100%;
   display: grid;
   place-items: center;
   background: var(--dsw-alias-bg-base, var(--hydra-boot-bg));
-}
-
-:global(body[data-ds-dark-theme]) .boot {
-  --hydra-boot-bg: #151517;
-  --hydra-boot-label-primary: #f9fafb;
-  --hydra-boot-label-secondary: #cfd3d6;
-  --hydra-boot-label-tertiary: #adb2b8;
-  --hydra-boot-border: rgb(255 255 255 / 12%);
-  --hydra-boot-brand: #f9fafb;
 }
 
 .card {
@@ -41,7 +25,7 @@
 .hint {
   font-size: 12px;
   line-height: 18px;
-  color: var(--dsw-alias-label-tertiary, var(--hydra-boot-label-tertiary));
+  color: var(--dsw-alias-label-secondary, var(--hydra-boot-label-secondary));
 }
 
 .spinner {

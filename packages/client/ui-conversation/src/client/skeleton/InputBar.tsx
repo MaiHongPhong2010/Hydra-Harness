@@ -290,6 +290,7 @@ export function InputBar({
   useEffect(() => {
     const el = inputRef.current
     if (locked || el === null) return
+    if (el.closest('[data-layout-frame][data-mobile]') !== null) return
     const active = document.activeElement
     if (active !== el && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
     el.focus({ preventScroll: true })
@@ -872,8 +873,8 @@ export function InputBar({
           </div>
           <div className={css.trailing}>
             {rightItems}
-            {renderSlot('conversation.input.model', { locked: modelSeatLocked })}
-            {preferences.showContextUsage && <ContextMeter useProjection={useProjection} t={t} />}
+            <div className={css.modelSeat}>{renderSlot('conversation.input.model', { locked: modelSeatLocked })}</div>
+            {preferences.showContextUsage && <div className={css.contextSeat}><ContextMeter useProjection={useProjection} t={t} /></div>}
             {interruptible && (
               <Tooltip label={t('input.stop')} side="top" delayMs={500}>
                 <button

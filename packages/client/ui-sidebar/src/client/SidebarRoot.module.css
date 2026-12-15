@@ -16,6 +16,7 @@
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
+  line-height: 22px;
   /* The sidebar is elevated above the conversation surface, so a revealed
      scrollbar uses the l2 pair. .quietBars hides it without changing layout. */
   --hydra-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
@@ -154,7 +155,7 @@
   font-size: 18px;
   font-weight: 600;
   line-height: 24px;
-  letter-spacing: 0.04em;
+  letter-spacing: -0.02em;
 }
 
 .fallbackBrandName {
@@ -233,36 +234,31 @@
   line-height: 16px;
 }
 
-/* New Session: 38px bar, 12px radius (figma 133:7634 geometry, squared-off
-   corners); collapsed it renders as the rail's plain icon control. */
+/* The main creation action stays prominent in both sidebar widths. */
 .newSession {
   flex: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 38px;
+  gap: 8px;
+  height: 40px;
   padding: 8px 16px;
-  margin: 0 2px 8px;
+  margin: 0 0 12px;
   box-sizing: border-box;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 1px solid transparent;
   border-radius: var(--dsw-radius-control);
-  background: var(--dsw-alias-button-elevated-fill);
-  box-shadow: var(--dsw-shadow-lv1);
-  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-size: 14px;
-  font-weight: 500;
+  font-weight: 600;
   line-height: 22px;
   cursor: pointer;
   overflow: hidden;
-  transition:
-    background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+  transition: background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
 .newSession:hover {
-  background: var(--dsw-alias-button-floating-hover);
-  box-shadow: var(--dsw-shadow-lv1-blur);
+  background: var(--dsw-alias-button-primary-hover);
 }
 
 .collapsed .newSession {
@@ -273,16 +269,25 @@
   margin: 0 0 12px;
   gap: 0;
   border-color: transparent;
-  background: transparent;
+  background: var(--dsw-alias-button-primary-fill);
 }
 
 .collapsed .newSession:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.brand:focus-visible,
+.iconButton:focus-visible,
+.newSession:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: 2px;
 }
 
 .newSessionLabel {
+  min-width: 0;
   max-width: 200px;
   overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
@@ -316,26 +321,31 @@
   flex: none;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--dsw-alias-border-l1);
 }
 
 .settingsArea,
 .footerActions {
+  display: flex;
   flex: none;
   min-width: 0;
   width: 100%;
 }
 
-.footerActions {
-  display: flex;
+.footerActions:has(> [data-slot="sidebar.footer.action"]:empty) {
+  display: none;
 }
 
 .collapsed .footArea {
   align-items: center;
+  gap: 12px;
 }
 
 .collapsed .settingsArea,
 .collapsed .footerActions {
-  display: flex;
   justify-content: center;
   width: auto;
 }

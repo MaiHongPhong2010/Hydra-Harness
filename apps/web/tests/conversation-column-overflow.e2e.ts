@@ -40,13 +40,13 @@ const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/conversation-column-over
  */
 const GEOMETRY_EXPECTED = join(SNAPSHOT_DIR, 'geometry.expected.md')
 const MODE = webSnapshotMode()
-/** Narrow sweep stop where the mutation control retains overflow across scrollbar implementations. */
-const CONTROL_VIEWPORT = 600
+/** Narrowest desktop stop with a hero glow. The phone layout hides the glow. */
+const CONTROL_VIEWPORT = 601
 /**
  * Viewport widths bracketing the glow: the narrow stops retain the reported
  * bleed while the widest stop proves the relation can also be false.
  */
-const WIDTHS = [1680, 1200, 1000, 800, CONTROL_VIEWPORT]
+const WIDTHS = [1680, 1200, 1000, 800, CONTROL_VIEWPORT, 600, 390]
 /** Element id of the mutation control's injected sheet, so the test can take it back out. */
 const CONTROL_STYLE_ID = 'hydra-column-overflow-control'
 /** Horizontal wheel delta per gesture; must exceed the widest bleed the sweep can produce. */
@@ -268,6 +268,10 @@ describe('web e2e: the conversation column scrolls on one axis', () => {
     expect(stops.filter(stop => stop.glowBleeds).map(stop => stop.width)).toEqual([
       1200, 1000, 800, CONTROL_VIEWPORT,
     ])
+    for (const stop of stops.filter(stop => stop.width <= 600)) {
+      expect(stop.bleedRange).toBe(0)
+      expect(stop.columnWidth).toBe(stop.width)
+    }
     for (const stop of stops.filter(stop => stop.glowBleeds)) {
       expect(stop.bleedRange, `viewport ${String(stop.width)}`).toBeGreaterThan(0)
     }
@@ -300,7 +304,7 @@ describe('web e2e: the conversation column scrolls on one axis', () => {
       document.head.append(sheet)
     }, CONTROL_STYLE_ID)
     try {
-      // Resolve the mutated layout at the narrowest sweep stop. At wider stops,
+      // Resolve the mutated layout at the narrowest desktop stop. At wider stops,
       // a classic scrollbar can change the available box enough to remove the
       // overflow that the control is meant to expose.
       const before = await settleAt(CONTROL_VIEWPORT)

@@ -1,20 +1,25 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  max-width: 720px;
+  gap: 24px;
+  min-width: 0;
+  width: 100%;
+  max-width: 840px;
+  margin-inline: auto;
   color: var(--dsw-alias-label-primary);
 }
 
 .title {
   margin: 0;
-  font-size: 18px;
+  font-size: 24px;
+  line-height: 32px;
   font-weight: 600;
 }
 
 .intro {
   margin: 0;
   font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -46,7 +51,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   /* Every row the same height, so a short description does not make its card
      shorter than the one beside it. */
   grid-auto-rows: 1fr;
@@ -55,10 +60,10 @@
 
 .card {
   border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-panel);
   display: flex;
   flex-direction: column;
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-1);
   transition: border-color .16s, background .16s;
 }
 
@@ -68,8 +73,8 @@
 
 /* The default preset reads as selected, not merely badged. */
 .cardActive {
-  background: var(--dsw-alias-bg-layer-2);
-  border-color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-module-platform);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 /* A broken preset reads as damaged before anything else: the card cannot be
@@ -114,7 +119,7 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 14px 16px 12px;
+  padding: 20px;
   border-radius: 12px 12px 0 0;
 }
 
@@ -134,9 +139,9 @@
 }
 
 .cardName {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 24px;
 }
 
 .badge,
@@ -156,8 +161,8 @@
 
 .inUse {
   margin-left: auto;
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 /* Bounded to four lines. A preset publishes its own description, so one long
@@ -169,7 +174,7 @@
    so `.cardId` takes the free space with an auto margin instead. */
 .cardDesc {
   font-size: 13px;
-  line-height: 1.55;
+  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
   min-height: 42px;
   display: -webkit-box;
@@ -233,8 +238,8 @@
   transform: translateX(-50%);
   padding: 3px 8px;
   border-radius: 6px;
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-size: 11px;
   line-height: 17px;
   white-space: nowrap;
@@ -368,7 +373,7 @@
   gap: 6px;
   height: 44px;
   border: 1px dashed var(--dsw-alias-border-l3);
-  border-radius: 12px;
+  border-radius: var(--dsw-radius-panel);
   font: inherit;
   font-size: 14px;
   line-height: 22px;

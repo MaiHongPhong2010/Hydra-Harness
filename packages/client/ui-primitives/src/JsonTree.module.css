@@ -3,9 +3,6 @@
   --json-tree-string: #c41a16;
   --json-tree-number: #1c00cf;
   --json-tree-keyword: #1c00cf;
-  --json-tree-punctuation: #202124;
-  --json-tree-icon: #5f6368;
-  --json-tree-hover: rgb(60 64 67 / 4%);
 
   min-width: 0;
   overflow: auto;
@@ -22,9 +19,6 @@
   --json-tree-string: #f28b82;
   --json-tree-number: #99c8ff;
   --json-tree-keyword: #99c8ff;
-  --json-tree-punctuation: #e8eaed;
-  --json-tree-icon: #9aa0a6;
-  --json-tree-hover: rgb(232 234 237 / 5%);
 }
 
 .container {
@@ -45,7 +39,7 @@
 
 .expandedTopLevel:has(> .topLevelBracket[data-json-root-row]:hover),
 .expandedTopLevel:has(> .topLevelBracket[data-json-root-row][data-json-copy-active]) {
-  background: var(--json-tree-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .expandedTopLevelContainer {
@@ -82,7 +76,7 @@
   right: 0;
   left: 0;
   height: 16px;
-  background: var(--json-tree-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
   content: '';
   pointer-events: none;
 }
@@ -119,15 +113,15 @@
 }
 
 .punctuation {
-  color: var(--json-tree-punctuation);
+  color: var(--dsw-alias-label-primary);
 }
 
 .preview {
-  color: var(--json-tree-punctuation);
+  color: var(--dsw-alias-label-primary);
 }
 
 .previewProperty {
-  color: var(--json-tree-punctuation);
+  color: var(--dsw-alias-label-primary);
 }
 
 .previewEllipsis {
@@ -183,24 +177,17 @@
   width: 8px;
   height: 16px;
   margin: 0;
-  color: var(--json-tree-icon);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   user-select: none;
 }
 
-.expander::before {
-  width: 0;
-  height: 0;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-  border-left: 6px solid currentColor;
-  content: '';
-  transform: scale(0.75);
-  transform-origin: 33.333% center;
+.expander svg {
+  display: block;
 }
 
-.collapseIcon::before {
-  transform: rotate(90deg) scale(0.75);
+.collapseIcon svg {
+  transform: rotate(90deg);
 }
 
 .expander:hover {
@@ -208,12 +195,13 @@
 }
 
 .expander:focus-visible {
-  outline: none;
+  outline: 1px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 1px;
 }
 
 .collapsedContent {
   margin: 0 1px;
-  color: var(--json-tree-punctuation);
+  color: var(--dsw-alias-label-primary);
   cursor: pointer;
 }
 

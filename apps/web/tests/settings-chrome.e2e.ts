@@ -101,8 +101,10 @@ describe('web e2e: settings modal and General preferences', () => {
         { width: 1040, height: 900 },
         { width: 720, height: 900 },
         { width: 560, height: 700 },
+        { width: 390, height: 844 },
       ]) {
         await page.setViewportSize(viewport)
+        const gutter = viewport.width <= 600 ? 0 : 24
         for (const section of ['General', 'Models', 'Accounts', 'Plugins']) {
           await dialog.getByRole('button', { name: section, exact: true }).click()
           await expect.poll(async () => {
@@ -114,10 +116,10 @@ describe('web e2e: settings modal and General preferences', () => {
               y: bounds.y,
             }
           }).toEqual({
-            width: Math.min(1080, viewport.width - 48),
-            height: Math.min(900, viewport.height - 48),
-            x: Math.max(24, (viewport.width - 1080) / 2),
-            y: Math.max(24, (viewport.height - 900) / 2),
+            width: Math.min(1160, viewport.width - 2 * gutter),
+            height: Math.min(920, viewport.height - 2 * gutter),
+            x: Math.max(gutter, (viewport.width - 1160) / 2),
+            y: Math.max(gutter, (viewport.height - 920) / 2),
           })
         }
         await page.screenshot({ path: join(shots, `settings-${viewport.width}.png`) })
@@ -366,7 +368,7 @@ describe('web e2e: settings modal and General preferences', () => {
       })
       expect(state).toEqual({
         attr: true,
-        background: 'rgb(21, 21, 23)',
+        background: 'rgb(23, 23, 22)',
         colorScheme: 'dark',
       })
     } finally {
@@ -423,6 +425,7 @@ describe('web e2e: settings modal and General preferences', () => {
     const light = await readState()
     expect(light.attr).toBe(false)
     expectThemeColorSynchronized(light)
+    expect(light.background).toBe('rgb(247, 247, 245)')
 
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings' })
@@ -438,6 +441,8 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(dark.legacy).toBeNull()
     expect(dark.token).not.toBe(light.token)
     expectThemeColorSynchronized(dark)
+    expect(dark.background).toBe('rgb(23, 23, 22)')
+    expect(await darkCube.evaluate(node => getComputedStyle(node).borderTopColor)).toBe('rgb(0, 150, 232)')
     await expect.poll(async () => readFile(join(scaffold.harnessHome, 'settings.yaml'), 'utf8'), { timeout: 5_000 })
       .toMatch(/ui-theme:\n\s+preference: dark/)
     await page.keyboard.press('Escape')
@@ -587,6 +592,7 @@ describe('web e2e: settings modal and General preferences', () => {
       // asserted anyway so a future change that resolves en but writes the
       // wrong tag is caught.
       expect(await frPage.evaluate(() => document.documentElement.lang)).toBe('en')
+      await dialog.getByText(/Requested tier: standard/).waitFor({ timeout: 10_000 })
       // Golden of the English fallback dialog — the visible output an
       // unshipped browser locale produces.
       const snapshot = await captureStableAria(frPage, '[role="dialog"]', fresh.workspaceCwd)

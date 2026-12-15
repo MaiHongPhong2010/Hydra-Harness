@@ -43,16 +43,11 @@
   position: relative; /* overlay anchor positioning context */
   display: flex;
   flex-direction: column;
-  /* figma Input 75:8208: 12px between the text area and the button row; 10px
-     top pad on the card before .InputText. */
   gap: 12px;
   width: 100%;
   max-width: var(--hydra-composer-card-max-width);
-  padding-top: 10px;
-  /* Input stroke: black/0.10 light, white/0.06 dark (figma darkmode note says
-     the input border is one notch weaker than buttons) — exactly the
-     l2-darkmode-thin pair. Fill: the input surface token (elevated in dark). */
-  border: 1px solid var(--dsw-alias-border-l2-darkmode-thin);
+  padding-top: 12px;
+  border: 1px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-composer);
   background: var(--dsw-specific-input-major);
   box-shadow: var(--dsw-shadow-lv2);
@@ -72,7 +67,7 @@
 
 .card:focus-within {
   border-color: var(--dsw-alias-brand-primary);
-  box-shadow: var(--dsw-shadow-lv2), 0 0 0 3px var(--dsw-alias-focus-ring);
+  box-shadow: var(--dsw-shadow-lv2), 0 0 0 3px var(--dsw-alias-state-business-tertiary);
 }
 
 /* No-workspace trigger state: dashed l4 stroke marks the card as a pick-a-
@@ -265,10 +260,9 @@
   pointer-events: none;
 }
 
-/* Hero (centered empty-state) keeps the 2-line floor (figma min-h 52 = ~2 × 24
-   line + 4pt); the docked composer collapses to the content height. */
+/* Leave room for a two-line prompt before the first turn. */
 .hero .mirror {
-  min-height: 52px;
+  min-height: 64px;
 }
 
 /* Toolbar: attach + Plan + Read-only on the left; model + send on the right
@@ -278,11 +272,8 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  /* 2px moved from the bottom pad to the top: the whole control row sits 2px
-     lower in the card (it read too high against the textarea) while the card
-     height and the controls' own centering stay untouched. */
-  padding: 2px 8px 6px;
+  gap: 8px;
+  padding: 0 12px 12px;
   min-width: 0;
   /* Size container so the chips inside can collapse to icon-only when the
      card runs out of row width (PermissionSelect @container rule). Anonymous
@@ -299,15 +290,9 @@
   min-width: 0;
 }
 
-/* figma 75:8208 drew 16 between + and the mode chips and 4 between Plan /
-   Read-only; the chip gap widened to 12 so the pill chips read as separate
-   controls. */
-.tools {
-  gap: 16px;
-}
-
+.tools,
 .modes {
-  gap: 12px;
+  gap: 8px;
 }
 
 .trailing {
@@ -318,25 +303,30 @@
      model trigger (external:107). The auto margin re-anchors it right on the
      wrapped line; on a single line space-between already pins it right. */
   margin-left: auto;
-  gap: 12px;
+  gap: 8px;
+  max-width: 100%;
 }
 
-/* Attach circle (figma + control): 28px, selector fill, primary glyph. */
+.modelSeat,
+.contextSeat {
+  display: contents;
+}
+
 .add {
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--dsw-radius-control);
   background: var(--dsw-specific-selector);
   color: var(--dsw-alias-label-primary);
   cursor: pointer;
 }
 
 .add:hover:not(:disabled) {
-  background: var(--dsw-alias-interactive-bg-hover-solid);
+  background: var(--dsw-alias-state-business-tertiary);
 }
 
 .add:disabled {
@@ -376,30 +366,22 @@
   cursor: default;
 }
 
-/* Primary send (figma IconButton 34:10465): 34px circle using the shared
-   Hydra info-fill pair, NOT button-primary (ink);
-   white glyph; empty text = 0.4 opacity. */
+
 .primary {
   display: grid;
   place-items: center;
   flex: none;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   border: none;
-  border-radius: 999px;
+  border-radius: var(--dsw-radius-control);
   background: var(--dsw-alias-button-info-fill);
   box-shadow: var(--dsw-shadow-lv1);
-  /* Static white, not the foreground token: the arrow stays white on the blue
-     fill in both themes (design 34:10465). */
-  color: #fff;
+  color: var(--dsw-alias-label-primary-foreground);
   cursor: pointer;
   transition:
     background-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
-  /* Opts out of the row's 2px downward shift (.row top pad): the send circle
-     keeps its original seat while the smaller chips sit lower. Transform, not
-     margin, so flex centering math is untouched. */
-  transform: translateY(-2px);
 }
 
 .primary:hover:not(:disabled) {
@@ -408,7 +390,9 @@
 }
 
 .primary:disabled {
-  opacity: 0.4;
+  color: var(--dsw-alias-label-dimmed);
+  background: var(--dsw-specific-selector);
+  box-shadow: none;
   cursor: default;
 }
 
@@ -482,4 +466,118 @@
   text-decoration: line-through;
   opacity: 0.7;
   color: var(--dsw-alias-state-error-primary);
+}
+
+@media (max-width: 600px) {
+  :global([data-layout-frame][data-mobile]) .root {
+    min-width: 0;
+    padding-bottom: 0;
+  }
+
+  :global([data-layout-frame][data-mobile]) .card {
+    gap: 8px;
+    padding-top: 12px;
+    border-radius: 24px;
+    box-shadow: var(--dsw-shadow-lv1);
+    font-size: 16px;
+    line-height: 24px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .cardWorkspaceTrigger::after {
+    border-radius: 24px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .input,
+  :global([data-layout-frame][data-mobile]) .mirror,
+  :global([data-layout-frame][data-mobile]) .backdrop {
+    padding: 0 16px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .card:has(.contextSeat > *) :is(.input, .mirror, .backdrop) {
+    padding-right: 52px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .hero .mirror {
+    min-height: 48px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .row {
+    flex-wrap: nowrap;
+    gap: 4px;
+    padding: 0 8px 8px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .tools,
+  :global([data-layout-frame][data-mobile]) .modes {
+    flex: none;
+    gap: 0;
+  }
+
+  :global([data-layout-frame][data-mobile]) .trailing {
+    flex: 1 1 0;
+    gap: 4px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .modelSeat {
+    display: flex;
+    justify-content: flex-end;
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  :global([data-layout-frame][data-mobile]) .modelSeat > * {
+    min-width: 0;
+    width: 100%;
+  }
+
+  :global([data-layout-frame][data-mobile]) .modelSeat :global(button[data-hydra-control='compact']) {
+    margin-inline-start: auto;
+    max-width: 100%;
+    min-height: 40px;
+    padding-inline: 6px;
+    border: 0;
+    font-size: clamp(12px, 3.7vw, 14px);
+  }
+
+  :global([data-layout-frame][data-mobile]) .modelSeat :global(button[data-hydra-control='compact']:not(:hover, [aria-expanded='true'])) {
+    background: transparent;
+    box-shadow: none;
+  }
+
+  :global([data-layout-frame][data-mobile]) .add {
+    width: 36px;
+    height: 40px;
+    background: transparent;
+    border-radius: 20px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .add svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .modes :global(button) {
+    min-height: 40px;
+    padding-inline: 4px;
+  }
+
+  :global([data-layout-frame][data-mobile]) .primary {
+    width: 40px;
+    height: 40px;
+    border-radius: 20px;
+    box-shadow: none;
+  }
+
+  :global([data-layout-frame][data-mobile]) .contextSeat {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    z-index: 2;
+    display: flex;
+  }
+
+  :global([data-layout-frame][data-mobile]) .contextSeat :global(button) {
+    width: 36px;
+    height: 36px;
+  }
 }

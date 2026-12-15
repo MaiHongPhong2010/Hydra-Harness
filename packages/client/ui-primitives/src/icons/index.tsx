@@ -880,3 +880,9 @@ export const IconArchiveOutline20 = ({ size = 20, className }: IconProps) => (
     <path d="M12.7962 12.5661V11.0832H7.20548V12.5661L12.7962 12.5661Z" fill="currentColor" />
   </svg>
 )
+
+export {
+  IconArrowDownOutline16, IconArrowRightOutline16, IconCollapseAllOutline16, IconDotFill8,
+  IconExpandAllOutline16, IconMinusOutline16, IconSquareOutline16, IconStarFill16, IconStarOutline16,
+  IconUndoOutline16, IconVolumeOffOutline16, IconVolumeOutline16,
+} from './lucide.tsx'

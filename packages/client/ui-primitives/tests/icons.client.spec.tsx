@@ -1,14 +1,10 @@
 // @vitest-environment jsdom
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { cleanup, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import * as primitives from '@hydraharness/harness-client-ui-primitives'
 import {
   IconApiOutline14, IconArchiveOutline20, IconFolderClose16, IconGoalOutline16, IconSendOutline16,
 } from '@hydraharness/harness-client-ui-primitives'
-import { hydraHoverData } from '../src/hydra-hover-data.ts'
-import { hydraLogoData } from '../src/hydra-logo-data.ts'
 
 afterEach(cleanup)
 
@@ -20,8 +16,8 @@ const icons = Object.fromEntries(
 const iconNames = Object.keys(icons)
 
 describe('ic_ds_ icon set', () => {
-  it('exports the full icon set (46 deepsuite + 20 figma extracts + five product glyphs outside those sets)', () => {
-    expect(iconNames.length).toBe(71)
+  it('exports the full icon set including shared desktop and trajectory glyphs', () => {
+    expect(iconNames.length).toBe(83)
   })
 
   it.each(iconNames)('%s renders an svg with currentColor fills and no hardcoded palette', (name) => {
@@ -59,17 +55,13 @@ describe('ic_ds_ icon set', () => {
 })
 
 describe('HydraLogo', () => {
-  it('mounts the supplied animation on hover and restores the still logo on leave', () => {
-    const { container } = render(<primitives.HydraLogo />)
-    const svg = container.querySelector('svg')!
-    const still = container.querySelector('image')!.getAttribute('href')
-    expect(container.querySelectorAll('image')).toHaveLength(1)
-    fireEvent.mouseEnter(svg)
-    const animation = container.querySelectorAll('image')[1]!
-    expect(animation.getAttribute('href')).toBe(hydraHoverData)
-    fireEvent.mouseLeave(svg)
-    expect(animation.isConnected).toBe(false)
-    expect(container.querySelector('image')!.getAttribute('href')).toBe(still)
+  it('uses vector paths without raster images or document-global references', () => {
+    const { container } = render(<><primitives.HydraLogo /><primitives.HydraLogo /></>)
+    expect(container.querySelector('image, [id], [href], [clip-path]')).toBeNull()
+    for (const logo of container.querySelectorAll('svg')) {
+      expect(logo.querySelectorAll('path')).toHaveLength(7)
+      expect(logo.getAttribute('aria-hidden')).toBe('true')
+    }
   })
 
   it('renders the supplied Hydra mark at the requested square size', () => {
@@ -78,11 +70,10 @@ describe('HydraLogo', () => {
     expect(svg.getAttribute('width')).toBe('24')
     expect(svg.getAttribute('height')).toBe('24')
     expect(svg.getAttribute('viewBox')).toBe('0 0 256 256')
-    const png = readFileSync(resolve(import.meta.dirname, '../src/hydra-logo.png'))
-    expect(container.querySelector('image')!.getAttribute('href')).toBe(hydraLogoData)
-    expect(png.subarray(1, 4).toString()).toBe('PNG')
-    expect(png.readUInt32BE(16)).toBe(256)
-    expect(png.readUInt32BE(20)).toBe(256)
+    const small = render(<primitives.HydraLogo size={22} className="sidebar-mark" />)
+    expect(small.container.querySelector('svg')!.getAttribute('width')).toBe('22')
+    expect(small.container.querySelector('svg')!.getAttribute('height')).toBe('22')
+    expect(small.container.querySelector('svg')!.classList.contains('sidebar-mark')).toBe(true)
   })
 })
 

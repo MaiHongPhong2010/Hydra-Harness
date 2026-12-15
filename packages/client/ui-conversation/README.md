@@ -2,6 +2,10 @@
 
 [Composer data and actions](src/client/contract/input.ts) are shared by the service, slots and input machine. InputHub reads the [session queue](src/client/contract/queue.ts) without copying the array. The input bar derives draft decorations from the same state.
 
+At Web widths up to 600px, Chat offers up to three recent conversations or editable starters for an empty draft. Work lists project workspaces and opens the picker when no project is listed. Toggling the two views keeps the active session and draft intact. Selecting a workspace uses the same connection and draft transfer as the workspace chip.
+
+The mobile Web composer keeps its toolbar on one row and places the optional context meter above it, beside the draft. Entering or switching chats waits for an explicit gesture before focusing the draft, preserving the phone's viewport until the user opens the keyboard.
+
 Use `/init` in a workspace to ask the current agent to create or update `AGENTS.md`. The request uses the session's normal tools and permissions and asks the agent to preserve existing guidance. `/share` offers Markdown copy and download, plus the system sharing dialog where supported. The picker loads older pages before confirmation and stops if the history is incomplete. The export contains visible user and finished assistant text. It excludes private reasoning, tool data, attachments and drafts.
 
 The optional `/status` popup reads the addressed session ID, the context meter's pressure, recorded capacity and approximate remaining tokens, composition estimates, and the Host's selected provider/model. Current model context and maximum output token limits appear separately when the Host reports them. Context pressure and capacity are independent last-recorded values and can temporarily refer to different requests after a model switch. Account authentication and provider usage require Host metadata matching both the current provider and model; account usage is fetched only for the exact current account. API-key routes, unsupported reports and unavailable metadata show unavailable quotas. Rows are read-only and never change the session or authentication.

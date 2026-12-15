@@ -868,9 +868,8 @@ describe('DesktopFilesPanel', () => {
     fireEvent.mouseMove(window, { clientX: 300 })
     fireEvent.mouseUp(window)
 
-    // TreePane width updated
     const treePane = view.getByRole('complementary')
-    expect(treePane.style.width).toBe('300px')
+    expect(treePane.parentElement?.style.getPropertyValue('--hydra-file-explorer-width')).toBe('300px')
   })
 
   it('supports Find in File (Ctrl+F) with next/previous matches and match case', async () => {

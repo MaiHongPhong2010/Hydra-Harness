@@ -57,8 +57,8 @@
   background: none;
   padding: 0;
   font: inherit;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
@@ -73,15 +73,15 @@
 
 .invalid {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-state-error-primary);
 }
 
 .hint {
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 .input {

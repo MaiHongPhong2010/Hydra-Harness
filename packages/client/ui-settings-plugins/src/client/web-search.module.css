@@ -1,9 +1,42 @@
-/* Search provider settings fit the Settings pane and narrow desktop windows. */
-.section { max-width: 720px; min-width: 0; padding: 20px; color: var(--dsw-alias-label-primary); }
-.section h2 { margin: 0 0 8px; font-size: 20px; }
-.section p, .section small { color: var(--dsw-alias-label-secondary); line-height: 1.5; }
-.field { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; min-width: 0; }
-.field label { font-size: 13px; font-weight: 500; }
+/* Search settings share the Settings column and keep save feedback visible. */
+.section {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 840px;
+  min-width: 0;
+  margin-inline: auto;
+  color: var(--dsw-alias-label-primary);
+}
+
+.section h2 {
+  margin: 0 0 12px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+}
+
+.section p,
+.section small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.section > p { margin: 0 0 20px; }
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 16px 0;
+  min-width: 0;
+}
+
+.field label {
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+}
 
 .field input,
 .field select,
@@ -15,11 +48,108 @@
 .field textarea {
   resize: vertical;
 }
-.field :focus-visible, .actions button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 2px; }
-.toggle, .actions { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
-.actions button { border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; background: var(--dsw-alias-bg-layer-3); color: inherit; padding: 8px 14px; cursor: pointer; }
+
+.toggle,
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.toggle {
+  padding: 16px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-alias-bg-module-platform);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.actions {
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.actions button,
+.field button {
+  box-sizing: border-box;
+  min-height: 36px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-control);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  padding: 6px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.actions button:hover:not(:disabled),
+.field button:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.actions button:focus-visible,
+.field button:focus-visible,
+.section summary:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: 2px;
+}
+
 .section :disabled { opacity: .5; cursor: default; }
-.limits { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.section details { padding: 12px 0; }
-.section summary { cursor: pointer; }
-.section footer { justify-content: flex-end; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--dsw-alias-border-l2); }
+
+.limits {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 16px;
+}
+
+.section details {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
+}
+
+.section summary {
+  padding-block: 4px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.section :global([role='alert']) {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--dsw-alias-state-error-primary);
+  border-radius: var(--dsw-radius-control);
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 7%, var(--dsw-alias-bg-layer-1));
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.section footer {
+  position: sticky;
+  bottom: -28px;
+  z-index: 1;
+  justify-content: flex-end;
+  margin-top: 24px;
+  padding: 16px 0;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-layer-1);
+}
+
+.section footer button:last-child {
+  border-color: var(--dsw-alias-button-primary-fill);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+}
+
+.section footer button:last-child:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+@media (max-width: 600px) {
+  .section footer { bottom: -32px; }
+  .section > p { margin-bottom: 16px; }
+}

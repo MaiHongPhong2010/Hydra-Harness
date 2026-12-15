@@ -1,26 +1,21 @@
-/* Models settings section, in the settings-panel design language: 14/22 body,
- * 12/18 caption, restrained controls, 32px fields, and `border-l2` hairlines — the vocabulary GeneralSection and
- * the Button/Input primitives already use.
- *
- * Every color resolves through a `--dsw-alias-*` token. Bare `--border` /
- * `--surface` / `--text-*` names, which nothing in this app defines, would
- * render the light-mode literals written as their fallbacks and stay light
- * under the dark theme. */
+/* Models and account editors consume the shared Settings typography and colors. */
 
 .section {
   container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 24px;
   min-width: 0;
-  max-width: 720px;
+  width: 100%;
+  max-width: 840px;
+  margin-inline: auto;
   color: var(--dsw-alias-label-primary);
 }
 
 .title {
   margin: 0;
-  font-size: 20px;
-  line-height: 28px;
+  font-size: 24px;
+  line-height: 32px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
@@ -47,8 +42,8 @@
 
 .sectionHeading {
   margin: 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
@@ -107,15 +102,15 @@
 
 .notice {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-state-warn-label);
 }
 
 .savedNotice {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-state-success-primary);
 }
 
@@ -133,7 +128,7 @@
 .rowCard {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-panel);
-  padding: 12px 14px;
+  padding: 16px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -180,8 +175,8 @@
   color: var(--dsw-alias-label-secondary);
   background: var(--dsw-alias-bg-module-platform);
   border-radius: var(--dsw-radius-panel);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .rowName {
@@ -309,8 +304,8 @@
   height: 28px;
   padding: 0 10px;
   border-radius: var(--dsw-radius-control);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .primaryButton:disabled,
@@ -338,12 +333,13 @@
 /* Editing surface: a filled module on the panel, matching the settings
    selector fill rather than adding another outline inside the row. */
 .editor {
+  border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 
 .editorHeader {
@@ -360,8 +356,8 @@
 }
 
 .editorRoute {
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -375,8 +371,8 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
 }
@@ -392,8 +388,8 @@
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   font: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   cursor: pointer;
 }
 
@@ -404,15 +400,22 @@
 
 .advancedHint {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 
 .editorActions {
+  position: sticky;
+  bottom: -28px;
+  z-index: 1;
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  padding-block: 12px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-module-platform);
 }
 
 .accountList {
@@ -555,8 +558,8 @@
 .usageCredits h4 {
   margin: 0;
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
 }
 
@@ -602,8 +605,8 @@
   display: block;
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .usageCredits {
@@ -617,8 +620,8 @@
 
 .usageCredit {
   color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   border-radius: var(--dsw-radius-control);
 }
 
@@ -696,10 +699,10 @@
 .addCard {
   border-radius: var(--dsw-radius-panel);
   background: var(--dsw-alias-bg-module-platform);
-  padding: 14px 16px;
+  padding: 20px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
   list-style: none;
 }
 
@@ -725,8 +728,8 @@
   margin-left: -4px;
   border-radius: 6px;
   cursor: pointer;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
   list-style: none;
@@ -736,18 +739,14 @@
   display: none;
 }
 
-.customizedSummary::before {
-  content: '';
-  width: 5px;
-  height: 5px;
-  border-right: 1.5px solid currentcolor;
-  border-bottom: 1.5px solid currentcolor;
-  transform: rotate(-45deg) translate(-1px, -1px);
-  transition: transform 120ms ease;
+.customizedSummary > span[aria-hidden] {
+  display: inline-flex;
+  flex: none;
+  transition: transform var(--ds-transition-duration-fast) var(--ds-ease-in-out);
 }
 
-.customized[open] > .customizedSummary::before {
-  transform: rotate(45deg) translate(-1px, -1px);
+.customized[open] > .customizedSummary > span[aria-hidden] {
+  transform: rotate(90deg);
 }
 
 .customizedSummary:hover {
@@ -807,8 +806,8 @@
 
 .modelCatalogTitle {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
   color: var(--dsw-alias-label-secondary);
 }
@@ -817,8 +816,8 @@
 .modelEmpty {
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* Rows share layout across direct, API-key, and account provider editors. */
@@ -967,7 +966,7 @@
 
 .modelAdvanced {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 8px;
   padding: 8px 4px 2px;
 }
@@ -980,8 +979,8 @@
 
 .modelFieldLabel {
   color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .modelEmpty {
@@ -1004,8 +1003,8 @@
   background: transparent;
   color: var(--dsw-alias-label-primary);
   font: inherit;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   cursor: pointer;
 }
 
@@ -1014,6 +1013,7 @@
 }
 
 .input {
+  min-width: 0;
   width: 100%;
 }
 
@@ -1027,8 +1027,8 @@ select.input {
 
 .error {
   margin: 0;
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-state-error-primary);
 }
 
@@ -1057,7 +1057,7 @@ select.input {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .customizedSummary::before {
+  .customizedSummary > span[aria-hidden] {
     transition: none;
   }
 }
@@ -1099,8 +1099,8 @@ select.input {
 
 .candidateTable th {
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
-  line-height: 18px;
+  font-size: 13px;
+  line-height: 20px;
   font-weight: 500;
 }
 

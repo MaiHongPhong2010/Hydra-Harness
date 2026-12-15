@@ -45,6 +45,8 @@ export function SidebarRoot({
   width,
   startSession,
   toggleSidebar,
+  onToggleSidebar,
+  onNavigate,
   t,
   renderSlot,
 }: SidebarRootComponentProps) {
@@ -134,7 +136,7 @@ export function SidebarRoot({
             type="button"
             className={clsx(css.brand, css.wide)}
             aria-label={t('session.new.label')}
-            onClick={() => { startSession() }}
+            onClick={() => { startSession(); onNavigate?.() }}
           >
             <span className={css.brandIdentity} aria-hidden="true">
               <span className={css.brandMark}>
@@ -162,7 +164,7 @@ export function SidebarRoot({
             type="button"
             className={clsx(css.iconButton, css.toggle)}
             aria-label={collapsed ? t('toggle.open') : t('toggle.collapse')}
-            onClick={() => { toggleSidebar() }}
+            onClick={() => { (onToggleSidebar ?? toggleSidebar)() }}
           >
             {!wide && (
               <span className={css.railMark} aria-hidden="true">
@@ -181,9 +183,9 @@ export function SidebarRoot({
           type="button"
           className={css.newSession}
           aria-label={t('session.new.label')}
-          onClick={() => { startSession() }}
+          onClick={() => { startSession(); onNavigate?.() }}
         >
-          <IconNewChatOutline16 size={wide ? 14 : 18} />
+          <IconNewChatOutline16 size={wide ? 16 : 18} />
           {wide && <span className={clsx(css.newSessionLabel, css.wide)}>{t('session.new')}</span>}
         </button>
       </Tooltip>
@@ -193,7 +195,7 @@ export function SidebarRoot({
       <div className={css.regionArea}>
         {renderSlot('sidebar.workspaces', {
           wide,
-          expandSidebar: () => { if (collapsed) toggleSidebar() },
+          expandSidebar: () => { if (collapsed) (onToggleSidebar ?? toggleSidebar)() },
         })}
       </div>
 

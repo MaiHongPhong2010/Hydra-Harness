@@ -66,16 +66,18 @@ function EntryMenu({
   }
 
   const label = t(regions[region].label)
+  const rail = region === 'sidebar' && !wide
   return <>
     <Menu open={open} onClose={close} onSelect={(id) => { void select(id) }} items={items} portal autoFocus
       align={region === 'sidebar' ? 'start' : 'end'}
       side={region === 'sidebar' ? 'top' : 'bottom'}
       selectedId={typeof activeViewId === 'string' ? viewPrefix + activeViewId : undefined}
       className={wide ? css.sidebarMenu as string : ''}
-      anchor={<Button size="sm" variant={region === 'sidebar' ? 'ghost' : 'toolbar'} icon={<IconEllipsisOutline16 aria-hidden />}
+      anchor={<Button size={wide ? 'sidebar' : rail ? 'rail' : 'sm'} variant={region === 'sidebar' ? 'ghost' : 'toolbar'}
+        icon={<IconEllipsisOutline16 size={rail ? 18 : 16} aria-hidden />}
         aria-label={label} aria-haspopup="menu" aria-expanded={open} disabled={pending}
         onClick={() => { setOpen(value => !value) }}>
-        {wide ? label : null}
+        {wide ? <span className={css.sidebarLabel}>{label}</span> : null}
       </Button>}
     />
     {failure !== undefined && <Toast text={t(failure)} onDone={clearFailure} />}

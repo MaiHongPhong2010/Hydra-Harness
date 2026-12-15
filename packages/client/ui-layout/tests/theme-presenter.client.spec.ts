@@ -90,7 +90,8 @@ describe('ThemePresenter', () => {
       '--dsw-alias-label-tertiary': '#a1a5ad',
       '--dsw-alias-interactive-bg-hover': '#30343a',
       '--dsw-alias-border-l1': '#464a52',
-      '--dsw-alias-focus-ring': '#6ca7ff',
+      '--dsw-alias-focus-ring': 'rgba(0, 150, 232, 0.76)',
+      '--dsw-alias-brand-primary': '#0096e8',
       '--dsw-alias-label-primary-foreground': '#ffffff',
       '--dsw-alias-bg-base': '#17191d',
     }))
@@ -104,7 +105,7 @@ describe('ThemePresenter', () => {
         muted: '#a1a5ad',
         hover: '#30343a',
         border: '#464a52',
-        accent: '#6ca7ff',
+        accent: '#0096e8',
         accentText: '#ffffff',
         omnibox: '#17191d',
         status: '#25272b',

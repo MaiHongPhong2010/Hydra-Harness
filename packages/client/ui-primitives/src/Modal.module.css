@@ -9,8 +9,6 @@
   padding: 24px;
 }
 
-/* User/spec mask: rgba(0,0,0,0.24) + blur(2px) via --dsw-alias-bg-mask-1 /
-   --dsw-mask-blur (light); dark theme raises mask opacity. */
 .mask {
   position: absolute;
   inset: 0;
@@ -18,7 +16,6 @@
   backdrop-filter: var(--dsw-mask-blur);
 }
 
-/* Dialog card: r24, shadow-lv3, layer-2 fill, inverted border, pb 24. */
 .dialog {
   position: relative;
   z-index: 1;
@@ -27,10 +24,14 @@
   gap: 20px;
   width: min(380px, 100%);
   padding: 0 0 24px;
-  overflow: hidden;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--dsw-alias-border-inverted);
   border-radius: var(--dsw-radius-dialog);
   background: var(--dsw-alias-bg-layer-2);
+  --hydra-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --hydra-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   box-shadow: var(--dsw-shadow-lv3);
 }
 
@@ -54,7 +55,7 @@
   margin: 0;
   font-size: 16px;
   line-height: 24px;
-  font-weight: 500; /* figma wt510, rendered 500 */
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -63,8 +64,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: var(--dsw-radius-control);
   background: transparent;
@@ -96,8 +97,15 @@
 
 .footer {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
   padding: 0 24px;
+}
+
+@media (max-width: 480px) {
+  .root {
+    padding: 12px;
+  }
 }

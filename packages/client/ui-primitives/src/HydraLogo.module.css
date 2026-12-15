@@ -1,14 +1,24 @@
-.motion {
-  display: none;
+.mark {
+  flex: none;
+  overflow: visible;
 }
 
-/* Hover explicitly requests playback; ambient motion preferences do not block it. */
-@media (hover: hover) {
-  .playing .still {
-    visibility: hidden;
+.artwork {
+  transform-origin: 128px 144px;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .mark:hover .artwork {
+    animation: breathe 1800ms ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  0%, 100% {
+    transform: translateY(0) rotate(0deg);
   }
 
-  .motion {
-    display: inline;
+  50% {
+    transform: translateY(-5px) rotate(-2deg);
   }
 }

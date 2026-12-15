@@ -1,8 +1,10 @@
 /** Trusted controls for pages hosted in separate native webviews. */
 import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react'
 import {
+  Button,
   IconChevronLeftOutline14, IconChevronRightOutline14, IconCloseOutline16,
   IconPlusOutline16, IconRefreshOutline14, IconSearchOutline16, Menu,
+  IconGlobeOutline14, IconMinusOutline16, IconStarFill16, IconStarOutline16, IconVolumeOffOutline16, IconVolumeOutline16,
   type MenuEntry,
 } from '@hydraharness/harness-client-ui-primitives'
 import type { BrowserClearDataScope, BrowserDownloadEntry, BrowserHistoryEntry, DesktopBrowserBounds } from './DesktopBrowserPanel.tsx'
@@ -464,14 +466,14 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
               setTabMenu({ tab: entry.id, button: event.currentTarget })
             }}
             onClick={() => { editing.current = false; void act({ kind: 'select', tab: entry.id }) }}>
-            {entry.favicon && <img className={css.nativeFavicon} src={entry.favicon} alt="" />}
+            <span aria-hidden="true"><IconGlobeOutline14 className={css.nativeFavicon} /></span>
             <span className={css.nativeBrowserLabel}>{label}</span>
           </button>
           {!api.basicNavigation && <button className={`${css.tabClose} ${css.tabMute}`} type="button"
-            aria-label={`${entry.muted ? 'Unmute' : 'Mute'} browser tab ${label}`}
+            aria-label={`${entry.muted ? 'Unmute' : 'Mute'} browser tab ${label}`} aria-pressed={entry.muted}
             title={entry.muted ? 'Unmute tab' : 'Mute tab'} data-audible={entry.playingAudio || undefined} data-muted={entry.muted || undefined}
             onClick={() => { void act({ kind: 'setMuted', tab: entry.id, muted: !entry.muted }) }}>
-            <span aria-hidden="true">{entry.muted ? '🔇' : '🔊'}</span>
+            <span aria-hidden="true">{entry.muted ? <IconVolumeOffOutline16 size={14} /> : <IconVolumeOutline16 size={14} />}</span>
           </button>}
           <button className={css.tabClose} type="button" aria-label={'Close browser tab ' + label}
             onClick={() => { editing.current = false; void act({ kind: 'close', tab: entry.id }) }}>
@@ -514,13 +516,13 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
         onChange={(event) => { editing.current = true; setAddress(event.currentTarget.value) }} />
       <button className={css.iconButton} type="submit" aria-label="Open browser address" title="Open address"
         disabled={tab === undefined || address.trim() === ''}><IconChevronRightOutline14 size={14} /></button>
-      {tab?.agent && <button type="button" data-hydra-control="action"
+      {tab?.agent && <Button size="sm" variant="outline"
         onClick={() => { void act({ kind: 'agentPaused', tab: tab.id, paused: !tab.agentPaused }) }}>
         {tab.agentPaused ? 'Return control' : 'Take over'}
-      </button>}
+      </Button>}
       {!api.basicNavigation && <button className={css.iconButton} type="button" aria-label="Bookmark this page" title="Bookmark this page (Ctrl+D)"
         aria-pressed={bookmarked} disabled={!tab?.url || tab.loading || tab.loadFailed} onClick={() => { bookmarkRequest(!bookmarked) }}>
-        <span aria-hidden="true">{bookmarked ? '★' : '☆'}</span>
+        <span aria-hidden="true">{bookmarked ? <IconStarFill16 /> : <IconStarOutline16 />}</span>
       </button>}
       {!api.basicNavigation && <button ref={findToggle} className={css.iconButton} type="button" aria-label="Find in page" title="Find in page (Ctrl+F)"
         aria-expanded={findOpen} disabled={!tab?.url || tab.loadFailed} onClick={findOpen ? closeFind : openFind}>
@@ -528,20 +530,20 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       </button>}
       {!api.basicNavigation && tab !== undefined && <div className={css.pageZoom} role="group" aria-label="Browser page zoom">
         <button type="button" className={css.iconButton} title="Zoom out (Ctrl+-)" aria-label="Zoom out browser page"
-          disabled={tab.zoomPercent <= 30} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'out' }) }}>−</button>
+          disabled={tab.zoomPercent <= 30} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'out' }) }}><IconMinusOutline16 /></button>
         <button type="button" className={css.pageZoomReset} title="Reset page zoom (Ctrl+0)" aria-label="Reset browser page zoom"
           onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'reset' }) }}>{tab.zoomPercent}%</button>
         <button type="button" className={css.iconButton} title="Zoom in (Ctrl+=)" aria-label="Zoom in browser page"
-          disabled={tab.zoomPercent >= 300} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'in' }) }}>+</button>
+          disabled={tab.zoomPercent >= 300} onClick={() => { void act({ kind: 'pageZoom', tab: tab.id, action: 'in' }) }}><IconPlusOutline16 /></button>
       </div>}
     </form>
     {api.agentProfiles && api.selectAgentProfile
       && (agentProfiles === undefined || agentProfiles.profiles.length > 0) && <div className={css.labToolbar}>
-      <button type="button" data-hydra-control="action" aria-expanded={profilesOpen} aria-controls={`${profileField}-chooser`}
+      <Button size="sm" variant="outline" aria-expanded={profilesOpen} aria-controls={`${profileField}-chooser`}
         disabled={profileBusy !== undefined} onClick={() => {
           if (profilesOpen) setProfilesOpen(false)
           else void loadAgentProfiles()
-        }}>Restore Agent login</button>
+        }}>Restore Agent login</Button>
     </div>}
     {profilesOpen && <form id={`${profileField}-chooser`} className={css.labDialog} aria-label="Restore Agent login"
       onSubmit={(event) => { event.preventDefault(); void applyAgentProfile() }}>
@@ -561,8 +563,8 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
       {profileBusy !== undefined && <span role="status">{profileBusy === 'load' ? 'Loading saved logins…' : 'Applying login…'}</span>}
       {profileError !== undefined && <div className={css.panelError} role="alert">{profileError}</div>}
       <div className={css.labDialogActions}>
-        <button type="button" disabled={profileBusy !== undefined} onClick={() => { setProfilesOpen(false) }}>Cancel</button>
-        <button type="submit" disabled={profileBusy !== undefined || agentProfiles === undefined || profileUnavailable || profileDraft === agentProfiles.selected}>Apply</button>
+        <Button size="sm" variant="outline" disabled={profileBusy !== undefined} onClick={() => { setProfilesOpen(false) }}>Cancel</Button>
+        <Button size="sm" variant="primary" type="submit" disabled={profileBusy !== undefined || agentProfiles === undefined || profileUnavailable || profileDraft === agentProfiles.selected}>Apply</Button>
       </div>
     </form>}
     {bookmarks.length > 0 && <div className={css.nativeBookmarks} role="group" aria-label="Browser bookmarks">
@@ -573,7 +575,7 @@ export function NativeBrowserPane({ api, active, viewport, onEmpty }: Props) {
             if (tab !== undefined) void act({ kind: 'openBookmark', tab: tab.id, id: bookmark.id })
           }}
           onContextMenu={(event) => { event.preventDefault(); removeBookmark(bookmark.id) }}>
-          {bookmark.favicon && <img className={css.nativeFavicon} src={bookmark.favicon} alt="" />}
+          <span aria-hidden="true"><IconGlobeOutline14 className={css.nativeFavicon} /></span>
           <span className={css.nativeBrowserLabel}>{bookmark.title}</span>
         </button>
         <button className={css.tabClose} type="button" aria-label={`Remove bookmark ${bookmark.title}`}

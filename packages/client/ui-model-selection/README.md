@@ -18,6 +18,8 @@ The `/client` exports are the plugin body (`apply`/`inject`), `ModelDirectoryRes
 
 The composer menu declares additive `conversation.input.model.options` rows and keyed `conversation.input.model.pane` settings. Contributions receive the standard Session hooks, a locked flag, pane navigation, dismissal with trigger-focus return, and the existing failure toast. Feature-owned settings remain outside the model directory.
 
+On mobile Web, the root menu and drilled panes share the composer toolbar's width. Long lists scroll within the available viewport while the model trigger retains its compact size.
+
 ## Model Experience
 
 Indirectly, through the `session.selectModel` RPC available to ordinary sessions, model and reasoning controls submit the complete `ModelSelection` that the Host snapshots at the next prompt-assembly boundary, so the following request uses the selected provider, model, and effort while a running step keeps its assembled selection; the selection becomes durable only when the existing request header records a request that consumes it. `/fast` saves the global processing-tier preference consumed by subsequent requests; the existing request header records the requested and effective tier. Menu interaction adds no prompt content.

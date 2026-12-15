@@ -128,3 +128,27 @@ it('rejects claimed drafts and discards a recovery reply after the current chat 
   fireEvent.submit(view.getByRole('form', { name: 'Restore Agent login' }))
   expect(fixture.selectAgentProfile).not.toHaveBeenCalled()
 })
+
+it('uses vector page icons for tabs and bookmarks when the Host supplies raster favicons', async () => {
+  const fixture = bridge()
+  const favicon = 'data:image/png;base64,aW5jb21wbGV0ZQ=='
+  fixture.request.mockResolvedValue({
+    active: 1,
+    tabs: [{ id: 1, title: 'Example', url: 'https://example.test/', favicon,
+      loading: false, loadFailed: false, zoomPercent: 100, muted: false,
+      playingAudio: false, canGoBack: false, canGoForward: false, document: 1, find: null }],
+  })
+  const api: NativeBrowserApi = {
+    ...fixture.api, basicNavigation: false,
+    bookmarks: async () => [{ id: 'bookmark', title: 'Saved page', url: 'https://saved.test/', favicon }],
+    removeBookmark: async () => {}, pickDownloadDirectory: async () => null,
+    downloads: async () => [], openDownload: async () => {}, removeDownload: async () => {}, clearDownloads: async () => {},
+    visits: async () => [], openVisit: async () => {}, removeVisit: async () => {}, clearVisits: async () => {}, clearData: async () => {},
+  }
+  const view = pane(api)
+  const tab = await view.findByRole('button', { name: 'Example' })
+  const bookmark = await view.findByRole('button', { name: 'Saved page' })
+  expect(tab.querySelector('svg')).not.toBeNull()
+  expect(bookmark.querySelector('svg')).not.toBeNull()
+  expect(view.container.querySelector('img')).toBeNull()
+})

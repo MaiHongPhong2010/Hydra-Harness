@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import type { CSSProperties, ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
+  IconArrowRightOutline16,
   IconChevronRightOutline14,
   IconCloseOutline16,
   IconFullscreenOutline16,
@@ -2533,7 +2534,7 @@ export function TrajectoryTable({
                                 </span>
                                 {resultText !== undefined && (
                                   <span className={record.cell.isError ? `${css.inlineResult} ${css.error}` : css.inlineResult}>
-                                    <span className={css.arrow}>→</span>
+                                    <span className={css.arrow} aria-hidden="true"><IconArrowRightOutline16 size={12} /></span>
                                     <span className={resultText === 'No output'
                                       ? `${css.inlineResultText} ${css.noOutputText}`
                                       : css.inlineResultText}

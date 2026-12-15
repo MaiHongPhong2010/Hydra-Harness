@@ -24,6 +24,9 @@
       "path": "../../test-support/client-runtime"
     },
     {
+      "path": "../ui-primitives"
+    },
+    {
       "path": "../ui-settings"
     },
     {

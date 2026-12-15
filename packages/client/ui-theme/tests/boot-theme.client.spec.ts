@@ -22,6 +22,7 @@ afterEach(() => {
   vi.unstubAllGlobals()
   document.documentElement.style.removeProperty('color-scheme')
   document.body.removeAttribute(DARK_ATTRIBUTE)
+  delete document.body.dataset.hydraAppearance
 })
 
 describe('theme bootstrap row', () => {
@@ -50,6 +51,18 @@ describe('theme bootstrap row', () => {
     executeBootstrap('system')
     expect(document.documentElement.style.colorScheme).toBe(colorScheme)
     expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(dark)
+  })
+
+  it.each([
+    ['light', true, 'light'],
+    ['dark', false, 'dark'],
+    ['unknown', true, 'dark'],
+  ] as const)('uses the packaged Host preference %s before the theme bundle loads', (native, systemDark, expected) => {
+    mockSystemDark(systemDark)
+    document.body.dataset.hydraAppearance = native
+    executeBootstrap()
+    expect(document.documentElement.style.colorScheme).toBe(expected)
+    expect(document.body.hasAttribute(DARK_ATTRIBUTE)).toBe(expected === 'dark')
   })
 
   it('defaults to system and falls back to light when matchMedia is unavailable', () => {

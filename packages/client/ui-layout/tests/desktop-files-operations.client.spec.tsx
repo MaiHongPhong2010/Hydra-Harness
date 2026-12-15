@@ -39,6 +39,26 @@ afterEach(() => {
 })
 
 describe('Files operations', () => {
+  it('clears a failed save message after confirmed discard and preserves it when discard is canceled', async () => {
+    const { files, entries } = filesFixture()
+    entries.set(root, [{ name: 'a.ts', path: file, directory: false }])
+    files.save.mockRejectedValue(new Error('file changed on disk'))
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const view = render(<DesktopFilesPanel workspaceId="workspace" active focusSearch={1} />)
+    fireEvent.click(await view.findByRole('button', { name: 'a.ts' }))
+    const editor = await view.findByRole('textbox', { name: 'Editor for a.ts' }) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'recoverable draft' } })
+    fireEvent.click(view.getByRole('button', { name: 'Save' }))
+    expect((await view.findByRole('alert')).textContent).toContain('file changed on disk')
+    fireEvent.click(view.getByRole('button', { name: 'Discard' }))
+    expect(editor.value).toBe('recoverable draft')
+    expect(view.getByRole('alert').textContent).toContain('file changed on disk')
+    confirm.mockReturnValue(true)
+    fireEvent.click(view.getByRole('button', { name: 'Discard' }))
+    expect(editor.value).toBe('original')
+    expect(view.queryByRole('alert')).toBeNull()
+  })
+
   it('opens an HTML file in Browser from its context menu and still opens its source on click', async () => {
     const { files, entries } = filesFixture()
     const report = `${root}\\report.html`

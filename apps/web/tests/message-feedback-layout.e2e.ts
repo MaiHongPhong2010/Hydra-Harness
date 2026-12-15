@@ -44,7 +44,7 @@ const MODE = webSnapshotMode()
 const SEED = fileURLToPath(new URL('./snapshots/seeded-history/seed.jsonl', import.meta.url))
 const SEED_ID = 'message-feedback-layout-e2e'
 /** Viewport widths from full-screen desktop down to a narrow window. */
-const WIDTHS = [1680, 1280, 1024, 900, 700, 600]
+const WIDTHS = [1680, 1280, 1024, 900, 700, 600, 390]
 
 /** One viewport stop: how the row reads with the note editor closed and open, plus the popover's own relations. */
 export interface PopoverMetrics {
@@ -54,7 +54,7 @@ export interface PopoverMetrics {
   rowOverflowClosed: number
   /** The row's scrollable overflow with the note editor open; must equal the closed value. */
   rowOverflowOpen: number
-  /** Flex lines the row occupies with the note editor open; the editor must not reflow it. */
+  /** Number of lines including the timing metadata, which may occupy its own line on phones. */
   rowLines: number
   /** Row items whose right edge escapes the column, editor closed. */
   itemsOutsideColumnClosed: number
@@ -64,7 +64,7 @@ export interface PopoverMetrics {
   panelOutsideColumn: boolean
   /** True when the panel lies fully inside the viewport (the clamp holds). */
   panelWithinViewport: boolean
-  /** Horizontal separation between the panel's left edge and the note trigger's, in px. */
+  /** Horizontal distance from the trigger after accounting for the viewport margin, in px. */
   panelToTriggerGap: number
 }
 
@@ -99,8 +99,10 @@ function measurePopover(page: Page, width: number, editorOpen: boolean): Promise
       const boxes: DOMRect[] = []
       for (const child of Array.from(element.children)) {
         const el = child as HTMLElement
+        const style = getComputedStyle(el)
+        if (style.position === 'absolute' || style.position === 'fixed') continue
         const rect = el.getBoundingClientRect()
-        if (el.style.display === 'contents') {
+        if (style.display === 'contents') {
           boxes.push(...flexItemBoxes(el))
         } else if (rect.height > 0 && rect.width > 0) {
           boxes.push(rect)
@@ -125,6 +127,9 @@ function measurePopover(page: Page, width: number, editorOpen: boolean): Promise
     const column = row.closest<HTMLElement>('[data-conversation-scroll]')
     const columnRight = (column?.getBoundingClientRect().left ?? 0) + (column?.clientWidth ?? 0)
     const itemRects = flexItemBoxes(row)
+    const buttons = Array.from(row.querySelectorAll('button'), button => button.getBoundingClientRect())
+      .filter(rect => rect.width > 0 && rect.height > 0)
+    if (countFlexLines(buttons) !== 1) throw new Error('Message actions wrapped at ' + String(viewportWidth))
     // A half-pixel tolerance: subpixel layout puts a contained edge a fraction
     // over the boundary on some device scale factors.
     const itemsOutsideColumn = itemRects.filter(box => box.right > columnRight + 0.5).length
@@ -155,9 +160,8 @@ function measurePopover(page: Page, width: number, editorOpen: boolean): Promise
           && panelBox.right <= vw + 0.5
           && panelBox.top >= -0.5
           && panelBox.bottom <= vh + 0.5,
-        // The panel is fixed from the trigger's left, so a zero gap says it is
-        // anchored; a clamp can only widen it.
-        panelToTriggerGap: Math.abs(panelBox.left - triggerBox.left),
+        // The panel shifts left only enough to keep its 12px viewport margin.
+        panelToTriggerGap: Math.abs(panelBox.left - Math.min(triggerBox.left, vw - panelBox.width - 12)),
       }
     }
 
@@ -186,7 +190,7 @@ function renderGeometry(stops: PopoverMetrics[]): string {
     '# Assistant actions row with the feedback note popover open',
     '',
     '| viewport | row overflow delta | row lines | items-outside delta '
-      + '| panel outside the column | panel within the viewport | panel-to-trigger gap |',
+      + '| panel outside the column | panel within the viewport | clamped anchor error |',
     '| --- | --- | --- | --- | --- | --- | --- |',
     ...stops.map(stop => `| ${String(stop.width)}px | ${String(stop.rowOverflowOpen - stop.rowOverflowClosed)}px `
       + `| ${String(stop.rowLines)} | ${String(stop.itemsOutsideColumnOpen - stop.itemsOutsideColumnClosed)} `
@@ -217,17 +221,14 @@ describe('web e2e: the feedback note editor floats above the column', () => {
   })
 
   /**
-   * Open the seeded transcript. The first treeitem is the collapsible group
-   * row; the session itself is the row beneath it.
+   * Open the recorded session by title, even when a new blank chat precedes it.
    * @returns nothing.
    */
   async function openSeededSession(): Promise<void> {
     const groupRow = page.locator('[role="treeitem"]').first()
     await groupRow.waitFor({ timeout: 15_000 })
     await ensureSessionGroupExpanded(groupRow)
-    const sessionRow = page.locator('[role="treeitem"]').filter({
-      has: page.locator('button[aria-label^="Session actions for "]'),
-    }).first()
+    const sessionRow = page.getByRole('treeitem', { name: /^Use the read tool twice/ })
     await sessionRow.waitFor({ timeout: 15_000 })
     await sessionRow.click()
   }
@@ -288,6 +289,7 @@ describe('web e2e: the feedback note editor floats above the column', () => {
         await page.getByRole('button', { name: 'Add a note' }).first().click()
         await page.getByRole('dialog').waitFor({ timeout: 10_000 })
         const open = await settleAt(width, true)
+        expect(open.rowLines, `viewport ${String(width)}`).toBe(closed.rowLines)
         stops.push({
           width,
           rowOverflowClosed: closed.rowOverflowClosed,
@@ -314,8 +316,8 @@ describe('web e2e: the feedback note editor floats above the column', () => {
       // editor would widen or reflow the row, pushing the delta off zero.
       expect(stop.rowOverflowOpen - stop.rowOverflowClosed, `viewport ${String(stop.width)}`).toBe(0)
       expect(stop.itemsOutsideColumnOpen - stop.itemsOutsideColumnClosed, `viewport ${String(stop.width)}`).toBe(0)
-      // The row is one 28px line; the editor never forces a reflow.
-      expect(stop.rowLines, `viewport ${String(stop.width)}`).toBe(1)
+      // The phone keeps the buttons together above the timing metadata.
+      expect(stop.rowLines, `viewport ${String(stop.width)}`).toBe(stop.width === 390 ? 2 : 1)
       // The panel escapes the column's overflow clip by living outside it.
       expect(stop.panelOutsideColumn, `viewport ${String(stop.width)}`).toBe(true)
       // The placement clamps the panel inside the viewport at every width.

@@ -37,7 +37,7 @@
 .optionLabel {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
   font-weight: 600;
 }
 
@@ -63,11 +63,11 @@
 
   min-width: 0;
   min-height: 36px;
-  padding: 2px 8px;
+  padding: 4px 8px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
   overflow: auto hidden;
   scrollbar-width: none;
 }
@@ -83,7 +83,7 @@
   display: flex;
   align-items: center;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-secondary);
   background: transparent;
 }
@@ -99,7 +99,7 @@
 
 .tabSelect,
 .tabClose {
-  height: 26px;
+  height: 28px;
   display: inline-flex;
   align-items: center;
   border: 0;
@@ -110,9 +110,9 @@
 
 .tabSelect {
   min-width: 0;
-  gap: 6px;
-  padding: 0 5px 0 8px;
-  font: var(--dsw-font-xxs-12);
+  gap: 8px;
+  padding: 0 4px 0 8px;
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .tabSelect span {
@@ -130,11 +130,11 @@
 }
 
 .tabClose {
-  width: 24px;
+  width: 28px;
   flex: none;
   justify-content: center;
   padding: 0;
-  border-radius: 5px;
+  border-radius: var(--dsw-radius-control);
   opacity: .6;
 }
 
@@ -161,14 +161,15 @@
 
 .dirtyMark {
   color: var(--dsw-alias-label-secondary);
-  font-size: 8px;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .options {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .optionCards {
@@ -186,9 +187,9 @@
   width: auto;
   flex: 1;
   min-width: 28px;
-  padding: 0 6px;
-  gap: 6px;
-  font: var(--dsw-font-xxs-12);
+  padding: 0 8px;
+  gap: 8px;
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .optionText {
@@ -205,7 +206,7 @@
   justify-content: center;
   padding: 0;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   cursor: pointer;
@@ -218,12 +219,12 @@
   grid-template-columns: auto 1fr;
   grid-template-rows: auto 1fr auto;
   justify-content: start;
-  gap: 2px 8px;
-  padding: 10px;
+  gap: 4px 8px;
+  padding: 8px;
   border: 1px solid var(--dsw-alias-border-l2);
   text-align: left;
   border-radius: var(--dsw-radius-control);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .optionCards .option:hover:not(:disabled),
@@ -239,21 +240,23 @@
 }
 
 .optionCards .optionText {
+  font-size: 14px;
+  line-height: 22px;
   font-weight: 600;
 }
 
 .optionDescription {
   grid-column: 1 / -1;
   color: var(--dsw-alias-label-secondary);
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .optionCards kbd {
   grid-column: 1 / -1;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 10px;
-  line-height: 1.4;
+  font-size: 13px;
+  line-height: 20px;
 }
 
 .option[data-active] {
@@ -278,7 +281,7 @@
 
   /* Text hides above, but .optionHeader > .options .option's flex: 1 (set for
      the labeled row) still stretches each button to an equal share of the
-     row's full width even with no text to show — icon-only mode needs the
+     row's full width even with no text to show â€” icon-only mode needs the
      buttons to size to their icon instead, so they can actually shrink.
      Matches that rule's selector so this override actually wins on specificity. */
   .optionHeader > .options .option {
@@ -289,19 +292,19 @@
 .panelControls {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
   -webkit-app-region: no-drag;
 }
 
 .iconButton {
   width: 28px;
-  height: 26px;
+  height: 28px;
   flex: none;
   display: inline-grid;
   place-items: center;
   padding: 0;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-secondary);
   background: transparent;
   cursor: pointer;
@@ -321,6 +324,9 @@
 .iconButton svg {
   width: 16px;
   height: 16px;
+}
+
+.panelControls .iconButton svg {
   fill: none;
   stroke: currentColor;
   stroke-width: 1.25;
@@ -364,7 +370,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
+  padding: 4px 8px;
   background: var(--dsw-specific-sidebar-fill);
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
@@ -409,10 +415,10 @@ form.nativeBrowserAddress input {
 .pageZoomReset {
   border: 0;
   padding: 4px;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-secondary);
   background: transparent;
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .pageZoomReset:hover {
@@ -426,7 +432,7 @@ form.nativeBrowserAddress input {
 
 .findCount {
   color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -436,7 +442,7 @@ form.nativeBrowserAddress input {
   flex: none;
   gap: 4px;
   overflow: auto hidden;
-  padding: 3px 6px;
+  padding: 4px 8px;
   border-bottom: 1px solid var(--dsw-alias-border-l1);
 }
 
@@ -452,12 +458,12 @@ form.nativeBrowserAddress input {
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 6px;
+  padding: 4px 8px;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-primary);
   background: transparent;
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -485,17 +491,17 @@ form.nativeBrowserAddress input {
   align-items: flex-start;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  color: var(--dsw-alias-state-danger-primary);
+  padding: 8px 8px;
+  color: var(--dsw-alias-state-error-primary);
   background: var(--dsw-alias-bg-base);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
   overflow-wrap: anywhere;
 }
 
 .panelStatus {
   padding: 4px 12px;
   color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .labToolbar {
@@ -505,12 +511,12 @@ form.nativeBrowserAddress input {
   gap: 4px 8px;
   padding: 4px 8px;
   color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .labNavigation {
   display: flex;
-  gap: 2px;
+  gap: 4px;
   min-inline-size: 0;
   margin: 0;
   padding: 0;
@@ -519,11 +525,11 @@ form.nativeBrowserAddress input {
 
 .labDialog {
   display: grid;
-  gap: 4px;
+  gap: 12px;
   padding: 8px 12px;
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-bg-base);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .labDialogOrigin {
@@ -547,6 +553,8 @@ form.nativeBrowserAddress input {
   display: grid;
   min-width: 0;
   gap: 4px;
+  font-size: 14px;
+  line-height: 22px;
 }
 
 .labDialogActions {
@@ -577,25 +585,25 @@ form.nativeBrowserAddress input {
 .labBookmarks {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   padding: 4px 8px;
   overflow-x: auto;
   color: var(--dsw-alias-label-secondary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .labBookmark {
   display: inline-flex;
   flex: 0 0 auto;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 
 .labBookmarkTitle {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   max-inline-size: 18ch;
 }
 
@@ -608,7 +616,7 @@ form.nativeBrowserAddress input {
 
 .labAction {
   min-height: 28px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
   border-radius: var(--dsw-radius-control);
   color: var(--dsw-alias-label-primary);
@@ -634,10 +642,10 @@ form.nativeBrowserAddress input {
   padding: 32px 20px;
   align-content: start;
   justify-items: center;
-  gap: 10px;
+  gap: 8px;
   overflow: auto;
   color: var(--dsw-alias-label-tertiary);
-  font: var(--dsw-font-xxs-12);
+  font: 13px/20px var(--dsw-font-family);
 }
 
 .emptyPanel > strong {

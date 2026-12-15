@@ -27,8 +27,8 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
           >
             <svg
               aria-hidden="true"
-              class=""
-              data-content="3ea3933d"
+              class="mark"
+              data-content="c5d88749"
               fill="none"
               height="24"
               viewBox="0 0 256 256"
@@ -136,7 +136,7 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
               <svg
                 aria-hidden="true"
                 class="localBrandLogo"
-                data-content="3b7918bd"
+                data-content="18752dc4"
                 fill="none"
                 height="24"
                 viewBox="0 0 182 24"
@@ -175,9 +175,9 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
       <svg
         data-content="c0ce4dcc"
         fill="none"
-        height="14"
+        height="16"
         viewBox="0 0 16 16"
-        width="14"
+        width="16"
         xmlns="http://www.w3.org/2000/svg"
       />
       <span
@@ -261,7 +261,7 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
               <svg
                 aria-hidden="true"
                 class="localBrandLogo"
-                data-content="3b7918bd"
+                data-content="18752dc4"
                 fill="none"
                 height="24"
                 viewBox="0 0 182 24"
@@ -300,9 +300,9 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
       <svg
         data-content="c0ce4dcc"
         fill="none"
-        height="14"
+        height="16"
         viewBox="0 0 16 16"
-        width="14"
+        width="16"
         xmlns="http://www.w3.org/2000/svg"
       />
       <span

@@ -4,23 +4,24 @@
 .actions {
   display: flex;
   align-items: center;
-  gap: 10px;
-  height: 28px;
+  gap: 4px;
+  min-height: 28px;
+  flex-wrap: wrap;
 }
 
 /* Clock before icons (user figma 388:20051) / after (assistant 43:32997). */
 .timeStart {
-  padding-right: 12px;
-  font-size: 14px;
-  line-height: 24px;
+  padding-right: 8px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
 }
 
 .timeEnd {
-  padding-left: 12px;
-  font-size: 14px;
-  line-height: 24px;
+  padding-left: 8px;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
   white-space: nowrap;
 }
@@ -38,9 +39,10 @@
   height: 28px;
   padding: 6px;
   border: none;
-  border-radius: 28px;
+  flex: none;
+  border-radius: var(--dsw-radius-control);
   background: transparent;
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
   cursor: pointer;
 }
 

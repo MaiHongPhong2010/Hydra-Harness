@@ -266,15 +266,14 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
         settingsOpen: open,
         openAccounts: () => { setActiveId('accounts'); setOpen(true); if (selectedWorkspace !== undefined) void selectDocument?.({}) },
       })}
-      <button
-        type="button"
-        className={clsx(css.trigger, !wide && css.rail)}
+      <Button
+        size={wide ? 'sidebar' : 'rail'}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => { setOpen(true) }}
       >
         {renderSlot('settings.trigger', { wide })}
-      </button>
+      </Button>
       {open && (
         <SettingsPanel
           navigationId={navigation?.id}

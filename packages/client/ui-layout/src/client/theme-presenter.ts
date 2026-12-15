@@ -66,7 +66,7 @@ export class ThemePresenter {
         muted: value('--dsw-alias-label-tertiary'),
         hover: value('--dsw-alias-interactive-bg-hover'),
         border: value('--dsw-alias-border-l1'),
-        accent: value('--dsw-alias-focus-ring'),
+        accent: value('--dsw-alias-brand-primary'),
         accentText: value('--dsw-alias-label-primary-foreground'),
         omnibox: value('--dsw-alias-bg-base'),
         status: value('--dsw-alias-interactive-bg-active'),

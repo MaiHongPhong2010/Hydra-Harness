@@ -12,7 +12,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
+import { Menu } from '@hydraharness/harness-client-ui-primitives'
 import { bindSnapshotSelector, SlotTestRuntime, useEmptyResource } from '@hydraharness/harness-client-test-runtime'
 import { AppFrame } from '@hydraharness/harness-client-ui-layout/src/client/AppFrame.tsx'
 import type { AppFrameProps } from '@hydraharness/harness-client-ui-layout/src/client/AppFrame.tsx'
@@ -513,6 +514,20 @@ describe('AppFrame', () => {
     expect(view.getByRole('separator', { name: 'Resize Terminal panel' }).getAttribute('aria-valuenow')).toBe('272')
   })
 
+  it('keeps an untouched desktop split proportional when a window narrows', () => {
+    frameWidth = 1680
+    window.hydraDesktop = { browser: { setBounds: vi.fn() } }
+    const view = mountFrame()
+    fireEvent.click(view.getByLabelText('Toggle right panel'))
+    const handle = view.getByRole('separator', { name: 'Resize right panel' })
+    expect(handle.getAttribute('aria-valuenow')).toBe('706')
+    act(() => {
+      window.innerWidth = 1024
+      window.dispatchEvent(new Event('resize'))
+    })
+    expect(handle.getAttribute('aria-valuenow')).toBe('430')
+  })
+
   it('recomputes desktop panel limits from the whole app viewport', () => {
     frameWidth = 1500
     window.innerHeight = 1000
@@ -729,6 +744,114 @@ describe('AppFrame', () => {
 })
 
 describe('AppFrame — narrow-viewport auto-collapse', () => {
+  it('opens mobile details over chat, supports nested menus, and dismisses through every close path', () => {
+    frameWidth = 390
+    let closeDetails = () => {}
+    function DetailFixture() {
+      const [menu, setMenu] = useState(false)
+      return <>
+        <button onClick={() => { closeDetails() }}>Close details</button>
+        <Menu portal open={menu} onClose={() => { setMenu(false) }}
+          anchor={<button onClick={() => { setMenu(true) }}>Detail options</button>}
+          items={[{ id: 'copy', label: 'Copy detail' }]} onSelect={() => { setMenu(false) }} />
+      </>
+    }
+    const renderSlot: AppFrameProps['renderSlot'] = key => key === 'details' ? <DetailFixture /> : null
+    const view = mountFrame({}, {}, { renderSlot })
+    closeDetails = view.instance.actions.closeDetails
+    const panel = view.container.querySelector('[aria-label="Details"]') as HTMLElement
+    expect(panel.hidden).toBe(true)
+    expect(panel.hasAttribute('inert')).toBe(true)
+    expect(view.queryByRole('button', { name: 'Close details' })).toBeNull()
+    const opener = view.getByRole('button', { name: 'New chat' })
+    opener.focus()
+    act(() => { view.instance.actions.openDetails() })
+    const dialog = view.getByRole('dialog', { name: 'Details' })
+    expect(panel).toBe(dialog)
+    expect(panel.hidden).toBe(false)
+    expect(panel.hasAttribute('inert')).toBe(false)
+    expect(tracks(view.frame)).toEqual([0, 0])
+    fireEvent.click(view.getByRole('button', { name: 'Detail options' }))
+    const entry = view.getByRole('menuitem', { name: 'Copy detail' })
+    expect(dialog.contains(entry)).toBe(true)
+    entry.focus()
+    fireEvent.keyDown(entry, { key: 'Escape' })
+    expect(view.queryByRole('menu')).toBeNull()
+    expect(view.getByRole('dialog', { name: 'Details' })).toBe(dialog)
+    fireEvent.click(view.getByRole('button', { name: 'Close details' }))
+    expect(panel.hidden).toBe(true)
+    expect(view.instance.getSnapshot().details).toBe(0)
+    expect(document.activeElement).toBe(opener)
+    act(() => { view.instance.actions.openDetails() })
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.queryByRole('dialog', { name: 'Details' })).toBeNull()
+    act(() => { view.instance.actions.openDetails() })
+    fireEvent.click(view.container.querySelector('[class*="mobileDetailsBackdrop"]')!)
+    expect(view.queryByRole('dialog', { name: 'Details' })).toBeNull()
+    expect(panel.hasAttribute('inert')).toBe(true)
+  })
+
+  it('keeps the same sidebar draft mounted across desktop and mobile resizing', () => {
+    frameWidth = 800
+    const renderSlot: AppFrameProps['renderSlot'] = key => key === 'sidebar'
+      ? <input aria-label="Sidebar draft" defaultValue="initial" /> : null
+    const view = mountFrame({}, {}, { renderSlot })
+    const input = view.getByRole('textbox', { name: 'Sidebar draft' }) as HTMLInputElement
+    fireEvent.change(input, { target: { value: 'unsaved settings' } })
+    frameWidth = 390
+    window.innerWidth = 390
+    act(() => { window.dispatchEvent(new Event('resize')); fireResize?.(); vi.advanceTimersByTime(20) })
+    expect(view.frame.hasAttribute('data-mobile')).toBe(true)
+    expect(view.container.querySelector('input')).toBe(input)
+    expect(input.value).toBe('unsaved settings')
+    fireEvent.click(view.getByRole('button', { name: 'Open navigation' }))
+    expect(within(view.getByRole('dialog', { name: 'Navigation' })).getByRole('textbox')).toBe(input)
+    const backdrop = view.container.querySelector('[class*="mobileBackdrop"]') as HTMLElement
+    fireEvent.click(backdrop)
+    expect(view.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+    frameWidth = 800
+    window.innerWidth = 800
+    act(() => { window.dispatchEvent(new Event('resize')); fireResize?.(); vi.advanceTimersByTime(20) })
+    expect(view.frame.hasAttribute('data-mobile')).toBe(false)
+    expect(view.getByRole('textbox', { name: 'Sidebar draft' })).toBe(input)
+    expect(input.value).toBe('unsaved settings')
+  })
+
+  it('uses full-width mobile Web navigation without changing desktop column preferences', () => {
+    frameWidth = 390
+    const view = mountFrame()
+    const preferred = view.instance.getSnapshot().sidebar
+    expect(view.frame.hasAttribute('data-mobile')).toBe(true)
+    expect(tracks(view.frame)).toEqual([0, 0])
+    expect(view.slotCalls.filter(c => c.key === 'conversation').at(-1)!.props).toEqual({ mobile: true })
+    const opener = view.getByRole('button', { name: 'Open navigation' })
+    opener.focus()
+    fireEvent.click(opener)
+    expect(view.getByRole('dialog', { name: 'Navigation' })).toBeDefined()
+    const owner = view.slotCalls.filter(c => c.key === 'sidebar').at(-1)!.props as { collapsed: boolean; onToggleSidebar: () => void }
+    expect(owner.collapsed).toBe(false)
+    act(() => { owner.onToggleSidebar() })
+    expect(view.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+    expect(document.activeElement).toBe(opener)
+    expect(view.instance.getSnapshot().sidebar).toBe(preferred)
+    fireEvent.click(opener)
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(view.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+    fireEvent.click(opener)
+    selectedSession.current = 'another-session' as SessionId
+    view.rerenderFrame()
+    expect(view.queryByRole('dialog', { name: 'Navigation' })).toBeNull()
+  })
+
+  it('keeps native desktop column navigation at mobile-sized window widths', () => {
+    frameWidth = 390
+    window.hydraTerminal = {} as NonNullable<Window['hydraTerminal']>
+    const view = mountFrame()
+    expect(view.frame.hasAttribute('data-mobile')).toBe(false)
+    expect(view.queryByRole('button', { name: 'Open navigation' })).toBeNull()
+    expect(tracks(view.frame)[0]).toBe(SIDEBAR_COLLAPSED)
+  })
+
   it('mounts collapsed below the breakpoint with no sidebar handle', () => {
     frameWidth = 980
     const { frame, slotCalls } = mountFrame()

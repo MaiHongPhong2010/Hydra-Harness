@@ -143,9 +143,16 @@ describe('web e2e: Settings drafts and dialog interaction', () => {
     const prompts = settings.getByRole('region', { name: 'System prompts' })
     expect(await prompts.getByRole('textbox').isVisible()).toBe(false)
     expect(await prompts.getByRole('combobox').isVisible()).toBe(false)
+    const arrows = prompts.locator('summary [aria-hidden="true"] svg')
+    const modelArrow = page.locator('button[aria-label^="Select model"] svg path')
+    const path = await modelArrow.getAttribute('d')
+    expect(await arrows.evaluateAll(icons => icons.map(icon => icon.querySelector('path')?.getAttribute('d')))).toEqual([path, path])
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'collapsed-prompts.expected.md'),
       await captureStableAria(page, 'section[aria-label="System prompts"]', scaffold.workspaceCwd), MODE)
-    await prompts.locator('summary').filter({ hasText: 'Personality' }).click()
+    await arrows.last().click()
+    await expect.poll(() => arrows.evaluateAll(icons => icons.map(icon =>
+      new DOMMatrixReadOnly(getComputedStyle(icon.parentElement!).transform).a,
+    ))).toEqual([1, -1])
     const tone = prompts.getByRole('combobox', { name: 'Personality' })
     const selected = await tone.inputValue() === 'friendly' ? 'none' : 'friendly'
     let writes = 0

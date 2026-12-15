@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { CredentialView, IApiClient, SettingsNamespaceView, SettingsPathOpView } from '@hydraharness/harness-api-remotes/client'
+import { IconChevronRightOutline14 } from '@hydraharness/harness-client-ui-primitives'
 import {
   DeepSeekModelsEditor, modelDrafts, validateDeepSeekModels,
 } from './DeepSeekModelsEditor.tsx'
@@ -400,7 +401,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         </div>
         <FallbackKeysEditor keys={fallbackKeys} disabled={disabled} t={t} />
         <details className={styles['customized']}>
-          <summary className={styles['customizedSummary']}>{t('customized')}</summary>
+          <summary className={styles['customizedSummary']}><span aria-hidden="true"><IconChevronRightOutline14 /></span>{t('customized')}</summary>
           <div className={styles['customizedBody']}>
             {/* The name and the protocol are the create card's two remaining
                 profile fields; a route the adapter ships defaults both from
@@ -524,7 +525,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
           ? <>
             {props.provider === 'cursor' ? <p className={styles['advancedHint']}>{t('accountTransportUnavailable')}</p> : null}
             <details className={styles['customized']} open={props.fetchOnOpen}>
-              <summary className={styles['customizedSummary']}>{t('customized')}</summary>
+              <summary className={styles['customizedSummary']}><span aria-hidden="true"><IconChevronRightOutline14 /></span>{t('customized')}</summary>
               {props.provider === 'chatgpt' ? <p className={styles['advancedHint']}>{t('codexImageCatalog')}</p> : null}
               <ModelListEditor fetchOnOpen={props.fetchOnOpen} models={modelDrafts(schema.getPath(draft, ['models']) ?? inheritedModels())}
                 overridden={schema.hasPath(draft, ['models'])} disabled={disabled} t={t}

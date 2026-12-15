@@ -25,6 +25,11 @@
   line-height: 18px;
 }
 
+/* Embedded actions can use a 24px target within the 28px compact field. */
+:where([data-hydra-control='compact']:has([data-hydra-control='embedded'])) {
+  padding-block: 1px;
+}
+
 :where(button[data-hydra-control='field'], button[data-hydra-control='compact']) {
   display: inline-flex;
   align-items: center;

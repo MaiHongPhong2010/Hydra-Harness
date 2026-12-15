@@ -854,6 +854,26 @@ describe('running and lock semantics', () => {
     expect(document.activeElement).toBe(textarea)
   })
 
+  it('mobile entry and session switches wait for a gesture before focusing the composer', () => {
+    const { view, props } = bench({ draft: 'x' })
+    view.unmount()
+    const frame = document.createElement('div')
+    frame.setAttribute('data-layout-frame', '')
+    frame.setAttribute('data-mobile', '')
+    const target = document.createElement('div')
+    frame.append(target)
+    document.body.append(frame)
+    onTestFinished(() => { frame.remove() })
+    const mobile = render(<InputBar {...props} />, { container: target })
+    const textarea = mobile.container.querySelector('textarea')!
+    expect(document.activeElement).not.toBe(textarea)
+    fireEvent.mouseDown(mobile.getByRole('button', { name: 'Send message' }))
+    expect(document.activeElement).toBe(textarea)
+    textarea.blur()
+    mobile.rerender(<InputBar {...props} sessionId={'mobile-session-2' as SessionId} />)
+    expect(document.activeElement).not.toBe(textarea)
+  })
+
   it('typing forwards through the machine (draft state echoes back)', () => {
     const { textarea, wiring } = bench()
     fireEvent.change(textarea, { target: { value: 'typed' } })

@@ -8,7 +8,7 @@
   --hydra-titlebar-area-x: env(titlebar-area-x, 0px);
   --hydra-titlebar-area-width: env(titlebar-area-width, 100vw);
   --hydra-titlebar-area-height: env(titlebar-area-height, 36px);
-  --dsw-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
+  --dsw-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Variable Text', 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Helvetica Neue', Helvetica, Arial, sans-serif;
   --ds-font-family-code: 'SF Mono', 'JetBrains Mono', 'Fira Code', Consolas,
     'Liberation Mono', Menlo, Courier, 'PingFang SC', 'Microsoft YaHei';
@@ -20,6 +20,10 @@
   --dsw-radius-panel: 12px;
   --dsw-radius-composer: 16px;
   --dsw-radius-dialog: 16px;
+}
+
+:where(input[type="checkbox"], input[type="radio"], input[type="range"]) {
+  accent-color: var(--dsw-alias-brand-primary);
 }
 
 :where(button, input, select, textarea, [href], [tabindex]):focus-visible {

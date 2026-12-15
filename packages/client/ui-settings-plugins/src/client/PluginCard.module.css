@@ -3,7 +3,7 @@
 .card {
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-panel);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-1);
   transition:
     border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     background var(--ds-transition-duration-fast) var(--ds-ease-in-out);
@@ -15,8 +15,8 @@
 
 /* An open card reads as the one being worked on, not merely taller. */
 .cardOpen {
-  background: var(--dsw-alias-bg-layer-2);
-  border-color: var(--dsw-alias-label-dimmed);
+  background: var(--dsw-alias-bg-layer-1);
+  border-color: var(--dsw-alias-brand-primary);
 }
 
 .headerRow {
@@ -37,7 +37,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 16px 20px;
   border-radius: var(--dsw-radius-panel);
 }
 
@@ -62,15 +62,15 @@
 }
 
 .name {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 24px;
   color: var(--dsw-alias-label-primary);
 }
 
 .description {
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -86,14 +86,14 @@
 
 .body {
   border-top: 1px solid var(--dsw-alias-border-l2);
-  margin: 0 16px;
+  margin: 0 20px;
   padding-bottom: 8px;
 }
 
 .readOnly {
   margin: 12px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-label-tertiary);
 }
 
@@ -123,8 +123,8 @@
   flex: 1;
   min-width: 0;
   margin: 0;
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
   color: var(--dsw-alias-state-error-primary);
 }
 
@@ -136,7 +136,7 @@
   padding: 5px 14px;
   font: inherit;
   font-size: 13px;
-  line-height: 1.5;
+  line-height: 20px;
   cursor: pointer;
   transition:
     background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
@@ -157,8 +157,8 @@
 }
 
 .save {
-  background: var(--dsw-alias-label-primary);
-  color: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
 }
 
 .discard:disabled,

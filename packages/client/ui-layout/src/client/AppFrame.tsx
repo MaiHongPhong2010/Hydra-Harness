@@ -16,6 +16,7 @@ import type { SessionId, WorkspaceId } from '@hydraharness/harness-client-runtim
 import type { InjectFace, HostObservable, PropsRenderSlots, PropsRuntime, PropsStore } from '@hydraharness/harness-client-ui-slots'
 import type { SettingsScopeSnapshot } from '@hydraharness/harness-client-runtime/client'
 import type { DesktopPreferences } from '../preferences.ts'
+import { IconNewChatOutline16, IconPanelLeftOutline16, useDialogFocus } from '@hydraharness/harness-client-ui-primitives'
 import {
   computeColumns, DETAILS_COLLAPSE_BELOW,
   SIDEBAR_AUTO_COLLAPSE, SIDEBAR_COLLAPSE_BELOW, SIDEBAR_DEFAULT,
@@ -55,8 +56,16 @@ function CenterColumn(props: { children?: ReactNode }) {
 }
 
 /** Details column grid item; width 0 keeps the subtree mounted (never unmount on close). */
-function DetailsColumn(props: { children?: ReactNode }) {
-  return <div className={css.detailsCol}>{props.children}</div>
+function DetailsColumn(props: { children?: ReactNode; mobile: boolean; open: boolean; onClose: () => void }) {
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => { panel.current?.toggleAttribute('inert', props.mobile && !props.open) }, [props.mobile, props.open])
+  useDialogFocus(props.mobile && props.open, panel, props.onClose)
+  return <div ref={panel} className={css.detailsCol}
+    hidden={props.mobile && !props.open}
+    role={props.mobile && props.open ? 'dialog' : undefined}
+    aria-modal={props.mobile && props.open ? true : undefined}
+    aria-label={props.mobile ? 'Details' : undefined}
+    tabIndex={props.mobile && props.open ? -1 : undefined}>{props.children}</div>
 }
 
 /**
@@ -190,6 +199,18 @@ export function AppFrame({
   const [browserOpen, setBrowserOpen] = useState(false)
   const rustDesktop = window.hydraDesktop === undefined && window.hydraTerminal !== undefined
   const desktopControlsAvailable = window.hydraWindowChrome !== undefined || window.hydraDesktop !== undefined || rustDesktop
+  const mobile = !desktopControlsAvailable && window.hydraNativeSettings === undefined && desktopViewport.width <= 600
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
+  const mobileNavigationButton = useRef<HTMLButtonElement>(null)
+  const mobileSidebar = useRef<HTMLDivElement>(null)
+  const previousMobileSidebarOpen = useRef(false)
+  useLayoutEffect(() => {
+    if (!mobileSidebarOpen && previousMobileSidebarOpen.current) mobileNavigationButton.current?.focus()
+    previousMobileSidebarOpen.current = mobileSidebarOpen
+  }, [mobileSidebarOpen])
+  const closeMobileSidebar = useCallback(() => { setMobileSidebarOpen(false) }, [])
+  useDialogFocus(mobile && mobileSidebarOpen, mobileSidebar, closeMobileSidebar)
+  useEffect(() => { setMobileSidebarOpen(false) }, [currentSessionId, mobile])
   const [terminalOpen, setTerminalOpen] = useState(false)
   const [terminalRequest, setTerminalRequest] = useState<{ sequence: number; cwd?: string | undefined }>({ sequence: 0 })
   const openBottomTerminal = useCallback((cwd?: string) => {
@@ -204,7 +225,7 @@ export function AppFrame({
   }
   const fullView = (desktopControlsAvailable || window.hydraNativeSettings !== undefined)
     && currentSessionId !== undefined && fullSessions.current.get(currentSessionId) === true && !resourceChatsOpen
-  const [browserWidth, setBrowserWidth] = useState(() => Math.round(window.innerWidth * 0.42))
+  const [browserWidth, setBrowserWidth] = useState<number>()
   const [terminalHeight, setTerminalHeight] = useState(() =>
     clamp(Math.round(window.innerHeight * 0.36), DESKTOP_TERMINAL_MIN, terminalMax))
 
@@ -212,7 +233,9 @@ export function AppFrame({
   // the preferred dimensions so a panel returns to its previous size when the
   // window grows again. The right panel has no drag ceiling, only the
   // physical cap of the window itself.
-  const renderedBrowserWidth = Math.min(browserWidth, desktopViewport.width)
+  // Follow viewport changes until an explicit drag or keyboard step sets a preference.
+  const defaultBrowserWidth = Math.max(DESKTOP_BROWSER_COLLAPSE_BELOW, Math.round(desktopViewport.width * 0.42))
+  const renderedBrowserWidth = Math.min(browserWidth ?? defaultBrowserWidth, desktopViewport.width)
   const renderedTerminalHeight = Math.min(terminalHeight, terminalMax)
 
   useEffect(() => {
@@ -268,12 +291,13 @@ export function AppFrame({
   // (or the default when the wide preference is closed) and the center
   // absorbs the squeeze.
   const narrow = viewport < SIDEBAR_AUTO_COLLAPSE
-  useEffect(() => { actions.setNarrow(narrow) }, [actions, narrow])
+  useEffect(() => { if (!mobile) actions.setNarrow(narrow) }, [actions, narrow, mobile])
   const sidebarCollapsed = narrow ? !panels.narrowExpanded : panels.sidebar === 0
   const sidebarPreference = sidebarCollapsed
     ? 0
     : panels.sidebar === 0 ? SIDEBAR_DEFAULT : panels.sidebar
   const cols = computeColumns(viewport, sidebarPreference, detailsSession === undefined ? 0 : panels.details)
+  const mobileDetailsOpen = mobile && detailsSession !== undefined && panels.details > 0
   const colsRef = useRef(cols)
   colsRef.current = cols
 
@@ -311,21 +335,26 @@ export function AppFrame({
     <div
       ref={frameRef}
       data-layout-frame
+      data-mobile={mobile || undefined}
       className={css.frame}
-      style={{ gridTemplateColumns: `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
+      style={{ gridTemplateColumns: mobile ? '0px minmax(0, 1fr) 0px' : `${cols.sidebar}px minmax(0, 1fr) ${cols.details}px` }}
       data-sidebar-collapsed={sidebarCollapsed || undefined}
       data-details-collapsed={cols.details === 0 || undefined}
       data-dragging={dragging || undefined}
     >
-      <div className={css.sidebarCol}>
+      {mobile && mobileSidebarOpen && <div className={css.mobileBackdrop} aria-hidden="true" onClick={closeMobileSidebar} />}
+      <div ref={mobileSidebar} className={css.sidebarCol} data-navigation-open={mobileSidebarOpen || undefined}
+        role={mobile && mobileSidebarOpen ? 'dialog' : undefined} aria-modal={mobile && mobileSidebarOpen ? true : undefined}
+        aria-label={mobile ? 'Navigation' : undefined} tabIndex={mobile && mobileSidebarOpen ? -1 : undefined}>
         {/* Render-site slot call with live column-solve output: a closed
             sidebar keeps the mounted slot at the compact-rail width, and the
             component sees its rendered state as owner params decided here
             (collapsed follows the resolved rail, so a derived auto-collapse
             renders the rail UI too). */}
         {renderSlot('sidebar', {
-          collapsed: sidebarCollapsed,
-          width: cols.sidebar,
+          collapsed: mobile ? false : sidebarCollapsed,
+          width: mobile ? Math.min(320, desktopViewport.width - 48) : cols.sidebar,
+          ...mobile ? { onToggleSidebar: closeMobileSidebar, onNavigate: closeMobileSidebar } : {},
         })}
       </div>
       <>
@@ -334,8 +363,15 @@ export function AppFrame({
             the shell's own pending rendering. The conversation
             is session-maybe; the strict details entry naturally renders
             empty while no session is current. */}
-        <CenterColumn>{fullView ? null : renderSlot('conversation', {})}</CenterColumn>
-        <DetailsColumn>{renderSlot('details', {})}</DetailsColumn>
+        <CenterColumn>
+          {mobile && <div className={css.mobileTopBar}>
+            <button ref={mobileNavigationButton} type="button" className={css.mobileAction} aria-label="Open navigation" aria-haspopup="dialog" aria-expanded={mobileSidebarOpen} onClick={() => { setMobileSidebarOpen(true) }}><IconPanelLeftOutline16 size={22} /></button>
+            <button type="button" className={css.mobileAction} aria-label="New chat" onClick={() => { startSession?.(); closeMobileSidebar() }}><IconNewChatOutline16 size={22} /></button>
+          </div>}
+          {fullView ? null : renderSlot('conversation', mobile ? { mobile: true } : {})}
+        </CenterColumn>
+        {mobileDetailsOpen && <div className={css.mobileDetailsBackdrop} aria-hidden="true" onClick={actions.closeDetails} />}
+        <DetailsColumn mobile={mobile} open={mobileDetailsOpen} onClose={actions.closeDetails}>{renderSlot('details', {})}</DetailsColumn>
       </>
       <div className={css.overlayLayer} data-shell-overlay>
         {renderSlot('shell.overlay', {})}
@@ -346,7 +382,7 @@ export function AppFrame({
           and ArrowLeft grows details, whose drag delta is inverted. Neither
           panel has a drag ceiling; min/max here are accessibility hints only
           (the collapse threshold, and the room the current viewport allows). */}
-      {!sidebarCollapsed && (
+      {!mobile && !sidebarCollapsed && (
         <DragHandle
           side="sidebar"
           left={cols.sidebar}
@@ -360,7 +396,7 @@ export function AppFrame({
           onStep={(delta) => { actions.setSidebar(cols.sidebar - delta) }}
         />
       )}
-      {cols.details > 0 && (
+      {!mobile && cols.details > 0 && (
         <DragHandle
           side="details"
           left={viewport - cols.details}

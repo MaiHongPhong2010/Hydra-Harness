@@ -6,7 +6,7 @@ import type {
   ReactNode,
   UIEvent as ReactUIEvent,
 } from 'react'
-import { IconCheckOutline16, IconCopyOutline16 } from './icons/index.tsx'
+import { IconCheckOutline16, IconCopyOutline16, IconTriangleRightFill14 } from './icons/index.tsx'
 import { Menu } from './Menu.tsx'
 import type { MenuEntry } from './Menu.tsx'
 import css from './JsonTree.module.css'
@@ -326,7 +326,7 @@ function JsonTreeNode({
     <>
       <span
         ref={expanderRef}
-        className={clsx(css.expander, expanded ? css.collapseIcon : css.expandIcon)}
+        className={clsx(css.expander, expanded && css.collapseIcon)}
         data-json-expander
         role="button"
         aria-label={expanded ? labels.collapseNode : labels.expandNode}
@@ -336,7 +336,9 @@ function JsonTreeNode({
         onFocus={() => { onClaimTabStop(nodeId) }}
         onClick={toggle}
         onKeyDown={onExpanderKeyDown}
-      />
+      >
+        <span aria-hidden="true"><IconTriangleRightFill14 size={10} /></span>
+      </span>
       <NodeField field={field} expandable onToggle={toggle} />
       <span className={css.preview}>{previewValue(value, 0)}</span>
       {!lastElement && <span className={css.punctuation}>,</span>}

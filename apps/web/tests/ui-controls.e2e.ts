@@ -22,6 +22,18 @@ async function chrome(control: Locator) {
   })
 }
 
+async function footerRow(control: Locator) {
+  return await control.evaluate((element) => {
+    const row = element.getBoundingClientRect()
+    const icon = element.querySelector('svg')!.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    return {
+      x: row.x, width: row.width, height: row.height, iconX: icon.x, iconSize: icon.width,
+      iconTop: icon.y - row.y, gap: style.columnGap, fontSize: style.fontSize, weight: style.fontWeight,
+    }
+  })
+}
+
 describe('web e2e: shared native controls', () => {
   let scaffold: WebScaffold
   let browser: Browser
@@ -48,8 +60,18 @@ describe('web e2e: shared native controls', () => {
   it('keeps picker and field chrome consistent while editing, focusing, saving, and resizing', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ui-controls'))
     const measured: Record<string, unknown> = {}
+    const more = page.getByRole('button', { name: 'More', exact: true })
+    const settings = page.getByRole('button', { name: 'Settings', exact: true })
+    const expanded = await footerRow(settings)
+    expect(await footerRow(more)).toEqual(expanded)
+    await page.getByRole('button', { name: 'Collapse sidebar' }).click()
+    await expect.poll(async () => (await footerRow(more)).width).toBe(36)
+    const rail = await footerRow(settings)
+    expect(await footerRow(more)).toEqual(rail)
+    measured.sidebar = { expanded, rail }
+    await page.getByRole('button', { name: 'Open sidebar' }).click()
     for (const theme of ['Light', 'Dark']) {
-      await page.getByRole('button', { name: 'Settings', exact: true }).click()
+      await settings.click()
       const dialog = page.getByRole('dialog', { name: 'Settings' })
       await dialog.getByRole('button', { name: 'General', exact: true }).click()
       await dialog.getByRole('button', { name: theme, exact: true }).click()
@@ -109,6 +131,14 @@ describe('web e2e: shared native controls', () => {
       await page.setViewportSize({ width: 800, height: 800 })
       expect(await timeout.evaluate(element => element.getBoundingClientRect().right <= innerWidth)).toBe(true)
       await page.screenshot({ path: join(SHOTS, `${theme.toLowerCase()}-plugins-narrow.png`) })
+      await page.setViewportSize({ width: 390, height: 844 })
+      const activeSection = dialog.getByRole('navigation').locator('button[aria-current="true"]')
+      const underline = await activeSection.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return { radius: style.borderRadius, shadow: style.boxShadow }
+      })
+      expect(underline.radius).toBe(pickerChrome.radius)
+      expect(underline.shadow).toContain('0px -2px 0px 0px inset')
       await page.keyboard.press('Escape')
       await page.setViewportSize({ width: 1680, height: 1000 })
 
@@ -131,3 +161,69 @@ describe('web e2e: shared native controls', () => {
     expect(tripwire.warnings).toEqual([])
   })
 })
+
+// Start at phone width so the first render also exercises touch focus behavior.
+it('uses the full phone viewport and preserves an editable draft across navigation and resize', async () => {
+  const scaffold = await launchWebScaffold({})
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage({
+      isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 }, locale: 'en-US', reducedMotion: 'reduce',
+    })
+    page.setDefaultTimeout(10_000)
+    const tripwire = watchConsole(page)
+    const button = (name: string) => page.getByRole('button', { name, exact: true })
+    const card = page.locator('[data-composer-card]')
+    const input = card.getByRole('textbox')
+    const checkDock = async () => {
+      await expect.poll(() => card.evaluate((element) => {
+        const { left, right, bottom } = element.getBoundingClientRect()
+        return [left, innerWidth - right, innerHeight - bottom, document.documentElement.scrollWidth - innerWidth]
+      })).toEqual([16, 16, 16, 0])
+    }
+    await page.goto(scaffold.baseUrl, { waitUntil: 'load' })
+    await button('Plan a project').waitFor({ timeout: 30_000 })
+    await checkDock()
+    expect(await input.evaluate(el => el === document.activeElement)).toBe(false)
+    const home = await page.getByRole('group', { name: 'Start a conversation' }).ariaSnapshot()
+    const starters = await page.getByRole('group', { name: 'Start a draft' }).ariaSnapshot()
+    await button('Work').tap()
+    const work = await page.getByRole('group', { name: 'Work', exact: true }).ariaSnapshot()
+    const path = fileURLToPath(new URL('./snapshots/ui-controls/mobile.expected.md', import.meta.url))
+    await compareOrRefreshGolden(path, [home, starters, work].join('\n\n'), webSnapshotMode())
+    await button('Chat').tap()
+    await button('Plan a project').tap()
+    const draft = await input.inputValue()
+    expect(draft).toContain('step-by-step plan')
+    expect(await input.evaluate(el => el === document.activeElement)).toBe(true)
+    await button('Work').tap()
+    await button('Open navigation').tap()
+    const navigation = page.getByRole('dialog', { name: 'Navigation' })
+    await navigation.waitFor()
+    await page.touchscreen.tap(375, 240)
+    await navigation.waitFor({ state: 'hidden' })
+    await button('Chat').tap()
+    for (const [width, height] of [[390, 425], [320, 568], [600, 740]] as const) {
+      await page.setViewportSize({ width, height })
+      await checkDock()
+      expect(await input.inputValue()).toBe(draft)
+      await card.getByRole('button', { name: /^Select model/ }).tap()
+      const menu = page.getByRole('menu')
+      await menu.waitFor()
+      const fits = await menu.evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight
+      })
+      expect(fits).toBe(true)
+      await page.keyboard.press('Escape')
+    }
+    await page.setViewportSize({ width: 800, height: 800 })
+    await button('Open sidebar').waitFor()
+    expect(await input.inputValue()).toBe(draft)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  } finally {
+    await browser.close()
+    await scaffold.close()
+  }
+}, 90_000)

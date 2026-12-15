@@ -1,50 +1,4 @@
-/* Settings shell (figma 501:29904 mask context / 501:29947 panel): sidebar
-   foot trigger row + centered modal panel. The trigger uses the
-   sidebar foot's 42px row / 36px rail circle rhythm; the
-   panel is a two-column layout -- 188px nav rail + content column with a
-   54px header and the 24px-padded options area. */
-
-/* Trigger row: the 42px foot-row box shared with the Cordis footer action. */
-.trigger {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% + 4px);
-  height: 42px;
-  margin: 4px -2px;
-  padding: 0 10px 0 8px;
-  box-sizing: border-box;
-  border: none;
-  border-radius: 12px;
-  background: transparent;
-  cursor: pointer;
-  overflow: hidden;
-  color: var(--dsw-alias-label-primary);
-  font-family: inherit;
-  font-size: 14px;
-  line-height: 22px;
-}
-
-.trigger:hover {
-  background: var(--dsw-alias-interactive-bg-hover);
-}
-
-/* Rail trigger: the same 36x36 circle box as the other rail controls. */
-.trigger.rail {
-  width: 36px;
-  height: 36px;
-  margin: 8px 0 10px;
-  justify-content: center;
-  gap: 0;
-  padding: 0;
-  border-radius: 50%;
-}
-
-.triggerLabel {
-  overflow: hidden;
-  white-space: nowrap;
-}
+/* Settings navigation remains visible while the active section scrolls. */
 
 /* The panel keeps its size across sections and fits inside the viewport
    with a 24px outer margin. Longer sections scroll within `.options`. */
@@ -56,13 +10,13 @@
   gap: 0;
   padding: 0;
   box-sizing: border-box;
-  width: 1080px;
-  height: min(900px, calc(100vh - 48px));
+  width: 1160px;
+  height: min(920px, calc(100dvh - 48px));
   max-width: calc(100vw - 48px);
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-dialog);
   overflow: hidden;
-  background: var(--dsw-alias-bg-layer-2);
+  background: var(--dsw-alias-bg-layer-1);
   box-shadow: var(--dsw-shadow-lv3);
   /* Elevated surface: the scrollbar thumb takes the l2 elevation tokens.
      Declared on the panel rather than the scrolling `.options` child so the
@@ -73,26 +27,24 @@
   --hydra-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-/* Nav rail (figma .Setting-nav 501:29958): 188 wide, pad (12,22,12,0),
-   gap 18, no own fill -- the panel white shows through. */
+/* The navigation scrolls independently from long sections. */
 .nav {
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  width: 188px;
-  padding: 22px 12px 0;
+  gap: 16px;
+  width: 216px;
+  padding: 24px 16px;
   box-sizing: border-box;
   border-right: 1px solid var(--dsw-alias-border-l1);
-  background: var(--dsw-specific-sidebar-fill);
+  background: var(--dsw-alias-bg-module-platform);
 }
 
-/* Title row (figma 501:29959): 16/500 lh24, 12px side padding. */
 .navTitle {
-  padding: 0 12px;
-  font-size: 16px;
+  padding: 0 8px;
+  font-size: 18px;
   line-height: 24px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
 
@@ -106,11 +58,9 @@
 }
 
 .nav input {
-  box-sizing: border-box; width: 100%; min-width: 0; padding: 8px;
-  border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-control);
-  background: var(--dsw-alias-bg-layer-1); color: var(--dsw-alias-label-primary); font: inherit;
+  width: 100%;
+  min-width: 0;
 }
-.nav input:focus-visible { outline: 2px solid var(--dsw-alias-focus-ring); outline-offset: 2px; }
 
 .scope {
   display: grid;
@@ -132,15 +82,13 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Nav cell (figma .Setting-nav-cell 501:29962): 164x40, r12, pad
-   (12,9,16,9), gap 8; label 14/400 lh22; selected fill #EBEEF2. */
 .navCell {
   position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
   height: 40px;
-  padding: 9px 16px 9px 12px;
+  padding: 8px 12px;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-control);
@@ -165,7 +113,7 @@
 .navCell.active {
   background: var(--dsw-specific-sidebar-nav-item-active);
   color: var(--dsw-alias-label-primary);
-  font-weight: 500;
+  font-weight: 600;
 }
 
 .navCell.active::before {
@@ -207,19 +155,20 @@
 .content {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* Header (figma .Header 501:29981): h54, pad (10,20,14,8), close right. */
 .header {
   flex: none;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 54px;
-  padding: 20px 14px 8px 10px;
+  gap: 12px;
+  min-height: 64px;
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--dsw-alias-border-l1);
   box-sizing: border-box;
 }
 
@@ -233,13 +182,13 @@
   margin-left: auto;
 }
 
-/* Close button (figma .Icon_container 501:29982): 28x28, r28, 14px glyph. */
 .close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
+  flex: none;
   padding: 0;
   border: none;
   border-radius: var(--dsw-radius-control);
@@ -252,12 +201,13 @@
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* Options area (figma Options 501:29983): pad (24,0,24,24), scrolls. */
 .options {
   flex: 1;
   min-height: 0;
-  padding: 0 24px 24px;
+  padding: 28px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
 }
 
 /* Visually-hidden text seat (close button accessible name from slot content). */
@@ -270,8 +220,54 @@
   white-space: nowrap;
 }
 
+.options > :global([data-slot]) > * {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 840px;
+  margin-inline: auto;
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--dsw-alias-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (max-width: 900px) {
+  .nav { width: 188px; padding: 20px 12px; }
+  .header { padding: 12px 20px; }
+  .options { padding: 24px 20px; }
+}
+
 @media (max-width: 600px) {
-  .nav { width: 140px; padding: 12px 8px; gap: 12px; }
-  .navCell { padding: 8px; height: auto; min-height: 40px; }
-  .options { padding: 0 12px 12px; }
+  .panel {
+    position: absolute;
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+    flex-direction: column;
+  }
+  .nav {
+    width: 100%;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 16px 16px 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--dsw-alias-border-l1);
+  }
+  .navTitle { padding: 0; font-size: 16px; line-height: 24px; }
+  .scope { grid-column: 1 / -1; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .navList { grid-column: 1 / -1; flex-direction: row; overflow-x: auto; padding-bottom: 4px; }
+  .navCell { flex: none; height: 40px; padding: 8px 12px; }
+  .navLabel { overflow: visible; }
+  .navCell.active {
+    box-shadow: inset 0 -2px 0 var(--dsw-specific-sidebar-nav-item-active-accent);
+  }
+  .navCell.active::before { content: none; }
+  .header { min-height: 56px; padding: 12px 16px; }
+  .options { padding: 20px 16px 32px; }
 }

@@ -57,7 +57,7 @@
 }
 
 .projectButton:hover {
-  background: var(--dsw-alias-bg-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -115,7 +115,7 @@
 }
 
 .headerIconButton:hover {
-  background: var(--dsw-alias-bg-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 
@@ -190,9 +190,9 @@
   padding: 4px 10px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: 16px;
-  background: var(--dsw-alias-button-floating-fill, #ffffff);
-  color: var(--dsw-alias-label-primary, #111111);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+  background: var(--dsw-alias-button-floating-fill);
+  color: var(--dsw-alias-label-primary);
+  box-shadow: var(--dsw-shadow-lv2);
   font-size: 11px;
   font-weight: 500;
   font-family: inherit;
@@ -203,21 +203,21 @@
 }
 
 .quotePill:hover {
-  background: var(--dsw-alias-bg-hover, #f0f0f0);
-  border-color: var(--dsw-alias-state-business-primary, #0066cc);
+  background: var(--dsw-alias-button-floating-hover);
+  border-color: var(--dsw-alias-state-business-primary);
   transform: translateY(-1px);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--dsw-shadow-lv3);
 }
 
 .quoteShortcut {
   display: inline-block;
   font-size: 10px;
   font-family: inherit;
-  color: var(--dsw-alias-label-tertiary, #888888);
-  background: var(--dsw-alias-bg-base, #eaeaea);
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-bg-base);
   padding: 1px 4px;
   border-radius: 4px;
-  border: 1px solid var(--dsw-alias-border-l1, #cccccc);
+  border: 1px solid var(--dsw-alias-border-l1);
 }
 
 .sidebar {
@@ -291,7 +291,7 @@
 }
 
 .processItem:hover {
-  background: var(--dsw-alias-bg-hover);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 .processItem[data-active] {

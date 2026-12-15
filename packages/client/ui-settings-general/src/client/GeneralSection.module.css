@@ -1,8 +1,8 @@
 .section {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  max-width: 680px;
+  gap: 32px;
+  max-width: 840px;
   margin: 0 auto;
   width: 100%;
 }
@@ -15,9 +15,9 @@
 }
 
 .heading {
-  margin: 0 0 10px;
-  font-size: 12px;
-  line-height: 20px;
+  margin: 0 0 12px;
+  font-size: 16px;
+  line-height: 24px;
   font-weight: 600;
   color: var(--dsw-alias-label-primary);
 }
@@ -28,7 +28,7 @@
   overflow: hidden;
   border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-panel);
-  background: var(--dsw-alias-bg-layer-3);
+  background: var(--dsw-alias-bg-layer-1);
   padding: 0 16px;
 }
 
@@ -41,6 +41,15 @@
 }
 
 @media (max-width: 720px) {
-  .card { padding: 0 12px; }
+  .card { padding: 0 16px; }
   .item > :global([data-slot]) > :first-child { flex-wrap: wrap; gap: 12px; }
+}
+
+.group:not(:has(.item > :global([data-slot]) > *)) {
+  display: none;
+}
+
+@media (max-width: 600px) {
+  .section { gap: 24px; }
+  .card { padding-inline: 12px; }
 }

@@ -1,5 +1,7 @@
 //! Disjoint provider token counts and replayed per-step usage projections.
 
+use chrono::{Datelike, Utc};
+use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::BTreeMap, io};
@@ -262,13 +264,32 @@ impl Buckets {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub(super) struct Ledger {
     totals: Buckets,
     route: Option<(String, String)>,
     models: BTreeMap<(String, String), Buckets>,
     last: Option<(u64, u64, Buckets)>,
     model_last: Option<(u64, u64, (String, String), Buckets)>,
+    daily: BTreeMap<(String, String, String), Buckets>,
+    daily_last: Option<(u64, u64, (String, String, String), Buckets)>,
+    daily_zone: Option<Tz>,
+}
+impl Default for Ledger {
+    fn default() -> Self {
+        Self {
+            totals: Buckets::default(),
+            route: None,
+            models: BTreeMap::new(),
+            last: None,
+            model_last: None,
+            daily: BTreeMap::new(),
+            daily_last: None,
+            daily_zone: super::time_context::process_time_zone()
+                .ok()
+                .and_then(|zone| zone.parse().ok()),
+        }
+    }
 }
 impl Ledger {
     pub fn replay(events: &[Value]) -> io::Result<Self> {
@@ -283,6 +304,7 @@ impl Ledger {
             Some("session/version" | "session/version-selected") => {
                 self.last = None;
                 self.model_last = None;
+                self.daily_last = None;
             }
             Some("request/header") => {
                 let config = &event["data"]["header"]["config"];
@@ -311,6 +333,27 @@ impl Ledger {
             .unwrap_or_default();
         self.totals.replace(&previous, &next)?;
         self.last = Some((turn, step, next.clone()));
+        if let Some((_, _, key, old)) = self
+            .daily_last
+            .as_ref()
+            .filter(|(t, s, _, _)| *t == turn && *s == step)
+        {
+            self.daily
+                .get_mut(key)
+                .ok_or_else(|| invalid("token usage daily total is missing"))?
+                .replace(old, &Buckets::default())?;
+        }
+        self.daily_last = None;
+        if let Some((day, (provider, model))) =
+            usage_day(event, self.daily_zone).zip(self.route.as_ref())
+        {
+            let key = (day, provider.clone(), model.clone());
+            self.daily
+                .entry(key.clone())
+                .or_default()
+                .replace(&Buckets::default(), &next)?;
+            self.daily_last = Some((turn, step, key, next.clone()));
+        }
         if let Some(route) = &self.route {
             if let Some((_, _, key, old)) = self
                 .model_last
@@ -342,8 +385,28 @@ impl Ledger {
                 value
             })
             .collect();
-        json!({"tokenUsage":self.totals,"modelTokenUsage":models})
+        let daily: Vec<_> = self
+            .daily
+            .iter()
+            .filter(|(_, b)| b.nonempty())
+            .map(|((day, provider, model), b)| {
+                json!({"day":day,"provider":provider,"model":model,
+                    "inputTokens":b.uncached_input_tokens+b.cache_read_tokens+b.cache_write_tokens,
+                    "outputTokens":b.output_tokens})
+            })
+            .collect();
+        json!({"tokenUsage":self.totals,"modelTokenUsage":models,"dailyTokenUsage":daily})
     }
+}
+
+/// Resolve a valid sample timestamp in the Host process zone used by this ledger.
+fn usage_day(event: &Value, zone: Option<Tz>) -> Option<String> {
+    let milliseconds = number(event.get("time")).ok()??;
+    let date = chrono::DateTime::<Utc>::from_timestamp_millis(i64::try_from(milliseconds).ok()?)?
+        .with_timezone(&zone?);
+    (0..=9999)
+        .contains(&date.year())
+        .then(|| date.format("%Y-%m-%d").to_string())
 }
 
 pub(super) fn sample(event: &Value) -> io::Result<Option<(u64, u64, Usage)>> {
@@ -364,4 +427,118 @@ pub(super) fn sample(event: &Value) -> io::Result<Option<(u64, u64, Usage)>> {
             ))
         })
         .transpose()
+}
+
+#[cfg(test)]
+mod daily_tests {
+    use super::*;
+
+    fn header(model: &str) -> Value {
+        json!({"type":"request/header","data":{"header":{"config":{"provider":"fixture","model":model}}}})
+    }
+
+    fn sample_at(time: Value, turn: u64, input: u64, output: u64) -> Value {
+        json!({"type":"assistant/chunk","time":time,"data":{"turn":turn,"step":0,
+            "chunk":{"type":"usage","usage":{"inputTokens":input,"outputTokens":output,
+                "cacheReadTokens":5,"cacheWriteTokens":3,"reasoningTokens":2}}}})
+    }
+
+    fn milliseconds(time: &str) -> i64 {
+        chrono::DateTime::parse_from_rfc3339(time)
+            .unwrap()
+            .timestamp_millis()
+    }
+
+    fn ledger() -> Ledger {
+        Ledger {
+            daily_zone: Some(chrono_tz::Asia::Ho_Chi_Minh),
+            ..Ledger::default()
+        }
+    }
+
+    #[test]
+    fn samples_replace_their_day_and_route_after_midnight() {
+        let mut usage = ledger();
+        usage.fold(&header("first")).unwrap();
+        usage
+            .fold(&sample_at(
+                json!(milliseconds("2026-12-14T16:59:00Z")),
+                0,
+                10,
+                2,
+            ))
+            .unwrap();
+        assert_eq!(
+            usage.projections()["dailyTokenUsage"][0]["day"],
+            "2026-12-14"
+        );
+        usage.fold(&header("second")).unwrap();
+        let final_sample = sample_at(json!(milliseconds("2026-12-14T17:01:00Z")), 0, 20, 4);
+        usage.fold(&final_sample).unwrap();
+        usage.fold(&final_sample).unwrap();
+        assert_eq!(
+            usage.projections()["dailyTokenUsage"],
+            json!([{"day":"2026-12-15","provider":"fixture","model":"second","inputTokens":28,"outputTokens":4}])
+        );
+        assert_eq!(usage.projections()["tokenUsage"]["uncachedInputTokens"], 20);
+        assert_eq!(
+            usage.projections()["modelTokenUsage"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn invalid_final_timestamp_keeps_totals_and_removes_dated_sample() {
+        let mut usage = ledger();
+        usage.fold(&header("first")).unwrap();
+        usage
+            .fold(&sample_at(
+                json!(milliseconds("2026-12-14T17:01:00Z")),
+                0,
+                10,
+                2,
+            ))
+            .unwrap();
+        usage.fold(&sample_at(Value::Null, 0, 20, 4)).unwrap();
+        assert_eq!(usage.projections()["dailyTokenUsage"], json!([]));
+        assert_eq!(usage.projections()["tokenUsage"]["uncachedInputTokens"], 20);
+        for time in [
+            json!(-1),
+            json!(0.5),
+            json!("yesterday"),
+            json!(MAX_SAFE_INTEGER),
+        ] {
+            assert!(usage_day(&json!({"time":time}), usage.daily_zone).is_none());
+        }
+        assert!(usage_day(&json!({"time":0}), None).is_none());
+    }
+
+    #[test]
+    fn version_boundaries_and_new_steps_preserve_both_days() {
+        let mut usage = ledger();
+        usage.fold(&header("first")).unwrap();
+        let first = sample_at(json!(milliseconds("2026-12-13T17:01:00Z")), 0, 10, 2);
+        let second = sample_at(json!(milliseconds("2026-12-14T17:01:00Z")), 0, 20, 4);
+        usage.fold(&first).unwrap();
+        usage.fold(&json!({"type":"session/version"})).unwrap();
+        usage.fold(&second).unwrap();
+        let days = usage.projections()["dailyTokenUsage"].clone();
+        assert_eq!(days.as_array().unwrap().len(), 2);
+        assert_eq!(days[0]["inputTokens"], 18);
+        assert_eq!(days[1]["inputTokens"], 28);
+        assert_eq!(usage.projections()["tokenUsage"]["uncachedInputTokens"], 30);
+        let mut replay = ledger();
+        for event in [
+            &header("first"),
+            &first,
+            &json!({"type":"session/version"}),
+            &second,
+        ] {
+            replay.fold(event).unwrap();
+        }
+        assert_eq!(replay.projections(), usage.projections());
+    }
 }

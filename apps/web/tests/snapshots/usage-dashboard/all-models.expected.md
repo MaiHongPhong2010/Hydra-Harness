@@ -1,0 +1,24 @@
+- table "By model":
+  - rowgroup:
+    - row "Model Input tokens Output tokens Total":
+      - columnheader "Model"
+      - columnheader "Input tokens"
+      - columnheader "Output tokens"
+      - columnheader "Total"
+  - rowgroup:
+    - row "fixture-small usage-fixture 2,345 78 2,423":
+      - cell "fixture-small usage-fixture"
+      - cell "2,345"
+      - cell "78"
+      - cell "2,423"
+    - row "fixture-model-with-a-long-context-aware-name usage-fixture 1,234 56 1,290":
+      - cell "fixture-model-with-a-long-context-aware-name usage-fixture"
+      - cell "1,234"
+      - cell "56"
+      - cell "1,290"
+  - rowgroup:
+    - row "Total 3,579 134 3,713":
+      - rowheader "Total"
+      - cell "3,579"
+      - cell "134"
+      - cell "3,713"

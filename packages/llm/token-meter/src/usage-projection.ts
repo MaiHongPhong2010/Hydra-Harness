@@ -7,7 +7,7 @@ import type { TokenUsage } from '@hydraharness/harness-llm'
 import type { SessionEvent } from '@hydraharness/harness-session'
 import type { ProjectionDefinition } from '@hydraharness/harness-session-projection'
 import type {
-  ContextPressureProjection, ModelTokenUsageProjection, TokenUsageProjection,
+  ContextPressureProjection, DailyTokenUsageProjection, ModelTokenUsageProjection, TokenUsageProjection,
 } from './projection.ts'
 import { foldSurfaceProjection } from './surface-projection.ts'
 
@@ -86,6 +86,31 @@ const modelTokenUsageStateSchema = z.object({
 
 type ModelTokenUsageState = z.infer<typeof modelTokenUsageStateSchema>
 
+const dailyBucketsSchema = z.object({
+  inputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative(),
+}).strict()
+
+const dailyUsageSchema = dailyBucketsSchema.extend({
+  ...routeSchema.shape,
+  day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
+})
+
+const dailyUsageProjectionSchema: z.ZodType<DailyTokenUsageProjection> = z.array(dailyUsageSchema)
+
+const dailyTokenUsageStateSchema = z.object({
+  route: routeSchema.nullable(),
+  totals: z.record(z.string(), dailyUsageSchema),
+  last: z.object({
+    turn: z.number().int().nonnegative(),
+    step: z.number().int().nonnegative(),
+    key: z.string(),
+    buckets: dailyBucketsSchema,
+  }).nullable(),
+}).strict()
+
+type DailyTokenUsageState = z.infer<typeof dailyTokenUsageStateSchema>
+
 const pressureSchema: z.ZodType<ContextPressureProjection> = z.object({
   pressureTokens: z.number().int().nonnegative().optional(),
   projectedTokens: z.number().int().nonnegative().optional(),
@@ -116,6 +141,7 @@ declare module '@hydraharness/harness-session-projection/types' {
   interface SessionProjectionStateMap {
     tokenUsage: TokenUsageState
     modelTokenUsage: ModelTokenUsageState
+    dailyTokenUsage: DailyTokenUsageState
     contextPressure: ContextPressureState
   }
 }
@@ -229,6 +255,51 @@ export const modelTokenUsageProjectionDefinition = {
       .sort((a, b) => a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model)),
   },
 } satisfies ProjectionDefinition<'modelTokenUsage', ModelTokenUsageState>
+
+/** Attribute each step to its latest provider usage sample's Host-local calendar day. */
+export const dailyTokenUsageProjectionDefinition = {
+  key: 'dailyTokenUsage',
+  stateVersion: 1,
+  stateSchema: dailyTokenUsageStateSchema,
+  init: () => ({ route: null, totals: {}, last: null }),
+  apply: (state, event) => {
+    if (event.type === 'session/version' || event.type === 'session/version-selected') return { ...state, last: null }
+    if (event.type === 'request/header') {
+      const { provider, model } = event.data.header.config
+      if (state.route?.provider === provider && state.route.model === model) return state
+      return { ...state, route: { provider, model } }
+    }
+    const sample = usageSampleOf(event)
+    if (sample === undefined || state.route === null) return state
+    const date = new Date(event.time)
+    const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+    const key = JSON.stringify([day, state.route.provider, state.route.model])
+    const buckets = { inputTokens: pressureFrom(sample.usage), outputTokens: sample.usage.outputTokens }
+    const previous = state.last?.turn === sample.turn && state.last.step === sample.step ? state.last : undefined
+    if (previous?.key === key && previous.buckets.inputTokens === buckets.inputTokens
+      && previous.buckets.outputTokens === buckets.outputTokens) return state
+    const totals = { ...state.totals }
+    if (previous !== undefined) {
+      const retained = totals[previous.key]
+      if (retained !== undefined) {
+        totals[previous.key] = { ...retained,
+          inputTokens: retained.inputTokens - previous.buckets.inputTokens,
+          outputTokens: retained.outputTokens - previous.buckets.outputTokens }
+      }
+    }
+    const retained = totals[key] ?? { day, ...state.route, inputTokens: 0, outputTokens: 0 }
+    totals[key] = { ...retained,
+      inputTokens: retained.inputTokens + buckets.inputTokens,
+      outputTokens: retained.outputTokens + buckets.outputTokens }
+    return { ...state, totals, last: { turn: sample.turn, step: sample.step, key, buckets } }
+  },
+  wire: {
+    viewSchema: dailyUsageProjectionSchema,
+    view: state => Object.values(state.totals)
+      .filter(usage => usage.inputTokens + usage.outputTokens > 0)
+      .sort((a, b) => a.day.localeCompare(b.day) || a.provider.localeCompare(b.provider) || a.model.localeCompare(b.model)),
+  },
+} satisfies ProjectionDefinition<'dailyTokenUsage', DailyTokenUsageState>
 
 /**
  * Token-meter's context-occupancy projection unit.

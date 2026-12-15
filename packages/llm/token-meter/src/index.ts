@@ -20,7 +20,8 @@ import type {
 } from './types.ts'
 import { contextBreakdownProjectionDefinition } from './breakdown-projection.ts'
 import {
-  contextPressureProjectionDefinition, modelTokenUsageProjectionDefinition, tokenUsageProjectionDefinition,
+  contextPressureProjectionDefinition, dailyTokenUsageProjectionDefinition,
+  modelTokenUsageProjectionDefinition, tokenUsageProjectionDefinition,
 } from './usage-projection.ts'
 import { estimateContent, estimateHeader, estimateMessage, ROLE_OVERHEAD } from './estimate.ts'
 import { foldSurfaceTokens } from './surface-fold.ts'
@@ -93,6 +94,7 @@ export class TokenMeter extends Service {
     ctx.inject(['sessionProjections'], (projectionCtx) => {
       projectionCtx.sessionProjections.register(tokenUsageProjectionDefinition)
       projectionCtx.sessionProjections.register(modelTokenUsageProjectionDefinition)
+      projectionCtx.sessionProjections.register(dailyTokenUsageProjectionDefinition)
       projectionCtx.sessionProjections.register(contextPressureProjectionDefinition)
       projectionCtx.sessionProjections.register(contextBreakdownProjectionDefinition)
     })

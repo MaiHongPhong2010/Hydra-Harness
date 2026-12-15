@@ -56,6 +56,51 @@ fn buckets(input: u64, output: u64, read: u64, write: u64) -> Value {
     json!({"uncachedInputTokens":input,"outputTokens":output,"cacheReadTokens":read,"cacheWriteTokens":write})
 }
 
+fn daily_from_messages(messages: &[&Value]) -> Value {
+    let zone = std::env::var("TZ")
+        .ok()
+        .filter(|zone| !zone.is_empty())
+        .unwrap_or_else(|| iana_time_zone::get_timezone().unwrap())
+        .parse::<chrono_tz::Tz>()
+        .unwrap();
+    let mut days = std::collections::BTreeMap::<String, (u64, u64)>::new();
+    for message in messages {
+        let timestamp = message["time"].as_i64().unwrap();
+        let day = chrono::DateTime::<chrono::Utc>::from_timestamp_millis(timestamp)
+            .unwrap()
+            .with_timezone(&zone)
+            .format("%Y-%m-%d")
+            .to_string();
+        let usage = &message["data"]["usage"];
+        let totals = days.entry(day).or_default();
+        totals.0 += usage["inputTokens"].as_u64().unwrap()
+            + usage["cacheReadTokens"].as_u64().unwrap_or(0)
+            + usage["cacheWriteTokens"].as_u64().unwrap_or(0);
+        totals.1 += usage["outputTokens"].as_u64().unwrap();
+    }
+    json!(days
+        .into_iter()
+        .map(|(day, (input, output))| json!({"day":day,
+        "provider":"fixture","model":MODEL_ID,"inputTokens":input,"outputTokens":output}))
+        .collect::<Vec<_>>())
+}
+
+fn listed_session<'a>(list: &'a Value, id: &str, work: &Path) -> &'a Value {
+    assert_eq!(list["ok"], true, "{list}");
+    let rows: Vec<_> = list["value"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["sessionId"] == id)
+        .collect();
+    assert_eq!(rows.len(), 1, "{list}");
+    assert_eq!(
+        fs::canonicalize(rows[0]["cwd"].as_str().unwrap()).unwrap(),
+        fs::canonicalize(work).unwrap()
+    );
+    rows[0]
+}
+
 #[tokio::test]
 async fn completions_usage_replaces_repeated_samples_and_replays_in_history_and_listing() {
     let profile = tempfile::tempdir().unwrap();
@@ -125,6 +170,26 @@ async fn completions_usage_replaces_repeated_samples_and_replays_in_history_and_
     assert_eq!(messages.len(), 2);
     assert_eq!(messages[0]["data"]["usage"]["reasoningTokens"], 4);
     let list = rpc(&origin, "session.list", "list", json!({})).await;
+    let expected_daily = daily_from_messages(&messages);
+    let listed = listed_session(&list, &id, work.path());
+    assert_eq!(
+        listed["projections"]["values"]["dailyTokenUsage"],
+        expected_daily
+    );
+    assert_eq!(
+        expected_daily.as_array().unwrap().iter().map(|day| day["inputTokens"].as_u64().unwrap()).sum::<u64>(),
+        330,
+        "Cache reads and writes belong in input totals, and repeated samples replace earlier values"
+    );
+    assert_eq!(
+        expected_daily
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|day| day["outputTokens"].as_u64().unwrap())
+            .sum::<u64>(),
+        35
+    );
     assert_eq!(
         saved["value"]["projections"]["values"]["actionCards"],
         json!({"decisions":{}, "proposals":{}})
@@ -156,6 +221,26 @@ async fn completions_usage_replaces_repeated_samples_and_replays_in_history_and_
         observed,
         serde_json::from_str::<Value>(include_str!("../snapshots/native-token-usage.json"))
             .unwrap()
+    );
+    stop(child).await;
+    let (_assets, child, origin, reopened_id) = web(profile.path(), &endpoint).await;
+    assert_eq!(reopened_id, id);
+    for _ in 0..2 {
+        let listing = rpc(&origin, "session.list", "daily-restart", json!({})).await;
+        let listed = listed_session(&listing, &id, work.path());
+        assert_eq!(
+            listed["projections"]["values"]["dailyTokenUsage"],
+            expected_daily
+        );
+        assert_eq!(
+            listed["projections"]["values"]["tokenUsage"],
+            buckets(190, 35, 110, 30)
+        );
+    }
+    let replayed = history(&origin, &id).await;
+    assert_eq!(
+        replayed["value"]["projections"]["values"]["dailyTokenUsage"],
+        expected_daily
     );
     stop(child).await;
 }

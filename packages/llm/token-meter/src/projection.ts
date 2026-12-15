@@ -26,6 +26,20 @@ export interface ModelTokenUsageProjectionEntry extends TokenUsageProjection {
 /** Durable cumulative provider usage grouped by model for a complete session log. */
 export type ModelTokenUsageProjection = readonly ModelTokenUsageProjectionEntry[]
 
+/** Provider usage assigned to the Host's local day of a step's last usage sample. */
+export interface DailyTokenUsageProjectionEntry {
+  readonly day: string
+  readonly provider: string
+  readonly model: string
+  /** All prompt tokens, including disjoint cache-read and cache-write buckets. */
+  readonly inputTokens: number
+  /** Complete output tokens, including the reasoning subdivision. */
+  readonly outputTokens: number
+}
+
+/** Cumulative session usage grouped by local day and exact request route. */
+export type DailyTokenUsageProjection = readonly DailyTokenUsageProjectionEntry[]
+
 /**
  * Approximate context occupancy for a status display.
  *
@@ -80,6 +94,8 @@ declare module '@hydraharness/harness-session-projection/types' {
     tokenUsage: TokenUsageProjection
     /** The same durable usage attributed to the request route that produced it. */
     modelTokenUsage: ModelTokenUsageProjection
+    /** Durable usage grouped by the local day of each step's latest sample. */
+    dailyTokenUsage: DailyTokenUsageProjection
     /** Newest request pressure paired with the newest known route capacity. */
     contextPressure: ContextPressureProjection
     /** Heuristic system/tools/message composition of the next request. */

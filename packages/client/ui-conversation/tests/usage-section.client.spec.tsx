@@ -69,13 +69,15 @@ describe('UsageSection', () => {
     />)
 
     const rows = screen.getAllByRole('row')
-    expect(rows).toHaveLength(3)
+    expect(rows).toHaveLength(4)
     expect(within(rows[1]!).getByText('model-a')).toBeDefined()
     expect(within(rows[1]!).getByText('1,600')).toBeDefined()
     expect(within(rows[1]!).getByText('50')).toBeDefined()
     expect(within(rows[2]!).getByText('model-b')).toBeDefined()
     expect(within(rows[2]!).getByText('20')).toBeDefined()
     expect(within(rows[2]!).getByText('400')).toBeDefined()
+    expect(within(rows[3]!).getByText('2,070')).toBeDefined()
+    expect(screen.getByText(/2,070 tokens have no recorded day/)).toBeDefined()
   })
 
   it('refreshes the session list on mount and redraws when modelTokenUsage lands', async () => {

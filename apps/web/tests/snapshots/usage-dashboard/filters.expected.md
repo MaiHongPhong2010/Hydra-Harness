@@ -1,0 +1,14 @@
+- combobox "Workspace":
+  - option "All workspaces" [selected]
+  - option "Check monthly usage"
+  - option "Review the dashboard layout and keyboard navigation on small screens"
+- combobox "Period":
+  - option "Today"
+  - option "This month"
+  - option "This year"
+  - option "All time" [selected]
+- region "By workspace":
+  - heading "By workspace" [level=3]
+  - text: 3,713 tokens
+  - button "Check monthly usage 2,423 65.3%"
+  - button "Review the dashboard layout and keyboard navigation on small screens 1,290 34.7%"

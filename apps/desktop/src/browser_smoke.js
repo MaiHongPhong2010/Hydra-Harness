@@ -23,10 +23,19 @@
   const address = () => document.querySelector('input[aria-label="Browser address"]')
   const bookmark = title => [...document.querySelectorAll('[aria-label="Browser bookmarks"] button')]
     .find(node => node.textContent === title)
-  const icon = button => {
-    const image = button?.querySelector('img')
-    return image?.naturalWidth === 24 && image.src.startsWith('data:image/png;base64,') && image.src
+  const browserState = () => window.hydraBrowser.request({ kind: 'state' })
+  const vectorIcon = button => button?.querySelector('svg') && !button.querySelector('img')
+  const savedIcon = async (button, entry) => {
+    if (!vectorIcon(button) || !entry?.favicon?.startsWith('data:image/png;base64,')) return
+    const image = new Image()
+    image.src = entry.favicon
+    await image.decode()
+    if (image.naturalWidth === 24 && image.naturalHeight === 24) return entry.favicon
   }
+  const bookmarkIcon = async title => savedIcon(bookmark(title),
+    (await window.hydraBrowser.bookmarks()).find(entry => entry.title === title))
+  const tabIcon = async title => savedIcon(byTitle(title),
+    (await browserState()).tabs.find(entry => entry.title === title))
   const bookmarkPressed = value => button('Bookmark this page')?.getAttribute('aria-pressed') === String(value)
   const pageZoom = percent => until('Browser page zoom ' + percent, () =>
     button('Reset browser page zoom')?.textContent === percent + '%')
@@ -575,21 +584,19 @@
       await probe('after-all', 'signed-out/empty/3')
       await navigate(mediaUrl + 'first', 'Media first')
       await pageZoom(120)
-      const imported = await until('imported bookmark kept its icon through restart and clear-all', () => {
-        const saved = bookmark('Electron legacy visit')
-        return icon(saved) && saved
-      })
-      const savedPage = await until('new bookmark kept its icon through restart and clear-all', () => {
-        const saved = bookmark('Browser fixture A')
-        return icon(saved) && icon(saved) !== icon(imported) && saved
+      const importedIcon = await until('imported bookmark kept its icon through restart and clear-all', () =>
+        bookmarkIcon('Electron legacy visit'))
+      await until('new bookmark kept its icon through restart and clear-all', async () => {
+        const saved = await bookmarkIcon('Browser fixture A')
+        return saved && saved !== importedIcon
       })
       const tabCount = (await window.hydraBrowser.request({ kind: 'state' })).tabs.length
-      imported.click()
+      bookmark('Electron legacy visit').click()
       await until('opened bookmark in the active tab', () => address()?.value === fixture + '/legacy-visit'
         && byTitle('Electron legacy visit')?.getAttribute('aria-pressed') === 'true' && bookmarkPressed(true))
       if ((await window.hydraBrowser.request({ kind: 'state' })).tabs.length !== tabCount) throw new Error('bookmark opened a new tab')
       await click('Remove bookmark Electron legacy visit')
-      savedPage.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
+      bookmark('Browser fixture A').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }))
       await until('removed both bookmarks', () => !bookmark('Electron legacy visit') && !bookmark('Browser fixture A'))
       await navigate(fixture + '/capture-requests', 'Capture fixture ready')
       document.title = 'hydra browser smoke click'
@@ -623,11 +630,11 @@
       throw new Error('chat link changed the app URL or opened an extra blank tab')
     }
     await until('first-run dialogs closed', dismissSetup)
-    const importedIcon = await until('imported bookmark displays its icon before opening its page', () =>
-      icon(bookmark('Electron legacy visit')))
+    const importedIcon = await until('imported bookmark has a saved icon before opening its page', () =>
+      bookmarkIcon('Electron legacy visit'))
     const iconRequest = await (await fetch(fixture + '/legacy-icon-request')).json()
     if (iconRequest.length !== 1 || !iconRequest[0]) throw new Error('imported bookmark icon request was repeated or sent credentials')
-    const firstIcon = await until('first tab displays a local PNG icon', () => icon(byTitle('Browser fixture A')))
+    const firstIcon = await until('first tab has a local PNG icon', () => tabIcon('Browser fixture A'))
     await click('Bookmark this page')
     await until('bookmark toggle saved this page', () => bookmarkPressed(true) && bookmark('Browser fixture A'))
     await click('Bookmark this page')
@@ -642,7 +649,7 @@
     await bookmarkShortcut(2)
     await until('Ctrl+D removed this page', () => bookmarkPressed(false) && !bookmark('Browser fixture A'))
     await click('Bookmark this page')
-    await until('bookmark kept the tab icon', () => bookmarkPressed(true) && icon(bookmark('Browser fixture A')) === firstIcon)
+    await until('bookmark kept the tab icon', async () => bookmarkPressed(true) && await bookmarkIcon('Browser fixture A') === firstIcon)
     await physicalClick(1)
     browserKey('address-key')
     await until('Ctrl+L moved focus from the website to the selected address', () => {
@@ -755,7 +762,6 @@
     if (window.innerWidth !== shellWidth) throw new Error('page zoom affected the shell')
     document.title = 'hydra browser smoke click'
     await until('physical click focused the page', async () => await mediaNumber('/media-click') === 1)
-    const browserState = () => window.hydraBrowser.request({ kind: 'state' })
     const key = action => { document.title = 'hydra browser smoke media ' + action }
     const focusShellControl = async control => {
       let clicked = false
@@ -939,9 +945,10 @@
     browserKey('new-tab-key')
     await until('second browser tab', () => byTitle('New tab')?.getAttribute('aria-pressed') === 'true')
     await navigate(fixture + '/b', 'Browser fixture B')
-    await until('second tab displays a distinct icon', () => {
-      const secondIcon = icon(byTitle('Browser fixture B'))
-      return secondIcon && secondIcon !== firstIcon && !byTitle('Browser history fixture')?.querySelector('img')
+    await until('second tab has a distinct icon', async () => {
+      const secondIcon = await tabIcon('Browser fixture B')
+      const history = (await browserState()).tabs.find(tab => tab.title === 'Browser history fixture')
+      return secondIcon && secondIcon !== firstIcon && history && !history.favicon && vectorIcon(byTitle(history.title))
     })
     browserKey('new-tab-key')
     await until('third tab opened via Ctrl+T', () => byTitle('New tab')?.getAttribute('aria-pressed') === 'true')
@@ -1024,10 +1031,8 @@
     await until('Browser Settings closed', dismissSetup)
     await until('imported visit opened in the embedded Browser', () => address()?.value === fixture + '/legacy-visit'
       && byTitle('Electron legacy visit')?.getAttribute('aria-pressed') === 'true')
-    await until('opening the imported bookmark page kept its restored icon', () => {
-      const tabIcon = icon(byTitle('Electron legacy visit'))
-      return tabIcon && icon(bookmark('Electron legacy visit')) === importedIcon
-    })
+    await until('opening the imported bookmark page kept its restored icon', async () =>
+      await tabIcon('Electron legacy visit') && await bookmarkIcon('Electron legacy visit') === importedIcon)
     await navigate(fixture + '/visit-start')
     await until('redirected page', () => address()?.value === fixture + '/history'
       && byTitle('Browser history fixture')?.getAttribute('aria-pressed') === 'true')

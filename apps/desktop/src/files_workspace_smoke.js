@@ -121,12 +121,19 @@
       stage = 'physical drag with a dirty editor'
       source.addEventListener('dragstart', event => { trustedDrag = event.isTrusted }, { once: true })
       target.addEventListener('drop', event => { trustedDrop = event.isTrusted }, { once: true })
-      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      // A narrow Files panel stacks the editor below a scrolling tree.
+      target.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
       const center = element => {
         const { left, top, width, height } = element.getBoundingClientRect()
         return [left + width / 2, top + height / 2].map(Math.round)
       }
-      document.title = 'hydra files smoke drag ' + [...center(source), ...center(target)].join(',')
+      const points = await until('both folder rows reachable by pointer', () => {
+        const start = center(source)
+        const end = center(target)
+        return source.contains(document.elementFromPoint(...start)) && target.contains(document.elementFromPoint(...end))
+          && [...start, ...end]
+      })
+      document.title = 'hydra files smoke drag ' + points.join(',')
     } else {
       const transfer = new DataTransfer()
       source.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: transfer }))

@@ -6,7 +6,7 @@
       "application": "Choose among supplied browser or process actions through the selected decision model when enabled and configured."
     }
   },
-  "version": "0.1.1-rc.13",
+  "version": "0.1.1-rc.14",
   "publishConfig": { "access": "public" },
   "repository": {
     "type": "git",

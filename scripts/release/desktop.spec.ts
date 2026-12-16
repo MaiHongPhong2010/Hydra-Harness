@@ -3,22 +3,17 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
 import { desktopManifests, desktopTarballs, verifyDesktopRelease } from './desktop.ts'
 import { tarballName } from './families.ts'
 import { capture } from './process.ts'
 
 const cli = { name: '@hydraharness/harness', version: '0.1.1-rc.99' }
 const platforms = desktopManifests(cli.version)
-const roots: string[] = []
-
-afterEach(() => {
-  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
-})
 
 function fixture(): string {
   const root = mkdtempSync(join(tmpdir(), 'hydra-npm-release-'))
-  roots.push(root)
+  onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
   return root
 }
 

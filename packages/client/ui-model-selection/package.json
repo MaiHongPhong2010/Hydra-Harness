@@ -1,7 +1,7 @@
 {
   "name": "@hydraharness/harness-client-ui-model-selection",
   "description": "Model, reasoning effort and processing-tier popup controls over the current session route",
-  "version": "0.1.1-rc.14",
+  "version": "0.1.1-rc.15",
   "publishConfig": {
     "access": "public"
   },

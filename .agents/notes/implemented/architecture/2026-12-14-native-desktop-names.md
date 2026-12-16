@@ -8,7 +8,7 @@ The Windows CEF preview and native Desktop occupied separate application directo
 
 ## Decision
 
-The [Desktop crate](../../../../apps/desktop/Cargo.toml) owns `hydra-desktop`, `hydra-harness` and the shared CEF worker modules. The [package builder](../../../../apps/desktop/package-native.mjs) publishes the pair with a descriptor, frontend and licenses. The [CLI](../../../../apps/cli/src/desktop.ts) requires the adjacent Host during automatic discovery. An explicit `HYDRA_DESKTOP_BIN` selects a specific executable for development and isolated checks.
+The [Desktop crate](../../../../apps/desktop/Cargo.toml) owns `hydra-desktop`, `hydra-harness` and the shared CEF worker modules. The [package builder](../../../../apps/desktop/package-native.mjs) publishes the pair with a descriptor, frontend and licenses. The [CLI](../../../../apps/cli/src/desktop.ts) requires the adjacent Host during automatic discovery, including [npm platform packages](../feature/2026-12-16-npm-native-desktop.md). An explicit `HYDRA_DESKTOP_BIN` selects a specific executable for development and isolated checks.
 
 The [CEF integration shell](../../../../packages/experimental/browser-lab/cef-shell/native/README.md) belongs to Browser Lab and builds as `hydra-cef-fixture`. It shares the worker modules and icon with Desktop. Its Node dependencies are development dependencies of the experimental package. Desktop has no npm workspace, product launcher script or dependency on the test shell. The production JavaScript dependency inventory starts at the CLI and Web manifests.
 

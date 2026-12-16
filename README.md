@@ -35,14 +35,14 @@ Follow the file references to check the answer. You can resume the conversation 
 | Goal | Command |
 | --- | --- |
 | Run one task with a configured model and print the answer | `npx @hydraharness/harness --profile headless "Summarize the changes in this workspace"` |
-| Launch a separately installed Hydra Desktop executable | `npx @hydraharness/harness desktop` |
+| Open Hydra Desktop | `npx @hydraharness/harness desktop` |
 | Install the persistent `hydra` command and open the interactive menu | `npx @hydraharness/harness` |
 
 The first interactive launch needs a writable npm global prefix. After installation, run `hydra` to reopen the menu. Use explicit commands in scripts and CI. See [installation, updates, and removal](apps/cli/reference/README.md#persistent-command).
 
 ### Hydra Desktop
 
-The npm package supplies the CLI and Web UI. For `hydra desktop`, keep `hydra-desktop` and `hydra-harness` together in a directory on PATH (both use `.exe` on Windows) or set `HYDRA_DESKTOP_BIN` to its absolute path. See the [Desktop setup guide](docs/user/guide/desktop.md).
+On Windows, macOS and glibc Linux (x64 or ARM64), npm installs a prebuilt Desktop with the CLI. Run `npm install -g @hydraharness/harness --include=optional` and then `hydra desktop`. See the [Desktop setup guide](docs/user/guide/desktop.md) for system requirements and separate installations.
 
 The [native evaluation package](apps/desktop/README.md#native-package-evaluation) bundles Hydra Desktop, the Rust Host, and the Web UI. Keep the extracted directory together and open the Desktop executable directly. It runs without Node.js and uses `~/.hydra` by default. Existing installations use the [profile consolidation precautions](apps/desktop/README.md#native-package-evaluation) before upgrading.
 

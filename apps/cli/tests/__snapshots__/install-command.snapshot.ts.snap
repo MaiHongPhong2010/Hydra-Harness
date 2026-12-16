@@ -50,7 +50,7 @@ exports[`prints Desktop command help without installing globally or opening a na
   "code": 0,
   "output": "Usage: hydra desktop [options] [args...]
 
-open the desktop app
+open Hydra Desktop (npm installs the native app with optional dependencies)
 
 Arguments:
   args        arguments for the desktop app

@@ -2,9 +2,20 @@
 
 Hydra Desktop opens the conversation and workspace Web UI in a native Rust/Tauri window. The native package starts `hydra-harness` and defaults to `~/.hydra`. An explicit absolute `HYDRA_HOME` selects another data directory. For an installation with nested `native-host` data, follow the [profile consolidation precautions](../../../apps/desktop/README.md#native-package-evaluation) before using the new build. The development launcher can also use the Node.js Host and Web UI profile.
 
+## Install with npm
+
+Use Node.js 22.19 or later in the 22.x line, or 24 and newer. npm installs the Desktop app, Host and Web UI for x64 and ARM64 on Windows, macOS and glibc Linux. Windows needs WebView2. Linux needs GTK and WebKitGTK 4.1 version 2.40 or newer. Open a terminal in a graphical session and run
+
+```sh
+npm install -g @hydraharness/harness --include=optional
+hydra desktop
+```
+
+You can also run `npx @hydraharness/harness desktop`. On Windows this sets up the global command and shortcuts. See the [CLI reference](../../../apps/cli/reference/README.md#desktop) for executable selection.
+
 ## Build and launch
 
-Install Node.js **22.19 or later in the 22.x line, or 24 and newer**, stable Rust, Git, pnpm, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/) for Linux, Windows or macOS. Run in a graphical session:
+To build from a source checkout, install Node.js as above, stable Rust, Git, pnpm, and the [Tauri system prerequisites](https://v2.tauri.app/start/prerequisites/). Run these commands in a graphical session.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -51,6 +62,6 @@ Use **Ctrl+=**, **Ctrl+-** or **Ctrl+0** in the Browser to zoom in, zoom out or 
 
 ## Troubleshooting
 
-- If `hydra desktop` cannot start, check that `hydra-desktop` and `hydra-harness` share a directory on PATH. For a standalone build, set `HYDRA_DESKTOP_BIN` to its absolute path. The npm package supplies the CLI.
+- If npm skipped Desktop, repeat the [npm install](#install-with-npm) with optional dependencies enabled. For a separate installation, keep both executables in one directory on PATH or set `HYDRA_DESKTOP_BIN` to the absolute Desktop executable path.
 - **Hydra CLI not built:** run `pnpm run build` before starting the native app from source.
 - **No display:** run the desktop app from your graphical session, or use the [Web UI](./index.md) as a separate mode.

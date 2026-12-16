@@ -27,7 +27,7 @@ function changed(paths) {
 }
 
 const knownBase = /^[a-f0-9]{40}$/.test(BASE_SHA ?? '') && !/^0+$/.test(BASE_SHA)
-const scope = !knownBase || changed(cef) ? 'cef' : changed(['packages']) ? 'desktop' : 'none'
+const scope = !knownBase || changed(cef) ? 'cef' : changed(['packages', 'scripts/release', '.github/workflows/release-publish.yml']) ? 'desktop' : 'none'
 const description = {
   cef: 'Six Desktop targets, Windows CEF worker and packaged CEF checks',
   desktop: 'Six Desktop targets',

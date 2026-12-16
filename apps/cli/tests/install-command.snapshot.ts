@@ -1,6 +1,6 @@
 /** Assembled CLI transcript for persistent command setup on the first bare npx run. */
 
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -101,9 +101,10 @@ it.each([
   { shortcut: true, fail: false, args: [['--install-shortcut']] },
 ])('uses the persistent Windows CLI for Desktop setup ($shortcut, $fail)', async ({ shortcut, fail, args }) => {
   const root = fixture()
-  const binary = join(root, 'hydra-desktop.exe')
+  const binary = shortcut ? join(root, 'hydra-desktop.exe') : join(realpathSync(root),
+    'node_modules/@hydraharness/harness/node_modules/@hydraharness', `harness-desktop-win32-${process.arch}`, 'hydra-desktop.exe')
   const options = {
-    HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_DESKTOP_BIN: binary,
+    HYDRA_INSTALL_TEST_DESKTOP: '1', HYDRA_INSTALL_TEST_BINARY: binary, HYDRA_DESKTOP_BIN: shortcut ? binary : '',
     HYDRA_INSTALL_TEST_SHORTCUT_FAILURE: fail ? '1' : '',
     PATH: `${root}${delimiter}${process.env.PATH ?? process.env.Path ?? ''}`,
   }

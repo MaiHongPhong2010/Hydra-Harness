@@ -17,6 +17,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { load } from 'js-yaml'
 import { validateTarballPayload } from '../publication-payload.ts'
+import { desktopManifests } from './desktop.ts'
 import { tarballFiles } from './tarball.ts'
 import { tarballName, type ReleaseMember } from './families.ts'
 import { capture, run } from './process.ts'
@@ -271,6 +272,7 @@ export function packCliBundle(
     for (const [name, range] of Object.entries(originalOptional)) {
       addExternal(external, optionalExternal, name, range, true)
     }
+    for (const desktop of desktopManifests(member.version)) optionalExternal[desktop.name] = desktop.version
     manifest.dependencies = external
     manifest.optionalDependencies = optionalExternal
     manifest.bundleDependencies = bundledNames

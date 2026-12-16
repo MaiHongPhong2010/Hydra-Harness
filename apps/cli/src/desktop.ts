@@ -1,17 +1,43 @@
 /** Native desktop launcher shared by the Desktop subcommand and interactive menu. */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { constants } from 'node:os'
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+const installHint = 'Run npm install -g @hydraharness/harness --include=optional or set HYDRA_DESKTOP_BIN to an absolute executable path.'
+
+/** Resolve from the selected CLI, including a global installation selected by npx. */
+function npmDesktop(cliEntry: string, executable: string, host: string): string | undefined {
+  const name = `@hydraharness/harness-desktop-${process.platform}-${process.arch}`
+  const manifest = resolve(dirname(cliEntry), '../package.json')
+  if (!existsSync(manifest)) return undefined
+  const cli = JSON.parse(readFileSync(manifest, 'utf8')) as { version: string; optionalDependencies?: Record<string, string> }
+  if (typeof cli.version !== 'string' || cli.optionalDependencies?.[name] !== cli.version) return undefined
+  let path: string
+  try {
+    path = createRequire(cliEntry).resolve(`${name}/package.json`)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') return undefined
+    throw error
+  }
+  const pkg = JSON.parse(readFileSync(path, 'utf8')) as { name: string; version: string }
+  const root = dirname(path)
+  if (pkg.name !== name || pkg.version !== cli.version
+    || ![executable, host, 'hydra-native.json', 'web-dist/index.html'].every(file => existsSync(join(root, file)))) {
+    throw new Error(`Expected a complete ${name}@${cli.version} in ${root}. ${installHint}`)
+  }
+  return join(root, executable)
+}
+
 /**
- * Resolve the paired desktop app next to its CLI, from a checkout, or from the user's PATH.
+ * Resolve Desktop from an override, the CLI's platform package, a local build or PATH.
  * @param cliEntry - Built Hydra CLI entry.
  * @param override - Explicit absolute path for a separately installed binary.
  * @returns Absolute executable path.
- * @throws When the override is relative or no desktop and Host pair is available.
+ * @throws When the override is relative, an installed package is invalid or no pair is available.
  */
 export function desktopExecutable(cliEntry: string, override?: string): string {
   if (override !== undefined && override !== '') {
@@ -20,6 +46,8 @@ export function desktopExecutable(cliEntry: string, override?: string): string {
   }
   const executable = process.platform === 'win32' ? 'hydra-desktop.exe' : 'hydra-desktop'
   const host = process.platform === 'win32' ? 'hydra-harness.exe' : 'hydra-harness'
+  const installed = npmDesktop(cliEntry, executable, host)
+  if (installed !== undefined) return installed
   const lib = dirname(cliEntry)
   const candidates = [
     join(lib, 'desktop', executable),
@@ -30,7 +58,7 @@ export function desktopExecutable(cliEntry: string, override?: string): string {
       .map(directory => join(directory, executable)),
   ]
   const paired = candidates.find(candidate => existsSync(candidate) && existsSync(join(dirname(candidate), host)))
-  if (paired === undefined) throw new Error('No hydra-desktop and hydra-harness pair found. Set HYDRA_DESKTOP_BIN to an absolute executable path')
+  if (paired === undefined) throw new Error(`No hydra-desktop and hydra-harness pair found. ${installHint}`)
   return paired
 }
 
@@ -49,7 +77,6 @@ export function runDesktop(args: readonly string[], cliEntry = fileURLToPath(new
     return child.status ?? (child.signal === null ? 1 : 128 + constants.signals[child.signal])
   } catch (error) {
     process.stderr.write(`hydra: could not start Desktop: ${error instanceof Error ? error.message : String(error)}\n`)
-    process.stderr.write('Build Desktop from source or install hydra-desktop with hydra-harness on PATH. See the Desktop guide.\n')
     return 1
   }
 }

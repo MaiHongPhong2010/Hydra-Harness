@@ -23,8 +23,12 @@ env:
   HYDRA_TELEMETRY_DISABLED: '1'
 
 jobs:
+  desktop:
+    uses: ./.github/workflows/desktop.yml
+
   pack:
     name: Pack npm tarballs
+    needs: desktop
     runs-on: ubuntu-24.04
     steps:
       # Complete history: the release scripts read tags.
@@ -76,8 +80,14 @@ jobs:
       - name: Pack the vendored framework for verification
         run: pnpm run release:pack --family vendor --out dist/npm-vendor
 
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: hydra-npm-desktop-*
+          path: dist/npm-desktop
+          merge-multiple: true
+
       - name: Pack release tarballs
-        run: pnpm run release:pack --family hydra --out dist/npm --vendor dist/npm-vendor
+        run: pnpm run release:pack --family hydra --out dist/npm --vendor dist/npm-vendor --desktop dist/npm-desktop
 
       # hydra-sandbox-local declares the Landlock entry as a runtime dependency, so
       # the verification needs its tarball. Its platform packages stay out: they

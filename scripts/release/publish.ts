@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
+import { verifyDesktopRelease } from './desktop.ts'
 import { releaseFamily } from './families.ts'
 import { attempt, attemptEchoed, isEntry } from './process.ts'
 import { packedIdentity, readPublishOrder } from './tarball.ts'
@@ -140,6 +141,11 @@ async function main(): Promise<void> {
   // one counter answers "how far along is this run" for whoever is watching a
   // release that takes minutes per family.
   const order = readPublishOrder(directory)
+  if (family.id === 'hydra') {
+    const cli = family.members(process.cwd()).find(member => member.name === '@hydraharness/harness')
+    if (cli === undefined) throw new Error('Missing Hydra CLI release member')
+    verifyDesktopRelease(directory, cli, order)
+  }
   const total = String(order.length)
   let published = 0
   let skipped = 0

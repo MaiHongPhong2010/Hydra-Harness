@@ -183,7 +183,7 @@ export function parseHydraArgs(argv: readonly string[], version: string): HydraI
     })
 
   program.command('desktop')
-    .description('open the desktop app')
+    .description('open Hydra Desktop (npm installs the native app with optional dependencies)')
     .helpOption('-h, --help', 'show Desktop command help')
     .allowUnknownOption()
     .passThroughOptions()

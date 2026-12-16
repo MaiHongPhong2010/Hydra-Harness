@@ -87,6 +87,7 @@ describe('CI workflow', () => {
       expect(plan('1'.repeat(40), initial)).toBe('scope=cef')
       for (const [path, scope] of [
         ['docs/testing.md', 'none'], ['packages/core/session/src/index.ts', 'desktop'],
+        ['scripts/release/pack-desktop.ts', 'desktop'], ['.github/workflows/release-publish.yml', 'desktop'],
         ['packages/client/ui-settings-browser/src/app.ts', 'cef'], ['packages/experimental/browser-lab/cef-shell/native/src/main.rs', 'cef'],
         ['packages/experimental/browser-lab/cef-worker/src/lib.rs', 'cef'], ['apps/desktop/src/host.rs', 'cef'],
         ['.github/workflows/ci.yml', 'cef'], ['tsconfig.test.json', 'cef'], ['pnpm-lock.yaml', 'cef'],
@@ -892,6 +893,25 @@ describe('npm release workflows', () => {
     expect(dispatch?.run).toContain('gh workflow run release-publish.yml --ref "$tag"')
     expect(dispatch?.run).toMatch(/git push origin "refs\/tags\/\$tag"[\s\S]*gh workflow run/)
     expect(dispatch?.run).toMatch(/if git ls-remote[\s\S]*exit 0[\s\S]*fi[\s\S]*gh workflow run/)
+  })
+
+  it('uses smoke-tested platform packages from the release commit before publishing the npm CLI', () => {
+    const release = loadWorkflow('.github/workflows/release-publish.yml')
+    expect(workflowJob(release, 'desktop').uses).toBe('./.github/workflows/desktop.yml')
+    const pack = workflowJob(release, 'pack')
+    expect(pack.needs).toBe('desktop')
+    const desktop = workflowJob(loadWorkflow('.github/workflows/desktop.yml'), 'desktop')
+    if (!Array.isArray(pack.steps) || !Array.isArray(desktop.steps)) throw new TypeError('Missing release steps')
+    const native = desktop.steps.filter(isRecord)
+    const steps = pack.steps.filter(isRecord)
+    const upload = native.findIndex(step => isRecord(step.with) && step.with.name === 'hydra-npm-desktop-${{ matrix.target }}')
+    const smoke = native.findIndex(step => String(step.run).includes('pack-desktop.ts "${{ env.NATIVE_STAGE }}" dist/npm-desktop'))
+    expect(smoke).toBeGreaterThan(-1)
+    expect(upload).toBeGreaterThan(smoke)
+    expect(native[upload]).toMatchObject({ with: { path: 'dist/npm-desktop/*.tgz', 'if-no-files-found': 'error' } })
+    const download = steps.findIndex(step => isRecord(step.with) && step.with.pattern === 'hydra-npm-desktop-*')
+    expect(steps[download]).toMatchObject({ with: { path: 'dist/npm-desktop', 'merge-multiple': true } })
+    expect(steps.findIndex(step => String(step.run).includes('--desktop dist/npm-desktop'))).toBeGreaterThan(download)
   })
 
   it('checks the protected npm token without publishing', () => {

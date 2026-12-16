@@ -12,7 +12,7 @@ if (process.env.HYDRA_INSTALL_TEST_DESKTOP === '1') {
   Object.defineProperty(process, 'platform', { value: 'win32' })
   const original = childProcess.spawnSync
   childProcess.spawnSync = (file, args, options) => {
-    if (file !== process.env.HYDRA_DESKTOP_BIN) return original(file, args, options)
+    if (file !== process.env.HYDRA_INSTALL_TEST_BINARY) return original(file, args, options)
     appendFileSync(join(process.env.HYDRA_INSTALL_TEST_PREFIX, 'desktop-calls'), JSON.stringify({
       file, args, cli: options.env.HYDRA_DESKTOP_CLI_ENTRY, node: options.env.HYDRA_DESKTOP_NODE,
     }) + '\n')

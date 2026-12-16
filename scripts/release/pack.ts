@@ -7,9 +7,10 @@
  * ([rationale](../../.agents/notes/implemented/process/2026-08-10-npm-release-sequences.md)).
  */
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
+import { desktopTarballs } from './desktop.ts'
 import { releaseFamily, tarballName, type ReleaseFamily, type ReleaseMember } from './families.ts'
 import { packCliBundle } from './pack-cli-bundle.ts'
 import { isEntry, run } from './process.ts'
@@ -42,7 +43,7 @@ function packMember(
 /** Pack the family named by `--family` into `--out`. */
 function main(): void {
   const { values } = parseArgs({
-    options: { family: { type: 'string' }, out: { type: 'string' }, vendor: { type: 'string' } },
+    options: { family: { type: 'string' }, out: { type: 'string' }, vendor: { type: 'string' }, desktop: { type: 'string' } },
     allowPositionals: false,
   })
   if (values.family === undefined) throw new Error('usage: pack.ts --family <hydra|vendor> [--out dist/npm]')
@@ -65,7 +66,12 @@ function main(): void {
     const filename = packCliBundle(destination, cli, resolve(root, values.vendor))
     const index = order.indexOf(filename)
     if (index === -1) throw new Error('bundled CLI tarball is absent from publish order')
-    order[index] = filename
+    if (values.desktop !== undefined) {
+      const directory = resolve(root, values.desktop)
+      const native = desktopTarballs(directory, cli.version)
+      for (const file of native) copyFileSync(join(directory, file), join(destination, file))
+      order.splice(index, 0, ...native)
+    }
   }
   writeFileSync(join(destination, PUBLISH_ORDER_FILE), `${order.join('\n')}\n`)
 

@@ -23,7 +23,9 @@ The [persistent-command note](../../../.agents/notes/implemented/feature/2026-10
 
 ## Desktop
 
-`hydra desktop [args...]` launches `hydra-desktop` and forwards its arguments. Automatic discovery checks the packaged directory, checkout build directories and absolute PATH entries for `hydra-desktop` beside `hydra-harness`. The launcher waits for Desktop to close and returns its exit status. Set `HYDRA_DESKTOP_BIN` to an absolute executable path for a separate build or source preview; an explicit path is used without discovery. Desktop starts the same installation’s Host on an ephemeral loopback port. `hydra desktop --help` prints command help without opening a window. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup.
+`hydra desktop [args...]` forwards arguments to `hydra-desktop`, waits for it to close and returns its exit status. Desktop starts the same installation’s Host on an ephemeral loopback port. `hydra desktop --help` prints help without opening a window.
+
+An absolute `HYDRA_DESKTOP_BIN` takes precedence. Otherwise the CLI resolves its optional `@hydraharness/harness-desktop-<platform>-<arch>` package. A version mismatch or incomplete installation stops launch. When the package is absent, discovery checks the CLI's `lib/desktop` directory, checkout release and debug builds, then absolute PATH entries for `hydra-desktop` beside `hydra-harness`. See the [Desktop guide](../../../docs/user/guide/desktop.md) for setup.
 
 ## Profile boot
 

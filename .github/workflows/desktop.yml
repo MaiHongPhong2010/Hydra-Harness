@@ -131,6 +131,14 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: node apps/desktop/tests/browser-native-agent-smoke.mjs rust-native "${{ github.workspace }}/${{ env.NATIVE_STAGE }}/${{ env.DESKTOP_BINARY }}"
+      - name: Pack and smoke test the npm Desktop package
+        run: ${{ runner.os == 'Linux' && 'xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 ' || '' }}node --import tsx scripts/release/pack-desktop.ts "${{ env.NATIVE_STAGE }}" dist/npm-desktop
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hydra-npm-desktop-${{ matrix.target }}
+          path: dist/npm-desktop/*.tgz
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: hydra-native-${{ matrix.target }}-evaluation

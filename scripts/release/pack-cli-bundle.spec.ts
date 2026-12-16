@@ -71,10 +71,19 @@ it.each(['1.0.0', '1.0.1'])('validates installed patched SDK version %s before b
   const manifest = JSON.parse(readFileSync(join(consumer, 'package/package.json'), 'utf8')) as {
     bundleDependencies: string[]
     dependencies: Record<string, string>
+    optionalDependencies: Record<string, string>
   }
   expect(manifest.bundleDependencies).toContain('@fixture/sdk')
   expect(manifest.bundleDependencies).not.toContain('node-pty')
   expect(manifest.dependencies['node-pty']).toBe('1.0.0')
+  for (const os of ['linux', 'darwin', 'win32']) {
+    for (const arch of ['x64', 'arm64']) {
+      const name = `@hydraharness/harness-desktop-${os}-${arch}`
+      expect(manifest.optionalDependencies[name]).toBe(cli.version)
+      expect(manifest.dependencies[name]).toBeUndefined()
+      expect(manifest.bundleDependencies).not.toContain(name)
+    }
+  }
   expect(capture(process.execPath, [join(consumer, 'package/lib/index.js')], { cwd: consumer })).toBe('installed-patch')
 }, 30_000)
 
@@ -106,7 +115,7 @@ it('installs external dependencies and their lifecycle scripts under a global pr
   vi.spyOn(process, 'cwd').mockReturnValue(root)
   const tarball = packCliBundle(hydra, cli, vendor)
   const prefix = join(root, 'global')
-  capture('npm', ['install', '--global', '--prefix', prefix, join(hydra, tarball), '--no-audit', '--no-fund'], { cwd: root })
+  capture('npm', ['install', '--offline', '--global', '--prefix', prefix, join(hydra, tarball), '--no-audit', '--no-fund'], { cwd: root })
   const modules = process.platform === 'win32' ? join(prefix, 'node_modules') : join(prefix, 'lib/node_modules')
   expect(capture(process.execPath, [join(modules, '@hydraharness/harness/lib/index.js')], { cwd: root })).toBe('ready')
 }, 30_000)

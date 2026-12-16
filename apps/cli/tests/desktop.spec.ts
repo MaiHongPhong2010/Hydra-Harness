@@ -54,7 +54,7 @@ describe('desktopExecutable', () => {
 describe('runDesktop', () => {
   it('launches Desktop by default and preserves the Host entry and exit status', () => {
     vi.stubEnv('HYDRA_HOME', 'user-home')
-    vi.mocked(existsSync).mockReturnValue(true)
+    vi.mocked(existsSync).mockImplementation(file => !String(file).endsWith('package.json'))
     vi.mocked(spawnSync).mockReturnValue({ ...result, status: 4 })
     expect(runDesktop(['--smoke'], cli)).toBe(4)
     expect(spawnSync).toHaveBeenCalledWith(resolve('checkout/apps/cli/lib/desktop', name), ['--smoke'], expect.anything())
@@ -84,7 +84,7 @@ describe('runDesktop', () => {
     expect(output.mock.calls.flat().join('')).toContain('must be an absolute path')
 
     vi.stubEnv('HYDRA_DESKTOP_BIN', undefined)
-    vi.mocked(existsSync).mockReturnValue(true)
+    vi.mocked(existsSync).mockImplementation(file => !String(file).endsWith('package.json'))
     vi.mocked(spawnSync).mockReturnValue({ ...result, error: new Error('spawn ENOENT') })
     expect(runDesktop([], cli)).toBe(1)
     expect(output.mock.calls.flat().join('')).toContain('could not start Desktop: spawn ENOENT')

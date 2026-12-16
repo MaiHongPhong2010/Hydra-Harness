@@ -845,7 +845,7 @@ pnpm run desktop
 
 The [Desktop workflow](../../.github/workflows/desktop.yml) builds x64 and ARM64 packages on Linux, Windows and macOS. It checks the standalone executable with the CLI, then tests the assembled native package and publishes `hydra-native-<target>.tar.gz`. Windows builds use MSVC and the system WebView2 runtime. Linux builds use Ubuntu 22.04 with the updated WebKitGTK packages and require compatible GTK and WebKitGTK system libraries.
 
-`hydra desktop` looks for `hydra-desktop` alongside `hydra-harness` in the CLI package, checkout build directories and directories on PATH. Set `HYDRA_DESKTOP_BIN` to an absolute executable path to select a specific build, including a standalone preview. A standalone executable outside the checkout needs `HYDRA_DESKTOP_CLI_ENTRY` pointing to the CLI package’s built `lib/bin.js` when launched directly.
+The [npm installation](../../docs/user/guide/desktop.md#install-with-npm) provides the native pair and frontend. The [CLI reference](../cli/reference/README.md#desktop) describes discovery and the `HYDRA_DESKTOP_BIN` override. A standalone executable outside the checkout needs `HYDRA_DESKTOP_CLI_ENTRY` pointing to the CLI package’s built `lib/bin.js` when launched directly.
 
 On Windows, `hydra desktop --install-shortcut` creates **Hydra Harness** shortcuts on the Desktop and Start Menu. Packaged installations launch the adjacent Host directly. Standalone previews record the Node and CLI paths. Rerun the command after moving the installation. The Start Menu shortcut also registers the [Windows notification identity](https://learn.microsoft.com/windows/win32/shell/enable-desktop-toast-with-appusermodelid).
 

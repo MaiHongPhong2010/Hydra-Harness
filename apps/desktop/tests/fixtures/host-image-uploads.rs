@@ -297,10 +297,11 @@ async fn raw_streamed_images_share_receipt_authority_inline_admission_and_durabl
         .iter()
         .map(|entry| entry["moduleName"].as_str().unwrap())
         .collect();
-    assert_eq!(names.len(), 62);
+    assert_eq!(names.len(), 63);
     assert_eq!(inventory["entries"].as_array().unwrap().len(), names.len());
     assert!(names.contains("hydra-native:ralph"));
     assert!(names.contains("hydra-native:lsp"));
+    assert!(names.contains("hydra-native:browser-decisions"));
     assert!(names.contains("hydra-native:research-policy"));
     let workspace = request(&origin, "workspace.create", json!({"path":work.path()})).await;
     let session = "raw-images";

@@ -29,7 +29,7 @@
   "unboundReceiptExpires": true,
   "modalityGatePreservesReceipt": true,
   "restartUnchanged": true,
-  "nativeModules": 62,
+  "nativeModules": 63,
   "sameRegistry": true,
   "imageUploads": true,
   "normalizedBytesInAttachmentAndExport": true

@@ -132,7 +132,7 @@ async fn inventory(origin: &str) -> Vec<String> {
         .iter()
         .map(|row| row["entryId"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(names.len(), 62);
+    assert_eq!(names.len(), 63);
     assert_eq!(
         names
             .iter()
@@ -140,7 +140,7 @@ async fn inventory(origin: &str) -> Vec<String> {
             .len(),
         names.len()
     );
-    for module in ["hydra-native:ralph", "hydra-native:lsp", "hydra-native:research-policy"] {
+    for module in ["hydra-native:ralph", "hydra-native:lsp", "hydra-native:browser-decisions", "hydra-native:research-policy"] {
         assert_eq!(names.iter().filter(|name| name.as_str() == module).count(), 1);
     }
     assert_eq!(

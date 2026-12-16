@@ -75,12 +75,13 @@ async fn inventory(origin: &str) -> Vec<String> {
         .iter()
         .map(|entry| entry["moduleName"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(ids.len(), 62);
+    assert_eq!(ids.len(), 63);
     assert_eq!(ids.len(), ids.iter().collect::<BTreeSet<_>>().len());
     for module in [
         "hydra-native:mutations",
         "hydra-native:ralph",
         "hydra-native:lsp",
+        "hydra-native:browser-decisions",
         "hydra-native:research-policy",
     ] {
         assert_eq!(ids.iter().filter(|id| id.as_str() == module).count(), 1);
